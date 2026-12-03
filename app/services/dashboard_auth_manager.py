@@ -21,10 +21,19 @@ _PBKDF2_ITERATIONS = 310_000
 _SESSION_LIFETIME_SECONDS = 12 * 60 * 60
 _DUMMY_PASSWORD_RECORD = f"pbkdf2_sha256${_PBKDF2_ITERATIONS}${'00' * 16}${'00' * 32}"
 _FAILED_LOGIN_KEY_LIMIT = 1024
+_FAILED_LOGIN_AUDIT_PER_MINUTE = 20
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "admin": frozenset({"*"}),
-    "member": frozenset({"view_activity", "view_own_analytics", "manage_personal_trackers", "view_shared_watch_lists", "manage_shared_watch_lists"}),
+    "member": frozenset(
+        {
+            "view_activity",
+            "view_own_analytics",
+            "manage_personal_trackers",
+            "view_shared_watch_lists",
+            "manage_shared_watch_lists",
+        }
+    ),
 }
 
 
@@ -53,7 +62,9 @@ class DashboardAuthManager:
         clock: Clock | None = None,
     ):
         self._clock = resolve_clock(clock)
-        self.accounts_file = Path(accounts_file or (Path(__file__).resolve().parents[2] / "data" / "dashboard_accounts.json"))
+        self.accounts_file = Path(
+            accounts_file or (Path(__file__).resolve().parents[2] / "data" / "dashboard_accounts.json")
+        )
         self.audit_file = self.accounts_file.with_name("dashboard_accounts_audit.json")
         self.session_lifetime_seconds = session_lifetime_seconds
         self._lock = threading.RLock()
@@ -61,13 +72,16 @@ class DashboardAuthManager:
         self._future_schema_version: int | None = None
         self._sessions: dict[str, dict[str, Any]] = {}
         self._failed_logins: dict[str, list[float]] = {}
+        self._failed_login_audit_times: list[float] = []
         self._load()
 
     @staticmethod
     def normalize_username(username: str) -> str:
         normalized = str(username or "").strip().lower()
         if not _USERNAME_RE.fullmatch(normalized):
-            raise ValueError("Username must be 3–32 characters and use letters, numbers, dots, underscores, or hyphens.")
+            raise ValueError(
+                "Username must be 3–32 characters and use letters, numbers, dots, underscores, or hyphens."
+            )
         return normalized
 
     @staticmethod
@@ -83,7 +97,9 @@ class DashboardAuthManager:
             scheme, iterations, salt_hex, expected_hex = password_record.split("$", 3)
             if scheme != "pbkdf2_sha256":
                 return False
-            actual = hashlib.pbkdf2_hmac("sha256", str(password).encode("utf-8"), bytes.fromhex(salt_hex), int(iterations))
+            actual = hashlib.pbkdf2_hmac(
+                "sha256", str(password).encode("utf-8"), bytes.fromhex(salt_hex), int(iterations)
+            )
             return hmac.compare_digest(actual.hex(), expected_hex)
         except (ValueError, TypeError):
             return False
@@ -145,11 +161,16 @@ class DashboardAuthManager:
 
     @staticmethod
     def _public_account(account: dict[str, Any]) -> dict[str, Any]:
-        return {key: account[key] for key in ("username", "role", "enabled", "created_at", "updated_at") if key in account}
+        return {
+            key: account[key] for key in ("username", "role", "enabled", "created_at", "updated_at") if key in account
+        }
 
     def list_accounts(self) -> list[dict[str, Any]]:
         with self._lock:
-            return [self._public_account(item) for item in sorted(self._accounts.values(), key=lambda item: item["username"])]
+            return [
+                self._public_account(item)
+                for item in sorted(self._accounts.values(), key=lambda item: item["username"])
+            ]
 
     def get_account(self, username: str) -> Optional[dict[str, Any]]:
         with self._lock:
@@ -166,6 +187,7 @@ class DashboardAuthManager:
                     self._failed_logins[key] = fresh
                 else:
                     self._failed_logins.pop(key, None)
+            self._failed_login_audit_times = [stamp for stamp in self._failed_login_audit_times if now - stamp < 60]
             if client_key not in self._failed_logins and len(self._failed_logins) >= _FAILED_LOGIN_KEY_LIMIT:
                 self._failed_logins.pop(next(iter(self._failed_logins)))
             attempts = [stamp for stamp in self._failed_logins.get(client_key, []) if now - stamp < 60]
@@ -176,6 +198,10 @@ class DashboardAuthManager:
             password_record = account.get("password_hash") if account else _DUMMY_PASSWORD_RECORD
             password_matches = self._verify_password(password, password_record)
             if not account or not account.get("enabled") or not password_matches:
+                if not attempts and len(self._failed_login_audit_times) < _FAILED_LOGIN_AUDIT_PER_MINUTE:
+                    attempted_name = name[:128] or "unknown"
+                    self.record_audit("anonymous", "login_failed", attempted_name)
+                    self._failed_login_audit_times.append(now)
                 attempts.append(now)
                 self._failed_logins[client_key] = attempts
                 return None
@@ -187,7 +213,9 @@ class DashboardAuthManager:
                 "csrf_hash": hashlib.sha256(csrf_token.encode()).hexdigest(),
                 "expires_at": now + self.session_lifetime_seconds,
             }
-            session = DashboardSession(DashboardPrincipal(name, account["role"], "local_account"), session_token, csrf_token)
+            session = DashboardSession(
+                DashboardPrincipal(name, account["role"], "local_account"), session_token, csrf_token
+            )
             self.record_audit(name, "login", name)
             return session
 
@@ -216,7 +244,8 @@ class DashboardAuthManager:
         with self._lock:
             session = self._sessions.get(key)
             return bool(
-                session and self._clock() < session["expires_at"]
+                session
+                and self._clock() < session["expires_at"]
                 and hmac.compare_digest(session["csrf_hash"], supplied)
             )
 
@@ -226,7 +255,14 @@ class DashboardAuthManager:
                 self._sessions.pop(hashlib.sha256(session_token.encode()).hexdigest(), None)
 
     @persisted_mutation("_accounts", RuntimeError)
-    def update_account(self, username: str, *, role: Optional[str] = None, password: Optional[str] = None, enabled: Optional[bool] = None) -> Optional[dict[str, Any]]:
+    def update_account(
+        self,
+        username: str,
+        *,
+        role: Optional[str] = None,
+        password: Optional[str] = None,
+        enabled: Optional[bool] = None,
+    ) -> Optional[dict[str, Any]]:
         name = str(username or "").strip().lower()
         with self._lock:
             account = self._accounts.get(name)

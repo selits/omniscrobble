@@ -14,12 +14,12 @@ chmod +x start.sh upgrade.sh
 echo "==> Updating Python dependencies..."
 if [ -f "$DIR/.venv/bin/python" ]; then
     "$DIR/.venv/bin/python" -m pip install --quiet --upgrade pip
-    "$DIR/.venv/bin/python" -m pip install --quiet -r requirements.txt
+    "$DIR/.venv/bin/python" -m pip install --quiet --require-hashes -r requirements.txt
 elif [ -f "$DIR/venv/bin/python" ]; then
     "$DIR/venv/bin/python" -m pip install --quiet --upgrade pip
-    "$DIR/venv/bin/python" -m pip install --quiet -r requirements.txt
+    "$DIR/venv/bin/python" -m pip install --quiet --require-hashes -r requirements.txt
 elif command -v python3 >/dev/null 2>&1; then
-    python3 -m pip install --quiet -r requirements.txt
+    python3 -m pip install --quiet --require-hashes -r requirements.txt
 fi
 
 echo "==> Updating systemd service definition..."

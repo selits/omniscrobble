@@ -1,0 +1,9 @@
+# Runtime dependency ranges. Compile under Python 3.10 for the Docker/runtime lock:
+# .venv/bin/pip-compile --generate-hashes --output-file requirements.txt requirements.in
+fastapi>=0.110.0
+uvicorn>=0.31.1
+python-multipart>=0.0.9
+python-dotenv>=1.0.1
+pydantic>=2.6.0
+httpx>=0.27.0
+cryptography>=42.0.0

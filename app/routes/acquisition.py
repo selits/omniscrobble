@@ -35,10 +35,19 @@ class AcquisitionHandlers:
     """Acquisition endpoint behavior with application dependencies supplied explicitly."""
 
     def __init__(
-        self, *, config: Any, arr_bridge: Any, settings_mgr: Any, cowatch_mgr: Any,
-        is_admin_request: Callable[[Request], bool], watch_list_actor: Callable[[Request], Any],
-        sonarr_client: Any, radarr_client: Any, overseerr_client: Any,
-        ecosystem_clients: Mapping[str, Any], logger: Any,
+        self,
+        *,
+        config: Any,
+        arr_bridge: Any,
+        settings_mgr: Any,
+        cowatch_mgr: Any,
+        is_admin_request: Callable[[Request], bool],
+        watch_list_actor: Callable[[Request], Any],
+        sonarr_client: Any,
+        radarr_client: Any,
+        overseerr_client: Any,
+        ecosystem_clients: Mapping[str, Any],
+        logger: Any,
         monotonic: Callable[[], float] | None = None,
     ) -> None:
         self.monotonic = monotonic or (lambda: time.monotonic())
@@ -78,23 +87,40 @@ class AcquisitionHandlers:
             if not title:
                 continue
             if kind == "series":
-                exists = await self.arr_bridge.sonarr.has_series(tvdb_id=item.get("tvdbId"), imdb_id=item.get("imdbId"), title=title)
+                exists = await self.arr_bridge.sonarr.has_series(
+                    tvdb_id=item.get("tvdbId"), imdb_id=item.get("imdbId"), title=title
+                )
                 external_id, network = item.get("tvdbId"), item.get("network") or ""
             else:
-                exists = await self.arr_bridge.radarr.has_movie(tmdb_id=item.get("tmdbId"), imdb_id=item.get("imdbId"), title=title)
+                exists = await self.arr_bridge.radarr.has_movie(
+                    tmdb_id=item.get("tmdbId"), imdb_id=item.get("imdbId"), title=title
+                )
                 external_id, network = item.get("tmdbId"), item.get("studio") or ""
             images = item.get("images") or []
-            poster = next((img.get("remoteUrl") or img.get("url") for img in images if img.get("coverType") == "poster"), None)
-            results.append({"title": title, "year": item.get("year"), "overview": item.get("overview", ""),
-                            "network": network, "poster_url": poster, "in_library": exists,
-                            "payload": item, "external_id": external_id})
+            poster = next(
+                (img.get("remoteUrl") or img.get("url") for img in images if img.get("coverType") == "poster"), None
+            )
+            results.append(
+                {
+                    "title": title,
+                    "year": item.get("year"),
+                    "overview": item.get("overview", ""),
+                    "network": network,
+                    "poster_url": poster,
+                    "in_library": exists,
+                    "payload": item,
+                    "external_id": external_id,
+                }
+            )
         return {"results": results, "configured": True}
 
     async def get_config(self, request: Request):
         """Return configured root folders and quality profiles for both services."""
         if request.query_params.get("demo") == "true":
-            return {"sonarr": {"configured": True, "root_folders": [], "quality_profiles": []},
-                    "radarr": {"configured": True, "root_folders": [], "quality_profiles": []}}
+            return {
+                "sonarr": {"configured": True, "root_folders": [], "quality_profiles": []},
+                "radarr": {"configured": True, "root_folders": [], "quality_profiles": []},
+            }
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         cached = self._config_cache.get("data")
@@ -104,14 +130,33 @@ class AcquisitionHandlers:
 
         async def details(client, root_default, profile_default):
             if not client.is_configured:
-                return {"configured": False, "root_folders": [], "quality_profiles": [], "default_root": root_default, "default_profile": profile_default}
+                return {
+                    "configured": False,
+                    "root_folders": [],
+                    "quality_profiles": [],
+                    "default_root": root_default,
+                    "default_profile": profile_default,
+                }
             folders, profiles = await asyncio.gather(client.get_root_folders(), client.get_quality_profiles())
-            return {"configured": True, "root_folders": folders, "quality_profiles": profiles,
-                    "default_root": root_default, "default_profile": profile_default}
+            return {
+                "configured": True,
+                "root_folders": folders,
+                "quality_profiles": profiles,
+                "default_root": root_default,
+                "default_profile": profile_default,
+            }
 
         config = {
-            "sonarr": await details(self.arr_bridge.sonarr, arr_settings.get("sonarr_root_folder"), arr_settings.get("sonarr_quality_profile_id")),
-            "radarr": await details(self.arr_bridge.radarr, arr_settings.get("radarr_root_folder"), arr_settings.get("radarr_quality_profile_id")),
+            "sonarr": await details(
+                self.arr_bridge.sonarr,
+                arr_settings.get("sonarr_root_folder"),
+                arr_settings.get("sonarr_quality_profile_id"),
+            ),
+            "radarr": await details(
+                self.arr_bridge.radarr,
+                arr_settings.get("radarr_root_folder"),
+                arr_settings.get("radarr_quality_profile_id"),
+            ),
             "co_watch_user": self.config.CO_WATCH_USER or None,
         }
         self._config_cache.update({"expires_at": self.monotonic() + 300.0, "data": config})
@@ -135,20 +180,43 @@ class AcquisitionHandlers:
         title = str(item.get("title") or "").strip()
         if not title:
             raise HTTPException(status_code=400, detail="Selected item is missing a title")
-        result = await self.arr_bridge.acquire_media(kind, item, root_folder_path=payload.root_folder_path,
-            quality_profile_id=payload.quality_profile_id, monitored=payload.monitored,
-            search_now=payload.search_now, monitor_option=payload.monitor_option)
+        result = await self.arr_bridge.acquire_media(
+            kind,
+            item,
+            root_folder_path=payload.root_folder_path,
+            quality_profile_id=payload.quality_profile_id,
+            monitored=payload.monitored,
+            search_now=payload.search_now,
+            monitor_option=payload.monitor_option,
+        )
         if not result.get("success"):
-            self.logger.warning("Interactive *Arr addition failed for %s item (service=%s)", kind, "Sonarr" if kind == "series" else "Radarr")
-            raise HTTPException(status_code=400, detail="The item could not be added. Check the *Arr service connection and configuration.")
+            self.logger.warning(
+                "Interactive *Arr addition failed for %s item (service=%s)",
+                kind,
+                "Sonarr" if kind == "series" else "Radarr",
+            )
+            raise HTTPException(
+                status_code=400,
+                detail="The item could not be added. Check the *Arr service connection and configuration.",
+            )
         enrolled = False
         if kind == "series" and payload.enable_cowatch:
             self.cowatch_mgr.add_show(title)
             enrolled = True
-        self.logger.info("Interactive media acquisition completed (type=%s, service=%s, co-watch=%s)", kind, "Sonarr" if kind == "series" else "Radarr", enrolled)
-        return {"status": "ok", "success": True, "title": title,
-                "service": "Sonarr" if kind == "series" else "Radarr", "cowatch_enrolled": enrolled,
-                "item_id": (result.get("data") or {}).get("id")}
+        self.logger.info(
+            "Interactive media acquisition completed (type=%s, service=%s, co-watch=%s)",
+            kind,
+            "Sonarr" if kind == "series" else "Radarr",
+            enrolled,
+        )
+        return {
+            "status": "ok",
+            "success": True,
+            "title": title,
+            "service": "Sonarr" if kind == "series" else "Radarr",
+            "cowatch_enrolled": enrolled,
+            "item_id": (result.get("data") or {}).get("id"),
+        }
 
     async def test_connection(self, payload: ArrTestConnectionRequest, request: Request):
         """Test Sonarr, Radarr, or Overseerr/Jellyseerr using supplied or saved settings."""

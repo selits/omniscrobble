@@ -3,18 +3,32 @@
 from __future__ import annotations
 
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
-from fastapi import Request, Response
+from fastapi import APIRouter, Request, Response
 from fastapi.responses import HTMLResponse
 
 from app.application import is_https_request
+from app.routes.route_binding import RouteSpec, create_bound_router
 from app.services.dashboard_view import DashboardScope, DashboardViewBuilder
 
 if TYPE_CHECKING:
     from app.services.dashboard_auth_manager import DashboardPrincipal
+
+
+_ROUTES: tuple[RouteSpec, ...] = (
+    ("/auth", "auth_page", ("GET",), {"response_class": HTMLResponse}),
+    ("/login", "dashboard_login_page", ("GET",), {"response_class": HTMLResponse}),
+    ("/demo", "demo_dashboard", ("GET",), {"response_class": HTMLResponse}),
+    ("/", "dashboard", ("GET",), {"response_class": HTMLResponse}),
+)
+
+
+def create_router(handlers: Mapping[str, Callable[..., Any]]) -> APIRouter:
+    """Bind the four HTML dashboard pages to one focused router."""
+    return create_bound_router(handlers, _ROUTES, "dashboard")
 
 
 @dataclass(kw_only=True)

@@ -228,7 +228,16 @@ This automated script fetches the latest code from GitHub, updates dependencies 
 
 Omniscrobble includes a complete local testing framework featuring a CLI webhook simulator and a unified quality gate runner.
 
-For a development environment, install runtime and test dependencies with `pip install -r requirements-dev.txt`. Production installs use `requirements.txt` only.
+For development, install the hashed runtime lock and test tools:
+
+```bash
+pip install --require-hashes -r requirements.txt
+pip install -r requirements-dev.txt
+```
+
+Production installs use `pip install --require-hashes -r requirements.txt`.
+Change runtime dependency ranges in `requirements.in` and regenerate the lock
+with pip-tools under Python 3.10.
 
 ```bash
 # 1. Run all quality gates (Pytest, Gitleaks, demo validation, git privacy audit)

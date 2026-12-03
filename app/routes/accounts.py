@@ -1,10 +1,11 @@
 """Dashboard account HTTP handlers and route registration."""
 
 from collections.abc import Callable
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 
 class DashboardAccountLoginRequest(BaseModel):
@@ -52,20 +53,50 @@ class DashboardAccountHandlers:
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Admin access is required to manage dashboard accounts.")
 
-    def login(self, payload: DashboardAccountLoginRequest, request: Request, response: Response):
+    async def login(
+        self, payload: DashboardAccountLoginRequest, request: Request, response: Response
+    ) -> dict[str, str]:
         if not self.config.WEBHOOK_SECRET:
             raise HTTPException(status_code=403, detail="Local accounts require WEBHOOK_SECRET to be configured.")
         auth_manager = self.get_auth_manager()
         client_key = request.client.host if request.client else "unknown"
-        session = auth_manager.authenticate(payload.username, payload.password, client_key=client_key)
+        session = await run_in_threadpool(
+            auth_manager.authenticate, payload.username, payload.password, client_key=client_key
+        )
         if not session:
             raise HTTPException(status_code=401, detail="Invalid username or password.")
-        same_site = getattr(self.config, "COOKIE_SAMESITE", "lax") or "lax"
-        response.set_cookie("dashboard_session", session.session_token, httponly=True, secure=self.is_https_request(request), samesite=same_site, path="/", max_age=auth_manager.session_lifetime_seconds)
-        response.set_cookie("csrf_token", session.csrf_token, httponly=False, secure=self.is_https_request(request), samesite=same_site, path="/", max_age=auth_manager.session_lifetime_seconds)
-        return {"status": "ok", "username": session.principal.username, "role": session.principal.role, "csrf_token": session.csrf_token}
+        same_site_values: dict[str, Literal["lax", "strict", "none"]] = {
+            "lax": "lax",
+            "strict": "strict",
+            "none": "none",
+        }
+        same_site = same_site_values.get(str(getattr(self.config, "COOKIE_SAMESITE", "lax")).lower(), "lax")
+        response.set_cookie(
+            "dashboard_session",
+            session.session_token,
+            httponly=True,
+            secure=self.is_https_request(request),
+            samesite=same_site,
+            path="/",
+            max_age=auth_manager.session_lifetime_seconds,
+        )
+        response.set_cookie(
+            "csrf_token",
+            session.csrf_token,
+            httponly=False,
+            secure=self.is_https_request(request),
+            samesite=same_site,
+            path="/",
+            max_age=auth_manager.session_lifetime_seconds,
+        )
+        return {
+            "status": "ok",
+            "username": session.principal.username,
+            "role": session.principal.role,
+            "csrf_token": session.csrf_token,
+        }
 
-    def logout(self, request: Request, response: Response):
+    def logout(self, request: Request, response: Response) -> dict[str, str]:
         auth_manager = self.get_auth_manager()
         session_token = request.cookies.get("dashboard_session", "")
         principal = auth_manager.resolve_session(session_token)
@@ -79,17 +110,17 @@ class DashboardAccountHandlers:
         response.delete_cookie("csrf_token", path="/")
         return {"status": "ok"}
 
-    def me(self, request: Request):
+    def me(self, request: Request) -> dict[str, str]:
         principal = self.get_dashboard_principal(request)
         if not principal:
             raise HTTPException(status_code=401, detail="Authentication is required.")
         return {"username": principal.username, "role": principal.role, "source": principal.source}
 
-    def list_accounts(self, request: Request):
+    def list_accounts(self, request: Request) -> dict[str, Any]:
         self._require_local_account_admin(request)
         return {"accounts": self.get_auth_manager().list_accounts()}
 
-    def create_account(self, payload: DashboardAccountCreateRequest, request: Request):
+    def create_account(self, payload: DashboardAccountCreateRequest, request: Request) -> dict[str, Any]:
         self._require_local_account_admin(request)
         actor = self.get_dashboard_principal(request)
         auth_manager = self.get_auth_manager()
@@ -101,21 +132,28 @@ class DashboardAccountHandlers:
         self.logger.info("Dashboard account created: %s (role=%s)", account["username"], account["role"])
         return {"status": "created", "account": account}
 
-    def update_account(self, username: str, payload: DashboardAccountUpdateRequest, request: Request):
+    def update_account(self, username: str, payload: DashboardAccountUpdateRequest, request: Request) -> dict[str, Any]:
         self._require_local_account_admin(request)
         actor = self.get_dashboard_principal(request)
         auth_manager = self.get_auth_manager()
         try:
-            account = auth_manager.update_account(username, role=payload.role, password=payload.password, enabled=payload.enabled)
+            account = auth_manager.update_account(
+                username, role=payload.role, password=payload.password, enabled=payload.enabled
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         if not account:
             raise HTTPException(status_code=404, detail="Dashboard account not found.")
         auth_manager.record_audit(actor.username if actor else "admin", "account_updated", account["username"])
-        self.logger.info("Dashboard account updated: %s (role=%s, enabled=%s)", account["username"], account["role"], account["enabled"])
+        self.logger.info(
+            "Dashboard account updated: %s (role=%s, enabled=%s)",
+            account["username"],
+            account["role"],
+            account["enabled"],
+        )
         return {"status": "updated", "account": account}
 
-    def delete_account(self, username: str, request: Request):
+    def delete_account(self, username: str, request: Request) -> dict[str, str]:
         self._require_local_account_admin(request)
         actor = self.get_dashboard_principal(request)
         auth_manager = self.get_auth_manager()
@@ -126,7 +164,7 @@ class DashboardAccountHandlers:
         return {"status": "deleted"}
 
 
-_ROUTES = (
+_ROUTES: tuple[tuple[str, str, list[str]], ...] = (
     ("/api/account/login", "dashboard_account_login", ["POST"]),
     ("/api/account/logout", "dashboard_account_logout", ["POST"]),
     ("/api/account/me", "dashboard_account_me", ["GET"]),
@@ -139,9 +177,9 @@ _ROUTES = (
 )
 
 
-def create_router(handlers):
+def create_router(handlers: dict[str, Any]) -> APIRouter:
     """Register the existing typed account handlers on a focused router."""
     router = APIRouter(tags=["Dashboard Accounts"])
     for path, handler_name, methods in _ROUTES:
-        router.add_api_route(path, handlers[handler_name], methods=methods, name=handler_name)
+        router.add_api_route(path, handlers[handler_name], methods=methods, name=handler_name, response_model=None)
     return router
