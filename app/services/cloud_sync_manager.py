@@ -12,29 +12,45 @@ Manages periodic background reconciliation tasks:
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
 import json
 import logging
+from datetime import datetime, timedelta, timezone
+from functools import lru_cache
+from math import isfinite
 from pathlib import Path
-from typing import Any, Optional
+from threading import Lock
+from typing import Any, Callable, Optional
+
+from app.clocks import Clock, resolve_clock
+from app.services.log_manager import sanitize_credentials, sanitize_diagnostic_data
 
 try:
     from app.config import Config
     from app.services.atomic_writer import atomic_write_json, atomic_write_text
-    from app.services.settings_manager import settings_mgr
 except ImportError:
-    from config import Config
     from atomic_writer import atomic_write_json, atomic_write_text
-    from settings_manager import settings_mgr
+    from config import Config
 
 logger = logging.getLogger("omniscrobble.cloud_sync")
+
+_SYNC_TASKS = ("letterboxd_export", "server_reconciliation", "cross_tracker_sync", "arr_watchlist")
 
 
 class CloudSyncManager:
     """Orchestrates automated background cloud synchronization, exports, and reconciliation."""
 
-    def __init__(self, config: type[Config] = Config):
+    def __init__(
+        self,
+        config: type[Config] = Config,
+        *,
+        settings=None,
+        clock: Clock | None = None,
+        sanitize_text: Callable[[str], str] = sanitize_credentials,
+    ):
+        self._clock = resolve_clock(clock)
+        self._sanitize_text = sanitize_text
         self.config = config
+        self._settings = settings
         self.base_dir = getattr(config, "BASE_DIR", Path("."))
         self.data_dir = self.base_dir / "data"
         self.exports_dir = self.data_dir / "exports"
@@ -43,8 +59,15 @@ class CloudSyncManager:
         self.exports_dir.mkdir(parents=True, exist_ok=True)
 
         self.sync_mutex = asyncio.Lock()
-        self._is_running = False
+        self._snapshot_lock = Lock()
         self._last_state: dict[str, Any] = self._load_state()
+
+    @property
+    def settings(self):
+        if self._settings is not None:
+            return self._settings
+        from app.services.settings_manager import settings_mgr
+        return settings_mgr
 
     def _load_state(self) -> dict[str, Any]:
         """Load persistent sync state from disk with safe defaults."""
@@ -54,21 +77,16 @@ class CloudSyncManager:
             "items_reconciled": 0,
             "next_scheduled_run": None,
             "errors": [],
-            "tasks": {
-                "letterboxd_export": None,
-                "server_reconciliation": None,
-                "cross_tracker_sync": None,
-                "arr_watchlist": None,
-            },
+            "tasks": dict.fromkeys(_SYNC_TASKS),
         }
         if self.state_file.exists():
             try:
                 with open(self.state_file, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     if isinstance(data, dict):
-                        default_state.update(data)
+                        default_state.update(sanitize_diagnostic_data(data, self._sanitize_text))
             except Exception as e:
-                logger.error(f"Failed to read sync state file {self.state_file}: {e}")
+                logger.error("Failed to read sync state: %s", self._sanitize_text(str(e)))
         return default_state
 
     def _save_state(self) -> None:
@@ -76,13 +94,68 @@ class CloudSyncManager:
         try:
             atomic_write_json(self.state_file, self._last_state)
         except Exception as e:
-            logger.error(f"Failed to save sync state file {self.state_file}: {e}")
+            logger.error("Failed to save sync state: %s", self._sanitize_text(str(e)))
 
     def get_status(self) -> dict[str, Any]:
         """Return current background sync telemetry."""
         state = dict(self._last_state)
-        state["is_running"] = self._is_running or self.sync_mutex.locked()
+        state["is_running"] = self.sync_mutex.locked()
         return state
+
+    def write_diary_snapshot(self, diary, *, existing_only: bool = False) -> dict[str, Any] | None:
+        """Replace the app-managed CSV with a fresh policy-checked projection."""
+        path = self.exports_dir / "letterboxd_diary.csv"
+        with self._snapshot_lock:
+            if self.exports_dir.is_symlink() or path.is_symlink():
+                raise OSError("Letterboxd snapshot targets must not be symbolic links.")
+            if existing_only and not path.is_file():
+                return None
+            csv = diary.generate_csv()
+            atomic_write_text(path, csv)
+        return {"status": "success", "file": path.name, "bytes": len(csv.encode("utf-8"))}
+
+    def get_public_status(self) -> dict[str, Any]:
+        """Give public callers a summary without copying free text from providers or disk."""
+        state = self.get_status()
+        run_status = state.get("last_run_status")
+        items = state.get("items_reconciled")
+        errors = state.get("errors")
+        duration = state.get("duration_seconds")
+        if run_status not in ("never_run", "success", "partial_error", "error"):
+            run_status = "unknown"
+        summary: dict[str, Any] = {
+            "last_run_status": run_status,
+            "items_reconciled": items if type(items) is int else 0,
+            "is_running": state["is_running"],
+            "error_count": len(errors) if isinstance(errors, list) else 0,
+            "tasks": dict.fromkeys(_SYNC_TASKS),
+        }
+        for field in ("last_run_timestamp", "next_scheduled_run"):
+            summary[field] = None
+            value = state.get(field)
+            if isinstance(value, str):
+                try:
+                    summary[field] = datetime.fromisoformat(value).isoformat()
+                except ValueError:
+                    pass
+        if type(duration) is int or (type(duration) is float and isfinite(duration)):
+            summary["duration_seconds"] = duration
+        if state.get("trigger") in ("scheduled", "manual"):
+            summary["trigger"] = state["trigger"]
+        tasks = state.get("tasks")
+        if isinstance(tasks, dict):
+            for name in _SYNC_TASKS:
+                task = tasks.get(name)
+                if not isinstance(task, dict):
+                    continue
+                status = task.get("status")
+                known_statuses = ("success", "clean", "skipped", "error", "partial_error")
+                task_summary = {"status": status if status in known_statuses else "unknown"}
+                for field in ("items_reconciled", "bytes"):
+                    if type(task.get(field)) is int:
+                        task_summary[field] = task[field]
+                summary["tasks"][name] = task_summary
+        return summary
 
     async def run_sync_cycle(
         self,
@@ -100,58 +173,77 @@ class CloudSyncManager:
             }
 
         async with self.sync_mutex:
-            self._is_running = True
-            start_time = datetime.now(timezone.utc)
+            start_time = datetime.fromtimestamp(self._clock(), timezone.utc)
             items_reconciled = 0
             errors: list[str] = []
             task_results: dict[str, Any] = {}
 
-            logger.info(f"Starting automated cloud reconciliation cycle (trigger: {trigger})")
+            logger.info("Starting automated cloud reconciliation cycle (trigger: %s)", self._sanitize_text(trigger))
+
+            def record_failure(task: str, label: str, exc: Exception) -> None:
+                message = self._sanitize_text(str(exc))
+                summary = f"{label} failed: {message}"
+                logger.error("%s", summary)
+                errors.append(summary)
+                task_results[task] = {"status": "error", "error": message}
+
+            def record_reconciliation(
+                task: str, label: str, result: dict[str, Any], *,
+                completed_status: str, success_key: str,
+            ) -> None:
+                nonlocal items_reconciled
+                count = result.get(success_key, 0)
+                failed = result.get("failed", 0)
+                status = result["status"]
+                items_reconciled += count
+
+                if status == "in_progress":
+                    task_results[task] = {"status": "skipped", "reason": "Reconciliation is already in progress"}
+                elif status != completed_status or failed:
+                    message = result.get("message") or f"{failed} reconciliation writes failed"
+                    record_failure(task, label, RuntimeError(message))
+                    if count:
+                        task_results[task]["status"] = "partial_error"
+                else:
+                    task_results[task] = {"status": "success" if count else "skipped"}
+
+                task_results[task].update(
+                    items_reconciled=count, items_failed=failed, items_skipped=result.get("skipped", 0),
+                )
+                if "manual_conflicts_skipped" in result:
+                    task_results[task]["manual_conflicts_skipped"] = result["manual_conflicts_skipped"]
 
             # 1. Automated Letterboxd Diary Export Snapshot
             try:
-                if letterboxd_client:
-                    lb_client = letterboxd_client
-                else:
-                    from app.main import letterboxd_client as lb_client
-                csv_data = lb_client.generate_csv()
-                export_file = self.exports_dir / "letterboxd_diary.csv"
-                atomic_write_text(export_file, csv_data)
-                task_results["letterboxd_export"] = {
-                    "status": "success",
-                    "file": str(export_file.name),
-                    "bytes": len(csv_data.encode("utf-8")),
-                }
-                logger.info(f"Letterboxd diary exported to {export_file} ({len(csv_data)} bytes)")
+                if letterboxd_client is None:
+                    raise ValueError("letterboxd_client must be supplied for a sync cycle")
+                task_results["letterboxd_export"] = self.write_diary_snapshot(letterboxd_client)
             except Exception as e:
-                err_msg = f"Letterboxd export failed: {e}"
-                logger.error(err_msg)
-                errors.append(err_msg)
-                task_results["letterboxd_export"] = {"status": "error", "error": str(e)}
+                record_failure("letterboxd_export", "Letterboxd export", e)
 
             # 2. Automated Two-Way Media Server Reconciliation
             try:
-                if reverse_sync_mgr:
-                    r_mgr = reverse_sync_mgr
-                else:
-                    from app.main import reverse_sync_mgr as r_mgr
-                
-                recon_settings = settings_mgr.get_reconciliation_settings(mask_token=False)
+                if reverse_sync_mgr is None:
+                    raise ValueError("reverse_sync_mgr must be supplied for a sync cycle")
+                r_mgr = reverse_sync_mgr
+
+                recon_settings = self.settings.get_reconciliation_settings(mask_token=False)
                 active_server = recon_settings.get("server_type", "plex")
                 server_client = getattr(r_mgr, active_server, None)
 
                 if server_client and getattr(server_client, "is_configured", lambda: False)():
-                    diff = await r_mgr.scan_discrepancies(server=active_server)
-                    discrepancies = diff.get("discrepancies", [])
+                    discrepancies = await r_mgr.scan_discrepancies(server=active_server, require_fresh=True)
                     if discrepancies:
-                        recon_res = await r_mgr.execute_reconciliation(server=active_server)
-                        count = recon_res.get("reconciled_count", len(discrepancies))
-                        items_reconciled += count
-                        task_results["server_reconciliation"] = {
-                            "status": "success",
-                            "server": active_server,
-                            "items_reconciled": count,
-                        }
+                        recon_res = await r_mgr.execute_reconciliation(
+                            server=active_server,
+                            direction=recon_settings.get("direction_default", "all"),
+                            preview_items=discrepancies,
+                        )
+                        record_reconciliation(
+                            "server_reconciliation", "Server reconciliation", recon_res,
+                            completed_status="success", success_key="reconciled",
+                        )
+                        task_results["server_reconciliation"]["server"] = active_server
                     else:
                         task_results["server_reconciliation"] = {
                             "status": "clean",
@@ -164,29 +256,24 @@ class CloudSyncManager:
                         "reason": f"Server '{active_server}' not configured",
                     }
             except Exception as e:
-                err_msg = f"Server reconciliation failed: {e}"
-                logger.error(err_msg)
-                errors.append(err_msg)
-                task_results["server_reconciliation"] = {"status": "error", "error": str(e)}
+                record_failure("server_reconciliation", "Server reconciliation", e)
 
             # 3. Cross-Tracker Reconciliation (Trakt <-> Simkl)
             try:
-                if cross_tracker_sync:
-                    c_sync = cross_tracker_sync
-                else:
-                    from app.main import cross_tracker_sync as c_sync
+                if cross_tracker_sync is None:
+                    raise ValueError("cross_tracker_sync must be supplied for a sync cycle")
+                c_sync = cross_tracker_sync
 
-                if settings_mgr.is_tracker_enabled("simkl") and c_sync.simkl.is_authenticated():
-                    cross_diff = await c_sync.scan_discrepancies()
-                    discrepancies = cross_diff.get("discrepancies", [])
+                if self.settings.is_tracker_enabled("simkl") and c_sync.simkl.is_authenticated():
+                    discrepancies = await c_sync.scan_discrepancies(require_fresh=True)
                     if discrepancies:
-                        cross_res = await c_sync.execute_sync(direction="all")
-                        count = cross_res.get("synced_count", len(discrepancies))
-                        items_reconciled += count
-                        task_results["cross_tracker_sync"] = {
-                            "status": "success",
-                            "items_reconciled": count,
-                        }
+                        # The fresh scan populated the cache. No other task runs
+                        # before execute_sync copies it and claims the worker.
+                        cross_res = await c_sync.execute_sync(wait_for_completion=True)
+                        record_reconciliation(
+                            "cross_tracker_sync", "Cross-tracker sync", cross_res,
+                            completed_status="completed", success_key="success",
+                        )
                     else:
                         task_results["cross_tracker_sync"] = {
                             "status": "clean",
@@ -198,38 +285,35 @@ class CloudSyncManager:
                         "reason": "Simkl not enabled or unauthenticated",
                     }
             except Exception as e:
-                err_msg = f"Cross-tracker sync failed: {e}"
-                logger.error(err_msg)
-                errors.append(err_msg)
-                task_results["cross_tracker_sync"] = {"status": "error", "error": str(e)}
+                record_failure("cross_tracker_sync", "Cross-tracker sync", e)
 
             # 4. Content Bridge Watchlist Synchronization
             try:
-                if arr_bridge:
-                    a_bridge = arr_bridge
-                else:
-                    from app.main import arr_bridge as a_bridge
+                if arr_bridge is None:
+                    raise ValueError("arr_bridge must be supplied for a sync cycle")
+                a_bridge = arr_bridge
 
-                if Config.AUTO_ADD_FROM_WATCHLIST and (a_bridge.sonarr.is_configured or a_bridge.radarr.is_configured):
+                if self.config.AUTO_ADD_FROM_WATCHLIST and (
+                    a_bridge.sonarr.is_configured or a_bridge.radarr.is_configured
+                ):
                     arr_res = await a_bridge.sync_watchlist()
                     task_results["arr_watchlist"] = {"status": "success", "result": arr_res}
                 else:
                     task_results["arr_watchlist"] = {"status": "skipped", "reason": "Watchlist acquisition disabled"}
             except Exception as e:
-                err_msg = f"Arr watchlist sync failed: {e}"
-                logger.error(err_msg)
-                errors.append(err_msg)
-                task_results["arr_watchlist"] = {"status": "error", "error": str(e)}
+                record_failure("arr_watchlist", "Arr watchlist sync", e)
 
             # Finalize Telemetry State
-            end_time = datetime.now(timezone.utc)
+            end_time = datetime.fromtimestamp(self._clock(), timezone.utc)
             duration_s = round((end_time - start_time).total_seconds(), 2)
-            cycle_status = "error" if len(errors) == len(task_results) and errors else ("partial_error" if errors else "success")
+            cycle_status = "success"
+            if errors:
+                cycle_status = "error" if len(errors) == len(task_results) and not items_reconciled else "partial_error"
 
             interval_hours = int(getattr(self.config, "BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS", 24))
             next_run = (end_time + timedelta(hours=interval_hours)).isoformat() if interval_hours > 0 else None
 
-            self._last_state = {
+            self._last_state = sanitize_diagnostic_data({
                 "last_run_timestamp": end_time.isoformat(),
                 "last_run_status": cycle_status,
                 "duration_seconds": duration_s,
@@ -238,9 +322,8 @@ class CloudSyncManager:
                 "trigger": trigger,
                 "errors": errors,
                 "tasks": task_results,
-            }
+            }, self._sanitize_text)
             self._save_state()
-            self._is_running = False
 
             logger.info(
                 f"Completed cloud reconciliation cycle ({cycle_status}): "
@@ -249,4 +332,14 @@ class CloudSyncManager:
             return self._last_state
 
 
-cloud_sync_mgr = CloudSyncManager()
+@lru_cache(maxsize=1)
+def _legacy_default():
+    """Construct the compatibility default only when explicitly requested."""
+    Config.ensure_environment()
+    return CloudSyncManager()
+
+
+def __getattr__(name):
+    if name == "cloud_sync_mgr":
+        return _legacy_default()
+    raise AttributeError(name)

@@ -1,27 +1,222 @@
 """Focused tests migrated from the former test_scrobbler monolith."""
 
+import io
+import json
+import logging
+import zipfile
+from unittest.mock import AsyncMock, Mock, patch
+
+import httpx
 import pytest
 
-from tests.helpers import *  # noqa: F403
-from tests.helpers import _ensure_servers_enabled_for_tests  # noqa: F401
+from tests.helpers import (
+    _ensure_servers_enabled_for_tests,  # noqa: F401
+    make_async_test_client,
+)
 
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_chunked_discrepancy_streamer():
-    """Verify cursor-based discrepancy pagination on reverse_sync_mgr and /api/sync/diff endpoint."""
-    from app.services.reverse_sync_manager import reverse_sync_mgr
+@pytest.mark.asyncio
+async def test_legacy_viewing_bypasses_are_withheld_on_read_export_and_restore(runtime, monkeypatch):
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "synthetic-admin")
+    monkeypatch.setattr(runtime.Config, "CONFIG_ENCRYPTION_KEY", "")
+    event_path = "data/events.json"
+    log_path = "data/logs/omniscrobble.log.1"
+    log_file = runtime.Config.BASE_DIR / log_path
+    protected_title = "Legacy excluded short"
+    ordinary_title = "Independently recorded film"
+    explicit_title = "Explicit rating bypass"
+    excluded = {
+        "event_id": "legacy-private",
+        "event": "media.scrobble",
+        "title": protected_title,
+        "timestamp": runtime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "action": "bypassed",
+        "type": "movie",
+        "user": "sample",
+        "device": "Excluded synthetic device",
+        "server": "plex",
+        "media_payload": {"ids": {"imdb": "tt1234567"}},
+    }
+    event_file = json.dumps([
+        excluded,
+        {**excluded, "event_id": "excluded-duplicate", "title": ordinary_title},
+        {**excluded, "event_id": "ordinary", "title": ordinary_title, "device": "TV", "action": "mark_watched"},
+        {**excluded, "event_id": "rating", "event": "media.rate", "title": explicit_title, "device": "TV"},
+    ]).encode()
+    timestamp = "2026-12-03T10:00:00Z [INFO] plex_trakt_scrobbler: "
+    bypass = f"Rules filter: bypassing event 'media.scrobble' for '{protected_title}' (Duration below threshold)"
+    rating = f"Rules filter: bypassing event 'media.rate' for '{explicit_title}' (Duration below threshold)"
+    log_archive = (
+        f"{timestamp}{bypass}\ncontinuation of excluded diagnostic\n"
+        f"{timestamp}Recorded {ordinary_title}\n{timestamp}{rating}\n"
+    ).encode()
+    runtime.EVENTS_FILE.write_bytes(event_file)
+    log_file.write_bytes(log_archive)
+    runtime.reload_recent_events_in_place()
+    runtime.log_mgr.handler.handle(logging.LogRecord("plex_trakt_scrobbler", logging.INFO, "", 0, bypass, (), None))
+    runtime.log_mgr.handler.handle(logging.LogRecord("plex_trakt_scrobbler", logging.INFO, "", 0, rating, (), None))
 
-    client = make_async_test_client(app)
+    async with make_async_test_client(runtime.app) as client:
+        client.cookies.set("admin_token", "synthetic-admin")
+        client.headers["x-webhook-secret"] = "synthetic-admin"
+        for endpoint in ("/", "/api/events", "/api/analytics/export?kind=activity&format=json"):
+            response = await client.get(endpoint)
+            assert response.status_code == 200
+            assert ordinary_title in response.text
+            assert protected_title not in response.text
+            assert "excluded-duplicate" not in response.text
+        logs = await client.get("/api/logs")
+        assert explicit_title in logs.text
+        assert protected_title not in logs.text
+
+        post_digest = AsyncMock(return_value=httpx.Response(204))
+        monkeypatch.setattr(runtime.notifier, "get_client", lambda: Mock(post=post_digest))
+        monkeypatch.setattr(runtime.notifier, "_notification_route", lambda event: ({"discord"}, ""))
+        monkeypatch.setattr(runtime.notifier, "_get_discord_url", lambda: "https://example.test/digest")
+        digest = await client.post("/api/notifications/digest")
+        assert digest.json()["dispatched_channels"] == ["discord"]
+        assert digest.json()["stats"]["movies_watched"] == 1
+        assert digest.json()["stats"]["top_devices"] == {"TV": 2}
+        post_digest.assert_awaited_once()
+        outgoing_digest = json.dumps(post_digest.await_args.kwargs["json"])
+        assert ordinary_title in outgoing_digest
+        assert protected_title not in outgoing_digest
+
+        current_backup = await client.get("/api/backup")
+        assert current_backup.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(current_backup.content)) as archive:
+            assert {row["event_id"] for row in json.loads(archive.read(event_path))} == {"ordinary", "rating"}
+            assert archive.read(log_path) == (
+                f"{timestamp}Recorded {ordinary_title}\n{timestamp}{rating}\n"
+            ).encode()
+        assert runtime.EVENTS_FILE.read_bytes() == event_file
+        assert log_file.read_bytes() == log_archive
+
+        legacy_backup = io.BytesIO()
+        with zipfile.ZipFile(legacy_backup, "w") as archive:
+            archive.writestr(event_path, event_file)
+            archive.writestr(log_path, log_archive)
+        response = await client.post(
+            "/api/restore", files={"backup_file": ("legacy.zip", legacy_backup.getvalue(), "application/zip")}
+        )
+        assert response.status_code == 200
+        assert {row["event_id"] for row in json.loads(runtime.EVENTS_FILE.read_bytes())} == {"ordinary", "rating"}
+        assert ordinary_title.encode() in log_file.read_bytes()
+        assert protected_title.encode() not in log_file.read_bytes()
+        assert b"continuation of excluded diagnostic" not in log_file.read_bytes()
+
+
+@pytest.mark.asyncio
+async def test_filtered_viewings_are_absent_from_live_diagnostics_and_backup(runtime, monkeypatch):
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "synthetic-admin")
+    monkeypatch.setattr(runtime.Config, "CONFIG_ENCRYPTION_KEY", "")
+    runtime.settings_mgr.update_rules_settings(
+        {"min_duration_seconds": 300, "ignore_path_patterns": ["/restricted/"]}
+    )
+    notify = AsyncMock()
+    monkeypatch.setattr(runtime.notifier, "dispatch", notify)
+    monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
+    stop = AsyncMock(return_value={"status": "success"})
+    history = AsyncMock(return_value={"status": "success"})
+    monkeypatch.setattr(runtime.trakt, "scrobble_stop", stop)
+    monkeypatch.setattr(runtime.trakt, "sync_history", history)
+    private_short = "Excluded Short Observation"
+    private_path = "Excluded Path Observation"
+    ordinary = "Allowed Feature Observation"
+    standalone = {"title": private_short, "action": "scrobble", "duration_ms": 90_000}
+    plex = {
+        "event": "media.scrobble",
+        "Account": {"title": "sample"},
+        "Metadata": {
+            "type": "movie",
+            "title": private_path,
+            "duration": 5_400_000,
+            "Media": [{"Part": [{"file": "/restricted/synthetic.mkv"}]}],
+        },
+    }
+
+    async with make_async_test_client(runtime.app) as client:
+        client.cookies.set("admin_token", "synthetic-admin")
+        client.headers["x-webhook-secret"] = "synthetic-admin"
+        for path, source, payload in (
+            ("/api/scrobble", "standalone", standalone),
+            ("/webhook", "plex", plex),
+        ):
+            response = await client.post(path, json=payload)
+            assert response.json() == {"status": "ignored", "reason": "Observation excluded by policy."}
+            for dispatch in (False, True):
+                replay = await client.post(
+                    "/api/debug/replay", json={"source": source, "payload": payload, "dispatch": dispatch}
+                )
+                assert replay.json() == {"status": "filtered", "message": "Observation excluded by policy."}
+        notify.assert_not_called()
+        stop.assert_not_called()
+        history.assert_not_called()
+
+        allowed = await client.post(
+            "/api/scrobble", json={**standalone, "title": ordinary, "duration_ms": 5_400_000}
+        )
+        assert allowed.json()["action"] == "mark_watched"
+        stop.assert_awaited_once()
+        history.assert_awaited_once()
+        for endpoint in ("/api/debug/webhooks", "/api/events", "/api/analytics/export?kind=activity&format=json"):
+            response = await client.get(endpoint)
+            assert response.status_code == 200
+            assert ordinary in response.text
+            assert private_short not in response.text
+            assert private_path not in response.text
+
+        for endpoint in ("/api/playback", "/api/logs"):
+            response = await client.get(endpoint)
+            assert response.status_code == 200
+            assert private_short not in response.text
+            assert private_path not in response.text
+
+        backup = await client.get("/api/backup")
+        assert backup.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(backup.content)) as archive:
+            assert ordinary.encode() in archive.read("data/events.json")
+            for member in archive.namelist():
+                content = archive.read(member)
+                assert private_short.encode() not in content
+                assert private_path.encode() not in content
+
+        assert (await client.post("/api/events/clear")).status_code == 200
+        restore = await client.post(
+            "/api/restore", files={"backup_file": ("snapshot.zip", backup.content, "application/zip")}
+        )
+        assert restore.status_code == 200
+        restored = await client.get("/api/events")
+        assert restored.status_code == 200
+        assert ordinary in restored.text
+        assert private_short not in restored.text
+        assert private_path not in restored.text
+
+    digest = runtime.digest_mgr.generate_digest_stats()
+    assert digest["movies_watched"] == 1
+    assert any(ordinary in title for title in digest["top_media"])
+
+
+@pytest.mark.asyncio
+async def test_chunked_discrepancy_streamer(runtime):
+    """Verify cursor-based discrepancy pagination on reverse_sync_mgr and /api/sync/diff endpoint."""
+
+    client = make_async_test_client(runtime.app)
 
     # 1. ReverseSyncManager.get_chunked_diff
     mock_diff = [
-        {"id": f"plex:movie:{i}", "title": f"Movie {i}", "action_recommended": "sync_to_trakt"}
+        {
+            "id": f"plex:movie:{i}",
+            "title": f"Movie {i}",
+            "action_recommended": "sync_to_trakt",
+            "duration_ms": 5_400_000,
+        }
         for i in range(10)
     ]
-    with patch.object(reverse_sync_mgr, "_last_diff", mock_diff):
-        chunk1 = reverse_sync_mgr.get_chunked_diff(cursor=0, limit=4)
+    with patch.object(runtime.reverse_sync_mgr, "_last_diff", mock_diff):
+        chunk1 = runtime.reverse_sync_mgr.get_chunked_diff(cursor=0, limit=4)
         assert chunk1["count"] == 4
         assert chunk1["total"] == 10
         assert chunk1["cursor"] == 4
@@ -29,13 +224,13 @@ async def test_chunked_discrepancy_streamer():
         assert chunk1["diff"][0]["id"] == "plex:movie:0"
         assert chunk1["diff"][3]["id"] == "plex:movie:3"
 
-        chunk2 = reverse_sync_mgr.get_chunked_diff(cursor=4, limit=4)
+        chunk2 = runtime.reverse_sync_mgr.get_chunked_diff(cursor=4, limit=4)
         assert chunk2["count"] == 4
         assert chunk2["cursor"] == 8
         assert chunk2["has_more"] is True
         assert chunk2["diff"][0]["id"] == "plex:movie:4"
 
-        chunk3 = reverse_sync_mgr.get_chunked_diff(cursor=8, limit=4)
+        chunk3 = runtime.reverse_sync_mgr.get_chunked_diff(cursor=8, limit=4)
         assert chunk3["count"] == 2
         assert chunk3["cursor"] is None
         assert chunk3["has_more"] is False
@@ -50,8 +245,10 @@ async def test_chunked_discrepancy_streamer():
     assert d_data["has_more"] is True
 
     # 3. GET /api/sync/diff with cursor and limit (Admin authenticated live)
-    with patch.object(Config, "WEBHOOK_SECRET", "admin_secret"), \
-         patch.object(reverse_sync_mgr, "scan_discrepancies", new_callable=AsyncMock) as mock_scan:
+    with (
+        patch.object(runtime.Config, "WEBHOOK_SECRET", "admin_secret"),
+        patch.object(runtime.reverse_sync_mgr, "scan_discrepancies", new_callable=AsyncMock) as mock_scan,
+    ):
         mock_scan.return_value = mock_diff
         client.cookies.set("admin_token", "admin_secret")
 
@@ -70,6 +267,7 @@ async def test_chunked_discrepancy_streamer():
         assert c_data["cursor"] == 5
         assert c_data["has_more"] is True
         assert c_data["diff"][0]["id"] == "plex:movie:2"
+
 
 def test_webhook_debugger_unit():
     """Verify in-memory ring buffer recording, sanitization, and history management."""
@@ -110,9 +308,17 @@ def test_webhook_debugger_unit():
 
     # 2. Ring buffer operations
     debugger = WebhookDebugger(maxlen=3)
-    e1 = debugger.record(source="plex", endpoint="/webhook", payload={"title": "Movie 1", "token": "p1"}, status="received")
-    e2 = debugger.record(source="jellyfin", endpoint="/webhook/jellyfin", payload={"Item": {"title": "Show 1"}}, status="received")
-    e3 = debugger.record(source="emby", endpoint="/webhook/emby", payload={"Item": {"title": "Show 2"}}, status="received")
+    e1 = debugger.record(
+        source="plex", endpoint="/webhook", payload={"title": "Movie 1", "token": "p1"}, status="received"
+    )
+    e2 = debugger.record(
+        source="jellyfin", endpoint="/webhook/jellyfin", payload={"Item": {"title": "Show 1"}}, status="received",
+        reason="Received with Bearer initial-credential",
+    )
+    assert e2["reason"] == "Received with Bearer ●●●●●●●●"
+    e3 = debugger.record(
+        source="emby", endpoint="/webhook/emby", payload={"Item": {"title": "Show 2"}}, status="received"
+    )
 
     history = debugger.get_history()
     assert len(history) == 3
@@ -137,6 +343,7 @@ def test_webhook_debugger_unit():
     debugger.clear()
     assert len(debugger.get_history()) == 0
 
+
 def test_analytics_threshold_stop_uses_played_duration():
     from app.services.analytics_manager import AnalyticsManager
 
@@ -150,7 +357,8 @@ def test_analytics_threshold_stop_uses_played_duration():
     assert AnalyticsManager._extract_item_minutes(event, "movie", "scrobble_stop") == 90
     assert AnalyticsManager._extract_item_minutes(event, "movie", "manual_scrobble") == 120
 
-def test_analytics_manager_unit(tmp_path):
+
+def test_analytics_manager_unit(tmp_path, runtime):
     """Verify watch statistics aggregation, period filtering, and OmniWrapped retrospectives."""
     from app.services.analytics_manager import AnalyticsManager
 
@@ -158,7 +366,7 @@ def test_analytics_manager_unit(tmp_path):
     stats_file = tmp_path / "test_stats.json"
 
     # Demo summary
-    mgr = AnalyticsManager(events_file=events_file, stats_file=stats_file)
+    mgr = AnalyticsManager(events_file=events_file, stats_file=stats_file, config=runtime.Config)
     demo_sum = mgr.get_summary(demo=True)
     assert demo_sum["total_scrobbles"] == 182
     assert demo_sum["movies_watched"] == 42
@@ -179,6 +387,7 @@ def test_analytics_manager_unit(tmp_path):
 
     # Real data calculation
     import datetime
+
     now = datetime.datetime.now()
     now_str = now.strftime("%Y-%m-%d %H:%M:%S")
     events_data = [
@@ -225,13 +434,14 @@ def test_analytics_manager_unit(tmp_path):
     assert wrapped["episodes_watched"] == 1
     assert wrapped["cowatch_breakdown"]["shared_hours"] > 0
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_webhook_debugger_and_replay_endpoints():
+
+@pytest.mark.asyncio
+async def test_webhook_debugger_and_replay_endpoints(runtime):
     """Verify REST API endpoints for /api/debug/webhooks and /api/debug/replay."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     # 1. Access control when WEBHOOK_SECRET is active
-    with patch.object(Config, "WEBHOOK_SECRET", "admin_secret"):
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", "admin_secret"):
         # Unauthorized without admin token
         res_unauth = await client.get("/api/debug/webhooks")
         assert res_unauth.status_code == 403
@@ -301,10 +511,11 @@ async def test_webhook_debugger_and_replay_endpoints():
         assert res_rep_st.json()["status"] == "simulated"
         assert res_rep_st.json()["parsed"]["title"] == "Standalone Stream"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_analytics_endpoints_and_dashboard_integration():
+
+@pytest.mark.asyncio
+async def test_analytics_endpoints_and_dashboard_integration(runtime):
     """Verify /api/analytics/summary, /api/analytics/wrapped, and dashboard rendering."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     # 1. GET /api/analytics/summary
     res_sum = await client.get("/api/analytics/summary?period=all&demo=true")
@@ -330,6 +541,7 @@ async def test_analytics_endpoints_and_dashboard_integration():
     assert "OmniWrapped" in html
     assert "webhook-debugger-modal" in html
     assert "omniwrapped-modal" in html
+
 
 def test_webhook_debugger_redaction_comprehensive():
     """Verify that all variants of secrets/credentials in headers and payloads are redacted."""
@@ -373,11 +585,12 @@ def test_webhook_debugger_redaction_comprehensive():
     assert cleaned_p["credentials"] == "[REDACTED]"
     assert cleaned_p["title"] == "Inception"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_replay_dispatch_security_gate():
+
+@pytest.mark.asyncio
+async def test_replay_dispatch_security_gate(runtime):
     """Verify that dispatching replayed webhooks requires strict admin authorization."""
-    client = make_async_test_client(app)
-    with patch.object(Config, "WEBHOOK_SECRET", "admin_secret"):
+    client = make_async_test_client(runtime.app)
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", "admin_secret"):
         body = {
             "source": "standalone",
             "dispatch": True,
@@ -401,14 +614,15 @@ async def test_replay_dispatch_security_gate():
 
         # 3. Admin with cookie can dispatch
         client.cookies.set("admin_token", "admin_secret")
-        with patch("app.main.process_media_event", new_callable=AsyncMock) as mock_pme:
+        with patch.object(runtime, "process_media_event", new_callable=AsyncMock) as mock_pme:
             mock_pme.return_value = {"status": "scrobbled"}
             res_admin_dispatch = await client.post("/api/debug/replay", json=body)
             assert res_admin_dispatch.status_code == 200
             assert res_admin_dispatch.json()["status"] == "dispatched"
             assert mock_pme.await_count == 1
 
-def test_analytics_privacy_masking_and_calendar_filtering(tmp_path):
+
+def test_analytics_privacy_masking_and_calendar_filtering(tmp_path, runtime):
     """Verify non-admin privacy masking for devices/partner and dynamic year calendar filtering."""
     from app.services.analytics_manager import AnalyticsManager
 
@@ -440,8 +654,8 @@ def test_analytics_privacy_masking_and_calendar_filtering(tmp_path):
     events_file = tmp_path / "events.json"
     events_file.write_text(json.dumps(events_data), encoding="utf-8")
 
-    with patch.object(Config, "CO_WATCH_USER", "jane_doe"):
-        am = AnalyticsManager(events_file=events_file, stats_file=tmp_path / "stats.json")
+    with patch.object(runtime.Config, "CO_WATCH_USER", "jane_doe"):
+        am = AnalyticsManager(events_file=events_file, stats_file=tmp_path / "stats.json", config=runtime.Config)
 
         # Calendar year 2025: should only include Better Call Saul
         sum_2025 = am.get_summary(period="all", year=2025, is_admin=True)
@@ -467,41 +681,67 @@ def test_analytics_privacy_masking_and_calendar_filtering(tmp_path):
         wrapped_admin = am.get_omniwrapped(year=2025, is_admin=True)
         assert wrapped_admin["cowatch_breakdown"]["partner_user"] == "jane_doe"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_webhook_error_marks_debugger_entry():
-    """Verify that an exception in process_media_event updates webhook_debugger status to 'error'."""
-    from app.services.webhook_debugger import webhook_debugger
-    client = make_async_test_client(app, raise_server_exceptions=False)
 
-    webhook_debugger.clear()
+@pytest.mark.asyncio
+async def test_webhook_error_marks_debugger_entry_with_redacted_metadata(runtime):
+    """Keep the processing reason visible and scrub credentials from the captured diagnostic record."""
+
+    client = make_async_test_client(runtime.app, raise_server_exceptions=False)
+
+    runtime.webhook_debugger.clear()
 
     payload = {
         "event": "media.scrobble",
         "Account": {"title": "selits"},
         "Metadata": {
             "type": "movie",
-            "title": "Crash Movie",
+            "title": "The Bearer of Bad News",
             "year": 2026,
             "librarySectionTitle": "Movies",
+            "playbackUrl": "/stream?token=payload-credential&part=1",
+            "diagnostic": "Authorization: Bearer player+secret/=",
         },
         "Player": {"title": "Living Room TV"},
     }
 
-    with patch.object(Config, "PLEX_ALLOWED_USERS", ["selits"]), \
-         patch("app.main.settings_mgr.is_server_enabled", return_value=True), \
-         patch("app.main.process_media_event", side_effect=RuntimeError("Simulated pipeline crash")):
-        res = await client.post("/webhook", data={"payload": json.dumps(payload)})
+    with (
+        patch.object(runtime.Config, "WEBHOOK_SECRET", "app-debugger-credential"),
+        patch.object(runtime.Config, "PLEX_ALLOWED_USERS", ["selits"]),
+        patch.object(runtime.settings_mgr, "is_server_enabled", return_value=True),
+        patch.object(
+            runtime,
+            "process_media_event",
+            side_effect=RuntimeError(
+                "Simulated pipeline crash for app-debugger-credential with Bearer provider+secret/="
+            ),
+        ),
+    ):
+        res = await client.post(
+            "/webhook", data={"payload": json.dumps(payload)},
+            headers={"x-webhook-secret": "app-debugger-credential", "referer": "/dashboard?token=header-credential"},
+        )
         assert res.status_code == 500
+        client.cookies.set("admin_token", "app-debugger-credential")
+        inspector = await client.get("/api/debug/webhooks")
 
-    history = webhook_debugger.get_history()
+    assert inspector.status_code == 200
+    history = inspector.json()["webhooks"]
     assert len(history) > 0
     latest = history[0]
     assert latest["status"] == "error"
-    assert "Simulated pipeline crash" in latest["reason"]
+    assert latest["reason"] == "Simulated pipeline crash for ●●●●●●●● with Bearer ●●●●●●●●"
+    assert latest["headers"]["referer"] == "/dashboard?token=●●●●●●●●"
+    assert latest["headers"]["x-webhook-secret"] == "[REDACTED]"
+    assert latest["payload"]["Metadata"]["playbackUrl"] == "/stream?token=●●●●●●●●&part=1"
+    assert latest["payload"]["Metadata"]["diagnostic"] == "Authorization: Bearer ●●●●●●●●"
+    assert latest["payload"]["Metadata"]["title"] == "The Bearer of Bad News"
+    assert latest["media_title"] == "The Bearer of Bad News"
 
-def test_analytics_ignores_non_watch_events(tmp_path):
+
+def test_analytics_ignores_non_watch_events(tmp_path, runtime):
     """Start/pause/bypassed/unscrobble/collection events must not count as completed watches."""
     import datetime
+
     from app.services.analytics_manager import AnalyticsManager
 
     events_file = tmp_path / "events.json"
@@ -514,27 +754,36 @@ def test_analytics_ignores_non_watch_events(tmp_path):
         return base
 
     # events.json is newest-first; the unscrobble is the oldest event so it has no earlier watch to cancel
-    events_file.write_text(json.dumps([
-        ev("scrobble_start"),
-        ev("scrobble_pause"),
-        ev("playback_stopped"),
-        ev("bypassed"),
-        ev("manual_start"),
-        ev("collection"),
-        ev("skipped_media.play"),
-        ev("scrobble_stop"),
-        ev("mark_watched"),
-        ev("manual_scrobble"),
-        ev("unscrobble"),
-    ]), encoding="utf-8")
+    events_file.write_text(
+        json.dumps(
+            [
+                ev("scrobble_start"),
+                ev("scrobble_pause"),
+                ev("playback_stopped"),
+                ev("bypassed"),
+                ev("manual_start"),
+                ev("collection"),
+                ev("skipped_media.play"),
+                ev("scrobble_stop"),
+                ev("mark_watched"),
+                ev("manual_scrobble"),
+                ev("unscrobble"),
+            ]
+        ),
+        encoding="utf-8",
+    )
 
-    summary = AnalyticsManager(events_file=events_file, stats_file=stats_file).get_summary(period="all")
+    summary = AnalyticsManager(events_file=events_file, stats_file=stats_file, config=runtime.Config).get_summary(
+        period="all"
+    )
     assert summary["total_scrobbles"] == 3
     assert summary["total_watch_formatted"] == "5h 0m"  # 3 x 100 min
 
-def test_analytics_unscrobble_cancels_matching_watch(tmp_path):
+
+def test_analytics_unscrobble_cancels_matching_watch(tmp_path, runtime):
     """An unscrobble cancels the older matching watch; a newer rewatch and other titles are kept."""
     import datetime
+
     from app.services.analytics_manager import AnalyticsManager
 
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -544,27 +793,35 @@ def test_analytics_unscrobble_cancels_matching_watch(tmp_path):
 
     # events.json is stored newest-first
     events_file = tmp_path / "events.json"
-    events_file.write_text(json.dumps([
-        ev("mark_watched", "Film A (2024)"),   # newest: rewatch, kept
-        ev("unscrobble", "Film A (2024)"),     # undoes the older watch below
-        ev("mark_watched", "Film A (2024)"),   # cancelled
-        ev("mark_watched", "Film B (2023)"),   # unrelated, kept
-    ]), encoding="utf-8")
+    events_file.write_text(
+        json.dumps(
+            [
+                ev("mark_watched", "Film A (2024)"),  # newest: rewatch, kept
+                ev("unscrobble", "Film A (2024)"),  # undoes the older watch below
+                ev("mark_watched", "Film A (2024)"),  # cancelled
+                ev("mark_watched", "Film B (2023)"),  # unrelated, kept
+            ]
+        ),
+        encoding="utf-8",
+    )
 
-    summary = AnalyticsManager(events_file=events_file, stats_file=tmp_path / "stats.json").get_summary(period="all")
+    summary = AnalyticsManager(
+        events_file=events_file, stats_file=tmp_path / "stats.json", config=runtime.Config
+    ).get_summary(period="all")
     assert summary["total_scrobbles"] == 2
     assert summary["unique_titles"] == 2
     assert summary["total_watch_formatted"] == "3h 20m"  # 2 x 100 min
 
-def test_load_scrobble_stats_backfills_watch_minutes(tmp_path, monkeypatch):
+
+def test_load_scrobble_stats_backfills_watch_minutes(tmp_path, monkeypatch, runtime):
     """Legacy stats.json without watch_minutes is backfilled from lifetime counts on upgrade."""
-    import app.main as main_mod
 
     legacy = tmp_path / "stats.json"
-    legacy.write_text(json.dumps({"total": 10, "movies": 4, "episodes": 6, "ratings": 1, "collections": 0}), encoding="utf-8")
-    monkeypatch.setattr(main_mod, "STATS_FILE", legacy)
-    assert main_mod.load_scrobble_stats()["watch_minutes"] == 4 * 90 + 6 * 35
+    legacy.write_text(
+        json.dumps({"total": 10, "movies": 4, "episodes": 6, "ratings": 1, "collections": 0}), encoding="utf-8"
+    )
+    monkeypatch.setattr(runtime, "STATS_FILE", legacy)
+    assert runtime.load_scrobble_stats()["watch_minutes"] == 4 * 90 + 6 * 35
 
     legacy.write_text(json.dumps({"total": 10, "movies": 4, "episodes": 6, "watch_minutes": 123}), encoding="utf-8")
-    assert main_mod.load_scrobble_stats()["watch_minutes"] == 123
-
+    assert runtime.load_scrobble_stats()["watch_minutes"] == 123

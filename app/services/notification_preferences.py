@@ -1,0 +1,99 @@
+"""Resolve notification settings and cooldowns before provider delivery."""
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any, Literal, TypeVar, cast
+
+from app.config import Config
+from app.services.settings_domains import NOTIFICATION_CHANNELS
+
+SettingValue = TypeVar("SettingValue", str, int)
+Severity = Literal["low", "normal", "high", "critical"]
+FAILURE_COOLDOWN_SECONDS = 1_800
+TOKEN_COOLDOWN_SECONDS = 86_400
+
+
+@dataclass(frozen=True)
+class DeliveryRoute:
+    destinations: frozenset[str]
+    severity: Severity
+    profiles: frozenset[str]
+
+    def includes_profile(self, username: str) -> bool:
+        return not self.profiles or (username or "").casefold() in self.profiles
+
+
+class NotificationPreferences:
+    def __init__(self, config: type[Config], get_overrides: Callable[[], Mapping[str, Any]]) -> None:
+        self.config = config
+        self._get_overrides = get_overrides
+
+    def get_setting(self, name: str, config_attr: str, default: SettingValue) -> SettingValue:
+        value = self._get_overrides().get(name)
+        if value is not None and str(value).strip():
+            return cast(SettingValue, value)
+        return cast(SettingValue, getattr(self.config, config_attr, default))
+
+    def is_enabled(self, name: str, config_attr: str, default: bool = True) -> bool:
+        value = self._get_overrides().get(name)
+        return bool(value if value is not None else getattr(self.config, config_attr, default))
+
+    def route(self, event: str) -> DeliveryRoute:
+        routes = self._get_overrides().get("notification_routes")
+        route = routes.get(event) if isinstance(routes, dict) else None
+        if not isinstance(route, dict):
+            route = {}
+        raw_destinations = route.get("destinations")
+        destinations = (
+            NOTIFICATION_CHANNELS.intersection(channel for channel in raw_destinations if isinstance(channel, str))
+            if isinstance(raw_destinations, list)
+            else NOTIFICATION_CHANNELS
+        )
+        raw_severity = route.get("severity")
+        severity: Severity = raw_severity if raw_severity in ("low", "high", "critical") else "normal"
+        raw_profiles = route.get("profiles")
+        profiles = (
+            frozenset(str(profile).casefold() for profile in raw_profiles)
+            if isinstance(raw_profiles, list)
+            else frozenset()
+        )
+        return DeliveryRoute(frozenset(destinations), severity, profiles)
+
+
+class NotificationCooldowns:
+    """Track attempted failure alerts and successful token alerts independently."""
+
+    def __init__(self) -> None:
+        self._failure_attempts: dict[tuple[str, str, str], float] = {}
+        self._token_deliveries: dict[str, float] = {}
+        self._tokens_in_flight: set[str] = set()
+
+    def begin_failure(self, title: str, tracker: str, error: str, now: float) -> bool:
+        expired = [
+            key for key, timestamp in self._failure_attempts.items() if now - timestamp >= FAILURE_COOLDOWN_SECONDS
+        ]
+        for key in expired:
+            del self._failure_attempts[key]
+        key = (title, tracker.lower(), error[:40])
+        if key in self._failure_attempts:
+            return False
+        self._failure_attempts[key] = now
+        return True
+
+    def begin_token(self, service: str, now: float) -> bool:
+        key = self._token_key(service)
+        last_sent = self._token_deliveries.get(key)
+        if key in self._tokens_in_flight or (last_sent is not None and now - last_sent < TOKEN_COOLDOWN_SECONDS):
+            return False
+        self._tokens_in_flight.add(key)
+        return True
+
+    def finish_token(self, service: str, delivered_at: float | None) -> None:
+        key = self._token_key(service)
+        if delivered_at is not None:
+            self._token_deliveries[key] = delivered_at
+        self._tokens_in_flight.remove(key)
+
+    @staticmethod
+    def _token_key(service: str) -> str:
+        return service.lower().replace(" ", "_")

@@ -1,11 +1,18 @@
 from __future__ import annotations
 
 import datetime
+from functools import lru_cache
 from typing import Any, Optional
+
+from app.clocks import Clock, resolve_clock
 
 
 class DemoManager:
     """Provides realistic simulated data for Demo Mode previews."""
+
+    def __init__(self, *, analytics=None, clock: Clock | None = None):
+        self._clock = resolve_clock(clock)
+        self.analytics = analytics
 
     DEMO_SHOWS = [
         "A Knight of the Seven Kingdoms",
@@ -155,7 +162,7 @@ class DemoManager:
             },
         ]
     def get_demo_events(self) -> list[dict[str, Any]]:
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
         fmt = "%Y-%m-%d %H:%M:%S"
 
         def _time_ago(minutes: int) -> str:
@@ -468,7 +475,7 @@ class DemoManager:
         return [s for s in self.SONARR_CATALOG if q in s["title"].lower()]
 
     def get_demo_logs(self, lines: int = 40) -> list[str]:
-        now = datetime.datetime.now()
+        now = datetime.datetime.fromtimestamp(self._clock())
         date_str = now.strftime("%b %d")
         logs = [
             f"{date_str} 08:00:01 mediaserver systemd[1]: Started Plex to Trakt Webhook Scrobbler.",
@@ -958,7 +965,7 @@ class DemoManager:
         }
 
     def get_demo_background_sync_status(self) -> dict[str, Any]:
-        now = datetime.datetime.now()
+        now = datetime.datetime.fromtimestamp(self._clock())
         return {
             "last_run_timestamp": (now - datetime.timedelta(hours=2)).isoformat(),
             "last_run_status": "success",
@@ -991,7 +998,7 @@ class DemoManager:
         }
 
     def get_demo_webhook_debug_history(self) -> list[dict[str, Any]]:
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
         return [
             {
                 "id": "wh_demo001",
@@ -1062,12 +1069,25 @@ class DemoManager:
         ]
 
     def get_demo_analytics_summary(self, period: str = "all") -> dict[str, Any]:
+        if self.analytics is not None:
+            return self.analytics.get_summary(period=period, demo=True)
         from app.services.analytics_manager import analytics_mgr
         return analytics_mgr.get_summary(period=period, demo=True)
 
     def get_demo_omniwrapped(self, year: int = 2026) -> dict[str, Any]:
+        if self.analytics is not None:
+            return self.analytics.get_omniwrapped(year=year, demo=True)
         from app.services.analytics_manager import analytics_mgr
         return analytics_mgr.get_omniwrapped(year=year, demo=True)
 
 
-demo_mgr = DemoManager()
+@lru_cache(maxsize=1)
+def _legacy_default():
+    """Construct the compatibility default only when explicitly requested."""
+    return DemoManager()
+
+
+def __getattr__(name):
+    if name == "demo_mgr":
+        return _legacy_default()
+    raise AttributeError(name)

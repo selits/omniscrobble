@@ -1,0 +1,288 @@
+"""Construct the production service graph from one explicit configuration."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Protocol
+
+from app.clocks import Sleep, resolve_sleep
+from app.dependencies import ApplicationServices, TrackerClients
+from app.resources import construction_scope
+from app.transports import TransportFactory
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from app.clients.radarr_client import RadarrClient
+    from app.clients.sonarr_client import SonarrClient
+    from app.config import Config
+    from app.plex_parser import ParsedMedia
+    from app.services.analytics_manager import AnalyticsManager
+    from app.services.anime_resolver import AnimeResolver
+    from app.services.automation_rules import AutomationRulesManager
+    from app.services.compatibility_manager import CompatibilityManager
+    from app.services.digest_manager import DigestManager
+    from app.services.eligibility import ObservationGuard, ViewingGuard
+    from app.services.log_manager import LogManager
+    from app.services.loop_prevention import LoopPreventionManager
+    from app.services.multi_tracker import MultiTrackerManager
+    from app.services.watch_list_manager import WatchListManager
+    from app.services.webhook_debugger import WebhookDebugger
+
+
+class Closable(Protocol):
+    async def close(self) -> None: ...
+
+
+@dataclass(kw_only=True)
+class ProductionServices(ApplicationServices):
+    anime_resolver: AnimeResolver
+    multi_tracker: MultiTrackerManager
+    watch_lists: WatchListManager
+    automation_rules: AutomationRulesManager
+    compatibility: CompatibilityManager
+    digest: DigestManager
+    logs: LogManager
+    loop_prevention: LoopPreventionManager
+    analytics: AnalyticsManager
+    webhook_debugger: WebhookDebugger
+    sonarr: SonarrClient
+    radarr: RadarrClient
+    transport_factory: TransportFactory | None = None
+    sleep: Sleep
+
+    async def aclose(self) -> None:
+        """Release this graph's clients even if one resource fails to close."""
+        tasks = list(self.worker_tasks.values())
+        for task in tasks:
+            task.cancel()
+        clients: list[Closable] = [
+            self.reconciliation.plex,
+            self.reconciliation.jellyfin,
+            self.reconciliation.emby,
+            self.acquisition.sonarr,
+            self.acquisition.radarr,
+            self.acquisition.overseerr,
+            self.sonarr,
+            self.radarr,
+            self.trackers.trakt,
+            self.trackers.simkl,
+            self.trackers.anilist,
+            self.trackers.mal,
+            self.trackers.kitsu,
+            self.trackers.tmdb,
+            self.trackers.letterboxd,
+            self.trackers.serializd,
+            self.trackers.mdblist,
+            self.notifications,
+        ]
+        results: list[BaseException | None] = []
+        try:
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+            results.extend(
+                await asyncio.gather(
+                    self.users.close_all(exclude=tuple(clients)),
+                    *(client.close() for client in clients),
+                    return_exceptions=True,
+                )
+            )
+        finally:
+            self.worker_tasks.clear()
+            try:
+                self.logs.close()
+            except Exception as error:
+                results.append(error)
+        for result in results:
+            if isinstance(result, Exception):
+                raise result
+
+
+def build_services(
+    config: type[Config],
+    *,
+    clock: Callable[[], float] | None = None,
+    transport_factory: TransportFactory | None = None,
+    sleep: Sleep | None = None,
+    observation_guard: ObservationGuard | None = None,
+    viewing_guard: ViewingGuard | None = None,
+) -> ProductionServices:
+    """Own clients, stores and workflow dependencies; never import app.main.
+
+    Callers must supply all runtime paths through their configuration. Legacy
+    service-module exports remain available during the handler migration.
+    """
+    from app.clients.anilist_client import AniListClient
+    from app.clients.kitsu_client import KitsuClient
+    from app.clients.letterboxd_client import LetterboxdClient
+    from app.clients.mal_client import MyAnimeListClient
+    from app.clients.mdblist_client import MDBListClient
+    from app.clients.radarr_client import RadarrClient
+    from app.clients.serializd_client import SerializdClient
+    from app.clients.simkl_client import SimklClient
+    from app.clients.sonarr_client import SonarrClient
+    from app.clients.tmdb_client import TMDbClient
+    from app.clients.trakt_client import TraktClient
+    from app.services.analytics_manager import AnalyticsManager
+    from app.services.anime_resolver import AnimeResolver
+    from app.services.arr_bridge import ArrBridgeManager
+    from app.services.automation_rules import AutomationRulesManager
+    from app.services.cloud_sync_manager import CloudSyncManager
+    from app.services.compatibility_manager import CompatibilityManager
+    from app.services.cross_tracker_sync import CrossTrackerSyncManager
+    from app.services.crypto_manager import CryptoManager
+    from app.services.dashboard_auth_manager import DashboardAuthManager
+    from app.services.digest_manager import DigestManager
+    from app.services.eligibility import EligibilityPolicy, is_viewing_observation
+    from app.services.household_manager import HouseholdManager
+    from app.services.log_manager import LogManager
+    from app.services.loop_prevention import LoopPreventionManager
+    from app.services.multi_tracker import MultiTrackerManager
+    from app.services.notifier import Notifier
+    from app.services.playback_manager import PlaybackManager
+    from app.services.queue_manager import QueueManager
+    from app.services.reverse_sync_manager import ReverseSyncManager
+    from app.services.settings_manager import SettingsManager
+    from app.services.user_manager import UserClientManager
+    from app.services.watch_list_manager import WatchListManager
+    from app.services.webhook_debugger import WebhookDebugger
+
+    with construction_scope() as resources:
+        data = config.BASE_DIR / "data"
+        crypto = CryptoManager(config.CONFIG_ENCRYPTION_KEY)
+        settings = SettingsManager(config, crypto=crypto)
+        notifications = Notifier(config, settings=settings, clock=clock, transport_factory=transport_factory)
+        trakt = TraktClient(
+            config, settings=settings, crypto=crypto, clock=clock, transport_factory=transport_factory, sleep=sleep
+        )
+        simkl = SimklClient(config, settings=settings, crypto=crypto, clock=clock, transport_factory=transport_factory)
+        anilist = AniListClient(config, settings=settings, crypto=crypto, transport_factory=transport_factory)
+        mal = MyAnimeListClient(config, settings=settings, crypto=crypto, transport_factory=transport_factory)
+        kitsu = KitsuClient(config, transport_factory=transport_factory)
+        tmdb = TMDbClient(config, transport_factory=transport_factory, sleep=sleep)
+
+        def admit_observation(media: ParsedMedia, entrypoint: str) -> bool:
+            if not is_viewing_observation(media.event):
+                return True
+            return settings.is_media_allowed(media)[0] and (
+                observation_guard is None or observation_guard(media, entrypoint)
+            )
+
+        tracker_eligibility = EligibilityPolicy(
+            media_filter=settings.is_media_allowed,
+            tracker_enabled=lambda tracker: settings.is_tracker_enabled(tracker),
+            observation_guard=admit_observation,
+            viewing_guard=viewing_guard,
+        )
+        letterboxd = LetterboxdClient(
+            config,
+            diary_file=config.LETTERBOXD_DIARY_FILE,
+            clock=clock,
+            eligibility_policy=tracker_eligibility,
+        )
+        serializd = SerializdClient(config, transport_factory=transport_factory)
+        mdblist = MDBListClient(config, transport_factory=transport_factory)
+        resolver = AnimeResolver(
+            config, anilist_client=anilist, mal_client=mal, kitsu_client=kitsu, transport_factory=transport_factory
+        )
+        loops = LoopPreventionManager(clock=clock)
+        reconciliation = ReverseSyncManager(
+            config=config,
+            settings=settings,
+            trakt_client=trakt,
+            loop_prevention_mgr=loops,
+            clock=clock,
+            transport_factory=transport_factory,
+            sleep=sleep,
+            eligibility_policy=tracker_eligibility,
+        )
+        acquisition = ArrBridgeManager(
+            config=config,
+            settings=settings,
+            trakt_client=trakt,
+            notifier_service=notifications,
+            clock=clock,
+            transport_factory=transport_factory,
+            sleep=sleep,
+        )
+        logs = LogManager(config=config, attach=False)
+        resources.callback(logs.close)
+        return ProductionServices(
+            settings=settings,
+            transport_factory=transport_factory,
+            sleep=resolve_sleep(sleep),
+            playback=PlaybackManager(clock=clock),
+            queue=QueueManager(config.QUEUE_DB_FILE, clock=clock, sanitize_error=logs.sanitize_line),
+            users=UserClientManager(
+                config,
+                default_client=trakt,
+                settings=settings,
+                crypto=crypto,
+                clock=clock,
+                transport_factory=transport_factory,
+                sleep=sleep,
+            ),
+            household=HouseholdManager(config),
+            reconciliation=reconciliation,
+            notifications=notifications,
+            trackers=TrackerClients(trakt, simkl, anilist, mal, kitsu, tmdb, letterboxd, serializd, mdblist),
+            auth=DashboardAuthManager(data / "dashboard_accounts.json", clock=clock),
+            acquisition=acquisition,
+            cloud_sync=CloudSyncManager(config, settings=settings, clock=clock, sanitize_text=logs.sanitize_line),
+            cross_sync=CrossTrackerSyncManager(
+                trakt_client=trakt,
+                simkl_client=simkl,
+                tmdb_client=tmdb,
+                provenance_file=data / "cross_sync_provenance.json",
+                clock=clock,
+                sleep=sleep,
+                eligibility_policy=tracker_eligibility,
+            ),
+            anime_resolver=resolver,
+            multi_tracker=MultiTrackerManager(
+                config,
+                simkl_client=simkl,
+                anilist_client=anilist,
+                mal_client=mal,
+                kitsu_client=kitsu,
+                tmdb_client=tmdb,
+                letterboxd_client=letterboxd,
+                serializd_client=serializd,
+                mdblist_client=mdblist,
+                anime_resolver=resolver,
+                settings=settings,
+                eligibility_policy=tracker_eligibility,
+                notifier_service=notifications,
+                clock=clock,
+                transport_factory=transport_factory,
+                sleep=sleep,
+            ),
+            watch_lists=WatchListManager(data / "watch_lists.json", clock=clock),
+            automation_rules=AutomationRulesManager(data / "automation_rules.json", clock=clock),
+            compatibility=CompatibilityManager(clock=clock),
+            digest=DigestManager(
+                data / "events.json", config=config, notifier_service=notifications, clock=clock, sleep=sleep
+            ),
+            # Root capture remains the default application's responsibility. Additional
+            # graphs must not install process-wide capture handlers on construction.
+            logs=logs,
+            loop_prevention=loops,
+            analytics=AnalyticsManager(
+                events_file=data / "events.json", stats_file=data / "stats.json", config=config, clock=clock
+            ),
+            webhook_debugger=WebhookDebugger(clock=clock, sanitize_text=logs.sanitize_line),
+            sonarr=SonarrClient(
+                base_url=config.SONARR_URL,
+                api_key=config.SONARR_API_KEY,
+                config=config,
+                clock=clock,
+                transport_factory=transport_factory,
+            ),
+            radarr=RadarrClient(
+                base_url=config.RADARR_URL,
+                api_key=config.RADARR_API_KEY,
+                config=config,
+                clock=clock,
+                transport_factory=transport_factory,
+            ),
+        )

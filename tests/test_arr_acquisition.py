@@ -1,23 +1,35 @@
 """Focused tests migrated from the former test_scrobbler monolith."""
 
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import httpx
 import pytest
 
-from tests.helpers import *  # noqa: F403
-from tests.helpers import _ensure_servers_enabled_for_tests  # noqa: F401
+from tests.helpers import (
+    _ensure_servers_enabled_for_tests,  # noqa: F401
+    make_async_test_client,
+)
 
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_sonarr_client_search_and_cache():
+@pytest.mark.asyncio
+async def test_sonarr_client_search_and_cache(runtime):
     from app.clients.sonarr_client import SonarrClient
-    sc = SonarrClient(base_url="http://sonarr.local:8989", api_key="secretkey")
+
+    sc = SonarrClient(base_url="http://sonarr.local:8989", api_key="secretkey", config=runtime.Config)
     assert sc.is_configured is True
 
     mock_series_data = [
         {"title": "Severance", "year": 2022, "tvdbId": 371980, "imdbId": "tt11280740", "status": "continuing"},
         {"title": "The Bear", "year": 2022, "tvdbId": 412497, "imdbId": "tt14452776", "status": "continuing"},
-        {"title": "House of the Dragon", "year": 2022, "tvdbId": 371572, "imdbId": "tt11198330", "status": "continuing"},
+        {
+            "title": "House of the Dragon",
+            "year": 2022,
+            "tvdbId": 371572,
+            "imdbId": "tt11198330",
+            "status": "continuing",
+        },
     ]
 
     mock_resp = MagicMock()
@@ -43,6 +55,7 @@ async def test_sonarr_client_search_and_cache():
     res3 = await sc.search_series("", client=mock_http, exclude=["The Bear", "Severance"])
     assert len(res3) == 1
     assert res3[0]["title"] == "House of the Dragon"
+
 
 def test_sonarr_webhook_parsing():
     from app.clients.sonarr_client import parse_sonarr_webhook
@@ -83,6 +96,7 @@ def test_sonarr_webhook_parsing():
     assert parsed.season == 1
     assert parsed.episode == 1
 
+
 def test_radarr_webhook_parsing():
     from app.clients.sonarr_client import parse_radarr_webhook
 
@@ -108,10 +122,11 @@ def test_radarr_webhook_parsing():
     assert trakt_p["movies"][0]["resolution"] == "uhd_4k"
     assert parsed.title == "Dune: Part Two"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_sonarr_api_routes():
-    client = make_async_test_client(app)
-    with patch.object(Config, "WEBHOOK_SECRET", "testsecret"):
+
+@pytest.mark.asyncio
+async def test_sonarr_api_routes(runtime):
+    client = make_async_test_client(runtime.app)
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", "testsecret"):
         # 1. /api/sonarr/shows requires admin
         client.cookies.clear()
         res_unauth = await client.get("/api/sonarr/shows")
@@ -126,10 +141,12 @@ async def test_sonarr_api_routes():
         assert "shows" in data
 
         # 2b. /api/sonarr/shows passes exclude from cowatch_mgr to search_series
-        with patch.object(sonarr, "base_url", "http://sonarr:8989"), \
-             patch.object(sonarr, "api_key", "secretkey"), \
-             patch.object(sonarr, "search_series", new_callable=AsyncMock) as mock_search, \
-             patch.object(cowatch_mgr, "get_shows", return_value=["The Bear"]):
+        with (
+            patch.object(runtime.sonarr, "base_url", "http://sonarr:8989"),
+            patch.object(runtime.sonarr, "api_key", "secretkey"),
+            patch.object(runtime.sonarr, "search_series", new_callable=AsyncMock) as mock_search,
+            patch.object(runtime.cowatch_mgr, "get_shows", return_value=["The Bear"]),
+        ):
             mock_search.return_value = [{"title": "Severance"}]
             res_filtered = await client.get("/api/sonarr/shows?q=sev")
             assert res_filtered.status_code == 200
@@ -160,8 +177,9 @@ async def test_sonarr_api_routes():
 
         client.cookies.clear()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_sonarr_webhook_collection_sync():
+
+@pytest.mark.asyncio
+async def test_sonarr_webhook_collection_sync(runtime):
     dl_payload = {
         "eventType": "Download",
         "series": {
@@ -180,9 +198,9 @@ async def test_sonarr_webhook_collection_sync():
             "quality": "WEBDL-1080p",
         },
     }
-    client = make_async_test_client(app)
-    with patch.object(Config, "WEBHOOK_SECRET", ""):
-        with patch("app.main.user_mgr.get_client") as mock_get_client:
+    client = make_async_test_client(runtime.app)
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", ""):
+        with patch.object(runtime.user_mgr, "get_client") as mock_get_client:
             mock_trakt = AsyncMock()
             mock_trakt.sync_collection.return_value = {"added": {"episodes": 1}}
             mock_get_client.return_value = mock_trakt
@@ -192,9 +210,10 @@ async def test_sonarr_webhook_collection_sync():
             assert res.json()["status"] == "success"
             assert mock_trakt.sync_collection.called
 
+
 def test_720p_resolution_mapping():
-    from app.plex_parser import map_plex_resolution
     from app.clients.sonarr_client import map_arr_resolution
+    from app.plex_parser import map_plex_resolution
 
     # Plex mappings
     assert map_plex_resolution("720") == "hd_720p"
@@ -210,10 +229,11 @@ def test_720p_resolution_mapping():
     assert map_arr_resolution("720p") == "hd_720p"
     assert map_arr_resolution({"quality": {"name": "HDTV-720p", "resolution": 720}}) == "hd_720p"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_health_includes_radarr():
+
+@pytest.mark.asyncio
+async def test_health_includes_radarr(runtime):
     """Verify /health reports Radarr integration info alongside Sonarr."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
     resp = await client.get("/health")
     assert resp.status_code == 200
     data = resp.json()
@@ -221,10 +241,11 @@ async def test_health_includes_radarr():
     assert data["radarr"]["endpoint"] == "/radarr"
     assert "sonarr" in data
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_radarr_webhook_collection_sync():
+
+@pytest.mark.asyncio
+async def test_radarr_webhook_collection_sync(runtime):
     """Verify Radarr download webhooks sync movie to Trakt collection and increment stats."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
     dl_payload = {
         "eventType": "Download",
         "movie": {
@@ -238,14 +259,15 @@ async def test_radarr_webhook_collection_sync():
         },
     }
 
-    initial_collections = scrobble_stats.get("collections", 0)
+    initial_collections = runtime.scrobble_stats.get("collections", 0)
 
-    with patch.object(Config, "WEBHOOK_SECRET", ""), \
-         patch.object(Config, "SYNC_COLLECTION", True), \
-         patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "sync_collection", new_callable=AsyncMock) as mock_sync, \
-         patch.object(notifier, "dispatch", new_callable=AsyncMock):
-
+    with (
+        patch.object(runtime.Config, "WEBHOOK_SECRET", ""),
+        patch.object(runtime.Config, "SYNC_COLLECTION", True),
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "sync_collection", new_callable=AsyncMock) as mock_sync,
+        patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock),
+    ):
         mock_sync.return_value = {"added": {"movies": 1}}
 
         res = await client.post("/radarr", json=dl_payload)
@@ -257,10 +279,11 @@ async def test_radarr_webhook_collection_sync():
         call_arg = mock_sync.call_args[0][0]
         assert call_arg["movies"][0]["title"] == "Dune: Part Two"
         assert call_arg["movies"][0]["resolution"] == "uhd_4k"
-        assert scrobble_stats["collections"] == initial_collections + 1
+        assert runtime.scrobble_stats["collections"] == initial_collections + 1
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_sonarr_client_unit():
+
+@pytest.mark.asyncio
+async def test_sonarr_client_unit(runtime):
     """Unit test SonarrClient methods with MockTransport."""
     from app.clients.sonarr_client import SonarrClient
 
@@ -281,7 +304,7 @@ async def test_sonarr_client_unit():
         return httpx.Response(404, json={"error": "Not Found"})
 
     mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://sonarr.local")
-    sc = SonarrClient(base_url="http://sonarr.local", api_key="test_key", client=mock_client)
+    sc = SonarrClient(base_url="http://sonarr.local", api_key="test_key", client=mock_client, config=runtime.Config)
 
     assert sc.is_configured is True
 
@@ -321,8 +344,9 @@ async def test_sonarr_client_unit():
 
     await sc.close()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_radarr_client_unit():
+
+@pytest.mark.asyncio
+async def test_radarr_client_unit(runtime):
     """Unit test RadarrClient methods with MockTransport."""
     from app.clients.radarr_client import RadarrClient
 
@@ -343,7 +367,7 @@ async def test_radarr_client_unit():
         return httpx.Response(404, json={"error": "Not Found"})
 
     mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://radarr.local")
-    rc = RadarrClient(base_url="http://radarr.local", api_key="test_key", client=mock_client)
+    rc = RadarrClient(base_url="http://radarr.local", api_key="test_key", client=mock_client, config=runtime.Config)
 
     assert rc.is_configured is True
 
@@ -381,19 +405,22 @@ async def test_radarr_client_unit():
     assert has_missing is False
 
     # 7. add_movie
-    added = await rc.add_movie({"title": "Gladiator II", "tmdbId": 558449}, quality_profile_id=1, root_folder_path="/movies")
+    added = await rc.add_movie(
+        {"title": "Gladiator II", "tmdbId": 558449}, quality_profile_id=1, root_folder_path="/movies"
+    )
     assert added is not None
     assert added["success"] is True
     assert added["data"]["id"] == 2
 
     await rc.close()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_arr_bridge_watchlist_sync_full():
+
+@pytest.mark.asyncio
+async def test_arr_bridge_watchlist_sync_full(runtime):
     """Unit test ArrBridgeManager.sync_watchlist() with mocked Trakt, Sonarr, and Radarr clients."""
-    from app.services.arr_bridge import ArrBridgeManager
-    from app.clients.sonarr_client import SonarrClient
     from app.clients.radarr_client import RadarrClient
+    from app.clients.sonarr_client import SonarrClient
+    from app.services.arr_bridge import ArrBridgeManager
 
     # Mock Sonarr: has "Severance" (tvdb: 12345), missing "The Bear" (tvdb: 67890)
     def sonarr_handler(request: httpx.Request):
@@ -430,12 +457,16 @@ async def test_arr_bridge_watchlist_sync_full():
         return httpx.Response(404, json={"error": "Not Found"})
 
     sonarr_c = SonarrClient(
-        base_url="http://sonarr.local", api_key="k",
-        client=httpx.AsyncClient(transport=httpx.MockTransport(sonarr_handler), base_url="http://sonarr.local")
+        base_url="http://sonarr.local",
+        api_key="k",
+        client=httpx.AsyncClient(transport=httpx.MockTransport(sonarr_handler), base_url="http://sonarr.local"),
+        config=runtime.Config,
     )
     radarr_c = RadarrClient(
-        base_url="http://radarr.local", api_key="k",
-        client=httpx.AsyncClient(transport=httpx.MockTransport(radarr_handler), base_url="http://radarr.local")
+        base_url="http://radarr.local",
+        api_key="k",
+        client=httpx.AsyncClient(transport=httpx.MockTransport(radarr_handler), base_url="http://radarr.local"),
+        config=runtime.Config,
     )
 
     # Mock Trakt
@@ -459,6 +490,9 @@ async def test_arr_bridge_watchlist_sync_full():
         sonarr_client=sonarr_c,
         radarr_client=radarr_c,
         trakt_client=MockTraktClient(),
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        notifier_service=runtime.notifier,
     )
 
     res = await bridge.sync_watchlist()
@@ -483,13 +517,13 @@ async def test_arr_bridge_watchlist_sync_full():
     assert demo_res["added"]["movies"] >= 1
     assert demo_res["added"]["shows"] >= 1
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_arr_bridge_ecosystem_and_status():
+
+@pytest.mark.asyncio
+async def test_arr_bridge_ecosystem_and_status(runtime):
     """Verify get_status and get_ecosystem_status reporting."""
-    from app.services.arr_bridge import arr_bridge
 
     # Demo status
-    demo_status = await arr_bridge.get_status(demo=True)
+    demo_status = await runtime.arr_bridge.get_status(demo=True)
     assert demo_status["configured"] is True
     assert demo_status["sonarr_connected"] is True
     assert demo_status["radarr_connected"] is True
@@ -497,7 +531,7 @@ async def test_arr_bridge_ecosystem_and_status():
     assert demo_status["radarr_movies_count"] == 215
 
     # Demo ecosystem
-    demo_eco = await arr_bridge.get_ecosystem_status(demo=True)
+    demo_eco = await runtime.arr_bridge.get_ecosystem_status(demo=True)
     assert demo_eco["healthy_count"] == 6
     assert demo_eco["total_count"] == 6
     server_ids = [s["id"] for s in demo_eco["servers"]]
@@ -505,7 +539,7 @@ async def test_arr_bridge_ecosystem_and_status():
     assert server_ids == ["plex", "jellyfin", "emby", "overseerr", "sonarr", "radarr"]
 
     # Live ecosystem
-    live_eco = await arr_bridge.get_ecosystem_status(demo=False)
+    live_eco = await runtime.arr_bridge.get_ecosystem_status(demo=False)
     assert "servers" in live_eco
     assert len(live_eco["servers"]) >= 3
 
@@ -518,35 +552,36 @@ async def test_arr_bridge_ecosystem_and_status():
         else:
             assert not disabled_seen, f"Active server {s['id']} appeared after disabled servers"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_ecosystem_reordering_and_disabled_sorting():
+
+@pytest.mark.asyncio
+async def test_ecosystem_reordering_and_disabled_sorting(runtime):
     """Verify ecosystem reordering (Servers -> Arr) and disabled items moving to end."""
-    from app.services.arr_bridge import arr_bridge
-    from app.services.settings_manager import settings_mgr
 
     # 1. Verify demo mode canonical order
-    demo_res = await arr_bridge.get_ecosystem_status(demo=True)
+    demo_res = await runtime.arr_bridge.get_ecosystem_status(demo=True)
     demo_ids = [s["id"] for s in demo_res["servers"]]
     assert demo_ids == ["plex", "jellyfin", "emby", "overseerr", "sonarr", "radarr"]
 
     # 2. Verify live mode ordering with toggled settings
-    orig_jellyfin = settings_mgr.is_server_enabled("jellyfin")
+    orig_jellyfin = runtime.settings_mgr.is_server_enabled("jellyfin")
     try:
-        settings_mgr.set_server_enabled("jellyfin", False)
+        runtime.settings_mgr.set_server_enabled("jellyfin", False)
 
-        from app.main import reverse_sync_mgr
-        live_res = await arr_bridge.get_ecosystem_status(
+        pass
+        live_res = await runtime.arr_bridge.get_ecosystem_status(
             demo=False,
-            plex_client=reverse_sync_mgr.plex,
+            plex_client=runtime.reverse_sync_mgr.plex,
         )
         servers = live_res["servers"]
 
         active_ids = [
-            s["id"] for s in servers
+            s["id"]
+            for s in servers
             if s.get("enabled", True) and s.get("status") != "disabled" and s.get("badge") not in ("Disabled", "Paused")
         ]
         disabled_ids = [
-            s["id"] for s in servers
+            s["id"]
+            for s in servers
             if (not s.get("enabled", True)) or s.get("status") == "disabled" or s.get("badge") in ("Disabled", "Paused")
         ]
 
@@ -562,12 +597,13 @@ async def test_ecosystem_reordering_and_disabled_sorting():
         disabled_indices = [service_order.index(sid) for sid in disabled_ids if sid in service_order]
         assert disabled_indices == sorted(disabled_indices)
     finally:
-        settings_mgr.set_server_enabled("jellyfin", orig_jellyfin)
+        runtime.settings_mgr.set_server_enabled("jellyfin", orig_jellyfin)
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_arr_api_endpoints_and_auth():
+
+@pytest.mark.asyncio
+async def test_arr_api_endpoints_and_auth(runtime):
     """Test /api/arr/status, /api/arr/sync, and /api/ecosystem routes."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     # 1. /api/arr/status
     res = await client.get("/api/arr/status")
@@ -596,35 +632,47 @@ async def test_arr_api_endpoints_and_auth():
     assert "added" in res_sync_demo.json()
 
     # Non-demo requires admin
-    if Config.WEBHOOK_SECRET:
+    if runtime.Config.WEBHOOK_SECRET:
         res_sync_unauth = await client.post("/api/arr/sync")
         assert res_sync_unauth.status_code == 401
 
         # Admin authorized
-        headers = {"x-webhook-secret": Config.WEBHOOK_SECRET}
+        headers = {"x-webhook-secret": runtime.Config.WEBHOOK_SECRET}
         res_sync_auth = await client.post("/api/arr/sync", headers=headers)
         assert res_sync_auth.status_code == 200
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_interactive_arr_acquisition_endpoints(monkeypatch):
+
+@pytest.mark.asyncio
+async def test_interactive_arr_acquisition_endpoints(monkeypatch, runtime):
     """Interactive acquisition is admin-only, protected by CSRF, and co-watch defaults off."""
-    import app.main as main_module
-    client = make_async_test_client(app)
-    monkeypatch.setattr(Config, "WEBHOOK_SECRET", "arr-admin-secret")
-    monkeypatch.setattr(Config, "CO_WATCH_USER", "partner_user")
-    monkeypatch.setitem(main_module._arr_acquisition_config_cache, "expires_at", 0.0)
-    monkeypatch.setitem(main_module._arr_acquisition_config_cache, "data", None)
-    monkeypatch.setattr(main_module.arr_bridge.sonarr, "base_url", "http://sonarr.test")
-    monkeypatch.setattr(main_module.arr_bridge.sonarr, "api_key", "test-key")
-    monkeypatch.setattr(main_module.arr_bridge.sonarr, "lookup_series", AsyncMock(return_value=[{
-        "title": "Example Series", "year": 2024, "tvdbId": 123, "imdbId": "tt123",
-        "overview": "A sample series", "images": [],
-    }]))
-    monkeypatch.setattr(main_module.arr_bridge.sonarr, "has_series", AsyncMock(return_value=False))
-    monkeypatch.setattr(main_module.arr_bridge.sonarr, "get_root_folders", AsyncMock(return_value=[]))
-    monkeypatch.setattr(main_module.arr_bridge.sonarr, "get_quality_profiles", AsyncMock(return_value=[]))
-    monkeypatch.setattr(main_module.arr_bridge.radarr, "base_url", "")
-    monkeypatch.setattr(main_module.arr_bridge.radarr, "api_key", "")
+    client = make_async_test_client(runtime.app)
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "arr-admin-secret")
+    monkeypatch.setattr(runtime.Config, "CO_WATCH_USER", "partner_user")
+    monkeypatch.setitem(runtime._arr_acquisition_config_cache, "expires_at", 0.0)
+    monkeypatch.setitem(runtime._arr_acquisition_config_cache, "data", None)
+    monkeypatch.setattr(runtime.arr_bridge.sonarr, "base_url", "http://sonarr.test")
+    monkeypatch.setattr(runtime.arr_bridge.sonarr, "api_key", "test-key")
+    monkeypatch.setattr(
+        runtime.arr_bridge.sonarr,
+        "lookup_series",
+        AsyncMock(
+            return_value=[
+                {
+                    "title": "Example Series",
+                    "year": 2024,
+                    "tvdbId": 123,
+                    "imdbId": "tt123",
+                    "overview": "A sample series",
+                    "images": [],
+                }
+            ]
+        ),
+    )
+    monkeypatch.setattr(runtime.arr_bridge.sonarr, "has_series", AsyncMock(return_value=False))
+    monkeypatch.setattr(runtime.arr_bridge.sonarr, "get_root_folders", AsyncMock(return_value=[]))
+    monkeypatch.setattr(runtime.arr_bridge.sonarr, "get_quality_profiles", AsyncMock(return_value=[]))
+    monkeypatch.setattr(runtime.arr_bridge.radarr, "base_url", "")
+    monkeypatch.setattr(runtime.arr_bridge.radarr, "api_key", "")
 
     denied = await client.get("/api/arr/lookup?type=series&term=Example")
     assert denied.status_code == 401
@@ -640,23 +688,27 @@ async def test_interactive_arr_acquisition_endpoints(monkeypatch):
     no_csrf = await client.post("/api/arr/add", json=body, headers=auth)
     assert no_csrf.status_code == 403
     client.cookies.set("csrf_token", "csrf-test")
-    monkeypatch.setattr(main_module.arr_bridge.sonarr, "add_series", AsyncMock(return_value={"success": True, "data": {"id": 42}}))
+    monkeypatch.setattr(
+        runtime.arr_bridge.sonarr, "add_series", AsyncMock(return_value={"success": True, "data": {"id": 42}})
+    )
     add = await client.post("/api/arr/add", json=body, headers={**auth, "x-csrf-token": "csrf-test"})
     assert add.status_code == 200
     assert add.json()["cowatch_enrolled"] is False
-    main_module.arr_bridge.sonarr.add_series.assert_awaited_once()
+    runtime.arr_bridge.sonarr.add_series.assert_awaited_once()
     assert not add.json().get("enable_cowatch", False)
 
-    with patch.object(main_module.cowatch_mgr, "add_show", return_value=["Example Series"]) as enroll:
-        opted_in = await client.post("/api/arr/add", json={**body, "enable_cowatch": True},
-                                     headers={**auth, "x-csrf-token": "csrf-test"})
+    with patch.object(runtime.cowatch_mgr, "add_show", return_value=["Example Series"]) as enroll:
+        opted_in = await client.post(
+            "/api/arr/add", json={**body, "enable_cowatch": True}, headers={**auth, "x-csrf-token": "csrf-test"}
+        )
         assert opted_in.status_code == 200
         assert opted_in.json()["cowatch_enrolled"] is True
         enroll.assert_called_once_with("Example Series")
 
-    monkeypatch.setattr(Config, "CO_WATCH_USER", "")
-    no_partner = await client.post("/api/arr/add", json={**body, "enable_cowatch": True},
-                                   headers={**auth, "x-csrf-token": "csrf-test"})
+    monkeypatch.setattr(runtime.Config, "CO_WATCH_USER", "")
+    no_partner = await client.post(
+        "/api/arr/add", json={**body, "enable_cowatch": True}, headers={**auth, "x-csrf-token": "csrf-test"}
+    )
     assert no_partner.status_code == 400
     assert "configured partner" in no_partner.json()["detail"]
 
@@ -665,31 +717,37 @@ async def test_interactive_arr_acquisition_endpoints(monkeypatch):
     assert "sonarr" in config.json() and "radarr" in config.json()
     assert "co_watch_user" in config.json()
     await client.get("/api/arr/config", headers=auth)
-    main_module.arr_bridge.sonarr.get_root_folders.assert_awaited_once()
-    main_module.arr_bridge.sonarr.get_quality_profiles.assert_awaited_once()
+    runtime.arr_bridge.sonarr.get_root_folders.assert_awaited_once()
+    runtime.arr_bridge.sonarr.get_quality_profiles.assert_awaited_once()
 
     # Radarr lookup/add is supported; the co-watch flag has no effect on movies.
-    monkeypatch.setattr(main_module.arr_bridge.radarr, "base_url", "http://radarr.test")
-    monkeypatch.setattr(main_module.arr_bridge.radarr, "api_key", "test-key")
-    monkeypatch.setattr(main_module.arr_bridge.radarr, "lookup_movie", AsyncMock(return_value=[{"title": "Example Movie", "year": 2025, "tmdbId": 456}]))
-    monkeypatch.setattr(main_module.arr_bridge.radarr, "has_movie", AsyncMock(return_value=False))
+    monkeypatch.setattr(runtime.arr_bridge.radarr, "base_url", "http://radarr.test")
+    monkeypatch.setattr(runtime.arr_bridge.radarr, "api_key", "test-key")
+    monkeypatch.setattr(
+        runtime.arr_bridge.radarr,
+        "lookup_movie",
+        AsyncMock(return_value=[{"title": "Example Movie", "year": 2025, "tmdbId": 456}]),
+    )
+    monkeypatch.setattr(runtime.arr_bridge.radarr, "has_movie", AsyncMock(return_value=False))
     movie_lookup = await client.get("/api/arr/lookup?type=movie&term=Example", headers=auth)
     assert movie_lookup.status_code == 200
     assert movie_lookup.json()["results"][0]["title"] == "Example Movie"
-    monkeypatch.setattr(main_module.arr_bridge.radarr, "add_movie", AsyncMock(return_value={"success": True, "data": {"id": 8}}))
+    monkeypatch.setattr(
+        runtime.arr_bridge.radarr, "add_movie", AsyncMock(return_value={"success": True, "data": {"id": 8}})
+    )
     movie_body = {"type": "movie", "item_data": {"title": "Example Movie"}, "enable_cowatch": True}
-    with patch.object(main_module.cowatch_mgr, "add_show") as enroll_movie:
-        movie_add = await client.post("/api/arr/add", json=movie_body,
-                                      headers={**auth, "x-csrf-token": "csrf-test"})
+    with patch.object(runtime.cowatch_mgr, "add_show") as enroll_movie:
+        movie_add = await client.post("/api/arr/add", json=movie_body, headers={**auth, "x-csrf-token": "csrf-test"})
         assert movie_add.status_code == 200
         assert movie_add.json()["cowatch_enrolled"] is False
         enroll_movie.assert_not_called()
     await client.aclose()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_dashboard_arr_and_ecosystem_cards():
+
+@pytest.mark.asyncio
+async def test_dashboard_arr_and_ecosystem_cards(runtime):
     """Verify Multi-Server Ecosystem and Arr Bridge cards appear on dashboard."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     res = await client.get("/")
     assert res.status_code == 200
@@ -705,12 +763,14 @@ async def test_dashboard_arr_and_ecosystem_cards():
     assert "Content Bridge" in res_demo.text
     assert "eco-card" in res_demo.text
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_arr_test_connection_endpoint(monkeypatch):
+
+@pytest.mark.asyncio
+async def test_arr_test_connection_endpoint(monkeypatch, runtime):
     """Verify POST /api/arr/test-connection for Sonarr and Radarr with demo and mocked connectivity."""
-    from app.clients.sonarr_client import SonarrClient
     from app.clients.radarr_client import RadarrClient
-    client = make_async_test_client(app)
+    from app.clients.sonarr_client import SonarrClient
+
+    client = make_async_test_client(runtime.app)
 
     # 1. Demo mode returns simulated success
     demo_res = await client.post("/api/arr/test-connection?demo=true", json={"app": "sonarr"})
@@ -724,7 +784,7 @@ async def test_arr_test_connection_endpoint(monkeypatch):
     assert demo_radarr.json()["app"] == "radarr"
 
     # 2. Auth protection
-    monkeypatch.setattr(Config, "WEBHOOK_SECRET", "pwd12345")
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "pwd12345")
     unauth_res = await client.post("/api/arr/test-connection", json={"app": "sonarr"})
     assert unauth_res.status_code == 401
 
@@ -733,13 +793,17 @@ async def test_arr_test_connection_endpoint(monkeypatch):
 
     with patch.object(SonarrClient, "check_connection", new_callable=AsyncMock) as mock_sonarr:
         mock_sonarr.return_value = {"status": "connected", "version": "4.0.9"}
-        s_res = await client.post("/api/arr/test-connection", json={"app": "sonarr", "url": "http://127.0.0.1:8989", "api_key": "testkey"})
+        s_res = await client.post(
+            "/api/arr/test-connection", json={"app": "sonarr", "url": "http://127.0.0.1:8989", "api_key": "testkey"}
+        )
         assert s_res.status_code == 200
         assert s_res.json()["status"] == "connected"
 
     with patch.object(RadarrClient, "check_connection", new_callable=AsyncMock) as mock_radarr:
         mock_radarr.return_value = {"status": "connected", "version": "5.9.1"}
-        r_res = await client.post("/api/arr/test-connection", json={"app": "radarr", "url": "http://127.0.0.1:7878", "api_key": "testkey"})
+        r_res = await client.post(
+            "/api/arr/test-connection", json={"app": "radarr", "url": "http://127.0.0.1:7878", "api_key": "testkey"}
+        )
         assert r_res.status_code == 200
         assert r_res.json()["status"] == "connected"
 
@@ -748,7 +812,8 @@ async def test_arr_test_connection_endpoint(monkeypatch):
     assert bad_res.status_code == 400
     assert "Invalid app" in bad_res.json()["detail"]
 
-@pytest.mark.asyncio(loop_scope="module")
+
+@pytest.mark.asyncio
 async def test_overseerr_client_full():
     """Verify OverseerrClient methods: check_connection, get_request_counts, search, has_media, request_media."""
     from app.clients.overseerr_client import OverseerrClient
@@ -776,9 +841,9 @@ async def test_overseerr_client_full():
 
     # 2. get_request_counts
     with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = httpx.Response(200, json={
-            "total": 15, "movie": 7, "tv": 8, "pending": 3, "approved": 10, "available": 2
-        })
+        mock_get.return_value = httpx.Response(
+            200, json={"total": 15, "movie": 7, "tv": 8, "pending": 3, "approved": 10, "available": 2}
+        )
         counts = await client.get_request_counts()
         assert counts["total"] == 15
         assert counts["pending"] == 3
@@ -786,10 +851,15 @@ async def test_overseerr_client_full():
 
     # 3. search
     with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = httpx.Response(200, json={
-            "page": 1, "totalPages": 1, "totalResults": 1,
-            "results": [{"id": 693134, "mediaType": "movie", "title": "Dune: Part Two"}]
-        })
+        mock_get.return_value = httpx.Response(
+            200,
+            json={
+                "page": 1,
+                "totalPages": 1,
+                "totalResults": 1,
+                "results": [{"id": 693134, "mediaType": "movie", "title": "Dune: Part Two"}],
+            },
+        )
         results = await client.search("Dune")
         assert len(results) == 1
         assert results[0]["id"] == 693134
@@ -826,7 +896,7 @@ async def test_overseerr_client_full():
         mock_post.assert_awaited_with(
             "http://mock-overseerr:5055/api/v1/request",
             json={"mediaType": "movie", "mediaId": 693134, "is4k": False},
-            headers={"X-Api-Key": "valid_api_key", "Accept": "application/json", "Content-Type": "application/json"}
+            headers={"X-Api-Key": "valid_api_key", "Accept": "application/json", "Content-Type": "application/json"},
         )
 
         # TV request with specific seasons
@@ -835,22 +905,22 @@ async def test_overseerr_client_full():
         mock_post.assert_awaited_with(
             "http://mock-overseerr:5055/api/v1/request",
             json={"mediaType": "tv", "mediaId": 97951, "is4k": False, "seasons": [1, 2]},
-            headers={"X-Api-Key": "valid_api_key", "Accept": "application/json", "Content-Type": "application/json"}
+            headers={"X-Api-Key": "valid_api_key", "Accept": "application/json", "Content-Type": "application/json"},
         )
 
     await client.close()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_arr_bridge_watchlist_sync_with_overseerr():
-    """Verify that when Overseerr is enabled in ArrBridgeManager, Watchlist items route to Overseerr."""
-    from app.services.arr_bridge import ArrBridgeManager
-    from app.clients.sonarr_client import SonarrClient
-    from app.clients.radarr_client import RadarrClient
-    from app.clients.overseerr_client import OverseerrClient
-    from app.services.settings_manager import settings_mgr
 
-    sonarr_c = SonarrClient(base_url="http://mock-sonarr:8989", api_key="sonarr_key")
-    radarr_c = RadarrClient(base_url="http://mock-radarr:7878", api_key="radarr_key")
+@pytest.mark.asyncio
+async def test_arr_bridge_watchlist_sync_with_overseerr(runtime):
+    """Verify that when Overseerr is enabled in ArrBridgeManager, Watchlist items route to Overseerr."""
+    from app.clients.overseerr_client import OverseerrClient
+    from app.clients.radarr_client import RadarrClient
+    from app.clients.sonarr_client import SonarrClient
+    from app.services.arr_bridge import ArrBridgeManager
+
+    sonarr_c = SonarrClient(base_url="http://mock-sonarr:8989", api_key="sonarr_key", config=runtime.Config)
+    radarr_c = RadarrClient(base_url="http://mock-radarr:7878", api_key="radarr_key", config=runtime.Config)
     overseerr_c = OverseerrClient(base_url="http://mock-overseerr:5055", api_key="overseerr_key")
 
     class MockTraktClient:
@@ -886,15 +956,19 @@ async def test_arr_bridge_watchlist_sync_with_overseerr():
         radarr_client=radarr_c,
         overseerr_client=overseerr_c,
         trakt_client=MockTraktClient(),
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        notifier_service=runtime.notifier,
     )
 
     # Enable Overseerr via settings_mgr
-    with patch.object(settings_mgr, "is_overseerr_enabled", return_value=True), \
-         patch.object(bridge.overseerr, "has_media", new_callable=AsyncMock) as mock_has, \
-         patch.object(bridge.overseerr, "request_media", new_callable=AsyncMock) as mock_req, \
-         patch.object(bridge.radarr, "has_movie", new_callable=AsyncMock) as mock_radarr_has, \
-         patch.object(bridge.sonarr, "has_series", new_callable=AsyncMock) as mock_sonarr_has:
-
+    with (
+        patch.object(runtime.settings_mgr, "is_overseerr_enabled", return_value=True),
+        patch.object(bridge.overseerr, "has_media", new_callable=AsyncMock) as mock_has,
+        patch.object(bridge.overseerr, "request_media", new_callable=AsyncMock) as mock_req,
+        patch.object(bridge.radarr, "has_movie", new_callable=AsyncMock) as mock_radarr_has,
+        patch.object(bridge.sonarr, "has_series", new_callable=AsyncMock) as mock_sonarr_has,
+    ):
         mock_has.return_value = False
         mock_req.return_value = {"success": True, "request": {"id": 101}}
 
@@ -915,17 +989,18 @@ async def test_arr_bridge_watchlist_sync_with_overseerr():
     await radarr_c.close()
     await overseerr_c.close()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_arr_test_connection_endpoint_overseerr():
+
+@pytest.mark.asyncio
+async def test_arr_test_connection_endpoint_overseerr(runtime):
     """Verify POST /api/arr/test-connection supports 'overseerr'."""
-    client = make_async_test_client(app)
-    with patch.object(Config, "WEBHOOK_SECRET", "test_admin_secret"):
+    client = make_async_test_client(runtime.app)
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", "test_admin_secret"):
         client.cookies.set("admin_token", "test_admin_secret")
 
         # Demo mode
         res_demo = await client.post(
             "/api/arr/test-connection?demo=true",
-            json={"app": "overseerr", "url": "http://mock-overseerr:5055", "api_key": "any_key"}
+            json={"app": "overseerr", "url": "http://mock-overseerr:5055", "api_key": "any_key"},
         )
         assert res_demo.status_code == 200
         assert res_demo.json()["status"] == "connected"
@@ -933,13 +1008,14 @@ async def test_arr_test_connection_endpoint_overseerr():
         assert res_demo.json()["version"] == "1.33.2"
 
         # Live mode with mock
-        with patch("app.clients.overseerr_client.OverseerrClient.check_connection", new_callable=AsyncMock) as mock_check:
+        with patch(
+            "app.clients.overseerr_client.OverseerrClient.check_connection", new_callable=AsyncMock
+        ) as mock_check:
             mock_check.return_value = {"status": "connected", "version": "1.33.2", "app_name": "Overseerr"}
             res_live = await client.post(
                 "/api/arr/test-connection",
-                json={"app": "overseerr", "url": "http://127.0.0.1:5055", "api_key": "valid_key"}
+                json={"app": "overseerr", "url": "http://127.0.0.1:5055", "api_key": "valid_key"},
             )
             assert res_live.status_code == 200
             assert res_live.json()["status"] == "connected"
             assert res_live.json()["version"] == "1.33.2"
-

@@ -6,7 +6,6 @@ episode progress scrobbling, and rating synchronization.
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 from typing import Any, Optional
@@ -14,7 +13,7 @@ from typing import Any, Optional
 import httpx
 
 from app.config import Config
-from app.services.atomic_writer import atomic_write_json
+from app.transports import TransportFactory, create_http_client
 
 logger = logging.getLogger("omniscrobble.mal")
 
@@ -32,18 +31,24 @@ class MyAnimeListClient:
         client_id: Optional[str] = None,
         client_secret: Optional[str] = None,
         access_token: Optional[str] = None,
+        *,
+        settings=None,
+        crypto=None,
+        transport_factory: TransportFactory | None = None,
     ) -> None:
+        self._transport_factory = transport_factory
         self.config = config
+        self._settings = settings
+        self._crypto = crypto
         try:
-            from app.services.settings_manager import settings_mgr
-            stored_creds = settings_mgr.get_tracker_credentials("mal", mask=False)
+            stored_creds = self.settings.get_tracker_credentials("mal", mask=False)
         except Exception:
             stored_creds = {}
         self.client_id = client_id or stored_creds.get("client_id") or config.MAL_CLIENT_ID
         self.client_secret = client_secret or stored_creds.get("client_secret") or config.MAL_CLIENT_SECRET
         self.tokens_file = tokens_file or config.MAL_TOKENS_FILE
         self._external_client = client is not None
-        self._client = client or httpx.AsyncClient(timeout=15.0)
+        self._client: Optional[httpx.AsyncClient] = client
 
         self.access_token: Optional[str] = access_token
         self.refresh_token: Optional[str] = None
@@ -51,6 +56,20 @@ class MyAnimeListClient:
         self.user_avatar: Optional[str] = None
         self.user_id: Optional[int] = None
         self.load_tokens()
+
+    @property
+    def settings(self):
+        if self._settings is not None:
+            return self._settings
+        from app.services.settings_manager import settings_mgr
+        return settings_mgr
+
+    @property
+    def crypto(self):
+        if self._crypto is not None:
+            return self._crypto
+        from app.services.crypto_manager import crypto_mgr
+        return crypto_mgr
 
     def update_credentials(self, client_id: Optional[str] = None, client_secret: Optional[str] = None) -> None:
         """Update client credentials in-memory dynamically."""
@@ -64,8 +83,7 @@ class MyAnimeListClient:
         if self.client_id:
             return self.client_id
         try:
-            from app.services.settings_manager import settings_mgr
-            return settings_mgr.get_tracker_credentials("mal", mask=False).get("client_id", "")
+            return self.settings.get_tracker_credentials("mal", mask=False).get("client_id", "")
         except Exception:
             return getattr(self.config, "MAL_CLIENT_ID", "")
 
@@ -74,8 +92,7 @@ class MyAnimeListClient:
         if not self.tokens_file.exists():
             return
         try:
-            from app.services.crypto_manager import crypto_mgr
-            data = crypto_mgr.read_secure_json(self.tokens_file)
+            data = self.crypto.read_secure_json(self.tokens_file)
             if data and isinstance(data, dict):
                 if not self.access_token:
                     self.access_token = data.get("access_token")
@@ -107,8 +124,7 @@ class MyAnimeListClient:
                 "user_avatar": self.user_avatar,
                 "user_id": self.user_id,
             }
-            from app.services.crypto_manager import crypto_mgr
-            crypto_mgr.write_secure_json(self.tokens_file, payload)
+            self.crypto.write_secure_json(self.tokens_file, payload)
             logger.info("Saved MyAnimeList token for user: %s", self.user_name or "unknown")
         except Exception as e:
             logger.error("Failed to save MAL tokens: %s", e)
@@ -134,8 +150,7 @@ class MyAnimeListClient:
     def is_enabled(self) -> bool:
         """Check if MyAnimeList tracking is enabled in configuration."""
         try:
-            from app.services.settings_manager import settings_mgr
-            return settings_mgr.is_tracker_enabled("mal")
+            return self.settings.is_tracker_enabled("mal")
         except Exception:
             return self.config.MAL_ENABLED
 
@@ -154,7 +169,8 @@ class MyAnimeListClient:
     def get_client(self) -> httpx.AsyncClient:
         """Get or recreate an active httpx.AsyncClient instance."""
         if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(timeout=15.0)
+            self._client = create_http_client(timeout=15.0, transport_factory=self._transport_factory)
+            self._external_client = False
         return self._client
 
     async def check_connection(self) -> dict[str, Any]:
@@ -360,5 +376,5 @@ class MyAnimeListClient:
 
     async def close(self) -> None:
         """Close underlying HTTP client session."""
-        if not self._external_client:
+        if not self._external_client and self._client is not None:
             await self._client.aclose()

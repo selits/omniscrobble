@@ -35,19 +35,47 @@ if [ -n "${TRACKED_SENSITIVE}" ]; then
 fi
 echo "✓ No sensitive files or credential stores tracked."
 
-# Gate 3: Dashboard Bundle Consistency
-echo "==> [Gate 3/7] Checking generated dashboard bundle..."
+# Gate 3: Source Quality
+echo "==> [Gate 3/7] Checking dashboard bundle and Python quality..."
 if [ -f ".venv/bin/python" ]; then
     .venv/bin/python scripts/build_dashboard_bundle.py --check
+    .venv/bin/python scripts/check_quality.py
+    .venv/bin/python -m ruff format --check \
+        scripts/check_quality.py tests/test_quality_gate.py \
+        app/services/settings_manager.py app/services/settings_defaults.py app/services/settings_domains.py app/services/settings_migration.py tests/test_settings_domains.py \
+        app/services/notifier.py app/services/notification_preferences.py app/services/notification_delivery.py tests/test_notification_delivery.py \
+        app/services/server_reconciliation.py app/services/tracker_reconciliation.py tests/test_reconciliation_stages.py \
+        app/media_identity.py tests/test_media_identity.py \
+        app/services/tracker_adapters.py app/services/tracker_capabilities.py tests/test_tracker_adapters.py tests/test_tracker_adapter_units.py \
+        app/services/result_normalizer.py app/services/activity_delivery.py tests/test_delivery_outcomes.py \
+        app/operations.py app/services/operation_conversion.py app/application.py app/lifecycle.py app/services/media_events.py app/routes/ingestion.py app/services/manual_scrobble.py app/routes/manual.py app/services/recovery_diagnostics.py app/routes/recovery.py app/services/dashboard_view.py app/routes/dashboard.py app/routes/activity.py app/routes/queue.py app/routes/settings.py app/routes/automation.py app/routes/webhooks.py app/dependencies.py app/composition.py app/runtime.py app/main.py \
+        app/services/log_context.py app/config.py app/resources.py app/clocks.py app/transports.py auth.py tests/conftest.py \
+        tests/test_application.py tests/test_lifecycle.py tests/test_media_events.py tests/test_ingestion.py tests/test_manual_workflows.py tests/test_recovery_diagnostics.py tests/test_dashboard_view.py tests/test_http_handler_extraction.py tests/test_operations.py tests/test_test_isolation.py tests/test_composition.py tests/test_runtime_isolation.py tests/test_import_safety.py tests/test_construction_failures.py tests/test_service_clocks.py tests/test_transport_injection.py
+    .venv/bin/python -m mypy
 else
     python3 scripts/build_dashboard_bundle.py --check
+    python3 scripts/check_quality.py
+    python3 -m ruff format --check \
+        scripts/check_quality.py tests/test_quality_gate.py \
+        app/services/settings_manager.py app/services/settings_defaults.py app/services/settings_domains.py app/services/settings_migration.py tests/test_settings_domains.py \
+        app/services/notifier.py app/services/notification_preferences.py app/services/notification_delivery.py tests/test_notification_delivery.py \
+        app/services/server_reconciliation.py app/services/tracker_reconciliation.py tests/test_reconciliation_stages.py \
+        app/media_identity.py tests/test_media_identity.py \
+        app/services/tracker_adapters.py app/services/tracker_capabilities.py tests/test_tracker_adapters.py tests/test_tracker_adapter_units.py \
+        app/services/result_normalizer.py app/services/activity_delivery.py tests/test_delivery_outcomes.py \
+        app/operations.py app/services/operation_conversion.py app/application.py app/lifecycle.py app/services/media_events.py app/routes/ingestion.py app/services/manual_scrobble.py app/routes/manual.py app/services/recovery_diagnostics.py app/routes/recovery.py app/services/dashboard_view.py app/routes/dashboard.py app/routes/activity.py app/routes/queue.py app/routes/settings.py app/routes/automation.py app/routes/webhooks.py app/dependencies.py app/composition.py app/runtime.py app/main.py \
+        app/services/log_context.py app/config.py app/resources.py app/clocks.py app/transports.py auth.py tests/conftest.py \
+        tests/test_application.py tests/test_lifecycle.py tests/test_media_events.py tests/test_ingestion.py tests/test_manual_workflows.py tests/test_recovery_diagnostics.py tests/test_dashboard_view.py tests/test_http_handler_extraction.py tests/test_operations.py tests/test_test_isolation.py tests/test_composition.py tests/test_runtime_isolation.py tests/test_import_safety.py tests/test_construction_failures.py tests/test_service_clocks.py tests/test_transport_injection.py
+    python3 -m mypy
 fi
 
 echo "==> [Gate 4/7] Running Pytest Unit Test Suite..."
 if [ -f ".venv/bin/pytest" ]; then
-    .venv/bin/pytest -v
+    .venv/bin/pytest -v --test-order-seed=0 --cov=app --cov-report=term-missing
+    .venv/bin/python -m coverage report --include=app/services/result_normalizer.py --fail-under=90
 elif command -v pytest >/dev/null 2>&1; then
-    pytest -v
+    pytest -v --test-order-seed=0 --cov=app --cov-report=term-missing
+    python3 -m coverage report --include=app/services/result_normalizer.py --fail-under=90
 else
     echo "✗ ERROR: pytest not found in .venv/bin/pytest or system PATH."
     exit 1

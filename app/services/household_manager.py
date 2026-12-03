@@ -1,7 +1,8 @@
+
 import json
 import logging
-import time
 import uuid
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional
 
@@ -11,10 +12,10 @@ try:
     from app.services.atomic_writer import atomic_write_json
     from app.services.cowatch_manager import CowatchManager
 except ImportError:
-    from config import Config
-    from plex_parser import ParsedMedia
     from atomic_writer import atomic_write_json
+    from config import Config
     from cowatch_manager import CowatchManager
+    from plex_parser import ParsedMedia
 
 logger = logging.getLogger("household_manager")
 
@@ -232,4 +233,14 @@ class HouseholdManager(CowatchManager):
         return status
 
 
-household_mgr = HouseholdManager()
+@lru_cache(maxsize=1)
+def _legacy_default():
+    """Construct the compatibility default only when explicitly requested."""
+    Config.ensure_environment()
+    return HouseholdManager()
+
+
+def __getattr__(name):
+    if name == "household_mgr":
+        return _legacy_default()
+    raise AttributeError(name)

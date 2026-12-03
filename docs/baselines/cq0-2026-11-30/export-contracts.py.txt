@@ -1,0 +1,21 @@
+import os
+from pathlib import Path
+import json, inspect, collections
+from fastapi.routing import APIRoute
+from app.main import app
+out=Path(os.environ['CQ0_OUTPUT'])
+schema=app.openapi(); rows=[]
+def routes(items):
+    for route in items:
+        if hasattr(route, 'original_router'):
+            yield from routes(route.original_router.routes)
+        else:
+            yield route
+for route in routes(app.routes):
+    if not isinstance(route,APIRoute):continue
+    fn=route.endpoint
+    path=Path(inspect.getsourcefile(fn)); source=inspect.getsource(fn)
+    rows.append({'path':route.path,'methods':sorted(route.methods),'endpoint':f'{fn.__module__}.{fn.__qualname__}','source':str(path.relative_to(Path.cwd())),'line':inspect.getsourcelines(fn)[1],'direct_authorization_signals':sorted(x for x in ['is_admin_request','require_dashboard_permission','get_dashboard_principal','require_dashboard_principal','require_profile_access','get_request_principal','check_webhook_secret','WEBHOOK_SECRET','_require_admin','admin_check'] if x in source),'openapi_status_codes':{m:sorted(schema.get('paths',{}).get(route.path,{}).get(m.lower(),{}).get('responses',{})) for m in route.methods}})
+(out/'openapi.json').write_text(json.dumps(schema,sort_keys=True,indent=2)+'\n')
+(out/'routes.json').write_text(json.dumps({'registered_api_routes':len(rows),'unique_api_paths':len(set(r['path'] for r in rows)),'method_path_pairs':sum(len(r['methods']) for r in rows),'routes':rows,'limitations':'Signals are lexical, not proof of authorization. Handler delegation and runtime role/CSRF/profile behavior require focused tests. OpenAPI responses omit many runtime errors.'},indent=2)+'\n')
+print('APIRoutes',len(rows),'paths',len(schema['paths']),'pairs',sum(len(r['methods']) for r in rows),'schemas',len(schema.get('components',{}).get('schemas',{})))

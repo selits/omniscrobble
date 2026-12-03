@@ -9,9 +9,9 @@ try:
     from app.plex_parser import ParsedMedia
     from app.services.atomic_writer import atomic_write_json
 except ImportError:
+    from atomic_writer import atomic_write_json
     from config import Config
     from plex_parser import ParsedMedia
-    from atomic_writer import atomic_write_json
 
 logger = logging.getLogger("cowatch_manager")
 
@@ -228,12 +228,12 @@ class CowatchManager:
         }
 
 
-try:
-    from app.services.household_manager import household_mgr, HouseholdManager
-    cowatch_mgr = household_mgr
-except ImportError:
-    try:
-        from household_manager import household_mgr, HouseholdManager
-        cowatch_mgr = household_mgr
-    except ImportError:
-        cowatch_mgr = CowatchManager()
+
+def __getattr__(name):
+    if name == "HouseholdManager":
+        from app.services.household_manager import HouseholdManager
+        return HouseholdManager
+    if name == "cowatch_mgr":
+        from app.services.household_manager import household_mgr
+        return household_mgr
+    raise AttributeError(name)

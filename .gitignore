@@ -23,7 +23,11 @@ __pycache__/
 .pytest_cache/
 node_modules/
 .coverage
+coverage.xml
+coverage.json
 htmlcov/
+.mypy_cache/
+.ruff_cache/
 
 # IDE / Editor folders
 .vscode/

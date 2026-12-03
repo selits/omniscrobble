@@ -1,31 +1,64 @@
 import json
 import logging
-from pathlib import Path
 import sqlite3
-import time
-from typing import Any, Optional
+from collections.abc import Callable
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any, Optional, cast
+
+from app.clocks import Clock, resolve_clock
+from app.operations import TimeValue
+from app.services.eligibility import media_file_path, send_with_eligibility
+from app.services.log_manager import sanitize_credentials
+from app.services.operation_conversion import LegacyQueueOperation, from_queue_record, source_facts_from_media
 
 try:
-    from app.config import Config
     from app.clients.trakt_client import TraktClient
+    from app.config import Config
     from app.plex_parser import ParsedMedia
-    from app.services.result_normalizer import normalize_result
+    from app.services.result_normalizer import RetryDisposition, delivery_outcome
 except ImportError:
     from config import Config
-    from trakt_client import TraktClient
     from plex_parser import ParsedMedia
-    from services.result_normalizer import normalize_result
+    from services.result_normalizer import RetryDisposition, delivery_outcome
+    from trakt_client import TraktClient
 
 logger = logging.getLogger("queue_manager")
-QUEUE_SCHEMA_VERSION = 2
+QUEUE_SCHEMA_VERSION = 3
 QUEUE_CLAIM_LEASE_SECONDS = 300
 DUPLICATE_SENSITIVE_EVENT_TYPES = {"sync_history", "scrobble_stop", "simkl_sync_history"}
+ELIGIBILITY_MEDIA_KEY = "__omniscrobble_eligibility_media"
+_SOURCE_CONTEXT = "_source_context"
+
+
+def _decode_queue_payload(value: str) -> tuple[Any, Any]:
+    """Keep stored filter metadata separate from the original provider request."""
+    try:
+        payload = json.loads(value)
+    except (TypeError, ValueError):
+        return {}, None
+    metadata = payload.pop(ELIGIBILITY_MEDIA_KEY, None) if isinstance(payload, dict) else None
+    return payload, metadata
+
+
+class QueueRestoreBusy(RuntimeError):
+    """A delivery is using the queue that would be replaced."""
 
 
 class QueueManager:
-    def __init__(self, db_path: Optional[Path] = None):
+    def __init__(
+        self,
+        db_path: Optional[Path] = None,
+        *,
+        clock: Clock | None = None,
+        sanitize_error: Callable[[str], str] = sanitize_credentials,
+    ):
+        self._clock = resolve_clock(clock)
+        self.sanitize_error = sanitize_error
         self.db_path = db_path or Config.QUEUE_DB_FILE
         self._future_schema_version: int | None = None
+        self._active_deliveries = 0
         self.init_db()
 
     def _get_connection(self) -> sqlite3.Connection:
@@ -44,10 +77,35 @@ class QueueManager:
         conn.execute("PRAGMA busy_timeout=5000;")
         return conn
 
-    def reload_schema(self) -> None:
-        """Reinspect a restored database before any queue access resumes."""
-        self._future_schema_version = None
-        self.init_db()
+    def backup_snapshot(self) -> bytes | None:
+        """Copy committed SQLite state, including pages that are still in the WAL."""
+        if not self.db_path.exists():
+            return None
+        uri = self.db_path.resolve().as_uri() + "?mode=ro"
+        with TemporaryDirectory() as directory:
+            snapshot = Path(directory) / "queue.db"
+            with closing(sqlite3.connect(uri, uri=True)) as source, closing(sqlite3.connect(snapshot)) as target:
+                source.backup(target)
+            return snapshot.read_bytes()
+
+    def restore_snapshot(self, content: bytes) -> None:
+        """Replace the queue through SQLite so stale WAL pages cannot overlay the restored rows."""
+        if self._active_deliveries:
+            raise QueueRestoreBusy("A queue delivery is in progress. Retry restore once it finishes.")
+
+        with TemporaryDirectory() as directory:
+            snapshot = Path(directory) / "queue.db"
+            snapshot.write_bytes(content)
+            uri = snapshot.as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True)) as source:
+                if source.execute("PRAGMA quick_check").fetchone() != ("ok",):
+                    raise ValueError("The offline queue snapshot failed SQLite integrity validation.")
+            restored = QueueManager(snapshot)
+            with closing(sqlite3.connect(uri, uri=True)) as source:
+                self.db_path.parent.mkdir(parents=True, exist_ok=True)
+                with closing(sqlite3.connect(self.db_path, timeout=10.0)) as target:
+                    source.backup(target)
+        self._future_schema_version = restored._future_schema_version
 
     def init_db(self) -> None:
         """Create the queued_events table and indexes if they do not exist."""
@@ -59,6 +117,7 @@ class QueueManager:
                 logger.error("Offline queue schema %s is newer than supported; access is disabled.", version)
                 return
         with self._get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             schema_version = int(conn.execute("PRAGMA user_version").fetchone()[0])
             if schema_version > QUEUE_SCHEMA_VERSION:
                 self._future_schema_version = schema_version
@@ -77,26 +136,22 @@ class QueueManager:
                     status TEXT NOT NULL DEFAULT 'pending',
                     completed_at INTEGER DEFAULT NULL,
                     event_id TEXT DEFAULT NULL,
-                    claimed_at INTEGER DEFAULT NULL
+                    claimed_at INTEGER DEFAULT NULL,
+                    source_context TEXT DEFAULT NULL
                 )
                 """
             )
-            try:
-                conn.execute("ALTER TABLE queued_events ADD COLUMN username TEXT DEFAULT 'default'")
-            except Exception:
-                pass
-            try:
-                conn.execute("ALTER TABLE queued_events ADD COLUMN completed_at INTEGER DEFAULT NULL")
-            except Exception:
-                pass
-            try:
-                conn.execute("ALTER TABLE queued_events ADD COLUMN event_id TEXT DEFAULT NULL")
-            except Exception:
-                pass
-            try:
-                conn.execute("ALTER TABLE queued_events ADD COLUMN claimed_at INTEGER DEFAULT NULL")
-            except Exception:
-                pass
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(queued_events)")}
+            additions = {
+                "username": "TEXT DEFAULT 'default'",
+                "completed_at": "INTEGER DEFAULT NULL",
+                "event_id": "TEXT DEFAULT NULL",
+                "claimed_at": "INTEGER DEFAULT NULL",
+                "source_context": "TEXT DEFAULT NULL",
+            }
+            for name, definition in additions.items():
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE queued_events ADD COLUMN {name} {definition}")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_queued_events_status ON queued_events(status)"
             )
@@ -114,19 +169,42 @@ class QueueManager:
         username: str = "default",
         event_id: Optional[str] = None,
         status: str = "pending",
+        eligibility_media: Optional[ParsedMedia] = None,
+        *,
+        source_service: str | None = None,
+        occurred_at: TimeValue | None = None,
     ) -> int:
         """Insert a failed event into the offline retry queue."""
         if status not in {"pending", "failed"}:
             raise ValueError("Queue entries may only be enqueued as pending or failed.")
-        payload_str = json.dumps(payload)
-        now = int(time.time())
+        queue_payload = dict(payload)
+        source_context = None
+        if eligibility_media is not None:
+            queue_payload[ELIGIBILITY_MEDIA_KEY] = {
+                "media_type": eligibility_media.media_type,
+                "duration_ms": eligibility_media.duration_ms,
+                "library_section_title": eligibility_media.library_section_title,
+                "file_path": media_file_path(eligibility_media) or None,
+            }
+            if eligibility_media._requires_filter_evidence:
+                queue_payload[ELIGIBILITY_MEDIA_KEY]["require_filter_evidence"] = True
+            source_context = json.dumps(
+                source_facts_from_media(eligibility_media, service=source_service, occurred_at=occurred_at)
+            )
+        payload_str = json.dumps(queue_payload)
+        now = int(self._clock())
         with self._get_connection() as conn:
             cursor = conn.execute(
                 """
-                INSERT INTO queued_events (username, event_type, payload, created_at, retry_count, last_error, status, event_id)
-                VALUES (?, ?, ?, ?, 0, ?, ?, ?)
+                INSERT INTO queued_events
+                    (username, event_type, payload, created_at, retry_count, last_error, status, event_id,
+                     source_context)
+                VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)
                 """,
-                (username or "default", event_type, payload_str, now, error, status, event_id),
+                (
+                    username or "default", event_type, payload_str, now, self.sanitize_error(error),
+                    status, event_id, source_context,
+                ),
             )
             conn.commit()
             item_id = cursor.lastrowid or 0
@@ -216,7 +294,7 @@ class QueueManager:
     def claim_pending(self, limit: int = 20, lease_seconds: int = QUEUE_CLAIM_LEASE_SECONDS,
                       exclude_ids: Optional[set[int]] = None, on_expired: Optional[Any] = None) -> list[dict[str, Any]]:
         """Atomically lease pending work so concurrent workers cannot dispatch it twice."""
-        now = int(time.time())
+        now = int(self._clock())
         cutoff = now - max(1, int(lease_seconds))
         history_types = sorted(DUPLICATE_SENSITIVE_EVENT_TYPES)
         history_placeholders = ", ".join("?" for _ in history_types)
@@ -270,8 +348,12 @@ class QueueManager:
                                    "Outcome uncertain after interrupted delivery; retry may duplicate history.",
                                    item["retry_count"] + 2)
                     except Exception as exc:
-                        logger.warning("Could not record expired queue item %s: %s", item["id"], exc)
-        return [item for item_id in item_ids if (item := self.get_item(item_id)) is not None]
+                        logger.warning("Could not record expired queue item %s: %s", item["id"],
+                                       self.sanitize_error(str(exc)))
+        return [
+            item for item_id in item_ids
+            if (item := self.get_item(item_id, include_eligibility=True, include_source_context=True)) is not None
+        ]
 
     def release_claim(self, item_id: int) -> bool:
         """Return an unprocessed leased item to pending."""
@@ -300,10 +382,7 @@ class QueueManager:
 
         items = []
         for r in rows:
-            try:
-                p = json.loads(r["payload"])
-            except Exception:
-                p = {}
+            p, _ = _decode_queue_payload(r["payload"])
             items.append({
                 "id": r["id"],
                 "username": r["username"] if "username" in r.keys() else "default",
@@ -311,7 +390,7 @@ class QueueManager:
                 "payload": p,
                 "created_at": r["created_at"],
                 "retry_count": r["retry_count"],
-                "last_error": r["last_error"],
+                "last_error": self.sanitize_error(r["last_error"] or ""),
                 "status": r["status"],
                 "event_id": r["event_id"],
             })
@@ -319,7 +398,7 @@ class QueueManager:
 
     def mark_success(self, item_id: int) -> None:
         """Mark a successfully processed item as completed in the queue."""
-        now = int(time.time())
+        now = int(self._clock())
         with self._get_connection() as conn:
             conn.execute(
                 "UPDATE queued_events SET status = 'completed', completed_at = ?, claimed_at = NULL WHERE id = ?",
@@ -345,7 +424,7 @@ class QueueManager:
                 SET retry_count = ?, last_error = ?, status = ?, claimed_at = NULL
                 WHERE id = ?
                 """,
-                (new_count, error, new_status, item_id),
+                (new_count, self.sanitize_error(error), new_status, item_id),
             )
             conn.commit()
             return new_status
@@ -359,30 +438,50 @@ class QueueManager:
             row = cursor.fetchone()
             return int(row["cnt"]) if row else 0
 
-    def get_item(self, item_id: int) -> Optional[dict[str, Any]]:
+    def get_item(
+        self, item_id: int, *, include_eligibility: bool = False, include_source_context: bool = False,
+    ) -> Optional[dict[str, Any]]:
         """Return one queue item by ID, independent of its current status."""
         with self._get_connection() as conn:
             row = conn.execute(
-                "SELECT id, username, event_type, payload, created_at, retry_count, last_error, status, event_id FROM queued_events WHERE id = ?",
+                """
+                SELECT id, username, event_type, payload, created_at, retry_count, last_error, status, event_id,
+                       source_context
+                FROM queued_events WHERE id = ?
+                """,
                 (item_id,),
             ).fetchone()
         if not row:
             return None
-        try:
-            payload = json.loads(row["payload"])
-        except Exception:
-            payload = {}
-        return {
+        payload, eligibility = _decode_queue_payload(row["payload"])
+        item = {
             "id": row["id"],
             "username": row["username"],
             "event_type": row["event_type"],
             "payload": payload,
             "created_at": row["created_at"],
             "retry_count": row["retry_count"],
-            "last_error": row["last_error"],
+            "last_error": self.sanitize_error(row["last_error"] or ""),
             "status": row["status"],
             "event_id": row["event_id"],
         }
+        if include_eligibility and eligibility is not None:
+            item[ELIGIBILITY_MEDIA_KEY] = eligibility
+        if include_source_context and row["source_context"] is not None:
+            try:
+                source = json.loads(row["source_context"])
+            except (TypeError, ValueError):
+                source = None
+            if isinstance(source, dict):
+                item[_SOURCE_CONTEXT] = source
+        return item
+
+    def get_operation(self, item_id: int, *, namespace: str | None = None) -> LegacyQueueOperation | None:
+        """Project an existing row without changing its payload, identity or retry state."""
+        item = self.get_item(item_id, include_source_context=True)
+        if item is None:
+            return None
+        return from_queue_record(item, namespace=namespace, source_context=item.pop(_SOURCE_CONTEXT, None))
 
     def get_all_count(self) -> dict[str, int]:
         """Return total counts by status."""
@@ -401,7 +500,7 @@ class QueueManager:
 
     def prune_queue(self, days: int = 90) -> int:
         """Prune completed and failed records older than the specified retention days (default 90)."""
-        cutoff = int(time.time()) - (days * 86400)
+        cutoff = int(self._clock()) - (days * 86400)
         with self._get_connection() as conn:
             cursor = conn.execute(
                 """
@@ -445,6 +544,7 @@ async def process_queue(
     user_mgr: Optional[Any] = None,
     on_result: Optional[Any] = None,
     simkl_client: Optional[Any] = None,
+    eligibility_policy: Optional[Any] = None,
 ) -> dict[str, int]:
     """Drain pending items from the offline queue and dispatch to their tracker."""
     succeeded = 0
@@ -460,17 +560,110 @@ async def process_queue(
         item_id = item["id"]
         examined_ids.add(item_id)
         username = item.get("username", "default")
-        event_type = item["event_type"]
-        payload = item["payload"]
+        operation = from_queue_record(item, source_context=item.pop(_SOURCE_CONTEXT, None))
+        event_type = operation.context.action or ""
+        raw_payload = operation.to_payload()
+        payload_is_valid = isinstance(raw_payload, dict)
+        payload = cast(dict[str, Any], raw_payload) if payload_is_valid else {}
+        eligibility_data = item.get(ELIGIBILITY_MEDIA_KEY)
 
         def report(state: str, reason: str = "") -> None:
             if on_result and item.get("event_id"):
                 try:
-                    on_result(item["event_id"], event_type, item_id, state, reason, item.get("retry_count", 0) + 2)
+                    on_result(
+                        item["event_id"], event_type, item_id, state, queue_mgr.sanitize_error(reason),
+                        item.get("retry_count", 0) + 2,
+                    )
                 except Exception as callback_error:
-                    logger.warning("Could not attach queue result to activity event %s: %s", item.get("event_id"), callback_error)
+                    logger.warning(
+                        "Could not attach queue result to activity event %s: %s",
+                        item.get("event_id"), queue_mgr.sanitize_error(str(callback_error)),
+                    )
+
+        if (
+            event_type != "simkl_sync_history"
+            and user_mgr is None
+            and username
+            and str(username).strip().lower() != "default"
+        ):
+            reason = "Queued Trakt delivery requires its profile resolver; item remains pending."
+            queue_mgr.release_claim(item_id)
+            report("queued", reason)
+            continue
 
         client = user_mgr.get_client(username) if user_mgr and event_type != "simkl_sync_history" else trakt_client
+
+        if not payload_is_valid:
+            reason = "Queued item payload is malformed; manual review required."
+            queue_mgr.mark_failure(item_id, reason, max_retries=1)
+            report("failed", reason)
+            failed += 1
+            continue
+
+        # Recheck global tracker pause immediately before replay. Paused work
+        # remains pending so an operator can resume the destination later.
+        queued_media = None
+        if eligibility_policy is not None:
+            tracker = "simkl" if event_type == "simkl_sync_history" else "trakt"
+            capability_by_event = {
+                "scrobble_start": "realtime_playback",
+                "scrobble_pause": "realtime_playback",
+                "scrobble_stop": "realtime_playback",
+                "sync_history": "history",
+                "simkl_sync_history": "history",
+                "sync_ratings": "ratings",
+                "sync_collection": "collection",
+                "sync_watchlist": "watchlist",
+            }
+            capability = capability_by_event.get(event_type, "history")
+            simkl_media = payload.get("media") if tracker == "simkl" else None
+            queued_media_type = eligibility_data.get("media_type") if isinstance(eligibility_data, dict) else None
+            simkl_media_type = simkl_media.get("media_type") if isinstance(simkl_media, dict) else None
+            media_type = str(
+                queued_media_type
+                or simkl_media_type
+                or "movie"
+            )
+            decision = eligibility_policy.destination(tracker, capability, media_type)
+            if not decision.eligible:
+                if decision.code == "tracker_paused":
+                    queue_mgr.release_claim(item_id)
+                    continue
+                queue_mgr.mark_failure(item_id, decision.reason, max_retries=1)
+                report("failed", decision.reason)
+                failed += 1
+                continue
+            if not isinstance(eligibility_data, dict):
+                reason = "Queued item lacks media metadata needed to recheck current filters; manual review required."
+                queue_mgr.mark_failure(item_id, reason, max_retries=1)
+                report("failed", reason)
+                failed += 1
+                continue
+            from app.plex_parser import ParsedMedia as ParsedQueueMedia
+
+            queued_media = ParsedQueueMedia(
+                event="queue.retry",
+                username=operation.context.provenance.source_profile or "",
+                server_type=operation.context.source.service or "",
+                media_type=str(eligibility_data.get("media_type") or media_type),
+                title="",
+                duration_ms=eligibility_data.get("duration_ms"),
+                library_section_title=eligibility_data.get("library_section_title"),
+                file_path=eligibility_data.get("file_path"),
+            )
+            queued_media._requires_filter_evidence = eligibility_data.get("require_filter_evidence") is True
+            viewing = capability in {"history", "realtime_playback"}
+
+            def queued_media_decision():
+                if viewing:
+                    return eligibility_policy.saved_viewing(queued_media, context=operation.context)
+                return eligibility_policy.media(queued_media)
+
+            media_decision = queued_media_decision()
+            if not media_decision.eligible:
+                queue_mgr.release_claim(item_id)
+                report("queued", media_decision.reason)
+                continue
 
         # Keep user-specific work pending until that profile is connected.
         # Otherwise an unauthenticated response can be mistaken for success
@@ -489,25 +682,27 @@ async def process_queue(
             continue
 
         processed += 1
+        queue_mgr._active_deliveries += 1
         try:
             res: dict[str, Any] = {}
             if event_type == "simkl_sync_history":
+                assert simkl_client is not None
                 media = ParsedMedia.model_validate(payload.get("media") or {})
-                res = await simkl_client.sync_history(media, watched_at=payload.get("watched_at"))
+                request = simkl_client.sync_history(media, watched_at=payload.get("watched_at"))
             elif event_type == "scrobble_stop":
-                res = await client.scrobble_stop(payload)
+                request = client.scrobble_stop(payload)
             elif event_type == "sync_history":
-                res = await client.sync_history(payload)
+                request = client.sync_history(payload)
             elif event_type == "sync_ratings":
-                res = await client.sync_ratings(payload)
+                request = client.sync_ratings(payload)
             elif event_type == "sync_collection":
-                res = await client.sync_collection(payload)
+                request = client.sync_collection(payload)
             elif event_type == "sync_watchlist":
-                res = await client.sync_watchlist(payload)
+                request = client.sync_watchlist(payload)
             elif event_type == "scrobble_start":
-                res = await client.scrobble_start(payload)
+                request = client.scrobble_start(payload)
             elif event_type == "scrobble_pause":
-                res = await client.scrobble_pause(payload)
+                request = client.scrobble_pause(payload)
             else:
                 logger.warning(f"Unknown queued event type: {event_type}")
                 reason = f"Unknown event type: {event_type}"
@@ -516,14 +711,31 @@ async def process_queue(
                 failed += 1
                 continue
 
-            normalized = normalize_result(res)
+            if queued_media is not None:
+                def recheck_queue_delivery():
+                    decision = queued_media_decision()
+                    if not decision.eligible:
+                        return decision
+                    return eligibility_policy.destination(tracker, capability, queued_media.media_type)
+
+                res = await send_with_eligibility(recheck_queue_delivery, request)
+            else:
+                res = await request
+            if res.get("send_blocked") is True:
+                queue_mgr.release_claim(item_id)
+                report("queued", str(res.get("reason") or "Queued delivery is no longer eligible."))
+                processed -= 1
+                continue
+
+            outcome = delivery_outcome(res, duplicate_sensitive=event_type in DUPLICATE_SENSITIVE_EVENT_TYPES)
             status = res.get("status")
             error_val = res.get("error")
-            if normalized.state == "failed":
-                logger.warning(f"Queued event {item_id} ({event_type}) returned an error: {error_val or res}")
+            if outcome.legacy_state == "failed":
                 reason = str(error_val or res)
-                if normalized.retryable:
-                    if event_type in DUPLICATE_SENSITIVE_EVENT_TYPES and normalized.status_code != 429:
+                logger.warning("Queued event %s (%s) returned an error: %s", item_id, event_type,
+                               queue_mgr.sanitize_error(reason))
+                if outcome.retry != RetryDisposition.NONE:
+                    if outcome.retry == RetryDisposition.CONFIRM_HISTORY:
                         reason = "Outcome uncertain after transient tracker failure; retry may duplicate watch history."
                         queue_mgr.mark_failure(item_id, reason, max_retries=1)
                         report("failed", reason)
@@ -539,14 +751,14 @@ async def process_queue(
                 failed += 1
                 continue
 
-            if normalized.state == "queued":
+            if outcome.legacy_state == "queued":
                 report("queued", str(error_val or "Saved for retry."))
                 queue_mgr.release_claim(item_id)
                 failed += 1
                 continue
 
             # A 409 is an idempotent conflict from Trakt and counts as delivered.
-            if not normalized.state == "success" and status != 409:
+            if not outcome.legacy_state == "success" and status != 409:
                 reason = str(error_val or "The tracker did not confirm this operation.")
                 queue_mgr.mark_failure(item_id, reason, max_retries=1)
                 report("failed", reason)
@@ -560,8 +772,11 @@ async def process_queue(
                 logger.info(f"Successfully processed queued event {item_id} ({event_type})")
 
         except Exception as e:
-            logger.error(f"Error processing queued event {item_id}: {e}")
-            if event_type in DUPLICATE_SENSITIVE_EVENT_TYPES:
+            logger.error("Error processing queued event %s: %s", item_id, queue_mgr.sanitize_error(str(e)))
+            outcome = delivery_outcome(
+                duplicate_sensitive=event_type in DUPLICATE_SENSITIVE_EVENT_TYPES, interrupted=True
+            )
+            if outcome.retry == RetryDisposition.CONFIRM_HISTORY:
                 reason = "Outcome uncertain after interrupted tracker delivery; retry may duplicate watch history."
                 queue_mgr.mark_failure(item_id, reason, max_retries=1)
                 report("failed", reason)
@@ -571,5 +786,7 @@ async def process_queue(
                 report("queued" if queue_status == "pending" else "failed", reason)
             failed += 1
             break
+        finally:
+            queue_mgr._active_deliveries -= 1
 
     return {"processed": processed, "succeeded": succeeded, "failed": failed}

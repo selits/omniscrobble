@@ -6,9 +6,12 @@ for movies and TV series.
 from __future__ import annotations
 
 import logging
-import asyncio
 from typing import Any, Optional
+
 import httpx
+
+from app.clocks import Sleep, resolve_sleep
+from app.transports import TransportFactory, create_http_client
 
 try:
     from app.config import Config
@@ -31,15 +34,19 @@ class TMDbClient:
         session_id: Optional[str] = None,
         account_id: Optional[str] = None,
         client: Optional[httpx.AsyncClient] = None,
-        transport: Optional[httpx.BaseTransport] = None,
+        transport: Optional[httpx.AsyncBaseTransport] = None,
+        *,
+        transport_factory: TransportFactory | None = None,
+        sleep: Sleep | None = None,
     ):
+        self._transport_factory = transport_factory
+        self._sleep = resolve_sleep(sleep)
         self.config = config
         self.api_key = api_key or getattr(config, "TMDB_API_KEY", "") or ""
         self.access_token = access_token or getattr(config, "TMDB_READ_ACCESS_TOKEN", getattr(config, "TMDB_ACCESS_TOKEN", "")) or ""
         self.session_id = session_id or getattr(config, "TMDB_SESSION_ID", "") or ""
         self.account_id = account_id or getattr(config, "TMDB_ACCOUNT_ID", "") or ""
-        if transport is not None and client is None:
-            client = httpx.AsyncClient(transport=transport, timeout=10.0)
+        self._transport = transport
         self._external_client = client
         self._internal_client: Optional[httpx.AsyncClient] = None
 
@@ -47,7 +54,9 @@ class TMDbClient:
         if self._external_client is not None:
             return self._external_client
         if self._internal_client is None or self._internal_client.is_closed:
-            self._internal_client = httpx.AsyncClient(timeout=10.0)
+            self._internal_client = create_http_client(
+                timeout=10.0, transport_factory=self._transport_factory, transport=self._transport
+            )
         return self._internal_client
 
     def is_configured(self) -> bool:
@@ -204,7 +213,7 @@ class TMDbClient:
         page_limit = min(max(1, max_pages), 500)
         while page <= page_limit:
             if page > 1:
-                await asyncio.sleep(0.05)
+                await self._sleep(0.05)
             url = f"{self.BASE_URL}/account/{self.account_id}/rated/{endpoint}"
             response = await client.get(url, headers=self._get_headers(), params={**self._get_params(), "page": page})
             if response.status_code != 200:

@@ -2,17 +2,15 @@
 
 import httpx
 import pytest
+
+from app.routes.acquisition import create_router as create_acquisition_router
+from app.routes.integrations import create_router as create_integrations_router
+from app.routes.reconciliation import create_router as create_reconciliation_router
 from app.routes.watch_lists import create_router as create_watch_lists_router
 
-from app.config import Config
-from app.main import app
-from app.routes.acquisition import create_router as create_acquisition_router
-from app.routes.reconciliation import create_router as create_reconciliation_router
-from app.routes.integrations import create_router as create_integrations_router
 
-
-def test_route_modules_preserve_representative_paths_and_methods():
-    paths = app.openapi()["paths"]
+def test_route_modules_preserve_representative_paths_and_methods(runtime):
+    paths = runtime.app.openapi()["paths"]
     expected = {
         "/api/health/recovery": {"get"},
         "/api/health/recovery/test": {"post"},
@@ -49,18 +47,18 @@ def test_integrations_router_requires_explicit_handler_bindings():
 
 
 @pytest.mark.asyncio
-async def test_recovery_route_keeps_its_admin_gate(monkeypatch):
-    monkeypatch.setattr(Config, "WEBHOOK_SECRET", "route-test-secret")
-    transport = httpx.ASGITransport(app=app)
+async def test_recovery_route_keeps_its_admin_gate(monkeypatch, runtime):
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "route-test-secret")
+    transport = httpx.ASGITransport(app=runtime.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         response = await client.get("/api/health/recovery")
     assert response.status_code == 401
 
 
 @pytest.mark.asyncio
-async def test_reconciliation_and_acquisition_mutations_keep_admin_gates(monkeypatch):
-    monkeypatch.setattr(Config, "WEBHOOK_SECRET", "route-test-secret")
-    transport = httpx.ASGITransport(app=app)
+async def test_reconciliation_and_acquisition_mutations_keep_admin_gates(monkeypatch, runtime):
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "route-test-secret")
+    transport = httpx.ASGITransport(app=runtime.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         reconciliation = await client.get("/api/sync/diff")
         acquisition = await client.post("/api/arr/sync")

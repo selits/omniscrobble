@@ -891,10 +891,13 @@
         .recovery-capability-list { display: grid; gap: 4px; margin: 0 0 10px; padding-left: 18px; color: var(--text-muted); font-size: calc(11px * var(--dashboard-text-scale, 1)); }
         .recovery-finding-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
         .recovery-finding-instruction { color: var(--text-muted); }
-        .recovery-worker-row { display: flex; justify-content: space-between; gap: 8px; }
+        .recovery-worker-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+        .recovery-worker-row > div { display: flex; flex-wrap: wrap; gap: 8px; }
+        .recovery-worker-row small { flex-basis: 100%; overflow-wrap: anywhere; color: var(--text-muted); }
         .recovery-worker-state { text-transform: capitalize; }
         .recovery-worker-healthy { color: var(--status-success, #22c55e); }
-        .recovery-worker-inactive { color: var(--status-warning, #f59e0b); }
+        .recovery-worker-inactive, .recovery-worker-completed, .recovery-worker-restarting { color: var(--status-warning, #f59e0b); }
+        .recovery-worker-stale, .recovery-worker-failed, .recovery-worker-stopped { color: var(--status-error, #ef4444); }
         .recovery-check .recovery-test-result { margin-bottom: 0; }
         .recovery-test-connected { color: var(--status-success, #22c55e) !important; }
         .recovery-test-failed { color: var(--status-error, #ef4444) !important; }

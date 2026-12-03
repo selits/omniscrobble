@@ -2,6 +2,8 @@
 
 This document provides the complete API reference for **Omniscrobble**, including HTTP methods, paths, authorization requirements, payload structures, and sample responses.
 
+The application registers **163 method/path operations across 140 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
+
 <p align="center">
   <a href="../README.md"><b>Overview</b></a> •
   <a href="../CONFIGURATION.md"><b>Configuration Guide</b></a> •
@@ -68,12 +70,13 @@ Local household accounts are enabled only when `WEBHOOK_SECRET` is configured. C
 | **`/api/automation/rules/evaluate`** | `POST` | Admin | **Evaluate Sample Event**: Evaluates the saved rules without dispatching or persisting the sample. Returns the winning rule and conflicts. |
 | **`/api/automation/rules/preview`** | `POST` | Admin | **Preview Rule Changes**: Compares current and proposed decisions for one sample event. Does not save rules or dispatch the event. |
 | **`/api/automation/review`** | `GET` | Admin | **List Held Events**: Returns pending events that matched a review rule, with the rule explanation and no raw webhook payload. |
-| **`/api/automation/review/{event_id}`** | `POST` | Admin | **Approve or Reject Held Event**: Accepts `{"decision":"approve"}` or `{"decision":"reject"}`. Approval reprocesses the sanitized event once while bypassing automation rules; it does not replay stored webhook data. |
-| **`/`** | `GET` | Public | **Main Web Dashboard**: Renders the responsive real-time dashboard UI. |
+| **`/api/automation/review/{event_id}`** | `POST` | Admin | Accepts `{"decision":"approve"}` or `{"decision":"reject"}`. Approval rechecks current media filters with the saved evidence before claiming and replaying the event once. Approval bypasses the automation hold. Returns `HTTP 409 Conflict` and leaves the review pending when current rules deny it or require missing facts. |
+| **`/`** | `GET` | Public | **Main Web Dashboard**: Renders the responsive dashboard with public masking or the authenticated viewer's scope. A valid `?token=<SECRET>` on the live dashboard sets the 30-day HttpOnly admin cookie and, if missing, a CSRF cookie on the returned response. Query-login admin cookies retain `SameSite=lax`; both cookies use `Secure` for HTTPS, including forwarded HTTPS. Cookie-authenticated mutations still require CSRF validation. `?demo=true` uses synthetic demo data and does not establish admin login. Responses disable caching. |
+| **`/login`** | `GET` | Public | **Household Sign-In Page**: Serves the local account form; authenticated callers receive a 303 redirect to `/`. |
 | **`/demo`** | `GET` | Public | **Air-Gapped Demo**: Renders the dashboard in isolated demo mode with mock data. |
 | **`/health`** | `GET` | Public | **Healthcheck**: Returns JSON status, authentication state, and token health metrics. |
 | **`/api/health/tokens`** | `GET` | Admin | **Proactive Token Health**: Evaluates expiration windows, renewal lifespans, and push alert triggers across Trakt, Simkl, MyAnimeList, and partner accounts. |
-| **`/api/health/recovery`** | `GET` | Admin | **Setup, Recovery, and Compatibility Checks**: Returns a read-only, secret-free snapshot of configuration validation, app/Python versions, local data schema versions, tracker authentication/capabilities, listener configuration, webhook authentication, offline queue, notification channels, and worker state. Reports legacy or unsupported local formats and integration versions/reachability only from explicit connection tests. Includes a 24-hour count of webhook authentication rejections by endpoint (bounded to the latest 100 attempts); no request payload, token, or client IP is retained. The webhook check's `next_action` is `webhook_setup` when `WEBHOOK_SECRET` is unset and `webhook` when configured. Loading the report does not contact external services. |
+| **`/api/health/recovery`** | `GET` | Admin | **Setup, Recovery, and Compatibility Checks**: Returns a read-only, secret-free snapshot of configuration validation, app/Python versions, local data schema versions, tracker authentication/capabilities, listener configuration, webhook authentication, offline queue, notification channels, and worker state. Reports legacy or unsupported local formats and integration versions/reachability only from explicit connection tests. Includes a 24-hour count of webhook authentication rejections by endpoint (bounded to the latest 100 attempts); no request payload, token, or client IP is retained. The webhook check's `next_action` is `webhook_setup` when `WEBHOOK_SECRET` is unset and `webhook` when configured. Worker state comes from this app's live task registry; queue, token-monitor, and heartbeat tasks are required. Configuration-source inspection uses the app's own settings encryption context. Loading the report does not contact external services. |
 | **`/api/health/recovery/test`** | `POST` | Admin | **Explicit Integration Reachability Test**: Accepts `{"integration":"plex"}` with one of Plex, Jellyfin, Emby, Sonarr, Radarr, Overseerr, `trackers`, or `notification:<channel>` (`discord`, `telegram`, `ntfy`, `pushover`, `gotify`, `matrix`). Uses saved credentials, sends a test notification for notification channels, and returns only a redacted connected/failed result. The request makes an external connection or sends a test message only when explicitly invoked. |
 | **`/metrics`** | `GET` | Public | **Prometheus Metrics**: Exposes thread-safe telemetry in Prometheus text exposition format. |
 | **`/manifest.json`** | `GET` | Public | **PWA Web App Manifest**: Metadata for mobile and desktop PWA installation. |
@@ -81,18 +84,30 @@ Local household accounts are enabled only when `WEBHOOK_SECRET` is configured. C
 | **`/static/dashboard.css`** | `GET` | Public | **Dashboard Stylesheet**: Serves the dashboard's external responsive theme and layout styles. |
 | **`/static/dashboard-theme.css`** | `GET` | Public | **Dashboard Theme Tokens**: Serves theme palettes, accent colors, and display density rules. |
 | **`/static/dashboard.js`** | `GET` | Public | **Dashboard Script**: Serves the dashboard's external workspace, integration, and interaction code. |
+| **`/static/icons/icon-192.svg`** | `GET` | Public | **PWA Icon**: Serves the 192px application icon. |
+| **`/static/icons/icon-512.svg`** | `GET` | Public | **PWA Icon**: Serves the 512px application icon. |
 
 ---
 
 ## 3. Media Server Webhook Ingestion
 
+Plex, Jellyfin, Emby, and the standalone bridge return HTTP 200 with
+`{"status":"ignored","reason":"Observation excluded by policy."}` when current
+media rules exclude a viewing. The app omits its details from the webhook
+inspector, activity, and playback. The inspector captures media server payloads
+only after the parser and observation checks admit them.
+
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
 | **`/webhook`** | `POST` | Webhook Secret | **Plex Ingestion**: Ingests Plex multipart/form-data or JSON payloads (`media.play`, `media.pause`, `media.resume`, `media.stop`, `media.scrobble`, `media.rate`, `library.new`). |
-| **`/webhook/jellyfin`** | `POST` / `GET` | Webhook Secret | **Jellyfin Ingestion**: Ingests JSON notifications from the Jellyfin Webhook plugin. |
-| **`/webhook/emby`** | `POST` / `GET` | Webhook Secret | **Emby Ingestion**: Ingests native Emby server webhooks. |
+| **`/webhook`** | `GET` | Public | **Plex Setup Information**: Returns endpoint information without processing a webhook. |
+| **`/webhook/jellyfin`**, **`/jellyfin`** | `POST` | Webhook Secret | **Jellyfin Ingestion**: Ingests JSON notifications from the Jellyfin Webhook plugin; the shorter path is a compatibility alias. |
+| **`/webhook/jellyfin`**, **`/jellyfin`** | `GET` | Public | **Jellyfin Setup Information**: Returns endpoint information without processing a webhook. |
+| **`/webhook/emby`**, **`/emby`** | `POST` | Webhook Secret | **Emby Ingestion**: Ingests native Emby server webhooks; the shorter path is a compatibility alias. |
+| **`/webhook/emby`**, **`/emby`** | `GET` | Public | **Emby Setup Information**: Returns endpoint information without processing a webhook. |
 | **`/sonarr`** | `POST` | Webhook Secret | **Sonarr Download Ingestion**: Instantly adds newly imported downloads to your Trakt collection. |
 | **`/radarr`** | `POST` | Webhook Secret | **Radarr Download Ingestion**: Instantly adds newly imported movies to your Trakt collection. |
+| **`/sonarr`**, **`/radarr`** | `GET` | Public | **Download Webhook Setup Information**: Returns setup instructions without processing downloads. |
 
 ---
 
@@ -113,14 +128,18 @@ Local household accounts are enabled only when `WEBHOOK_SECRET` is configured. C
 
 ## 5. Activity Feed, Playback & System Logs
 
+Activity and the application log viewer omit historical records marked as
+viewing bypasses by the media filter. Analytics exports and weekly digests
+use the same activity projection.
+
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
-| **`/api/events`** | `GET` | Public / Admin | **Recent Activity Feed**: Returns recent scrobbles, ratings, aggregate `delivery_status` (`success`, `queued`, `failed`, `partial`, or `skipped`), Co-Watch sync statuses (`scheduled`, `success`, `queued`, `partial`, `failed`, or `skipped`), an `is_anime` boolean when known, and per-tracker `tracker_delivery` states (`success`, `queued`, `failed`, or `skipped`). Admin event records include a stable `operation_id` and `tracker_delivery_details`, with a redacted reason, outcome category, update timestamp, attempt count, and up to 10 outcome history entries per destination. Queue retries, including Co-Watch partner retries, remain linked to their originating events. Household retry outcomes are aggregated separately from the owner's tracker delivery. Expired history leases appear as failed deliveries with an explicit retry action. Public responses omit operation IDs, media payloads, raw results, and delivery details. Asynchronous sync results update the originating event. Supports optional pagination (`?limit=10&offset=0`) and returns `{ events: [...], total: N }`. |
+| **`/api/events`** | `GET` | Public / Admin | **Recent Activity Feed**: Returns recent scrobbles, ratings, aggregate `delivery_status` (`success`, `queued`, `failed`, `partial`, or `skipped`), Co-Watch sync statuses (`scheduled`, `success`, `queued`, `partial`, `failed`, or `skipped`), an `is_anime` boolean when known, and per-tracker `tracker_delivery` states (`success`, `queued`, `failed`, or `skipped`). Admin event records include a stable `operation_id` and `tracker_delivery_details`, with a redacted reason, outcome category, update timestamp, attempt count, and up to 10 outcome history entries per destination. Queue retries, including Co-Watch partner retries, remain linked to their originating events. Household retry outcomes are aggregated separately from the owner's tracker delivery. Uncertain live, routed, manual and household history writes, including expired history leases, appear as failed deliveries with an explicit retry action; confirmed rate limits remain queued. Public responses omit operation IDs, media payloads, raw results, and delivery details. Asynchronous sync results update the originating event. Supports optional pagination (`?limit=10&offset=0`) and returns `{ events: [...], total: N }`. |
 | **`/api/events/clear`** | `POST` | Admin | **Clear Activity Feed**: Purges the recent events history from disk (`data/events.json`). |
 | **`/api/events/{event_id}/retry`** | `POST` | Admin | **Retry Failed Delivery**: Requeues one failed transient queue operation associated with the activity event. Request JSON: `{"queue_item_id": 42, "confirm_duplicate_history": false}`. Authorization, configuration, and permanent client errors must be corrected before retrying. Trakt and Simkl history writes require `confirm_duplicate_history: true` because an upstream timeout can leave the original outcome uncertain. Returns the event and queue item IDs. |
-| **`/api/playback`** | `GET` | Public | **Active Playback**: Returns active streams, calculated progress, and recently finished media. |
+| **`/api/playback`** | `GET` | Public | **Active Playback**: Returns active streams, calculated progress, and recently finished media. Treat the active stream key as opaque. |
 | **`/api/stats/reset`** | `POST` | Admin | **Reset Stats**: Resets lifetime counters (movies, episodes, scrobbles, ratings) in `data/stats.json`. |
-| **`/api/logs`** | `GET` | Admin | **System Log Viewer**: Auto mode prefers the in-process application log buffer, with `journalctl` used when the buffer is empty or explicitly requested; all displayed lines are redacted and carry UTC timestamps. Buffer responses also include structured timestamp, level, logger, message, and rendered line fields; the journal fallback remains compatible with rendered lines. The dashboard filters by severity, displays parseable times in the browser's local zone with UTC in the tooltip, and offers optional 10-, 30-, or 60-second refresh. Sanitized rotating archives are stored in `data/logs/` with a bounded file count. Supports `?level=ALL \| ERROR \| WARNING \| INFO` and `?limit=500`. |
+| **`/api/logs`** | `GET` | Admin | **Application Log Viewer**: Reads this app's redacted buffer with UTC timestamps and structured timestamp, level, logger, message, and rendered line fields. `auto` and `journalctl` requests return `app_buffer`; process-wide journals may contain another app's private records and are available through operator tools outside the dashboard. The dashboard filters by severity, displays local times with UTC tooltips, and offers optional 10-, 30-, or 60-second refresh. Sanitized rotating archives stay in this app's `data/logs/` with a bounded file count. Supports `?level=ALL \| ERROR \| WARNING \| INFO` and `?limit=500`. |
 
 ---
 
@@ -129,27 +148,35 @@ Local household accounts are enabled only when `WEBHOOK_SECRET` is configured. C
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
 | **`/api/search`** | `GET` | Admin | **Global Trakt Search**: Search movies and shows (`?query=...&type=movie \| show`). |
-| **`/api/scrobble/manual`** | `POST` | Admin | **Manual History Scrobble**: Mark a movie or episode watched on selected trackers with optional partner dual-sync. Returns the per-tracker outcome and activity event ID. Transient Trakt and Simkl failures are retained for recovery; uncertain history writes require explicit confirmation before retry, while definite rate limits enter the automatic retry queue. Trakt retries preserve the original media identification and watch timestamp. |
+| **`/api/scrobble/manual`** | `POST` | Admin | **Manual Playback / History**: Start movie/episode playback with `action=start`, or mark it watched with the default `action=watched`, on selected trackers. The optional partner pass uses the partner's Trakt profile when Trakt is selected or the selection is omitted. Returns per-tracker outcomes. Watched submissions also return the activity event ID. A definite rate-limit rejection can retry automatically. Uncertain history writes require explicit confirmation. Trakt retries preserve the original media identification and watch timestamp. |
 | **`/api/scrobble`** | `GET` | Public | **Standalone Player Bridge Info**: Service descriptor, supported standalone players (Infuse, Kodi, VLC, Stremio), payload schema, and usage examples. |
 | **`/api/scrobble`** | `POST` | Webhook Secret | **Standalone Player Scrobble**: Ingests direct playback and scrobble payloads (`play`, `pause`, `stop`, `scrobble`) from standalone media players (Infuse, Kodi, VLC, Stremio) with full multi-tracker dispatch and loop suppression. Secures via Webhook Secret (`?token=` or header `x-webhook-secret`). |
 | **`/api/watchlist`** | `POST` | Admin | **Trakt Watchlist**: Add a movie or show to your personal Trakt watchlist. |
-| **`/api/history/remove`** | `POST` | Admin | **Unscrobble Media**: Deletes a watched history entry from Trakt and secondary trackers with optional partner unlinking. |
+| **`/api/history/remove`** | `POST` | Admin | **Unscrobble Media**: Removes a watched history entry from the selected trackers. The optional partner pass removes it from the partner's Trakt profile when Trakt is selected or the selection is omitted. |
 
 ---
 
 ## 7. Offline Queue & Disaster Recovery
 
+Backup downloads and new local snapshots omit identifiable historical
+viewing bypasses from activity history and log archives. Restore applies the
+same projection to activity and logs from uploaded archives.
+
+Automatic history and playback retries stay pending when saved evidence
+cannot satisfy current viewing rules. A hold consumes no retry. A pause,
+retry request, or duplicate-history confirmation cannot clear a hold on
+its own.
+
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
-| **`/api/queue`** | `GET` | Public | **Offline Queue Status**: Returns pending and in-progress queue item count and database path. In-progress items use a temporary worker lease and are recovered if the worker stops. |
-| **`/api/queue/retry`** | `POST` | Admin | **Flush Queue**: Immediately drains pending offline items against Trakt and Simkl. Uncertain history writes are held as failed for item-level retry with duplicate-history confirmation; definite rate-limit responses remain eligible for automatic retry. |
+| **`/api/queue/retry`** | `POST` | Admin | **Flush Queue**: Immediately drains pending offline items against Trakt and Simkl. If current eligibility blocks an item before its first POST, it stays pending without consuming a retry. Uncertain history writes require item-level duplicate-history confirmation. Definite rate-limit responses remain eligible for policy-checked automatic retry. |
 | **`/api/queue/clear`** | `POST` | Admin | **Purge Queue**: Clears all pending and failed offline items from the SQLite database. |
 | **`/api/queue/prune`** | `POST` | Admin | **Prune Queue Retention**: Prunes completed and expired offline queue records older than configured retention period (default 90 days). Accepts optional JSON body `{"days": <int>}`. |
-| **`/api/backup`** | `GET` | Admin | **Download Backup**: Exports a timestamped archive containing OAuth tokens, settings, SQLite queue, private watch lists, household account hashes and audit records, plus the active sanitized log and retained rotated log archives, with a versioned manifest. Sessions are not archived; restore reloads accounts and revokes active sessions. Supports AES-256-GCM encryption via `?passphrase=`, `x-backup-passphrase` header, or `CONFIG_ENCRYPTION_KEY`. |
+| **`/api/backup`** | `GET` | Admin | **Download Backup**: Exports a timestamped archive containing OAuth tokens, settings, a consistent SQLite queue snapshot, private watch lists, household account hashes and audit records, plus the active sanitized log and retained rotated log archives, with a versioned manifest. Restore reloads accounts and revokes active dashboard sessions. Supports AES-256-GCM encryption via `?passphrase=`, `x-backup-passphrase` header, or `CONFIG_ENCRYPTION_KEY`. |
 | **`/api/backup/snapshots`** | `GET` | Admin | **List Local Backup Snapshots**: Lists retained local snapshots with filename, size, creation time, and configured retention count. |
 | **`/api/backup/snapshots`** | `POST` | Admin | **Create Local Backup Snapshot**: Writes a permission-restricted snapshot under `data/backups/` and removes older snapshots beyond `BACKUP_RETENTION_COUNT` (bounded to 1–50). |
 | **`/api/restore/preview`** | `POST` | Admin | **Preview Backup Restore**: Accepts a multipart archive upload and optional passphrase, validates encryption, format version, manifest, paths, file integrity, JSON files, and size limits, then reports files that would be replaced or preserved. Makes no writes. |
-| **`/api/restore`** | `POST` | Admin | **Restore Backup**: Accepts a multipart archive upload with the same full validation as restore preview before any write, safe-path checks, and transparent AES-256-GCM decryption via form field `passphrase` or header. Restored watch-list data is reloaded into memory. |
+| **`/api/restore`** | `POST` | Admin | **Restore Backup**: Accepts a multipart archive upload with the archive validation used by restore preview, safe-path checks, and transparent AES-256-GCM decryption via form field `passphrase` or header. A queue snapshot undergoes SQLite integrity checks and supported schema migration before installation. Returns `HTTP 409 Conflict` if the archive includes the queue and a queue delivery is active. Restored watch lists and Letterboxd diary entries become available to the running app. |
 
 ---
 
@@ -164,7 +191,7 @@ Local household accounts are enabled only when `WEBHOOK_SECRET` is configured. C
 | **`/api/cowatch/devices`** | `POST` | Admin | **Add Allowed Device**: Adds a client device identifier to the Co-Watch whitelist. |
 | **`/api/cowatch/devices`** | `DELETE` | Admin | **Remove Allowed Device**: Removes a client device identifier from the Co-Watch whitelist. |
 | **`/api/cowatch/settings`** | `POST` | Admin | **Toggle Co-Watch Settings**: Dynamically toggles movie dual-sync (`movies: true/false`). |
-| **`/api/cowatch/sync`** | `POST` | Admin | **1-Click Partner Dual Sync**: Manually pushes a watched event to your partner's Trakt profile. |
+| **`/api/cowatch/sync`** | `POST` | Admin | **1-Click Partner Dual Sync**: Manually pushes a watched event to the selected partner's Trakt profile. An ineligible destination returns `result.status: skipped` with a reason. Confirmed rate limits queue automatically. Ambiguous history failures require review. The response includes the target and result. |
 | **`/api/household/rules`** | `GET` | Public | **List Household Rules**: Returns active and configured multi-tenant routing rules (`data/household_rules.json`). Supports `?demo=true`. |
 | **`/api/household/rules`** | `POST` | Admin | **Create or Update Household Rule**: Adds or updates a household routing rule based on device, media type, and show title targeting specific user profiles. Supports `?demo=true`. |
 | **`/api/household/rules/{rule_id}`** | `DELETE` | Admin | **Delete Household Rule**: Removes a household routing rule by ID. Supports `?demo=true`. |
@@ -181,12 +208,19 @@ Local household accounts are enabled only when `WEBHOOK_SECRET` is configured. C
 | **`/api/sync/settings`** | `GET` | Public | **Reconciliation Settings**: Retrieves current reconciliation server configuration, masked tokens, sync interval, and ratings sync toggles. |
 | **`/api/sync/settings`** | `POST` | Admin | **Update Reconciliation Settings**: Updates media server URLs, tokens, user IDs, sync interval, and trigger startup flags with immediate background engine reload. |
 | **`/api/sync/diff`** | `GET` | Admin | **Scan Discrepancies**: Compares Trakt watched history against media server library sections. Supports chunked streaming pagination via query parameters `?cursor=<int>` and `?limit=<int>` (default: 50) for memory-efficient client reconciliation. |
-| **`/api/sync/reconcile/preview`** | `POST` | Admin | **Preview Reconciliation**: Scans discrepancies and returns the exact proposed actions, action counts, and title-only match warnings. The response includes a short-lived `preview_id`; this endpoint makes no changes. |
+| **`/api/sync/reconcile/preview`** | `POST` | Admin | **Preview Reconciliation**: Scans discrepancies and returns proposed actions, action counts, and warnings for rows without stable IDs. Blocked rows appear under `unresolved` with their reasons. The short-lived `preview_id` identifies a read-only snapshot. Apply checks current eligibility again. |
 | **`/api/sync/reconcile`** | `POST` | Admin | **Execute Reconciliation**: Applies a selected or all-item batch. Supplying `preview_id` applies the exact unexpired preview snapshot; requests without it retain the legacy behavior. Mutex-protected (returns `HTTP 409 Conflict` if a sync is running or preview is expired). |
 | **`/api/sync/progress`** | `GET` | Public | **Sync Progress**: Returns live percentage and progress counts for active sync batches. |
 | **`/api/sync/test-connection`** | `POST` | Admin | **Test Media Server**: Validates connectivity and credentials for Plex, Jellyfin, or Emby. |
-| **`/api/sync/background/status`** | `GET` | Public | **Background Cloud Sync Telemetry**: Returns automated background cloud sync status from `data/sync_state.json` (last run status, items reconciled, next scheduled run, task breakdowns). Supports `?demo=true`. |
+| **`/api/sync/background/status`** | `GET` | Public / Admin | **Background Cloud Sync Telemetry**: Returns last run status, times, reconciliation and error counts, and per-task status. Authenticated admins also receive redacted diagnostic details and watchlist results. Public and legacy open mode requests receive the summary. Supports `?demo=true`. |
 | **`/api/sync/background/run`** | `POST` | Admin | **Trigger Cloud Sync Now**: Manually executes a full background synchronization and Letterboxd CSV export cycle. Mutex-protected (returns `HTTP 409 Conflict` if a sync is running). Supports `?demo=true`. |
+
+The manual cloud run and the scheduled cycle both wait for reconciliation
+writes to finish. The reported `items_reconciled` counts successful actions.
+Admin task details include failed writes and items skipped by current policy.
+Cross-tracker rating conflicts that require manual selection are counted
+separately. The dedicated `/api/cross-sync/execute` endpoint still starts a
+background worker and returns its initial progress.
 | **`/api/sync/register-webhook`** | `POST` | Admin | **Auto-Register Media Server Webhook**: Automatically registers Omniscrobble's webhook endpoint in Plex (`plex.tv`), Jellyfin (Webhook plugin), or Emby (`/Webhooks`). Supports `?demo=true`. |
 
 ---
@@ -240,8 +274,8 @@ The browser sends the matching `csrf_token` cookie value in `X-CSRF-Token`. Upst
 | **`/api/mal/token`** | `POST` | Admin | **Save MAL Token**: Saves access token for MyAnimeList REST v2 API. Accepts `{"token": "...", "user": "username"}` to persist to partner token profile. |
 | **`/api/mal/disconnect`** | `POST` | Admin | **Disconnect MAL**: Deletes local MyAnimeList token. Supports `?user=username`. |
 | **`/api/letterboxd/status`** | `GET` | Public | **Letterboxd Status**: Telemetry, account status, and local diary statistics. |
-| **`/api/letterboxd/diary`** | `GET` | Public | **Letterboxd Diary Feed**: Returns parsed local diary entries. |
-| **`/api/letterboxd/export`** | `GET` | Admin | **Letterboxd Diary CSV Export**: Generates and downloads an RFC-4180 Letterboxd-compliant CSV diary export of watched movies. |
+| **`/api/letterboxd/diary`** | `GET` | Admin | Returns local diary entries admitted by current media filters and tracker settings. `?demo=true` serves synthetic entries. |
+| **`/api/letterboxd/export`** | `GET` | Admin | Downloads a Letterboxd import CSV. The download and background snapshot use the same current rules for each entry. A paused tracker produces a header-only CSV. |
 | **`/api/tmdb/status`** | `GET` | Public | **TMDb Status**: Connection and API key validity state. |
 | **`/api/kitsu/status`** | `GET` | Public | **Kitsu Status**: Connection status and token health. |
 | **`/api/serializd/status`** | `GET` | Public | **Serializd Status**: Connection status and token health. |
@@ -257,8 +291,8 @@ The browser sends the matching `csrf_token` cookie value in `X-CSRF-Token`. Upst
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
 | **`/api/cross-sync/status`** | `GET` | Public | **Cross-Sync Status**: Reports Trakt, Simkl, and TMDb authentication state and scan progress. |
-| **`/api/cross-sync/diff`** | `GET` | Admin | **Cross-Tracker Diff**: Scans Trakt–Simkl history/ratings and two-way Trakt/TMDb movie/TV ratings. TMDb matches require a shared TMDb ID. |
-| **`/api/cross-sync/scan`** | `POST` | Admin | **Scan Libraries**: Triggers the configured comparisons. Trakt/TMDb rating scans can run without Simkl when both Trakt and TMDb account authentication are available. |
+| **`/api/cross-sync/diff`** | `GET` | Admin | **Cross-Tracker Diff**: Scans Trakt–Simkl history and ratings and two-way Trakt/TMDb movie and TV ratings. Returns rows allowed by current media and destination policy. TMDb matching uses TMDb IDs. |
+| **`/api/cross-sync/scan`** | `POST` | Admin | **Scan Libraries**: Refreshes the comparisons and returns rows allowed by current media and destination policy. Trakt/TMDb rating scans can run with Trakt and TMDb account authentication. |
 | **`/api/cross-sync/execute`** | `POST` | Admin | **Execute Cross-Sync**: Accepts optional `item_ids`, `direction`, and `conflict_policy` (`manual`, `trakt`, `simkl`, `tmdb`, or `newest`). Applies selected discrepancies. |
 | **`/api/cross-sync/progress`** | `GET` | Public | **Cross-Sync Progress**: Real-time progress percentage for active cross-sync jobs. |
 | **`/api/cross-sync/provenance`** | `GET` | Admin | **Conflict Provenance**: Returns up to 500 recent applied rating conflict decisions, including chosen source, policy, direction, rating, and timestamp. Demo mode returns an empty list. |
@@ -278,12 +312,12 @@ Applied rating conflict decisions are kept in a bounded local history at `data/c
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
 | **`/api/settings`** | `GET` | Public / Admin | **Get Runtime Settings**: Public callers receive server/tracker enablement flags only. Admin callers receive the full settings object with credentials masked, including current log archive limits. |
-| **`/api/settings`** | `POST` | Admin | **Update Runtime Settings**: Updates media server listeners, tracker states, credentials, reconciliation, arr, notifications, rules, and log archive limits. Log settings accept `logs.max_bytes` (1–64 MiB) and `logs.backup_count` (1–50), subject to the 128 MiB combined storage cap; changes are persisted and applied immediately. Notification settings accept per-event `notification_routes` with `destinations`, `severity` (`low`, `normal`, `high`, `critical`), and optional `profiles` (configured Plex usernames; empty means all profiles). |
+| **`/api/settings`** | `POST` / `PUT` | Admin | **Update Runtime Settings**: Updates media server listeners, tracker states, credentials, reconciliation, arr, notifications, rules, and log archive limits. Log settings accept `logs.max_bytes` (1–64 MiB) and `logs.backup_count` (1–50), subject to the 128 MiB combined storage cap; changes are persisted and applied immediately. Notification settings accept per-event `notification_routes` with `destinations`, `severity` (`low`, `normal`, `high`, `critical`), and optional `profiles` (configured Plex usernames; empty means all profiles). |
 | **`/api/settings/rules`** | `GET` | Public | **Get Scrobble Rules**: Retrieves current scrobble rules (granular episode & movie thresholds, min duration, episode duration toggle, ignored libraries, path regex patterns). |
 | **`/api/settings/rules`** | `POST` | Admin | **Update Scrobble Rules**: Updates scrobble thresholds, minimum playback duration, ignored libraries, and regex patterns with automatic clamping and validation. |
 | **`/api/settings/toggle`** | `POST` | Admin | **Toggle Service**: Enables/disables media server listeners or pauses/resumes trackers. |
 | **`/api/settings/save-all`** | `POST` | Admin | **Save Settings Hub**: Atomically saves all Settings Hub tabs (servers, trackers, rules, notifications) to `data/settings.json` without server restarts. |
-| **`/api/notifications/test`** | `POST` | Admin | **Test Notification Channel**: Dispatches a test message to a specified channel (`discord`, `telegram`, `ntfy`, `pushover`, `gotify`, `matrix`). Body: `{"channel": "discord"}`. Returns `{"ok": true}` on success. |
+| **`/api/notifications/test`** | `POST` | Admin | **Test Notification Channel**: Dispatches a test message to a specified channel (`discord`, `telegram`, `ntfy`, `pushover`, `gotify`, `matrix`). Body: `{"channel": "discord"}`. Live success returns HTTP 200 with `status`, `success`, and `message`. Live failure returns HTTP 400 with the same fields and a safe status or connection message. |
 | **`/api/notifications/preview-route`** | `POST` | Admin | **Preview Event Route**: Sends a clearly labeled sample notification through the saved event destinations and severity without creating a media event. Body: `{"event": "scrobble"}`. Supports `?demo=true` simulation. |
 | **`/api/notifications/digest`** | `POST` | Admin | **Dispatch Weekly Activity Digest**: Manually triggers immediate dispatch of the weekly activity digest across all active channels. Supports `?demo=true` simulation. |
 
@@ -301,9 +335,12 @@ Applied rating conflict decisions are kept in a bounded local history at `data/c
 
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
-| **`/api/debug/webhooks`** | `GET` | Admin | **Webhook Inspector History**: Returns recently captured raw webhook payloads (up to 25 items) with sanitized tokens, endpoint provenance, processing status, and UTC ISO-8601 timestamps. The dashboard displays times in the browser's local zone. Supports `?limit=15` and `?demo=true`. |
+| **`/api/debug/webhooks`** | `GET` | Admin | **Webhook Inspector History**: Returns recently captured webhook payloads (up to 25 items), endpoint provenance, processing status, and UTC ISO-8601 timestamps. Capture redacts sensitive fields, embedded query tokens, labeled Bearer authorization values, and the configured webhook secret. Processing reasons also mask unlabeled Bearer credentials. The dashboard displays times in the browser's local zone. Supports `?limit=15` and `?demo=true`. |
 | **`/api/debug/webhooks`** | `DELETE` | Admin | **Clear Debugger Buffer**: Purges the in-memory ring buffer of captured raw webhook events and bounded authentication-rejection counters. |
 | **`/api/debug/replay`** | `POST` | Admin | **Replay & Test Payload**: Replays or tests a captured webhook payload through parser logic. Supports dry-run simulation (`dispatch: false`) or live pipeline execution (`dispatch: true`, strictly requiring admin authorization). |
+
+Outside demo simulation, both replay modes return a generic `filtered` response
+for excluded viewings and omit parsed media details.
 
 ---
 
@@ -346,7 +383,7 @@ Watch lists are stored locally in `data/watch_lists.json` and remain independent
 | **`/api/watch-lists/anime-search`** | `GET` | Signed-in dashboard account | Search AniList by `title` and optional `year`; returns a suggested item or `{"match":null}`. |
 | **`/api/watch-lists/import/preview`** | `POST` | Admin | Validate JSON or exported TXT before applying. Body: `{"data":<JSON object or text>,"replace":false}`. Reports list/item counts and duplicates. |
 | **`/api/watch-lists/import`** | `POST` | Admin | Apply validated import. `replace:false` merges items into same-name lists and adds new lists; `replace:true` replaces all lists. Duplicate items are skipped and counted. |
-| **`/api/watch-lists/export?format=json\|txt`** | `GET` | Admin | Download all lists as lossless JSON or readable TXT. The dashboard also copies the TXT representation to the clipboard. |
+| **`/api/watch-lists/export`** | `GET` | Admin | Download all lists as lossless JSON (`?format=json`) or readable TXT (`?format=txt`). The dashboard also copies the TXT representation to the clipboard. |
 
 Import and export remain admin-only and preserve the existing formats. Imported lists never transfer local ownership or access grants. TXT format uses `## List name` headings and `[movie]`, `[tv]`, or `[anime]` item lines. JSON retains IDs, ordering, tags, notes, and metadata; TXT retains list names, titles, types, years, tags, and notes while remaining able to read earlier TXT exports.
 

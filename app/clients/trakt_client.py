@@ -1,25 +1,26 @@
 from __future__ import annotations
 
-import asyncio
+import logging
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-import json
-import logging
 from pathlib import Path
-import time
 from typing import Any, Optional
+
 import httpx
+
+from app.clocks import Clock, Sleep, resolve_clock, resolve_sleep
+from app.services.eligibility import blocked_media_send
+from app.transports import TransportFactory, create_http_client
+
 try:
     from app.config import Config
-    from app.services.atomic_writer import atomic_write_json
 except ImportError:
     from config import Config
-    from atomic_writer import atomic_write_json
 
 logger = logging.getLogger("trakt_client")
 
 
-def _retry_delay(retry_after: Optional[str], attempt: int) -> float:
+def _retry_delay(retry_after: Optional[str], attempt: int, *, clock: Clock | None = None) -> float:
     """Honor Trakt's Retry-After value; otherwise use bounded exponential backoff."""
     if retry_after:
         try:
@@ -29,10 +30,13 @@ def _retry_delay(retry_after: Optional[str], attempt: int) -> float:
                 retry_at = parsedate_to_datetime(retry_after)
                 if retry_at.tzinfo is None:
                     retry_at = retry_at.replace(tzinfo=timezone.utc)
-                return max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds())
+                return max(
+                    0.0, (retry_at - datetime.fromtimestamp(resolve_clock(clock)(), timezone.utc)).total_seconds()
+                )
             except (TypeError, ValueError, OverflowError):
                 pass
     return float(min(30, 2 ** attempt))
+
 
 
 class TraktClient:
@@ -43,11 +47,21 @@ class TraktClient:
         client: Optional[httpx.AsyncClient] = None,
         client_id: Optional[str] = None,
         client_secret: Optional[str] = None,
+        *,
+        settings=None,
+        crypto=None,
+        clock: Clock | None = None,
+        transport_factory: TransportFactory | None = None,
+        sleep: Sleep | None = None,
     ):
+        self._transport_factory = transport_factory
+        self._sleep = resolve_sleep(sleep)
+        self._clock = resolve_clock(clock)
         self.config = config
+        self._settings = settings
+        self._crypto = crypto
         try:
-            from app.services.settings_manager import settings_mgr
-            stored_creds = settings_mgr.get_tracker_credentials("trakt", mask=False)
+            stored_creds = self.settings.get_tracker_credentials("trakt", mask=False)
         except Exception:
             stored_creds = {}
         self.client_id = client_id or stored_creds.get("client_id") or getattr(config, "TRAKT_CLIENT_ID", "")
@@ -55,8 +69,23 @@ class TraktClient:
         self.api_url = getattr(config, "TRAKT_API_URL", "https://api.trakt.tv")
         self.tokens_file = tokens_file if tokens_file is not None else config.TRAKT_TOKENS_FILE
         self._tokens: Optional[dict[str, Any]] = None
+        self._external_client = client is not None
         self._http_client: Optional[httpx.AsyncClient] = client
         self.access_token: Optional[str] = None
+
+    @property
+    def settings(self):
+        if self._settings is not None:
+            return self._settings
+        from app.services.settings_manager import settings_mgr
+        return settings_mgr
+
+    @property
+    def crypto(self):
+        if self._crypto is not None:
+            return self._crypto
+        from app.services.crypto_manager import crypto_mgr
+        return crypto_mgr
 
     def update_credentials(self, client_id: Optional[str] = None, client_secret: Optional[str] = None) -> None:
         """Update client credentials in-memory dynamically."""
@@ -70,8 +99,7 @@ class TraktClient:
         if self.client_id:
             return self.client_id
         try:
-            from app.services.settings_manager import settings_mgr
-            val = settings_mgr.get_tracker_credentials("trakt", mask=False).get("client_id", "")
+            val = self.settings.get_tracker_credentials("trakt", mask=False).get("client_id", "")
             if val:
                 return val
         except Exception:
@@ -83,8 +111,7 @@ class TraktClient:
         if self.client_secret:
             return self.client_secret
         try:
-            from app.services.settings_manager import settings_mgr
-            val = settings_mgr.get_tracker_credentials("trakt", mask=False).get("client_secret", "")
+            val = self.settings.get_tracker_credentials("trakt", mask=False).get("client_secret", "")
             if val:
                 return val
         except Exception:
@@ -94,8 +121,7 @@ class TraktClient:
     def is_enabled(self) -> bool:
         """Check if Trakt tracking is enabled in dynamic settings or configuration."""
         try:
-            from app.services.settings_manager import settings_mgr
-            return settings_mgr.is_tracker_enabled("trakt")
+            return self.settings.is_tracker_enabled("trakt")
         except Exception:
             return getattr(self.config, "TRAKT_ENABLED", True)
 
@@ -112,11 +138,12 @@ class TraktClient:
 
     def get_client(self) -> httpx.AsyncClient:
         if self._http_client is None or self._http_client.is_closed:
-            self._http_client = httpx.AsyncClient(timeout=15.0)
+            self._http_client = create_http_client(timeout=15.0, transport_factory=self._transport_factory)
+            self._external_client = False
         return self._http_client
 
     async def close(self) -> None:
-        if self._http_client and not self._http_client.is_closed:
+        if not self._external_client and self._http_client and not self._http_client.is_closed:
             await self._http_client.aclose()
 
     async def _get_headers(self, authenticated: bool = True) -> dict[str, str]:
@@ -136,8 +163,7 @@ class TraktClient:
             return self._tokens
         if self.tokens_file.exists():
             try:
-                from app.services.crypto_manager import crypto_mgr
-                self._tokens = crypto_mgr.read_secure_json(self.tokens_file)
+                self._tokens = self.crypto.read_secure_json(self.tokens_file)
                 return self._tokens
             except Exception as e:
                 logger.error(f"Error loading Trakt tokens from {self.tokens_file}: {e}")
@@ -145,8 +171,7 @@ class TraktClient:
 
     def save_tokens(self, tokens: dict[str, Any]) -> None:
         self._tokens = tokens
-        from app.services.crypto_manager import crypto_mgr
-        crypto_mgr.write_secure_json(self.tokens_file, tokens)
+        self.crypto.write_secure_json(self.tokens_file, tokens)
         logger.info(f"Successfully saved Trakt tokens to {self.tokens_file}")
 
     def is_authenticated(self) -> bool:
@@ -168,7 +193,7 @@ class TraktClient:
         if not created_at or not expires_in:
             return {"status": "healthy", "healthy": True, "days_remaining": 90}
 
-        now = time.time()
+        now = self._clock()
         expires_at = created_at + expires_in
         seconds_remaining = expires_at - now
         days_remaining = max(0, int(seconds_remaining // 86400))
@@ -200,7 +225,7 @@ class TraktClient:
         access_token = tokens.get("access_token")
         created_at = tokens.get("created_at", 0)
         expires_in = tokens.get("expires_in", 0)
-        now = time.time()
+        now = self._clock()
 
         # If token expires within 24 hours (or is expired), refresh it
         if created_at and expires_in and (now >= created_at + expires_in - 86400):
@@ -249,7 +274,7 @@ class TraktClient:
         if res.status_code == 200:
             tokens = res.json()
             if "created_at" not in tokens:
-                tokens["created_at"] = int(time.time())
+                tokens["created_at"] = int(self._clock())
             self.save_tokens(tokens)
             return tokens
         elif res.status_code == 400:
@@ -297,7 +322,7 @@ class TraktClient:
             if res.status_code == 200:
                 new_tokens = res.json()
                 if "created_at" not in new_tokens:
-                    new_tokens["created_at"] = int(time.time())
+                    new_tokens["created_at"] = int(self._clock())
                 self.save_tokens(new_tokens)
                 return new_tokens
             else:
@@ -378,16 +403,37 @@ class TraktClient:
         return await self._post_authenticated(url, watchlist_payload)
 
     async def get_watched_movies(self) -> list[dict[str, Any]]:
-        """GET /sync/watched/movies - Fetch user's entire watched movies history from Trakt."""
-        url = f"{self.api_url}/sync/watched/movies"
-        res = await self._get_authenticated(url)
-        return res if isinstance(res, list) else []
+        """Fetch watched movies with catalog runtimes for the duration rule."""
+        return await self._get_watched("movies", extended="full")
 
     async def get_watched_shows(self) -> list[dict[str, Any]]:
-        """GET /sync/watched/shows - Fetch user's entire watched TV shows history from Trakt."""
-        url = f"{self.api_url}/sync/watched/shows"
-        res = await self._get_authenticated(url)
-        return res if isinstance(res, list) else []
+        """Fetch watched shows with their season and episode progress."""
+        return await self._get_watched("shows", extended="progress")
+
+    async def _get_watched(self, kind: str, *, extended: str) -> list[dict[str, Any]]:
+        url = f"{self.api_url}/sync/watched/{kind}"
+        rows = []
+        page, page_count = 1, 1
+        while page <= page_count:
+            pagination: dict[str, str] = {}
+            response = await self._get_authenticated(
+                url, params={"extended": extended, "page": page}, pagination=pagination
+            )
+            if not isinstance(response, list):
+                raise RuntimeError("Could not read the complete watched history from Trakt.")
+            rows.extend(response)
+            try:
+                reported_count = int(pagination.get("page_count", "1"))
+                returned_page = int(pagination.get("page", str(page)))
+            except ValueError as exc:
+                raise RuntimeError("Trakt watched history returned invalid pagination.") from exc
+            if returned_page != page or not 0 <= reported_count <= 10_000:
+                raise RuntimeError("Trakt watched history returned inconsistent pagination.")
+            if (page > 1 and reported_count != page_count) or (response and reported_count == 0):
+                raise RuntimeError("Trakt watched history returned inconsistent pagination.")
+            page_count = reported_count
+            page += 1
+        return rows
 
     async def get_ratings(self, media_type: Optional[str] = None) -> list[dict[str, Any]]:
         """GET /sync/ratings/{type} - Fetch user's star ratings from Trakt."""
@@ -472,12 +518,18 @@ class TraktClient:
         return []
 
     async def _post_authenticated(
-        self, url: str, data: dict[str, Any], retry_auth: bool = True
+        self, url: str, data: dict[str, Any], retry_auth: bool = True, *, last_rejection: int | None = None,
     ) -> dict[str, Any]:
         client = self.get_client()
 
         for attempt in range(3):
             headers = await self._get_headers(authenticated=True)
+            denied = blocked_media_send()
+            if denied:
+                if last_rejection is None:
+                    return denied
+                error = "Trakt request was rate limited" if last_rejection == 429 else "Trakt authentication rejected"
+                return {"error": error, "status": last_rejection, "retry_blocked": denied["reason"]}
             try:
                 res = await client.post(url, headers=headers, json=data)
             except httpx.RequestError as exc:
@@ -495,15 +547,16 @@ class TraktClient:
                 refreshed = await self.refresh_token()
                 if refreshed:
                     # Retry once with refreshed credentials
-                    return await self._post_authenticated(url, data, retry_auth=False)
+                    return await self._post_authenticated(url, data, retry_auth=False, last_rejection=401)
                 else:
                     return {"error": "Authentication failed (token refresh failed)", "status": 401}
             elif res.status_code == 429:
-                wait_time = _retry_delay(res.headers.get("Retry-After"), attempt)
+                last_rejection = 429
+                wait_time = _retry_delay(res.headers.get("Retry-After"), attempt, clock=self._clock)
                 logger.warning(
                     f"Trakt rate limit (429) on {url}. Waiting {wait_time}s (attempt {attempt + 1}/3)..."
                 )
-                await asyncio.sleep(wait_time)
+                await self._sleep(wait_time)
                 continue
             else:
                 logger.error(f"Trakt API error ({res.status_code}) on {url}: {res.text}")
@@ -512,7 +565,12 @@ class TraktClient:
         return {"error": "Trakt rate limit exceeded after retries", "status": 429}
 
     async def _get_authenticated(
-        self, url: str, params: Optional[dict[str, Any]] = None, retry_auth: bool = True
+        self,
+        url: str,
+        params: Optional[dict[str, Any]] = None,
+        retry_auth: bool = True,
+        *,
+        pagination: dict[str, str] | None = None,
     ) -> Any:
         client = self.get_client()
 
@@ -525,20 +583,24 @@ class TraktClient:
                 return {"error": str(exc), "status": 503}
 
             if res.status_code == 200:
+                if pagination is not None:
+                    for key in ("page", "page-count"):
+                        if value := res.headers.get(f"X-Pagination-{key}"):
+                            pagination[key.replace("-", "_")] = value
                 return res.json()
             elif res.status_code == 401 and retry_auth:
                 logger.warning("Trakt 401 Unauthorized encountered on GET. Attempting token refresh...")
                 refreshed = await self.refresh_token()
                 if refreshed:
-                    return await self._get_authenticated(url, params=params, retry_auth=False)
+                    return await self._get_authenticated(url, params=params, retry_auth=False, pagination=pagination)
                 else:
                     return {"error": "Authentication failed (token refresh failed)", "status": 401}
             elif res.status_code == 429:
-                wait_time = _retry_delay(res.headers.get("Retry-After"), attempt)
+                wait_time = _retry_delay(res.headers.get("Retry-After"), attempt, clock=self._clock)
                 logger.warning(
                     f"Trakt rate limit (429) on {url}. Waiting {wait_time}s (attempt {attempt + 1}/3)..."
                 )
-                await asyncio.sleep(wait_time)
+                await self._sleep(wait_time)
                 continue
             else:
                 logger.error(f"Trakt API GET error ({res.status_code}) on {url}: {res.text}")

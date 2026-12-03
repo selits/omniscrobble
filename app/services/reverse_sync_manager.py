@@ -7,19 +7,35 @@ while suppressing webhook echo loops.
 
 import asyncio
 import logging
-import time
+from functools import lru_cache
 from typing import Any, Optional
 
 from app.clients.emby_api_client import EmbyApiClient
 from app.clients.jellyfin_api_client import JellyfinApiClient
 from app.clients.plex_api_client import PlexApiClient
 from app.clients.trakt_client import TraktClient
+from app.clocks import Clock, Sleep, resolve_clock, resolve_sleep
 from app.config import Config
-from app.services.demo_manager import demo_mgr
-from app.services.loop_prevention import LoopPreventionManager, loop_prevention
-from app.services.settings_manager import settings_mgr
+from app.media_identity import echo_keys
+from app.plex_parser import ParsedMedia
+from app.services.demo_manager import DemoManager
+from app.services.eligibility import EligibilityDecision, EligibilityPolicy, MediaSendHeld, send_with_eligibility
+from app.services.loop_prevention import LoopPreventionManager
+from app.services.server_reconciliation import TraktLibrary, trakt_history_payload, trakt_rating_payload
+from app.transports import TransportFactory
 
 logger = logging.getLogger("omniscrobble.reverse_sync")
+
+_TRAKT_ACTIONS = {"sync_to_trakt", "sync_rating_to_trakt"}
+
+
+def reconciliation_direction_matches(action: str, direction: str) -> bool:
+    """Use the same direction filter in preview and apply."""
+    if direction in ("trakt_to_plex", "trakt_to_server"):
+        return action not in _TRAKT_ACTIONS and action.startswith(("mark_", "sync_rating_to_"))
+    if direction in ("plex_to_trakt", "server_to_trakt"):
+        return action in _TRAKT_ACTIONS
+    return True
 
 
 class ReverseSyncManager:
@@ -32,26 +48,46 @@ class ReverseSyncManager:
         emby_client: Optional[EmbyApiClient] = None,
         trakt_client: Optional[TraktClient] = None,
         loop_prevention_mgr: Optional[LoopPreventionManager] = None,
+        *,
+        config: type[Config] = Config,
+        settings=None,
+        clock: Clock | None = None,
+        transport_factory: TransportFactory | None = None,
+        sleep: Sleep | None = None,
+        eligibility_policy: EligibilityPolicy | None = None,
     ):
-        recon = settings_mgr.get_reconciliation_settings(mask_token=False)
+        self._transport_factory = transport_factory
+        self._sleep = resolve_sleep(sleep)
+        self._clock = resolve_clock(clock)
+        self.config = config
+        self._settings = settings
+        self.eligibility = eligibility_policy or EligibilityPolicy(
+            media_filter=self.settings.is_media_allowed,
+            tracker_enabled=lambda tracker: self.settings.is_tracker_enabled(tracker),
+        )
+        recon = self.settings.get_reconciliation_settings(mask_token=False)
 
         self.plex = plex_client or PlexApiClient(
-            base_url=recon.get("plex_url") or Config.PLEX_URL,
-            token=recon.get("plex_token") or Config.PLEX_TOKEN,
+            base_url=recon.get("plex_url") or self.config.PLEX_URL,
+            token=recon.get("plex_token") or self.config.PLEX_TOKEN,
+            transport_factory=self._transport_factory,
         )
         self.jellyfin = jellyfin_client or JellyfinApiClient(
-            base_url=recon.get("jellyfin_url") or Config.JELLYFIN_URL,
-            token=recon.get("jellyfin_token") or Config.JELLYFIN_TOKEN,
-            user_id=recon.get("jellyfin_user_id") or Config.JELLYFIN_USER_ID,
+            base_url=recon.get("jellyfin_url") or self.config.JELLYFIN_URL,
+            token=recon.get("jellyfin_token") or self.config.JELLYFIN_TOKEN,
+            user_id=recon.get("jellyfin_user_id") or self.config.JELLYFIN_USER_ID,
+            transport_factory=self._transport_factory,
         )
         self.emby = emby_client or EmbyApiClient(
-            base_url=recon.get("emby_url") or Config.EMBY_URL,
-            token=recon.get("emby_token") or Config.EMBY_TOKEN,
-            user_id=recon.get("emby_user_id") or Config.EMBY_USER_ID,
+            base_url=recon.get("emby_url") or self.config.EMBY_URL,
+            token=recon.get("emby_token") or self.config.EMBY_TOKEN,
+            user_id=recon.get("emby_user_id") or self.config.EMBY_USER_ID,
+            transport_factory=self._transport_factory,
         )
 
         self.trakt = trakt_client
-        self.loop_prevention = loop_prevention_mgr or loop_prevention
+        self.loop_prevention = loop_prevention_mgr or LoopPreventionManager(clock=self._clock)
+        self.demo_mgr = DemoManager(clock=self._clock)
 
         self._lock = asyncio.Lock()
         self._is_scanning: bool = False
@@ -69,6 +105,13 @@ class ReverseSyncManager:
             "message": "",
         }
 
+    @property
+    def settings(self):
+        if self._settings is not None:
+            return self._settings
+        from app.services.settings_manager import settings_mgr
+        return settings_mgr
+
     def get_server_client(self, server: Optional[str] = None):
         """Return the API client corresponding to the specified server name."""
         if server:
@@ -79,7 +122,7 @@ class ReverseSyncManager:
                 return self.emby
             return self.plex
 
-        recon = settings_mgr.get_reconciliation_settings(mask_token=False)
+        recon = self.settings.get_reconciliation_settings(mask_token=False)
         target = (recon.get("server_type", "plex") or "plex").lower().strip()
         candidate = self.jellyfin if target == "jellyfin" else self.emby if target == "emby" else self.plex
         if candidate.is_configured():
@@ -94,6 +137,26 @@ class ReverseSyncManager:
             return self.emby
 
         return candidate
+
+    def _reconciliation_media(self, item: dict[str, Any]) -> ParsedMedia:
+        """Build the policy view available from a persisted discrepancy record."""
+        media_type = str(item.get("media_type") or item.get("type") or "movie").lower()
+        if media_type not in {"movie", "episode", "show"}:
+            media_type = "movie"
+        return ParsedMedia(
+            event="reconciliation",
+            username="",
+            media_type=media_type,
+            title=str(item.get("title") or ""),
+            show_title=item.get("series_title"),
+            year=item.get("year"),
+            season=item.get("season"),
+            episode=item.get("episode"),
+            library_section_title=item.get("library_section_title"),
+            duration_ms=item.get("duration_ms"),
+            file_path=item.get("file_path"),
+            ids=dict(item.get("ids") or {}),
+        )
 
     def update_config(
         self,
@@ -149,20 +212,26 @@ class ReverseSyncManager:
             target_user = user_id if user_id is not None else self.jellyfin.user_id
             if not target_url or not target_token:
                 return {"status": "unconfigured", "message": "Jellyfin URL and token/API key are required"}
-            test_client = JellyfinApiClient(base_url=target_url, token=target_token, user_id=target_user)
+            test_client = JellyfinApiClient(
+                base_url=target_url, token=target_token, user_id=target_user, transport_factory=self._transport_factory
+            )
         elif srv == "emby":
             target_url = (url if url is not None else self.emby.base_url or "").rstrip("/")
             target_token = token if token is not None else (self.emby.token or "")
             target_user = user_id if user_id is not None else self.emby.user_id
             if not target_url or not target_token:
                 return {"status": "unconfigured", "message": "Emby URL and token/API key are required"}
-            test_client = EmbyApiClient(base_url=target_url, token=target_token, user_id=target_user)
+            test_client = EmbyApiClient(
+                base_url=target_url, token=target_token, user_id=target_user, transport_factory=self._transport_factory
+            )
         else:
             target_url = (url if url is not None else self.plex.base_url or "").rstrip("/")
             target_token = token if token is not None else (self.plex.token or "")
             if not target_url or not target_token:
                 return {"status": "unconfigured", "message": "Plex URL and token are required"}
-            test_client = PlexApiClient(base_url=target_url, token=target_token)
+            test_client = PlexApiClient(
+                base_url=target_url, token=target_token, transport_factory=self._transport_factory
+            )
 
         if target_url and not target_url.startswith(("http://", "https://")):
             # Defense-in-depth guard for direct service callers;
@@ -195,7 +264,7 @@ class ReverseSyncManager:
 
     async def get_status(self, demo: bool = False, server: Optional[str] = None) -> dict[str, Any]:
         """Return real-time operational status and diagnostics."""
-        recon = settings_mgr.get_reconciliation_settings(mask_token=True)
+        recon = self.settings.get_reconciliation_settings(mask_token=True)
         active_srv = (server or recon.get("server_type", "plex") or "plex").lower().strip()
 
         if demo:
@@ -219,9 +288,9 @@ class ReverseSyncManager:
                 "trakt_authenticated": True,
                 "is_scanning": False,
                 "is_syncing": False,
-                "last_scan_time": self._last_scan_time or (time.time() - 3600),
-                "last_sync_time": self._last_sync_time or (time.time() - 1800),
-                "diff_count": len(demo_mgr.get_demo_reconciliation()),
+                "last_scan_time": self._last_scan_time or (self._clock() - 3600),
+                "last_sync_time": self._last_sync_time or (self._clock() - 1800),
+                "diff_count": len(self.demo_mgr.get_demo_reconciliation()),
                 "sync_progress": self._sync_progress,
                 "interval_minutes": recon.get("interval_minutes", 60),
                 "sync_on_startup": recon.get("sync_on_startup", False),
@@ -276,9 +345,9 @@ class ReverseSyncManager:
             "last_sync_time": self._last_sync_time,
             "diff_count": len(self._last_diff),
             "sync_progress": self._sync_progress,
-            "interval_minutes": recon.get("interval_minutes", Config.REVERSE_SYNC_INTERVAL),
-            "sync_on_startup": recon.get("sync_on_startup", Config.REVERSE_SYNC_ON_STARTUP),
-            "sync_ratings": recon.get("sync_ratings", Config.REVERSE_SYNC_RATINGS),
+            "interval_minutes": recon.get("interval_minutes", self.config.REVERSE_SYNC_INTERVAL),
+            "sync_on_startup": recon.get("sync_on_startup", self.config.REVERSE_SYNC_ON_STARTUP),
+            "sync_ratings": recon.get("sync_ratings", self.config.REVERSE_SYNC_RATINGS),
             "direction_default": recon.get("direction_default", "all"),
         }
 
@@ -287,13 +356,12 @@ class ReverseSyncManager:
         force: bool = False,
         demo: bool = False,
         server: Optional[str] = None,
+        *,
+        require_fresh: bool = False,
     ) -> list[dict[str, Any]]:
         """Scan media server and Trakt to identify watched and rating discrepancies."""
         if demo:
-            demo_diff = demo_mgr.get_demo_reconciliation()
-            self._last_diff = demo_diff
-            self._last_scan_time = time.time()
-            return demo_diff
+            return self.demo_mgr.get_demo_reconciliation()
 
         client = self.get_server_client(server)
         server_name = getattr(client, "server_type", "plex") if hasattr(client, "server_type") else "plex"
@@ -307,7 +375,7 @@ class ReverseSyncManager:
             logger.warning("Reverse sync scan aborted: Trakt not authenticated.")
             return []
 
-        if self._is_scanning:
+        if self._is_scanning and not require_fresh:
             logger.info("Reverse sync scan already in progress; returning cached diff.")
             return self._last_diff
 
@@ -317,322 +385,67 @@ class ReverseSyncManager:
                 logger.info("Starting library reconciliation scan between %s and Trakt...", server_name.capitalize())
                 diff: list[dict[str, Any]] = []
 
-                # 1. Fetch Trakt watched movies & build lookup indices
-                watched_movies = await trakt_client.get_watched_movies()
-                trakt_movies_by_imdb: dict[str, dict] = {}
-                trakt_movies_by_tmdb: dict[str, dict] = {}
-                trakt_movies_by_title_year: dict[tuple[str, Optional[int]], dict] = {}
-
-                for m in watched_movies:
-                    movie_obj = m.get("movie") or {}
-                    ids = movie_obj.get("ids") or {}
-                    imdb_id = (ids.get("imdb") or "").strip().lower()
-                    tmdb_id = str(ids.get("tmdb") or "").strip()
-                    title = (movie_obj.get("title") or "").strip().lower()
-                    year = movie_obj.get("year")
-
-                    if imdb_id:
-                        trakt_movies_by_imdb[imdb_id] = m
-                    if tmdb_id:
-                        trakt_movies_by_tmdb[tmdb_id] = m
-                    if title:
-                        trakt_movies_by_title_year[(title, year)] = m
-
-                # 2. Fetch Trakt watched shows & build episode lookup indices
-                watched_shows = await trakt_client.get_watched_shows()
-                trakt_eps_by_show_imdb: dict[tuple[str, int, int], dict] = {}
-                trakt_eps_by_show_tmdb: dict[tuple[str, int, int], dict] = {}
-                trakt_eps_by_show_tvdb: dict[tuple[str, int, int], dict] = {}
-                trakt_eps_by_show_title: dict[tuple[str, int, int], dict] = {}
-
-                for s in watched_shows:
-                    show_obj = s.get("show") or {}
-                    s_ids = show_obj.get("ids") or {}
-                    s_imdb = (s_ids.get("imdb") or "").strip().lower()
-                    s_tmdb = str(s_ids.get("tmdb") or "").strip()
-                    s_tvdb = str(s_ids.get("tvdb") or "").strip()
-                    s_title = (show_obj.get("title") or "").strip().lower()
-
-                    for season in s.get("seasons", []):
-                        season_num = season.get("number", 0)
-                        for ep in season.get("episodes", []):
-                            ep_num = ep.get("number", 0)
-                            if s_imdb:
-                                trakt_eps_by_show_imdb[(s_imdb, season_num, ep_num)] = ep
-                            if s_tmdb:
-                                trakt_eps_by_show_tmdb[(s_tmdb, season_num, ep_num)] = ep
-                            if s_tvdb:
-                                trakt_eps_by_show_tvdb[(s_tvdb, season_num, ep_num)] = ep
-                            if s_title:
-                                trakt_eps_by_show_title[(s_title, season_num, ep_num)] = ep
-
-                # 3. Optional: Fetch Trakt ratings
-                movie_ratings_by_imdb: dict[str, int] = {}
-                movie_ratings_by_tmdb: dict[str, int] = {}
-                movie_ratings_by_title_year: dict[tuple[str, Optional[int]], int] = {}
-                ep_ratings_by_show_imdb: dict[tuple[str, int, int], int] = {}
-                ep_ratings_by_show_tvdb: dict[tuple[str, int, int], int] = {}
-                ep_ratings_by_show_title: dict[tuple[str, int, int], int] = {}
-
-                if Config.REVERSE_SYNC_RATINGS:
-                    try:
-                        movie_ratings = await trakt_client.get_ratings("movies")
-                        for r in movie_ratings:
-                            val = int(r.get("rating", 0))
-                            m_obj = r.get("movie") or {}
-                            m_ids = m_obj.get("ids") or {}
-                            imdb_id = (m_ids.get("imdb") or "").strip().lower()
-                            tmdb_id = str(m_ids.get("tmdb") or "").strip()
-                            title = (m_obj.get("title") or "").strip().lower()
-                            year = m_obj.get("year")
-                            if imdb_id:
-                                movie_ratings_by_imdb[imdb_id] = val
-                            if tmdb_id:
-                                movie_ratings_by_tmdb[tmdb_id] = val
-                            if title:
-                                movie_ratings_by_title_year[(title, year)] = val
-
-                        ep_ratings = await trakt_client.get_ratings("episodes")
-                        for r in ep_ratings:
-                            val = int(r.get("rating", 0))
-                            e_obj = r.get("episode") or {}
-                            s_obj = r.get("show") or {}
-                            s_ids = s_obj.get("ids") or {}
-                            s_imdb = (s_ids.get("imdb") or "").strip().lower()
-                            s_tvdb = str(s_ids.get("tvdb") or "").strip()
-                            s_title = (s_obj.get("title") or "").strip().lower()
-                            season_num = e_obj.get("season", 0)
-                            ep_num = e_obj.get("number", 0)
-
-                            if s_imdb:
-                                ep_ratings_by_show_imdb[(s_imdb, season_num, ep_num)] = val
-                            if s_tvdb:
-                                ep_ratings_by_show_tvdb[(s_tvdb, season_num, ep_num)] = val
-                            if s_title:
-                                ep_ratings_by_show_title[(s_title, season_num, ep_num)] = val
-                    except Exception as exc:
-                        logger.warning("Failed to fetch Trakt ratings during reverse sync scan: %s", exc)
-
-                # 4. Fetch sections from the media server
-                sections = await client.get_library_sections()
-
-                for sec in sections:
-                    sec_key = sec["key"]
-                    sec_type = sec["type"]
-
-                    if sec_type == "movie":
-                        server_movies = await client.get_movies(sec_key)
-                        for sm in server_movies:
-                            rating_key = sm["rating_key"]
-                            title = sm["title"]
-                            year = sm.get("year")
-                            sm_ids = sm.get("ids") or {}
-                            sm_imdb = (sm_ids.get("imdb") or "").strip().lower()
-                            sm_tmdb = str(sm_ids.get("tmdb") or "").strip()
-                            is_watched_server = sm.get("is_watched", False)
-                            server_rating = sm.get("user_rating")
-
-                            # Match against Trakt watched
-                            trakt_match = None
-                            if sm_imdb and sm_imdb in trakt_movies_by_imdb:
-                                trakt_match = trakt_movies_by_imdb[sm_imdb]
-                            elif sm_tmdb and sm_tmdb in trakt_movies_by_tmdb:
-                                trakt_match = trakt_movies_by_tmdb[sm_tmdb]
-                            elif (title.lower().strip(), year) in trakt_movies_by_title_year:
-                                trakt_match = trakt_movies_by_title_year[(title.lower().strip(), year)]
-
-                            is_watched_trakt = trakt_match is not None and int(trakt_match.get("plays", 0)) > 0
-
-                            # Match against Trakt rating
-                            trakt_rating = None
-                            if sm_imdb and sm_imdb in movie_ratings_by_imdb:
-                                trakt_rating = movie_ratings_by_imdb[sm_imdb]
-                            elif sm_tmdb and sm_tmdb in movie_ratings_by_tmdb:
-                                trakt_rating = movie_ratings_by_tmdb[sm_tmdb]
-                            elif (title.lower().strip(), year) in movie_ratings_by_title_year:
-                                trakt_rating = movie_ratings_by_title_year[(title.lower().strip(), year)]
-
-                            # Check for Watched Discrepancy
-                            if is_watched_trakt and not is_watched_server:
-                                diff.append({
-                                    "id": f"{server_name}:movie:{rating_key}",
-                                    "server": server_name,
-                                    "type": "movie",
-                                    "title": title,
-                                    "series_title": None,
-                                    "season": None,
-                                    "episode": None,
-                                    "year": year,
-                                    "rating_key": rating_key,
-                                    "ids": sm_ids,
-                                    "status": "trakt_only",
-                                    "server_watched": False,
-                                    "plex_watched": False,
-                                    "trakt_watched": True,
-                                    "server_rating": server_rating,
-                                    "plex_rating": server_rating,
-                                    "trakt_rating": trakt_rating,
-                                    "action_recommended": f"mark_{server_name}_watched",
-                                })
-                            elif is_watched_server and not is_watched_trakt:
-                                diff.append({
-                                    "id": f"{server_name}:movie:{rating_key}",
-                                    "server": server_name,
-                                    "type": "movie",
-                                    "title": title,
-                                    "series_title": None,
-                                    "season": None,
-                                    "episode": None,
-                                    "year": year,
-                                    "rating_key": rating_key,
-                                    "ids": sm_ids,
-                                    "status": f"{server_name}_only",
-                                    "server_watched": True,
-                                    "plex_watched": True,
-                                    "trakt_watched": False,
-                                    "server_rating": server_rating,
-                                    "plex_rating": server_rating,
-                                    "trakt_rating": trakt_rating,
-                                    "action_recommended": "sync_to_trakt",
-                                })
-                            elif Config.REVERSE_SYNC_RATINGS and trakt_rating is not None:
-                                s_r_int = round(server_rating) if server_rating is not None else None
-                                if s_r_int is None or s_r_int != trakt_rating:
-                                    diff.append({
-                                        "id": f"{server_name}:movie:{rating_key}",
-                                        "server": server_name,
-                                        "type": "movie",
-                                        "title": title,
-                                        "series_title": None,
-                                        "season": None,
-                                        "episode": None,
-                                        "year": year,
-                                        "rating_key": rating_key,
-                                        "ids": sm_ids,
-                                        "status": "rating_mismatch",
-                                        "server_watched": is_watched_server,
-                                        "plex_watched": is_watched_server,
-                                        "trakt_watched": is_watched_trakt,
-                                        "server_rating": server_rating,
-                                        "plex_rating": server_rating,
-                                        "trakt_rating": trakt_rating,
-                                        "action_recommended": f"sync_rating_to_{server_name}",
-                                    })
-
-                    elif sec_type == "show":
-                        server_episodes = await client.get_episodes(sec_key)
-                        for se in server_episodes:
-                            rating_key = se["rating_key"]
-                            series_title = se.get("series_title", "")
-                            ep_title = se.get("title", "")
-                            season_num = se.get("season")
-                            ep_num = se.get("episode")
-                            if season_num is None or ep_num is None:
-                                continue
-
-                            se_ids = se.get("ids") or {}
-                            se_imdb = (se_ids.get("imdb") or "").strip().lower()
-                            se_tmdb = str(se_ids.get("tmdb") or "").strip()
-                            se_tvdb = str(se_ids.get("tvdb") or "").strip()
-                            is_watched_server = se.get("is_watched", False)
-                            server_rating = se.get("user_rating")
-
-                            # Match against Trakt show episodes
-                            trakt_ep = None
-                            if se_imdb and (se_imdb, season_num, ep_num) in trakt_eps_by_show_imdb:
-                                trakt_ep = trakt_eps_by_show_imdb[(se_imdb, season_num, ep_num)]
-                            elif se_tmdb and (se_tmdb, season_num, ep_num) in trakt_eps_by_show_tmdb:
-                                trakt_ep = trakt_eps_by_show_tmdb[(se_tmdb, season_num, ep_num)]
-                            elif se_tvdb and (se_tvdb, season_num, ep_num) in trakt_eps_by_show_tvdb:
-                                trakt_ep = trakt_eps_by_show_tvdb[(se_tvdb, season_num, ep_num)]
-                            elif (series_title.lower().strip(), season_num, ep_num) in trakt_eps_by_show_title:
-                                trakt_ep = trakt_eps_by_show_title[(series_title.lower().strip(), season_num, ep_num)]
-
-                            is_watched_trakt = trakt_ep is not None and int(trakt_ep.get("plays", 0)) > 0
-
-                            # Match against Trakt rating
-                            trakt_rating = None
-                            if se_imdb and (se_imdb, season_num, ep_num) in ep_ratings_by_show_imdb:
-                                trakt_rating = ep_ratings_by_show_imdb[(se_imdb, season_num, ep_num)]
-                            elif se_tvdb and (se_tvdb, season_num, ep_num) in ep_ratings_by_show_tvdb:
-                                trakt_rating = ep_ratings_by_show_tvdb[(se_tvdb, season_num, ep_num)]
-                            elif (series_title.lower().strip(), season_num, ep_num) in ep_ratings_by_show_title:
-                                trakt_rating = ep_ratings_by_show_title[(series_title.lower().strip(), season_num, ep_num)]
-
-                            # Check for Watched Discrepancy
-                            if is_watched_trakt and not is_watched_server:
-                                diff.append({
-                                    "id": f"{server_name}:episode:{rating_key}",
-                                    "server": server_name,
-                                    "type": "episode",
-                                    "title": ep_title,
-                                    "series_title": series_title,
-                                    "season": season_num,
-                                    "episode": ep_num,
-                                    "year": se.get("year"),
-                                    "rating_key": rating_key,
-                                    "ids": se_ids,
-                                    "status": "trakt_only",
-                                    "server_watched": False,
-                                    "plex_watched": False,
-                                    "trakt_watched": True,
-                                    "server_rating": server_rating,
-                                    "plex_rating": server_rating,
-                                    "trakt_rating": trakt_rating,
-                                    "action_recommended": f"mark_{server_name}_watched",
-                                })
-                            elif is_watched_server and not is_watched_trakt:
-                                diff.append({
-                                    "id": f"{server_name}:episode:{rating_key}",
-                                    "server": server_name,
-                                    "type": "episode",
-                                    "title": ep_title,
-                                    "series_title": series_title,
-                                    "season": season_num,
-                                    "episode": ep_num,
-                                    "year": se.get("year"),
-                                    "rating_key": rating_key,
-                                    "ids": se_ids,
-                                    "status": f"{server_name}_only",
-                                    "server_watched": True,
-                                    "plex_watched": True,
-                                    "trakt_watched": False,
-                                    "server_rating": server_rating,
-                                    "plex_rating": server_rating,
-                                    "trakt_rating": trakt_rating,
-                                    "action_recommended": "sync_to_trakt",
-                                })
-                            elif Config.REVERSE_SYNC_RATINGS and trakt_rating is not None:
-                                s_r_int = round(server_rating) if server_rating is not None else None
-                                if s_r_int is None or s_r_int != trakt_rating:
-                                    diff.append({
-                                        "id": f"{server_name}:episode:{rating_key}",
-                                        "server": server_name,
-                                        "type": "episode",
-                                        "title": ep_title,
-                                        "series_title": series_title,
-                                        "season": season_num,
-                                        "episode": ep_num,
-                                        "year": se.get("year"),
-                                        "rating_key": rating_key,
-                                        "ids": se_ids,
-                                        "status": "rating_mismatch",
-                                        "server_watched": is_watched_server,
-                                        "plex_watched": is_watched_server,
-                                        "trakt_watched": is_watched_trakt,
-                                        "server_rating": server_rating,
-                                        "plex_rating": server_rating,
-                                        "trakt_rating": trakt_rating,
-                                        "action_recommended": f"sync_rating_to_{server_name}",
-                                    })
+                library = await self._load_trakt_library(trakt_client)
+                for section in await client.get_library_sections():
+                    if section["type"] == "movie":
+                        kind, rows = "movie", await client.get_movies(section["key"])
+                    elif section["type"] == "show":
+                        kind, rows = "episode", await client.get_episodes(section["key"])
+                    else:
+                        continue
+                    source_rows = [
+                        {**row, "library_section_title": row.get("library_section_title") or section.get("title")}
+                        for row in rows
+                    ]
+                    diff.extend(
+                        library.compare(server_name, kind, source_rows, ratings=self.config.REVERSE_SYNC_RATINGS)
+                    )
 
                 self._last_diff = diff
-                self._last_scan_time = time.time()
+                self._last_scan_time = self._clock()
                 logger.info("Library reconciliation scan complete: discovered %d discrepancies.", len(diff))
                 return diff
 
             finally:
                 self._is_scanning = False
+
+    async def _load_trakt_library(self, client: TraktClient) -> TraktLibrary:
+        library = TraktLibrary()
+        library.add_history(await client.get_watched_movies(), await client.get_watched_shows())
+        if self.config.REVERSE_SYNC_RATINGS:
+            try:
+                library.add_movie_ratings(await client.get_ratings("movies"))
+                library.add_episode_ratings(await client.get_ratings("episodes"))
+            except Exception as exc:
+                logger.warning("Failed to fetch Trakt ratings during reverse sync scan: %s", exc)
+        return library
+
+    def reconciliation_eligibility(self, item: dict[str, Any], server: str | None = None) -> EligibilityDecision:
+        """Apply the same current destination and media checks to preview and execution."""
+        action = item.get("action_recommended", "")
+        item_server = item.get("server") or server or "plex"
+        media = self._reconciliation_media(item)
+        viewing = action == "sync_to_trakt" or (action.startswith("mark_") and action.endswith("_watched"))
+        if viewing:
+            if action != "sync_to_trakt":
+                # The library and path describe the destination copy, not the Trakt viewing's source.
+                media.library_section_title = None
+                media.file_path = None
+            decision = self.eligibility.saved_viewing(media)
+            if not decision.eligible:
+                return decision
+        if action in _TRAKT_ACTIONS:
+            operation = "ratings" if action == "sync_rating_to_trakt" else "history"
+            decision = self.eligibility.destination("trakt", operation, media.media_type)
+            if not decision.eligible:
+                return decision
+        elif not self.settings.is_server_enabled(item_server):
+            return EligibilityDecision(
+                False, f"{item_server.capitalize()} is disabled in server settings.", "server_disabled"
+            )
+        if viewing:
+            return decision
+        return self.eligibility.media(media)
 
     def get_chunked_diff(self, cursor: int = 0, limit: int = 50) -> dict[str, Any]:
         """Return a cursor-paginated slice of cached discrepancies to preserve low memory overhead."""
@@ -661,17 +474,6 @@ class ReverseSyncManager:
     ) -> dict[str, Any]:
         """Execute reconciliation actions for selected or all discrepancies."""
         if demo:
-            self._sync_progress = {
-                "total": 4,
-                "current": 4,
-                "success": 4,
-                "failed": 0,
-                "in_progress": False,
-                "status": "completed",
-                "message": "Demo library reconciliation simulated successfully (4 items).",
-            }
-            self._last_sync_time = time.time()
-            self._last_diff = []
             return {
                 "status": "success",
                 "total": 4,
@@ -698,16 +500,10 @@ class ReverseSyncManager:
             target_items = list(self._last_diff)
 
         # Apply direction filter if specified
-        if direction in ("trakt_to_plex", "trakt_to_server"):
-            target_items = [
-                i for i in target_items
-                if i["action_recommended"].startswith("mark_") or i["action_recommended"].startswith("sync_rating_to_")
-            ]
-        elif direction in ("plex_to_trakt", "server_to_trakt"):
-            target_items = [
-                i for i in target_items
-                if i["action_recommended"] in ("sync_to_trakt", "sync_rating_to_trakt")
-            ]
+        target_items = [
+            item for item in target_items
+            if reconciliation_direction_matches(item.get("action_recommended", ""), direction)
+        ]
 
         if not target_items:
             return {"status": "success", "total": 0, "reconciled": 0, "failed": 0, "items": []}
@@ -725,6 +521,7 @@ class ReverseSyncManager:
 
         reconciled_ids: set[str] = set()
         item_results: list[dict[str, Any]] = []
+        skipped_count = 0
 
         try:
             trakt_client = self.get_trakt()
@@ -736,55 +533,61 @@ class ReverseSyncManager:
                 client = self.get_server_client(item_server)
                 success = False
 
-                # Suppress loop prevention on ratingKey and all IDs before touching server
-                if rating_key:
-                    self.loop_prevention.ignore(rating_key, ttl=180.0)
-                for id_val in (item.get("ids") or {}).values():
-                    if id_val:
-                        self.loop_prevention.ignore(str(id_val), ttl=180.0)
+                decision = self.reconciliation_eligibility(item, server)
+                if not decision.eligible:
+                    skipped_count += 1
+                    item_results.append({
+                        "id": item.get("id"),
+                        "action": action,
+                        "status": "skipped",
+                        "reason": decision.reason,
+                    })
+                    continue
+
+                if action not in _TRAKT_ACTIONS:
+                    for key, _ in echo_keys(item_server, rating_key, item.get("ids")):
+                        self.loop_prevention.ignore(key, ttl=180.0)
 
                 try:
+                    tracker_result = None
                     if action.startswith("mark_") and action.endswith("_watched"):
-                        success = await client.mark_as_watched(rating_key)
-                    elif action.startswith("sync_rating_to_"):
+                        success = await send_with_eligibility(
+                            lambda: self.reconciliation_eligibility(item, server), client.mark_as_watched(rating_key)
+                        )
+                    elif action.startswith("sync_rating_to_") and action not in _TRAKT_ACTIONS:
                         val = item.get("trakt_rating")
                         if val is not None:
                             success = await client.set_user_rating(rating_key, float(val))
                         else:
                             success = False
                     elif action == "sync_to_trakt":
-                        # Push media server watched item to Trakt history
-                        if item["type"] == "movie":
-                            payload = {"movies": [{"title": item["title"], "year": item.get("year"), "ids": item.get("ids")}]}
-                        else:
-                            if item.get("ids"):
-                                payload = {"episodes": [{"ids": item.get("ids")}]}
-                            else:
-                                payload = {
-                                    "shows": [{
-                                        "title": item.get("series_title") or item["title"],
-                                        "seasons": [{
-                                            "number": item.get("season", 1),
-                                            "episodes": [{"number": item.get("episode", 1)}],
-                                        }],
-                                    }]
-                                }
-                        res = await trakt_client.sync_history(payload)
-                        success = not bool(res.get("error"))
+                        tracker_result = await send_with_eligibility(
+                            lambda: self.reconciliation_eligibility(item, server),
+                            trakt_client.sync_history(trakt_history_payload(item)),
+                        )
                     elif action == "sync_rating_to_trakt":
-                        # Push media server rating to Trakt
-                        s_r = item.get("server_rating") or item.get("plex_rating")
-                        if s_r is not None:
-                            val = int(round(s_r))
-                            if item["type"] == "movie":
-                                payload = {"movies": [{"title": item["title"], "year": item.get("year"), "rating": val, "ids": item.get("ids")}]}
-                            else:
-                                payload = {"episodes": [{"rating": val, "ids": item.get("ids")}]}
-                            res = await trakt_client.sync_ratings(payload)
-                            success = not bool(res.get("error"))
-                        else:
-                            success = False
+                        rating = item.get("server_rating") or item.get("plex_rating")
+                        if rating is not None:
+                            tracker_result = await send_with_eligibility(
+                                lambda: self.reconciliation_eligibility(item, server),
+                                trakt_client.sync_ratings(trakt_rating_payload(item, rating)),
+                            )
+                    if tracker_result is not None:
+                        if tracker_result.get("send_blocked") is True:
+                            skipped_count += 1
+                            item_results.append({
+                                "id": item["id"], "action": action, "status": "skipped",
+                                "reason": tracker_result["reason"],
+                            })
+                            continue
+                        success = not bool(tracker_result.get("error"))
 
+                except MediaSendHeld as exc:
+                    skipped_count += 1
+                    item_results.append(
+                        {"id": item.get("id"), "action": action, "status": "skipped", "reason": str(exc)}
+                    )
+                    continue
                 except Exception as exc:
                     logger.error("Error reconciling item %s (%s) on %s: %s", item.get("id"), action, item_server, exc)
                     success = False
@@ -799,7 +602,7 @@ class ReverseSyncManager:
 
             # Remove reconciled items from in-memory discrepancy cache
             self._last_diff = [i for i in self._last_diff if i["id"] not in reconciled_ids]
-            self._last_sync_time = time.time()
+            self._last_sync_time = self._clock()
             self._sync_progress["in_progress"] = False
             self._sync_progress["status"] = "completed"
             self._sync_progress["message"] = f"Reconciliation finished. {self._sync_progress['success']} succeeded, {self._sync_progress['failed']} failed."
@@ -809,9 +612,15 @@ class ReverseSyncManager:
                 "total": len(target_items),
                 "reconciled": self._sync_progress["success"],
                 "failed": self._sync_progress["failed"],
+                "skipped": skipped_count,
                 "items": item_results,
             }
 
+        except asyncio.CancelledError:
+            self._sync_progress["status"] = "cancelled"
+            self._sync_progress["in_progress"] = False
+            self._sync_progress["message"] = "Server reconciliation cancelled."
+            raise
         finally:
             self._is_syncing = False
 
@@ -821,7 +630,7 @@ class ReverseSyncManager:
         source_server: Optional[str] = None,
     ) -> dict[str, Any]:
         """Mirrors a watched item from source_server to all other active/configured media servers in real-time."""
-        if not settings_mgr.is_multi_server_mirroring_enabled():
+        if not self.settings.is_multi_server_mirroring_enabled():
             return {"status": "skipped", "reason": "multi_server_mirroring_disabled"}
 
         src = (source_server or "").strip().lower()
@@ -829,11 +638,11 @@ class ReverseSyncManager:
 
         # Determine target servers: configured and enabled, excluding source
         potential_targets: list[tuple[str, Any]] = []
-        if src != "plex" and self.plex.is_configured() and settings_mgr.is_server_enabled("plex"):
+        if src != "plex" and self.plex.is_configured() and self.settings.is_server_enabled("plex"):
             potential_targets.append(("plex", self.plex))
-        if src != "jellyfin" and self.jellyfin.is_configured() and settings_mgr.is_server_enabled("jellyfin"):
+        if src != "jellyfin" and self.jellyfin.is_configured() and self.settings.is_server_enabled("jellyfin"):
             potential_targets.append(("jellyfin", self.jellyfin))
-        if src != "emby" and self.emby.is_configured() and settings_mgr.is_server_enabled("emby"):
+        if src != "emby" and self.emby.is_configured() and self.settings.is_server_enabled("emby"):
             potential_targets.append(("emby", self.emby))
 
         if not potential_targets:
@@ -848,14 +657,23 @@ class ReverseSyncManager:
                     continue
 
                 rating_key = str(item["rating_key"])
+                if not self.settings.is_server_enabled(srv_name):
+                    results["skipped"].append({"server": srv_name, "reason": "server_disabled"})
+                    continue
+                media_eligibility = self.eligibility.live_viewing(media)
+                if not media_eligibility.eligible:
+                    results["skipped"].append({"server": srv_name, "reason": media_eligibility.reason})
+                    continue
                 # Suppress bounce-back webhook loop for this item on the target server
-                self.loop_prevention.ignore(rating_key, ttl=180.0)
-                media_ids = getattr(media, "ids", {}) or {}
-                for v in media_ids.values():
-                    if v:
-                        self.loop_prevention.ignore(str(v), ttl=180.0)
+                for key, _ in echo_keys(srv_name, rating_key, item.get("ids") or media.ids):
+                    self.loop_prevention.ignore(key, ttl=180.0)
 
-                success = await client.mark_as_watched(rating_key)
+                def mirror_decision() -> EligibilityDecision:
+                    if not self.settings.is_server_enabled(srv_name):
+                        return EligibilityDecision(False, "Destination server disabled.", "server_disabled")
+                    return self.eligibility.live_viewing(media)
+
+                success = await send_with_eligibility(mirror_decision, client.mark_as_watched(rating_key))
                 if success:
                     logger.info(
                         f"Multi-Server Mirroring: Marked '{getattr(media, 'title', '')}' as watched on {srv_name} (key: {rating_key})"
@@ -866,6 +684,8 @@ class ReverseSyncManager:
                         f"Multi-Server Mirroring: Failed to mark '{getattr(media, 'title', '')}' as watched on {srv_name}"
                     )
                     results["failed"].append({"server": srv_name, "rating_key": rating_key, "error": "api_call_failed"})
+            except MediaSendHeld as exc:
+                results["skipped"].append({"server": srv_name, "reason": str(exc)})
             except Exception as e:
                 logger.error(f"Error mirroring '{getattr(media, 'title', '')}' to {srv_name}: {e}")
                 results["failed"].append({"server": srv_name, "error": str(e)})
@@ -879,18 +699,18 @@ class ReverseSyncManager:
         source_server: Optional[str] = None,
     ) -> dict[str, Any]:
         """Mirrors a user rating from source_server to all other active/configured media servers in real-time."""
-        if not settings_mgr.is_multi_server_mirroring_enabled():
+        if not self.settings.is_multi_server_mirroring_enabled():
             return {"status": "skipped", "reason": "multi_server_mirroring_disabled"}
 
         src = (source_server or "").strip().lower()
         results: dict[str, Any] = {"source": src, "mirrored": [], "failed": [], "skipped": []}
 
         potential_targets: list[tuple[str, Any]] = []
-        if src != "plex" and self.plex.is_configured() and settings_mgr.is_server_enabled("plex"):
+        if src != "plex" and self.plex.is_configured() and self.settings.is_server_enabled("plex"):
             potential_targets.append(("plex", self.plex))
-        if src != "jellyfin" and self.jellyfin.is_configured() and settings_mgr.is_server_enabled("jellyfin"):
+        if src != "jellyfin" and self.jellyfin.is_configured() and self.settings.is_server_enabled("jellyfin"):
             potential_targets.append(("jellyfin", self.jellyfin))
-        if src != "emby" and self.emby.is_configured() and settings_mgr.is_server_enabled("emby"):
+        if src != "emby" and self.emby.is_configured() and self.settings.is_server_enabled("emby"):
             potential_targets.append(("emby", self.emby))
 
         if not potential_targets:
@@ -904,11 +724,15 @@ class ReverseSyncManager:
                     continue
 
                 rating_key = str(item["rating_key"])
-                self.loop_prevention.ignore(rating_key, ttl=180.0)
-                media_ids = getattr(media, "ids", {}) or {}
-                for v in media_ids.values():
-                    if v:
-                        self.loop_prevention.ignore(str(v), ttl=180.0)
+                if not self.settings.is_server_enabled(srv_name):
+                    results["skipped"].append({"server": srv_name, "reason": "server_disabled"})
+                    continue
+                media_eligibility = self.eligibility.media(media)
+                if not media_eligibility.eligible:
+                    results["skipped"].append({"server": srv_name, "reason": media_eligibility.reason})
+                    continue
+                for key, _ in echo_keys(srv_name, rating_key, item.get("ids") or media.ids):
+                    self.loop_prevention.ignore(key, ttl=180.0)
 
                 success = await client.set_user_rating(rating_key, rating_10)
                 if success:
@@ -926,13 +750,13 @@ class ReverseSyncManager:
 
     async def run_startup_sync(self) -> None:
         """Run scan and reconciliation on startup in the background if configured."""
-        recon = settings_mgr.get_reconciliation_settings(mask_token=False)
-        sync_startup = recon.get("sync_on_startup", Config.REVERSE_SYNC_ON_STARTUP)
+        recon = self.settings.get_reconciliation_settings(mask_token=False)
+        sync_startup = recon.get("sync_on_startup", self.config.REVERSE_SYNC_ON_STARTUP)
         if not sync_startup or not self.is_configured():
             return
 
         logger.info("Reverse Sync: Startup scan scheduled (sync_on_startup=true). Waiting 15s for server warmup...")
-        await asyncio.sleep(15.0)
+        await self._sleep(15.0)
         try:
             diff = await self.scan_discrepancies()
             if diff:
@@ -964,5 +788,15 @@ class ReverseSyncManager:
         return await client.register_webhook(target_url)
 
 
-reverse_sync_mgr = ReverseSyncManager()
+@lru_cache(maxsize=1)
+def _legacy_default():
+    """Construct the compatibility default only when explicitly requested."""
+    Config.ensure_environment()
+    return ReverseSyncManager()
+
+
+def __getattr__(name):
+    if name == "reverse_sync_mgr":
+        return _legacy_default()
+    raise AttributeError(name)
 

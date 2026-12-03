@@ -2,21 +2,22 @@
 
 from __future__ import annotations
 
-from app.services.persistence_guard import persisted_mutation
-
-from datetime import datetime, time
 import threading
 import uuid
+from datetime import datetime, time
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from app.clocks import Clock, resolve_clock
 from app.services.atomic_writer import atomic_write_json
+from app.services.persistence_guard import persisted_mutation
 
 _ACTIONS = {"allow", "suppress", "route", "review"}
 _TRACKERS = {"trakt", "simkl", "anilist", "mal", "tmdb", "kitsu", "letterboxd", "serializd", "mdblist"}
 _MEDIA_TYPES = {"movie", "episode", "show"}
 _DAYS = {"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
+
 
 
 class AutomationRuleError(ValueError):
@@ -26,7 +27,8 @@ class AutomationRuleError(ValueError):
 class AutomationRulesManager:
     """Persists rules and evaluates them against a normalized media event."""
 
-    def __init__(self, rules_file: Path):
+    def __init__(self, rules_file: Path, *, clock: Clock | None = None):
+        self._clock = resolve_clock(clock)
         self.rules_file = Path(rules_file)
         self._lock = threading.RLock()
         self._rules: list[dict[str, Any]] = []
@@ -233,7 +235,7 @@ class AutomationRulesManager:
         return self.evaluate_rules(event, rules=None, now=now)
 
     def evaluate_rules(self, event: dict[str, Any], rules: list[dict[str, Any]] | None, now: datetime | None = None) -> dict[str, Any]:
-        now = now or datetime.now().astimezone()
+        now = now or datetime.fromtimestamp(self._clock()).astimezone()
         with self._lock:
             selected_rules = self._rules if rules is None else rules
             ordered = sorted(enumerate(selected_rules), key=lambda pair: (pair[1]["priority"], pair[0]))

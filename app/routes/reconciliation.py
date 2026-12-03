@@ -4,11 +4,17 @@ import datetime
 import secrets
 import time
 from collections.abc import Mapping
+from copy import deepcopy
 from datetime import timezone
-from typing import Any, Callable, Literal, Optional
+from typing import TYPE_CHECKING, Any, Callable, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
+
+from app.services.reverse_sync_manager import reconciliation_direction_matches
+
+if TYPE_CHECKING:
+    from app.services.dashboard_auth_manager import DashboardPrincipal
 
 
 class ReconcileRequest(BaseModel):
@@ -188,12 +194,14 @@ class ReconciliationWorkflowHandlers:
     def __init__(
         self, *, reverse_sync_mgr: Any, cloud_sync_mgr: Any, demo_mgr: Any,
         is_admin_request: Callable[[Request], bool], letterboxd_client: Any,
+        get_dashboard_principal: Callable[[Request], Optional["DashboardPrincipal"]],
         cross_tracker_sync: Any, arr_bridge: Any,
     ) -> None:
         self.reverse_sync_mgr = reverse_sync_mgr
         self.cloud_sync_mgr = cloud_sync_mgr
         self.demo_mgr = demo_mgr
         self.is_admin_request = is_admin_request
+        self.get_dashboard_principal = get_dashboard_principal
         self.letterboxd_client = letterboxd_client
         self.cross_tracker_sync = cross_tracker_sync
         self.arr_bridge = arr_bridge
@@ -206,18 +214,35 @@ class ReconciliationWorkflowHandlers:
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         diff = await self.reverse_sync_mgr.scan_discrepancies(force=True, demo=is_demo, server=payload.server)
         selected = set(payload.item_ids or [])
-        proposed = [item for item in diff if not selected or item.get("id") in selected]
-        if payload.direction in ("trakt_to_plex", "trakt_to_server"):
-            proposed = [item for item in proposed if item.get("action_recommended", "").startswith(("mark_", "sync_rating_to_"))]
-        elif payload.direction in ("plex_to_trakt", "server_to_trakt"):
-            proposed = [item for item in proposed if item.get("action_recommended") in ("sync_to_trakt", "sync_rating_to_trakt")]
+        proposed = []
         warnings = []
-        for item in proposed:
-            ids = item.get("ids") or {}
+        unresolved = []
+        for item in diff:
+            if selected and item.get("id") not in selected:
+                continue
+            if not reconciliation_direction_matches(item.get("action_recommended", ""), payload.direction):
+                continue
+            if not is_demo:
+                decision = self.reverse_sync_mgr.reconciliation_eligibility(item, payload.server)
+                if not decision.eligible:
+                    if decision.code in {"media_filtered", "viewing_unverified", "viewing_excluded"}:
+                        unresolved.append({"reason": "Viewing held by the current media or occurrence policy."})
+                    else:
+                        unresolved.append({"id": item.get("id"), "title": item.get("title"), "reason": decision.reason})
+                    continue
+            candidate = deepcopy(item)
+            if not candidate.get("server") and payload.server:
+                candidate["server"] = payload.server
+            ids = candidate.get("ids") or {}
             stable_ids = any(str(ids.get(key) or "").strip() for key in ("imdb", "tmdb", "tvdb"))
-            item["match_confidence"] = "high" if stable_ids else "title-based"
+            candidate["match_confidence"] = "high" if stable_ids else "title-based"
             if not stable_ids:
-                warnings.append({"id": item.get("id"), "title": item.get("title"), "reason": "No IMDb, TMDB, or TVDB ID; match relies on title and year/episode details."})
+                warnings.append({
+                    "id": candidate.get("id"),
+                    "title": candidate.get("title"),
+                    "reason": "No IMDb, TMDB, or TVDB ID; match relies on title and year/episode details.",
+                })
+            proposed.append(candidate)
         now = time.monotonic()
         for key, entry in list(self.previews.items()):
             if now - entry["created"] > 600:
@@ -231,7 +256,7 @@ class ReconciliationWorkflowHandlers:
         return {
             "preview_id": preview_id, "server": payload.server, "direction": payload.direction,
             "total": len(proposed), "actions": action_counts, "items": proposed, "warnings": warnings,
-            "unresolved": [], "created_at": datetime.datetime.now(timezone.utc).isoformat(),
+            "unresolved": unresolved, "created_at": datetime.datetime.now(timezone.utc).isoformat(),
             "expires_in_seconds": 600,
         }
 
@@ -245,7 +270,7 @@ class ReconciliationWorkflowHandlers:
         preview = None
         if payload.preview_id:
             preview = self.previews.pop(payload.preview_id, None)
-            if not preview or time.monotonic() - preview["created"] > 600:
+            if not preview or preview["demo"] or time.monotonic() - preview["created"] > 600:
                 raise HTTPException(status_code=409, detail="Reconciliation preview expired or was already applied. Run a new preview.")
         if self.cloud_sync_mgr.sync_mutex.locked():
             raise HTTPException(status_code=409, detail="A cloud or reconciliation sync is already in progress")
@@ -263,7 +288,10 @@ class ReconciliationWorkflowHandlers:
         """Return current background synchronization state and telemetry."""
         if request.query_params.get("demo") == "true":
             return self.demo_mgr.get_demo_background_sync_status()
-        return self.cloud_sync_mgr.get_status()
+        principal = self.get_dashboard_principal(request)
+        if principal and principal.role == "admin" and principal.source != "legacy_open_mode":
+            return self.cloud_sync_mgr.get_status()
+        return self.cloud_sync_mgr.get_public_status()
 
     async def trigger_background_sync(self, request: Request):
         """Manually trigger an automated background cloud reconciliation cycle."""
@@ -310,6 +338,7 @@ class CrossTrackerSyncHandlers:
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         diff = await self.cross_tracker_sync.scan_discrepancies(force=force)
+        diff = [item for item in diff if self.cross_tracker_sync.reconciliation_eligibility(item).eligible]
         return {"status": "ok", "diff": diff, "count": len(diff)}
 
     async def scan(self, request: Request):
@@ -320,6 +349,7 @@ class CrossTrackerSyncHandlers:
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         diff = await self.cross_tracker_sync.scan_discrepancies(force=True)
+        diff = [item for item in diff if self.cross_tracker_sync.reconciliation_eligibility(item).eligible]
         return {"status": "ok", "diff": diff, "count": len(diff)}
 
     async def execute(self, payload: CrossSyncExecuteRequest, request: Request):

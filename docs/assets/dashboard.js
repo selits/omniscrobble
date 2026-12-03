@@ -5960,21 +5960,6 @@ SIMKL_ENABLED=true</pre>
             }
         }
 
-        async function disconnectPartnerTracker(tracker, user) {
-            if (!confirm(`Disconnect ${tracker.toUpperCase()} for partner @${user}?`)) return;
-            try {
-                const res = await fetch(`/api/${tracker}/disconnect?user=${encodeURIComponent(user)}`, { method: 'POST' });
-                if (res.ok) {
-                    window.location.reload();
-                } else {
-                    const data = await res.json();
-                    alert(`Failed to disconnect: ${data.detail || data.message || 'Error'}`);
-                }
-            } catch (e) {
-                alert(`Network error: ${e.message}`);
-            }
-        }
-
         async function openPartnerTrackerAuth(tracker, user) {
             if (tracker === 'trakt') {
                 window.location.href = `/auth?user=${encodeURIComponent(user)}`;
@@ -7070,15 +7055,39 @@ SIMKL_ENABLED=true</pre>
                         check.workers.forEach((worker) => {
                             const row = document.createElement('li');
                             row.className = 'recovery-worker-row';
+                            const identity = document.createElement('div');
                             const name = document.createElement('span');
                             name.textContent = worker.name;
                             const state = document.createElement('span');
                             state.className = `recovery-worker-state recovery-worker-${worker.status}`;
                             state.textContent = worker.status.replaceAll('_', ' ');
-                            row.append(name, state);
+                            identity.append(name, state);
+                            row.append(identity);
+                            const details = [];
+                            if (typeof worker.heartbeat_age_seconds === 'number') {
+                                details.push(`Last cycle ${Math.round(worker.heartbeat_age_seconds)}s ago`);
+                            }
+                            if (typeof worker.restart_count === 'number' && worker.restart_count > 0) {
+                                details.push(`Restarts ${worker.restart_count}/3`);
+                            }
+                            if (worker.last_error) details.push(`Error: ${worker.last_error}`);
+                            if (details.length) {
+                                const detail = document.createElement('small');
+                                detail.textContent = details.join(' · ');
+                                row.append(detail);
+                            }
                             workerList.append(row);
                         });
                         item.append(workerList);
+                    }
+                    if (check.dispatches) {
+                        const dispatchDetails = document.createElement('small');
+                        const dispatches = check.dispatches;
+                        const pendingAge = typeof dispatches.oldest_pending_age_seconds === 'number'
+                            ? `; oldest pending ${Math.round(dispatches.oldest_pending_age_seconds)}s`
+                            : '';
+                        dispatchDetails.textContent = `Pending ${dispatches.pending}${pendingAge}; completed ${dispatches.completed}; failed ${dispatches.failed}; cancelled ${dispatches.cancelled}${dispatches.last_failure ? ` · Recent error: ${dispatches.last_failure}` : ''}`;
+                        item.append(dispatchDetails);
                     }
                     if (check.id === 'compatibility') {
                         const details = document.createElement('small');

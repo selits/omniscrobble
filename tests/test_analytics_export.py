@@ -3,7 +3,6 @@ import json
 import httpx
 import pytest
 
-from app.config import Config
 from app.services.analytics_manager import AnalyticsManager
 
 
@@ -26,19 +25,28 @@ def _event(event_id, *, user, server, title, shared, timestamp="2025-01-02 20:00
 
 
 @pytest.mark.asyncio
-async def test_admin_activity_csv_applies_filters_and_escapes_unicode(tmp_path, monkeypatch):
-    from app.main import app
-    import app.main as main_module
+async def test_admin_activity_csv_applies_filters_and_escapes_unicode(tmp_path, monkeypatch, runtime):
 
     events_file = tmp_path / "events.json"
-    events_file.write_text(json.dumps([
-        _event("one", user="alice", server="Plex", title='Café, "film"', shared=False),
-        _event("two", user="bob", server="Jellyfin", title="Shared title", shared=True),
-        _event("formula", user="alice", server="Plex", title="=HYPERLINK(\"https://example.invalid\")", shared=False),
-    ]), encoding="utf-8")
-    monkeypatch.setattr(main_module, "analytics_mgr", AnalyticsManager(events_file=events_file, stats_file=tmp_path / "stats.json"))
-    monkeypatch.setattr(Config, "WEBHOOK_SECRET", "admin_secret")
-    transport = httpx.ASGITransport(app=app)
+    events_file.write_text(
+        json.dumps(
+            [
+                _event("one", user="alice", server="Plex", title='Café, "film"', shared=False),
+                _event("two", user="bob", server="Jellyfin", title="Shared title", shared=True),
+                _event(
+                    "formula", user="alice", server="Plex", title='=HYPERLINK("https://example.invalid")', shared=False
+                ),
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        runtime,
+        "analytics_mgr",
+        AnalyticsManager(events_file=events_file, stats_file=tmp_path / "stats.json", config=runtime.Config),
+    )
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "admin_secret")
+    transport = httpx.ASGITransport(app=runtime.app)
 
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         denied = await client.get("/api/analytics/export?format=csv&kind=activity")
@@ -48,27 +56,30 @@ async def test_admin_activity_csv_applies_filters_and_escapes_unicode(tmp_path, 
 
     assert denied.status_code == 401
     assert response.status_code == 200
-    assert "Café, \"\"film\"\"" in response.text
+    assert 'Café, ""film""' in response.text
     assert "'=HYPERLINK" in response.text
     assert "Shared title" not in response.text
     assert "Content-Disposition" in response.headers
 
 
 @pytest.mark.asyncio
-async def test_json_summary_export_uses_filtered_dashboard_calculation(tmp_path, monkeypatch):
-    from app.main import app
-    import app.main as main_module
+async def test_json_summary_export_uses_filtered_dashboard_calculation(tmp_path, monkeypatch, runtime):
 
     events_file = tmp_path / "events.json"
-    events_file.write_text(json.dumps([
-        _event("one", user="alice", server="Plex", title="Arrival", shared=False),
-        _event("two", user="bob", server="Jellyfin", title="Dune", shared=True),
-    ]), encoding="utf-8")
-    analytics = AnalyticsManager(events_file=events_file, stats_file=tmp_path / "stats.json")
-    monkeypatch.setattr(main_module, "analytics_mgr", analytics)
-    monkeypatch.setattr(Config, "WEBHOOK_SECRET", "admin_secret")
-    monkeypatch.setattr(Config, "PLEX_ALLOWED_USERS", ["alice", "bob"])
-    transport = httpx.ASGITransport(app=app)
+    events_file.write_text(
+        json.dumps(
+            [
+                _event("one", user="alice", server="Plex", title="Arrival", shared=False),
+                _event("two", user="bob", server="Jellyfin", title="Dune", shared=True),
+            ]
+        ),
+        encoding="utf-8",
+    )
+    analytics = AnalyticsManager(events_file=events_file, stats_file=tmp_path / "stats.json", config=runtime.Config)
+    monkeypatch.setattr(runtime, "analytics_mgr", analytics)
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "admin_secret")
+    monkeypatch.setattr(runtime.Config, "PLEX_ALLOWED_USERS", ["alice", "bob"])
+    transport = httpx.ASGITransport(app=runtime.app)
 
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.get(

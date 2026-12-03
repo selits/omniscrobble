@@ -1,9 +1,18 @@
 """Focused tests migrated from the former test_scrobbler monolith."""
 
+import asyncio
+import json
+import time
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
 
-from tests.helpers import *  # noqa: F403
-from tests.helpers import _ensure_servers_enabled_for_tests  # noqa: F401
+from app.plex_parser import ParsedMedia, parse_plex_webhook
+from app.services.playback_manager import PlaybackManager
+from tests.helpers import (
+    _ensure_servers_enabled_for_tests,  # noqa: F401
+    make_async_test_client,
+)
 
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 
@@ -33,6 +42,7 @@ def test_parsed_media_player_and_device():
     assert parsed.device == "Apple TV"
     assert parsed.progress == 50.0
 
+
 def test_playback_manager_lifecycle():
     pm = PlaybackManager(stale_timeout_seconds=3600)
     pm.clear()
@@ -43,6 +53,7 @@ def test_playback_manager_lifecycle():
         media_type="episode",
         title="Good News About Hell",
         show_title="Severance",
+        show_year=2022,
         season=1,
         episode=1,
         player="Living Room TV",
@@ -88,10 +99,11 @@ def test_playback_manager_lifecycle():
     pm.clear()
     assert pm.get_recently_finished() is None
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_api_playback_endpoint():
-    client = make_async_test_client(app)
-    playback_mgr.clear()
+
+@pytest.mark.asyncio
+async def test_api_playback_endpoint(runtime):
+    client = make_async_test_client(runtime.app)
+    runtime.playback_mgr.clear()
 
     # Empty
     res = await client.get("/api/playback")
@@ -110,19 +122,20 @@ async def test_api_playback_endpoint():
         player="Home Theater",
         progress=45.0,
     )
-    playback_mgr.update_playback(media, state="playing")
+    runtime.playback_mgr.update_playback(media, state="playing")
 
     res2 = await client.get("/api/playback")
     assert res2.status_code == 200
     data2 = res2.json()
     assert len(data2["active_sessions"]) == 1
     assert data2["active_sessions"][0]["title"] == "Oppenheimer (2023)"
-    playback_mgr.clear()
+    runtime.playback_mgr.clear()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_webhook_tracks_playback():
-    client = make_async_test_client(app)
-    playback_mgr.clear()
+
+@pytest.mark.asyncio
+async def test_webhook_tracks_playback(runtime):
+    client = make_async_test_client(runtime.app)
+    runtime.playback_mgr.clear()
 
     play_payload = {
         "event": "media.play",
@@ -139,14 +152,16 @@ async def test_webhook_tracks_playback():
         },
     }
 
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_start", new_callable=AsyncMock) as mock_start:
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_start", new_callable=AsyncMock) as mock_start,
+    ):
         mock_start.return_value = {"action": "start"}
 
         res = await client.post("/webhook", data={"payload": json.dumps(play_payload)})
         assert res.status_code == 200
 
-        sessions = playback_mgr.get_active_sessions()
+        sessions = runtime.playback_mgr.get_active_sessions()
         assert len(sessions) == 1
         assert sessions[0]["title"] == "Blade Runner 2049 (2017)"
         assert sessions[0]["state"] == "playing"
@@ -167,23 +182,26 @@ async def test_webhook_tracks_playback():
         },
     }
 
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop:
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop,
+    ):
         mock_stop.return_value = {"action": "scrobble"}
 
         res2 = await client.post("/webhook", data={"payload": json.dumps(stop_payload)})
         assert res2.status_code == 200
 
-        assert len(playback_mgr.get_active_sessions()) == 0
-        finished = playback_mgr.get_recently_finished()
+        assert len(runtime.playback_mgr.get_active_sessions()) == 0
+        finished = runtime.playback_mgr.get_recently_finished()
         assert finished is not None
         assert finished["title"] == "Blade Runner 2049 (2017)"
 
-    playback_mgr.clear()
+    runtime.playback_mgr.clear()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_media_stop_below_threshold():
-    client = make_async_test_client(app)
+
+@pytest.mark.asyncio
+async def test_media_stop_below_threshold(runtime):
+    client = make_async_test_client(runtime.app)
     stop_payload = {
         "event": "media.stop",
         "user": True,
@@ -202,24 +220,27 @@ async def test_media_stop_below_threshold():
         },
     }
 
-    initial_total = scrobble_stats["total"]
+    initial_total = runtime.scrobble_stats["total"]
 
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop, \
-         patch.object(notifier, "dispatch", new_callable=AsyncMock) as mock_dispatch:
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop,
+        patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock) as mock_dispatch,
+    ):
         mock_stop.return_value = {"action": "pause"}
 
         res = await client.post("/webhook", data={"payload": json.dumps(stop_payload)})
         assert res.status_code == 200
         data = res.json()
         assert data["action"] == "playback_stopped"
-        assert scrobble_stats["total"] == initial_total
+        assert runtime.scrobble_stats["total"] == initial_total
         mock_stop.assert_called_once()
         mock_dispatch.assert_not_called()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_media_stop_below_one_percent():
-    client = make_async_test_client(app)
+
+@pytest.mark.asyncio
+async def test_media_stop_below_one_percent(runtime):
+    client = make_async_test_client(runtime.app)
     stop_payload = {
         "event": "media.stop",
         "user": True,
@@ -238,32 +259,35 @@ async def test_media_stop_below_one_percent():
         },
     }
 
-    initial_total = scrobble_stats["total"]
+    initial_total = runtime.scrobble_stats["total"]
 
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop, \
-         patch.object(notifier, "dispatch", new_callable=AsyncMock) as mock_dispatch:
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop,
+        patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock) as mock_dispatch,
+    ):
         mock_stop.return_value = {"action": "pause"}
 
         res = await client.post("/webhook", data={"payload": json.dumps(stop_payload)})
         assert res.status_code == 200
         data = res.json()
         assert data["action"] == "playback_stopped"
-        assert scrobble_stats["total"] == initial_total
+        assert runtime.scrobble_stats["total"] == initial_total
         mock_stop.assert_called_once()
         mock_dispatch.assert_not_called()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_granular_scrobble_thresholds_logic():
+
+@pytest.mark.asyncio
+async def test_granular_scrobble_thresholds_logic(runtime):
     """Verify separate episode vs movie scrobble thresholds and Config.get_threshold fallback."""
     # Defaults
-    assert Config.EPISODE_SCROBBLE_THRESHOLD == 80.0
-    assert Config.MOVIE_SCROBBLE_THRESHOLD == 90.0
-    assert Config.get_threshold("episode") == 80.0
-    assert Config.get_threshold("movie") == 90.0
-    assert Config.get_threshold("other") == Config.SCROBBLE_THRESHOLD
+    assert runtime.Config.EPISODE_SCROBBLE_THRESHOLD == 80.0
+    assert runtime.Config.MOVIE_SCROBBLE_THRESHOLD == 90.0
+    assert runtime.Config.get_threshold("episode") == 80.0
+    assert runtime.Config.get_threshold("movie") == 90.0
+    assert runtime.Config.get_threshold("other") == runtime.Config.SCROBBLE_THRESHOLD
 
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     # 1. Episode stopped at 82% -> progress >= 80% -> should scrobble
     ep_stop_82 = {
@@ -284,19 +308,21 @@ async def test_granular_scrobble_thresholds_logic():
         },
     }
 
-    initial_total = scrobble_stats["total"]
-    initial_episodes = scrobble_stats["episodes"]
+    initial_total = runtime.scrobble_stats["total"]
+    initial_episodes = runtime.scrobble_stats["episodes"]
 
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop, \
-         patch.object(notifier, "dispatch", new_callable=AsyncMock):
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop,
+        patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock),
+    ):
         mock_stop.return_value = {"action": "scrobble"}
 
         res = await client.post("/webhook", data={"payload": json.dumps(ep_stop_82)})
         assert res.status_code == 200
         assert res.json()["action"] == "scrobble_stop"
-        assert scrobble_stats["total"] == initial_total + 1
-        assert scrobble_stats["episodes"] == initial_episodes + 1
+        assert runtime.scrobble_stats["total"] == initial_total + 1
+        assert runtime.scrobble_stats["episodes"] == initial_episodes + 1
 
     # 2. Movie stopped at 82% -> progress < 90% -> should NOT scrobble
     movie_stop_82 = {
@@ -314,19 +340,21 @@ async def test_granular_scrobble_thresholds_logic():
         },
     }
 
-    initial_total = scrobble_stats["total"]
-    initial_movies = scrobble_stats["movies"]
+    initial_total = runtime.scrobble_stats["total"]
+    initial_movies = runtime.scrobble_stats["movies"]
 
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop, \
-         patch.object(notifier, "dispatch", new_callable=AsyncMock):
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop,
+        patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock),
+    ):
         mock_stop.return_value = {"action": "pause"}
 
         res = await client.post("/webhook", data={"payload": json.dumps(movie_stop_82)})
         assert res.status_code == 200
         assert res.json()["action"] == "playback_stopped"
-        assert scrobble_stats["total"] == initial_total
-        assert scrobble_stats["movies"] == initial_movies
+        assert runtime.scrobble_stats["total"] == initial_total
+        assert runtime.scrobble_stats["movies"] == initial_movies
 
     # 3. Movie stopped at 92% -> progress >= 90% -> should scrobble
     movie_stop_92 = {
@@ -344,21 +372,24 @@ async def test_granular_scrobble_thresholds_logic():
         },
     }
 
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop, \
-         patch.object(notifier, "dispatch", new_callable=AsyncMock):
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop,
+        patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock),
+    ):
         mock_stop.return_value = {"action": "scrobble"}
 
         res = await client.post("/webhook", data={"payload": json.dumps(movie_stop_92)})
         assert res.status_code == 200
         assert res.json()["action"] == "scrobble_stop"
-        assert scrobble_stats["total"] == initial_total + 1
-        assert scrobble_stats["movies"] == initial_movies + 1
+        assert runtime.scrobble_stats["total"] == initial_total + 1
+        assert runtime.scrobble_stats["movies"] == initial_movies + 1
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_granular_thresholds_pause_behavior():
+
+@pytest.mark.asyncio
+async def test_granular_thresholds_pause_behavior(runtime):
     """Verify smart pause past threshold respects granular episode (80%) vs movie (90%) thresholds."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     # 1. Episode paused at 82% (>= 80%) -> triggers scrobble_stop
     ep_pause_82 = {
@@ -376,9 +407,11 @@ async def test_granular_thresholds_pause_behavior():
             "viewOffset": 2460000,  # 82%
         },
     }
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop, \
-         patch.object(notifier, "dispatch", new_callable=AsyncMock):
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop,
+        patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock),
+    ):
         mock_stop.return_value = {"action": "scrobble"}
         res = await client.post("/webhook", data={"payload": json.dumps(ep_pause_82)})
         assert res.status_code == 200
@@ -400,8 +433,10 @@ async def test_granular_thresholds_pause_behavior():
             "viewOffset": 2250000,  # 75%
         },
     }
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_pause", new_callable=AsyncMock) as mock_pause:
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_pause", new_callable=AsyncMock) as mock_pause,
+    ):
         mock_pause.return_value = {"action": "pause"}
         res = await client.post("/webhook", data={"payload": json.dumps(ep_pause_75)})
         assert res.status_code == 200
@@ -420,8 +455,10 @@ async def test_granular_thresholds_pause_behavior():
             "viewOffset": 8500000,  # 85%
         },
     }
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_pause", new_callable=AsyncMock) as mock_pause:
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_pause", new_callable=AsyncMock) as mock_pause,
+    ):
         mock_pause.return_value = {"action": "pause"}
         res = await client.post("/webhook", data={"payload": json.dumps(movie_pause_85)})
         assert res.status_code == 200
@@ -440,27 +477,31 @@ async def test_granular_thresholds_pause_behavior():
             "viewOffset": 9200000,  # 92%
         },
     }
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop, \
-         patch.object(notifier, "dispatch", new_callable=AsyncMock):
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop,
+        patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock),
+    ):
         mock_stop.return_value = {"action": "scrobble"}
         res = await client.post("/webhook", data={"payload": json.dumps(movie_pause_92)})
         assert res.status_code == 200
         assert res.json()["action"] == "scrobble_stop"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_manual_scrobble_action_start_and_playback():
-    """Verify manual scrobble supports action='start' (Now Playing session & playback start scrobble) and action='watched'."""
-    client = make_async_test_client(app)
-    playback_mgr.clear()
 
-    with patch.object(Config, "WEBHOOK_SECRET", "test_secret"):
+@pytest.mark.asyncio
+async def test_manual_scrobble_action_start_and_playback(offline_anime_resolution, offline_tracker_profile, runtime):
+    """Verify manual scrobble supports action='start' (Now Playing session & playback start scrobble) and action='watched'."""
+    client = make_async_test_client(runtime.app)
+    runtime.playback_mgr.clear()
+
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", "test_secret"):
         client.cookies.set("admin_token", "test_secret")
 
-        with patch.object(trakt, "is_authenticated", return_value=True), \
-             patch("app.main.multi_tracker.dispatch_scrobble", new_callable=AsyncMock) as mock_dispatch, \
-             patch.object(notifier, "dispatch", new_callable=AsyncMock) as mock_dispatch_notif:
-
+        with (
+            patch.object(runtime.trakt, "is_authenticated", return_value=True),
+            patch.object(runtime.multi_tracker, "dispatch_scrobble", new_callable=AsyncMock) as mock_dispatch,
+            patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock) as mock_dispatch_notif,
+        ):
             mock_dispatch.return_value = {"trakt": {"action": "start"}}
 
             # 1. Action: "start"
@@ -485,7 +526,7 @@ async def test_manual_scrobble_action_start_and_playback():
             assert mock_dispatch.call_args.kwargs.get("media").title == "Avatar: The Way of Water"
 
             # Check playback session was registered
-            sessions = playback_mgr.get_active_sessions()
+            sessions = runtime.playback_mgr.get_active_sessions()
             assert len(sessions) > 0
             session = sessions[0]
             assert "Avatar: The Way of Water" in session["title"]
@@ -501,7 +542,7 @@ async def test_manual_scrobble_action_start_and_playback():
             mock_dispatch_notif.reset_mock()
             mock_dispatch.return_value = {"trakt": {"action": "scrobble"}}
 
-            with patch.object(trakt, "sync_history", new_callable=AsyncMock) as mock_sync:
+            with patch.object(runtime.trakt, "sync_history", new_callable=AsyncMock) as mock_sync:
                 mock_sync.return_value = {"added": {"movies": 1}}
 
                 payload_watched = {
@@ -521,6 +562,7 @@ async def test_manual_scrobble_action_start_and_playback():
                 assert mock_sync.called
 
         client.cookies.clear()
+
 
 def test_parsed_media_legacy_attributes_and_properties():
     """Verify ParsedMedia backward compatibility properties and setters."""
@@ -572,31 +614,30 @@ def test_parsed_media_legacy_attributes_and_properties():
     assert media.index == 10
     assert media.episode == 10
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_playback_activity_and_events_persistence(tmp_path, monkeypatch):
+
+@pytest.mark.asyncio
+async def test_playback_activity_and_events_persistence(tmp_path, monkeypatch, runtime):
     """Verify Playback Activity stats and Recent Activity logs persist across server restarts."""
-    from collections import deque
-    import app.main as main_mod
 
     test_stats_file = tmp_path / "stats.json"
     test_events_file = tmp_path / "events.json"
 
-    monkeypatch.setattr(main_mod, "STATS_FILE", test_stats_file)
-    monkeypatch.setattr(main_mod, "EVENTS_FILE", test_events_file)
+    monkeypatch.setattr(runtime, "STATS_FILE", test_stats_file)
+    monkeypatch.setattr(runtime, "EVENTS_FILE", test_events_file)
 
     # Initial stats should be zero
-    stats = main_mod.load_scrobble_stats()
+    stats = runtime.load_scrobble_stats()
     assert stats["total"] == 0
 
     # Simulate recorded activity
-    main_mod.scrobble_stats["total"] = 5
-    main_mod.scrobble_stats["movies"] = 2
-    main_mod.scrobble_stats["episodes"] = 3
-    main_mod.save_scrobble_stats()
+    runtime.scrobble_stats["total"] = 5
+    runtime.scrobble_stats["movies"] = 2
+    runtime.scrobble_stats["episodes"] = 3
+    runtime.save_scrobble_stats()
     assert test_stats_file.exists()
 
     # Simulate server restart: re-read from disk
-    reloaded_stats = main_mod.load_scrobble_stats()
+    reloaded_stats = runtime.load_scrobble_stats()
     assert reloaded_stats["total"] == 5
     assert reloaded_stats["movies"] == 2
     assert reloaded_stats["episodes"] == 3
@@ -609,36 +650,37 @@ async def test_playback_activity_and_events_persistence(tmp_path, monkeypatch):
         "action": "scrobble",
         "type": "episode",
     }
-    main_mod.recent_events.appendleft(sample_entry)
-    main_mod.save_recent_events()
+    runtime.recent_events.appendleft(sample_entry)
+    runtime.save_recent_events()
     assert test_events_file.exists()
 
     # Simulate restart: re-read events from disk
-    main_mod.reload_recent_events_in_place()
-    assert len(main_mod.recent_events) >= 1
-    assert main_mod.recent_events[0]["title"] == "Severance S02E01"
+    runtime.reload_recent_events_in_place()
+    assert len(runtime.recent_events) >= 1
+    assert runtime.recent_events[0]["title"] == "Severance S02E01"
 
     # Test clear_events empties disk persistence
-    client = make_async_test_client(main_mod.app)
-    orig_secret = Config.WEBHOOK_SECRET
+    client = make_async_test_client(runtime.app)
+    orig_secret = runtime.Config.WEBHOOK_SECRET
     try:
-        Config.WEBHOOK_SECRET = "secret123"
+        runtime.Config.WEBHOOK_SECRET = "secret123"
         res = await client.post("/api/events/clear?token=secret123")
         assert res.status_code == 200
-        main_mod.reload_recent_events_in_place()
-        assert len(main_mod.recent_events) == 0
+        runtime.reload_recent_events_in_place()
+        assert len(runtime.recent_events) == 0
 
         # Test stats reset endpoint
         res_reset = await client.post("/api/stats/reset?token=secret123")
         assert res_reset.status_code == 200
         assert res_reset.json()["stats"]["total"] == 0
-        cleared_stats = main_mod.load_scrobble_stats()
+        cleared_stats = runtime.load_scrobble_stats()
         assert cleared_stats["total"] == 0
     finally:
-        Config.WEBHOOK_SECRET = orig_secret
+        runtime.Config.WEBHOOK_SECRET = orig_secret
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_rewatch_and_play_count_fidelity(tmp_path):
+
+@pytest.mark.asyncio
+async def test_rewatch_and_play_count_fidelity(tmp_path, runtime):
     """Verify explicit watched_at timestamps for Trakt/Simkl and automated rewatch diary detection on Letterboxd."""
     from app.clients.letterboxd_client import LetterboxdClient
     from app.clients.simkl_client import SimklClient
@@ -678,7 +720,9 @@ async def test_rewatch_and_play_count_fidelity(tmp_path):
     mock_config.DATA_DIR = tmp_path
     mock_config.SIMKL_CLIENT_ID = "simkl_id"
     mock_config.SIMKL_CLIENT_SECRET = "simkl_secret"
-    simkl = SimklClient(config=mock_config)
+    simkl = SimklClient(
+        config=mock_config, settings=runtime.settings_mgr, crypto=runtime.application_services.settings.crypto
+    )
     simkl.access_token = "valid_simkl_token"
 
     with patch.object(simkl, "_post", new_callable=AsyncMock) as mock_post:
@@ -722,6 +766,7 @@ async def test_rewatch_and_play_count_fidelity(tmp_path):
     assert matrix_entries[0]["Rewatch"] == "No"
     assert matrix_entries[1]["Rewatch"] == "Yes"
 
+
 def test_playback_manager_heartbeat_tracking():
     """Verify PlaybackManager heartbeat candidate discovery and recording."""
     from app.plex_parser import ParsedMedia
@@ -759,70 +804,93 @@ def test_playback_manager_heartbeat_tracking():
     # Candidate should no longer be eligible immediately
     assert len(pm.get_heartbeat_candidates(interval_seconds=600)) == 0
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_scrobble_heartbeat_worker_dispatch(tmp_path):
-    """Verify background scrobble heartbeat loop sends keep-alive to Trakt and Simkl."""
-    from app.main import scrobble_heartbeat_worker_loop, trakt, simkl, user_mgr
-    from app.plex_parser import ParsedMedia
-    from app.services.playback_manager import playback_mgr
-    from app.services.settings_manager import settings_mgr
 
-    playback_mgr.clear()
+@pytest.mark.parametrize(
+    "case",
+    ["connected", "disconnected", "trakt_paused", "simkl_paused", "filtered", "new_filter", "replaced", "stopped"],
+)
+@pytest.mark.asyncio
+async def test_scrobble_heartbeat_worker_dispatch(runtime, monkeypatch, case):
+    """Run the real heartbeat loop against one active profile and the primary Simkl client."""
+    runtime.playback_mgr.clear()
     media = ParsedMedia(
         event="media.play",
         media_type="movie",
         title="Dune: Part Two",
         year=2024,
         progress=40.0,
-        duration_ms=9960000,
+        duration_ms=100_000 if case == "filtered" else 9_960_000,
         view_offset_ms=3984000,
         username="bob",
         player="Apple TV",
+        library_section_title="Test Library",
     )
 
-    session = playback_mgr.update_playback(media, state="playing")
+    session = runtime.playback_mgr.update_playback(media, state="playing")
     key = session["key"]
-    playback_mgr.sessions[key]["last_heartbeat_at"] = time.time() - 900
+    runtime.playback_mgr.sessions[key]["last_heartbeat_at"] = runtime.clock() - 900
+    profile = runtime.user_mgr.get_client("bob")
+    monkeypatch.setattr(runtime, "sleep", AsyncMock(side_effect=[None, asyncio.CancelledError()]))
+    monkeypatch.setattr(runtime.playback_mgr, "estimate_position", lambda candidate, now: (45, 100))
+    runtime.settings_mgr.set_tracker_enabled("trakt", case != "trakt_paused")
+    runtime.settings_mgr.set_tracker_enabled("simkl", case != "simkl_paused")
 
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_start", new_callable=AsyncMock) as mock_trakt_scrobble, \
-         patch.object(simkl, "is_enabled", return_value=True), \
-         patch.object(simkl, "is_authenticated", return_value=True), \
-         patch.object(simkl, "scrobble_start", new_callable=AsyncMock) as mock_simkl_scrobble, \
-         patch.object(settings_mgr, "is_tracker_enabled", return_value=True):
+    async def trakt_start(_payload):
+        if case == "new_filter":
+            runtime.settings_mgr.update_rules_settings({"ignore_libraries": ["Test Library"]})
+        elif case == "replaced":
+            new_media = media.model_copy(update={"title": "Replacement", "progress": 10})
+            replacement = runtime.playback_mgr.update_playback(new_media)
+            replacement["last_heartbeat_at"] = 0
+        elif case == "stopped":
+            runtime.playback_mgr.stop_playback(media)
 
-        # Run one heartbeat cycle manually
-        candidates = playback_mgr.get_heartbeat_candidates(interval_seconds=600)
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_start", new_callable=AsyncMock) as primary_write,
+        patch.object(profile, "is_authenticated", return_value=case != "disconnected"),
+        patch.object(profile, "scrobble_start", new_callable=AsyncMock) as profile_write,
+        patch.object(runtime.simkl, "is_enabled", return_value=True),
+        patch.object(runtime.simkl, "is_authenticated", return_value=True),
+        patch.object(runtime.simkl, "scrobble_start", new_callable=AsyncMock) as simkl_write,
+    ):
+        candidates = runtime.playback_mgr.get_heartbeat_candidates(interval_seconds=600)
         assert len(candidates) == 1
+        p_media = candidates[0]["parsed_media"]
+        profile_write.side_effect = trakt_start
+        await runtime.scrobble_heartbeat_worker_loop()
+        primary_write.assert_not_awaited()
+        if case in {"connected", "simkl_paused", "new_filter", "replaced", "stopped"}:
+            profile_write.assert_awaited_once_with({**p_media.to_trakt_scrobble_payload(), "progress": 45.0})
+        else:
+            profile_write.assert_not_awaited()
+        if case in {"filtered", "simkl_paused", "new_filter", "replaced", "stopped"}:
+            simkl_write.assert_not_awaited()
+        else:
+            simkl_write.assert_awaited_once_with(p_media, progress=45.0)
+        if case == "replaced":
+            replacement = runtime.playback_mgr.sessions[key]
+            assert replacement["title"] == "Replacement (2024)"
+            assert replacement["last_heartbeat_at"] == 0
+            assert replacement["progress"] == 10
+        else:
+            assert runtime.playback_mgr.get_heartbeat_candidates(interval_seconds=600) == []
 
-        cand = candidates[0]
-        p_media = cand.get("parsed_media")
-        assert p_media is not None
+    runtime.playback_mgr.clear()
 
-        # Verify scrobble_start dispatches to Trakt and Simkl
-        payload = p_media.to_trakt_scrobble_payload()
-        payload["progress"] = 45.0
-        await trakt.scrobble_start(payload)
-        await simkl.scrobble_start(p_media, progress=45.0)
 
-        mock_trakt_scrobble.assert_awaited_once()
-        mock_simkl_scrobble.assert_awaited_once()
-
-    playback_mgr.clear()
-
-def test_accurate_watch_time_and_exact_duration_telemetry(tmp_path, monkeypatch):
+def test_accurate_watch_time_and_exact_duration_telemetry(tmp_path, monkeypatch, runtime):
     """Verify high-precision watch time calculation from duration_ms, unique titles deduplication, and stats persistence."""
-    from app.services.analytics_manager import AnalyticsManager
     from app.plex_parser import ParsedMedia
-    import app.main as main_mod
+    from app.services.analytics_manager import AnalyticsManager
 
     # Isolate the module-level counters so this test cannot leak state into others
-    monkeypatch.setattr(main_mod, "scrobble_stats", dict(main_mod.scrobble_stats))
+    monkeypatch.setattr(runtime, "scrobble_stats", dict(runtime.scrobble_stats))
 
     events_file = tmp_path / "test_events_duration.json"
     stats_file = tmp_path / "test_stats_duration.json"
 
-    mgr = AnalyticsManager(events_file=events_file, stats_file=stats_file)
+    mgr = AnalyticsManager(events_file=events_file, stats_file=stats_file, config=runtime.Config)
 
     # 1. Unit verification of _extract_item_minutes
     # Milliseconds duration
@@ -900,9 +968,9 @@ def test_accurate_watch_time_and_exact_duration_telemetry(tmp_path, monkeypatch)
         title="Sample Movie",
         duration_ms=6000000,  # 100 minutes
     )
-    initial_mins = main_mod.scrobble_stats.get("watch_minutes", 0)
-    main_mod.record_watch_stat(test_media)
-    assert main_mod.scrobble_stats["watch_minutes"] == initial_mins + 100
+    initial_mins = runtime.scrobble_stats.get("watch_minutes", 0)
+    runtime.record_watch_stat(test_media)
+    assert runtime.scrobble_stats["watch_minutes"] == initial_mins + 100
 
     # 4. Fallback when events is empty but stats has watch_minutes
     with open(stats_file, "w", encoding="utf-8") as f:
@@ -910,9 +978,8 @@ def test_accurate_watch_time_and_exact_duration_telemetry(tmp_path, monkeypatch)
     empty_events_file = tmp_path / "empty_events.json"
     with open(empty_events_file, "w", encoding="utf-8") as f:
         json.dump([], f)
-    fallback_mgr = AnalyticsManager(events_file=empty_events_file, stats_file=stats_file)
+    fallback_mgr = AnalyticsManager(events_file=empty_events_file, stats_file=stats_file, config=runtime.Config)
     fallback_sum = fallback_mgr.get_summary(period="all")
     assert fallback_sum["total_scrobbles"] == 10
     # 500 minutes = 8h 20m
     assert fallback_sum["total_watch_formatted"] == "8h 20m"
-

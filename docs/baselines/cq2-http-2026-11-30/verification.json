@@ -1,0 +1,1024 @@
+{
+  "date": "2026-11-30",
+  "branch": "chore/code-quality-baseline",
+  "base_commit": "24cdf680f1fd6d91462f2ca99a518020c99c4f4d",
+  "status": "Complete HTTP route graph and active runtime ownership implemented; CQ2 import/default/fixture acceptance remains open",
+  "python312": {
+    "version": "3.12.3",
+    "tests": {
+      "total": 502,
+      "passed": 500,
+      "failed": 0,
+      "skipped": 2
+    },
+    "seconds": 143.83,
+    "browsers": [
+      "chromium",
+      "firefox",
+      "webkit"
+    ],
+    "skips": "Two intentional non-Chromium mobile-emulation cases",
+    "coverage": {
+      "covered_lines": 12693,
+      "num_statements": 16365,
+      "percent_covered": 77.56186984417965,
+      "percent_covered_display": "77.56",
+      "missing_lines": 3672,
+      "excluded_lines": 49,
+      "percent_statements_covered": 77.56186984417965,
+      "percent_statements_covered_display": "77.56"
+    },
+    "coverage_summaries": {
+      "app/__init__.py": {
+        "covered_lines": 0,
+        "num_statements": 0,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100.00",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100.00"
+      },
+      "app/application.py": {
+        "covered_lines": 45,
+        "num_statements": 45,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100.00",
+        "missing_lines": 0,
+        "excluded_lines": 4,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100.00"
+      },
+      "app/clients/__init__.py": {
+        "covered_lines": 17,
+        "num_statements": 17,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100.00",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100.00"
+      },
+      "app/clients/anilist_client.py": {
+        "covered_lines": 125,
+        "num_statements": 191,
+        "percent_covered": 65.44502617801047,
+        "percent_covered_display": "65.45",
+        "missing_lines": 66,
+        "excluded_lines": 0,
+        "percent_statements_covered": 65.44502617801047,
+        "percent_statements_covered_display": "65.45"
+      },
+      "app/clients/emby_api_client.py": {
+        "covered_lines": 10,
+        "num_statements": 10,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100.00",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100.00"
+      },
+      "app/clients/jellyfin_api_client.py": {
+        "covered_lines": 10,
+        "num_statements": 10,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100.00",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100.00"
+      },
+      "app/clients/kitsu_client.py": {
+        "covered_lines": 131,
+        "num_statements": 162,
+        "percent_covered": 80.8641975308642,
+        "percent_covered_display": "80.86",
+        "missing_lines": 31,
+        "excluded_lines": 0,
+        "percent_statements_covered": 80.8641975308642,
+        "percent_statements_covered_display": "80.86"
+      },
+      "app/clients/letterboxd_client.py": {
+        "covered_lines": 83,
+        "num_statements": 100,
+        "percent_covered": 83.0,
+        "percent_covered_display": "83.00",
+        "missing_lines": 17,
+        "excluded_lines": 0,
+        "percent_statements_covered": 83.0,
+        "percent_statements_covered_display": "83.00"
+      },
+      "app/clients/mal_client.py": {
+        "covered_lines": 155,
+        "num_statements": 209,
+        "percent_covered": 74.16267942583733,
+        "percent_covered_display": "74.16",
+        "missing_lines": 54,
+        "excluded_lines": 0,
+        "percent_statements_covered": 74.16267942583733,
+        "percent_statements_covered_display": "74.16"
+      },
+      "app/clients/mdblist_client.py": {
+        "covered_lines": 78,
+        "num_statements": 102,
+        "percent_covered": 76.47058823529412,
+        "percent_covered_display": "76.47",
+        "missing_lines": 24,
+        "excluded_lines": 0,
+        "percent_statements_covered": 76.47058823529412,
+        "percent_statements_covered_display": "76.47"
+      },
+      "app/clients/mediabrowser_api_client.py": {
+        "covered_lines": 235,
+        "num_statements": 324,
+        "percent_covered": 72.53086419753086,
+        "percent_covered_display": "72.53",
+        "missing_lines": 89,
+        "excluded_lines": 0,
+        "percent_statements_covered": 72.53086419753086,
+        "percent_statements_covered_display": "72.53"
+      },
+      "app/clients/overseerr_client.py": {
+        "covered_lines": 93,
+        "num_statements": 126,
+        "percent_covered": 73.80952380952381,
+        "percent_covered_display": "73.81",
+        "missing_lines": 33,
+        "excluded_lines": 0,
+        "percent_statements_covered": 73.80952380952381,
+        "percent_statements_covered_display": "73.81"
+      },
+      "app/clients/plex_api_client.py": {
+        "covered_lines": 178,
+        "num_statements": 241,
+        "percent_covered": 73.85892116182572,
+        "percent_covered_display": "73.86",
+        "missing_lines": 63,
+        "excluded_lines": 0,
+        "percent_statements_covered": 73.85892116182572,
+        "percent_statements_covered_display": "73.86"
+      },
+      "app/clients/radarr_client.py": {
+        "covered_lines": 128,
+        "num_statements": 167,
+        "percent_covered": 76.64670658682634,
+        "percent_covered_display": "76.65",
+        "missing_lines": 39,
+        "excluded_lines": 0,
+        "percent_statements_covered": 76.64670658682634,
+        "percent_statements_covered_display": "76.65"
+      },
+      "app/clients/serializd_client.py": {
+        "covered_lines": 66,
+        "num_statements": 87,
+        "percent_covered": 75.86206896551724,
+        "percent_covered_display": "75.86",
+        "missing_lines": 21,
+        "excluded_lines": 0,
+        "percent_statements_covered": 75.86206896551724,
+        "percent_statements_covered_display": "75.86"
+      },
+      "app/clients/simkl_client.py": {
+        "covered_lines": 354,
+        "num_statements": 502,
+        "percent_covered": 70.5179282868526,
+        "percent_covered_display": "70.52",
+        "missing_lines": 148,
+        "excluded_lines": 0,
+        "percent_statements_covered": 70.5179282868526,
+        "percent_statements_covered_display": "70.52"
+      },
+      "app/clients/sonarr_client.py": {
+        "covered_lines": 233,
+        "num_statements": 278,
+        "percent_covered": 83.81294964028777,
+        "percent_covered_display": "83.81",
+        "missing_lines": 45,
+        "excluded_lines": 0,
+        "percent_statements_covered": 83.81294964028777,
+        "percent_statements_covered_display": "83.81"
+      },
+      "app/clients/tmdb_client.py": {
+        "covered_lines": 103,
+        "num_statements": 133,
+        "percent_covered": 77.44360902255639,
+        "percent_covered_display": "77.44",
+        "missing_lines": 30,
+        "excluded_lines": 0,
+        "percent_statements_covered": 77.44360902255639,
+        "percent_statements_covered_display": "77.44"
+      },
+      "app/clients/trakt_client.py": {
+        "covered_lines": 256,
+        "num_statements": 405,
+        "percent_covered": 63.20987654320987,
+        "percent_covered_display": "63.21",
+        "missing_lines": 149,
+        "excluded_lines": 0,
+        "percent_statements_covered": 63.20987654320987,
+        "percent_statements_covered_display": "63.21"
+      },
+      "app/composition.py": {
+        "covered_lines": 85,
+        "num_statements": 85,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100.00",
+        "missing_lines": 0,
+        "excluded_lines": 19,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100.00"
+      },
+      "app/config.py": {
+        "covered_lines": 168,
+        "num_statements": 168,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100.00",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100.00"
+      },
+      "app/dependencies.py": {
+        "covered_lines": 39,
+        "num_statements": 39,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100.00",
+        "missing_lines": 0,
+        "excluded_lines": 23,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100.00"
+      },
+      "app/emby_parser.py": {
+        "covered_lines": 97,
+        "num_statements": 116,
+        "percent_covered": 83.62068965517241,
+        "percent_covered_display": "83.62",
+        "missing_lines": 19,
+        "excluded_lines": 0,
+        "percent_statements_covered": 83.62068965517241,
+        "percent_statements_covered_display": "83.62"
+      },
+      "app/jellyfin_parser.py": {
+        "covered_lines": 121,
+        "num_statements": 177,
+        "percent_covered": 68.36158192090396,
+        "percent_covered_display": "68.36",
+        "missing_lines": 56,
+        "excluded_lines": 0,
+        "percent_statements_covered": 68.36158192090396,
+        "percent_statements_covered_display": "68.36"
+      },
+      "app/main.py": {
+        "covered_lines": 39,
+        "num_statements": 39,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100.00",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100.00"
+      },
+      "app/metrics.py": {
+        "covered_lines": 72,
+        "num_statements": 76,
+        "percent_covered": 94.73684210526316,
+        "percent_covered_display": "94.74",
+        "missing_lines": 4,
+        "excluded_lines": 0,
+        "percent_statements_covered": 94.73684210526316,
+        "percent_statements_covered_display": "94.74"
+      },
+      "app/plex_parser.py": {
+        "covered_lines": 285,
+        "num_statements": 395,
+        "percent_covered": 72.15189873417721,
+        "percent_covered_display": "72.15",
+        "missing_lines": 110,
+        "excluded_lines": 0,
+        "percent_statements_covered": 72.15189873417721,
+        "percent_statements_covered_display": "72.15"
+      },
+      "app/routes/__init__.py": {
+        "covered_lines": 0,
+        "num_statements": 0,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100.00",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100.00"
+      },
+      "app/routes/accounts.py": {
+        "covered_lines": 73,
+        "num_statements": 101,
+        "percent_covered": 72.27722772277228,
+        "percent_covered_display": "72.28",
+        "missing_lines": 28,
+        "excluded_lines": 0,
+        "percent_statements_covered": 72.27722772277228,
+        "percent_statements_covered_display": "72.28"
+      },
+      "app/routes/acquisition.py": {
+        "covered_lines": 143,
+        "num_statements": 155,
+        "percent_covered": 92.25806451612904,
+        "percent_covered_display": "92.26",
+        "missing_lines": 12,
+        "excluded_lines": 0,
+        "percent_statements_covered": 92.25806451612904,
+        "percent_statements_covered_display": "92.26"
+      },
+      "app/routes/integrations.py": {
+        "covered_lines": 287,
+        "num_statements": 347,
+        "percent_covered": 82.70893371757926,
+        "percent_covered_display": "82.71",
+        "missing_lines": 60,
+        "excluded_lines": 0,
+        "percent_statements_covered": 82.70893371757926,
+        "percent_statements_covered_display": "82.71"
+      },
+      "app/routes/reconciliation.py": {
+        "covered_lines": 221,
+        "num_statements": 252,
+        "percent_covered": 87.6984126984127,
+        "percent_covered_display": "87.70",
+        "missing_lines": 31,
+        "excluded_lines": 0,
+        "percent_statements_covered": 87.6984126984127,
+        "percent_statements_covered_display": "87.70"
+      },
+      "app/routes/recovery.py": {
+        "covered_lines": 15,
+        "num_statements": 17,
+        "percent_covered": 88.23529411764706,
+        "percent_covered_display": "88.24",
+        "missing_lines": 2,
+        "excluded_lines": 0,
+        "percent_statements_covered": 88.23529411764706,
+        "percent_statements_covered_display": "88.24"
+      },
+      "app/routes/watch_lists.py": {
+        "covered_lines": 13,
+        "num_statements": 13,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100.00",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100.00"
+      },
+      "app/runtime.py": {
+        "covered_lines": 2823,
+        "num_statements": 3684,
+        "percent_covered": 76.62866449511401,
+        "percent_covered_display": "76.63",
+        "missing_lines": 861,
+        "excluded_lines": 0,
+        "percent_statements_covered": 76.62866449511401,
+        "percent_statements_covered_display": "76.63"
+      },
+      "app/services/__init__.py": {
+        "covered_lines": 0,
+        "num_statements": 0,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100.00",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100.00"
+      },
+      "app/services/activity_delivery.py": {
+        "covered_lines": 194,
+        "num_statements": 207,
+        "percent_covered": 93.71980676328502,
+        "percent_covered_display": "93.72",
+        "missing_lines": 13,
+        "excluded_lines": 0,
+        "percent_statements_covered": 93.71980676328502,
+        "percent_statements_covered_display": "93.72"
+      },
+      "app/services/analytics_manager.py": {
+        "covered_lines": 279,
+        "num_statements": 344,
+        "percent_covered": 81.1046511627907,
+        "percent_covered_display": "81.10",
+        "missing_lines": 65,
+        "excluded_lines": 0,
+        "percent_statements_covered": 81.1046511627907,
+        "percent_statements_covered_display": "81.10"
+      },
+      "app/services/anime_resolver.py": {
+        "covered_lines": 77,
+        "num_statements": 90,
+        "percent_covered": 85.55555555555556,
+        "percent_covered_display": "85.56",
+        "missing_lines": 13,
+        "excluded_lines": 0,
+        "percent_statements_covered": 85.55555555555556,
+        "percent_statements_covered_display": "85.56"
+      },
+      "app/services/arr_bridge.py": {
+        "covered_lines": 297,
+        "num_statements": 416,
+        "percent_covered": 71.39423076923077,
+        "percent_covered_display": "71.39",
+        "missing_lines": 119,
+        "excluded_lines": 0,
+        "percent_statements_covered": 71.39423076923077,
+        "percent_statements_covered_display": "71.39"
+      },
+      "app/services/atomic_writer.py": {
+        "covered_lines": 24,
+        "num_statements": 33,
+        "percent_covered": 72.72727272727273,
+        "percent_covered_display": "72.73",
+        "missing_lines": 9,
+        "excluded_lines": 0,
+        "percent_statements_covered": 72.72727272727273,
+        "percent_statements_covered_display": "72.73"
+      },
+      "app/services/automation_rules.py": {
+        "covered_lines": 177,
+        "num_statements": 205,
+        "percent_covered": 86.34146341463415,
+        "percent_covered_display": "86.34",
+        "missing_lines": 28,
+        "excluded_lines": 0,
+        "percent_statements_covered": 86.34146341463415,
+        "percent_statements_covered_display": "86.34"
+      },
+      "app/services/cloud_sync_manager.py": {
+        "covered_lines": 99,
+        "num_statements": 141,
+        "percent_covered": 70.2127659574468,
+        "percent_covered_display": "70.21",
+        "missing_lines": 42,
+        "excluded_lines": 0,
+        "percent_statements_covered": 70.2127659574468,
+        "percent_statements_covered_display": "70.21"
+      },
+      "app/services/compatibility_manager.py": {
+        "covered_lines": 72,
+        "num_statements": 84,
+        "percent_covered": 85.71428571428571,
+        "percent_covered_display": "85.71",
+        "missing_lines": 12,
+        "excluded_lines": 0,
+        "percent_statements_covered": 85.71428571428571,
+        "percent_statements_covered_display": "85.71"
+      },
+      "app/services/cowatch_manager.py": {
+        "covered_lines": 151,
+        "num_statements": 169,
+        "percent_covered": 89.3491124260355,
+        "percent_covered_display": "89.35",
+        "missing_lines": 18,
+        "excluded_lines": 0,
+        "percent_statements_covered": 89.3491124260355,
+        "percent_statements_covered_display": "89.35"
+      },
+      "app/services/cross_tracker_sync.py": {
+        "covered_lines": 489,
+        "num_statements": 678,
+        "percent_covered": 72.12389380530973,
+        "percent_covered_display": "72.12",
+        "missing_lines": 189,
+        "excluded_lines": 0,
+        "percent_statements_covered": 72.12389380530973,
+        "percent_statements_covered_display": "72.12"
+      },
+      "app/services/crypto_manager.py": {
+        "covered_lines": 71,
+        "num_statements": 74,
+        "percent_covered": 95.94594594594595,
+        "percent_covered_display": "95.95",
+        "missing_lines": 3,
+        "excluded_lines": 0,
+        "percent_statements_covered": 95.94594594594595,
+        "percent_statements_covered_display": "95.95"
+      },
+      "app/services/dashboard_auth_manager.py": {
+        "covered_lines": 170,
+        "num_statements": 203,
+        "percent_covered": 83.74384236453201,
+        "percent_covered_display": "83.74",
+        "missing_lines": 33,
+        "excluded_lines": 0,
+        "percent_statements_covered": 83.74384236453201,
+        "percent_statements_covered_display": "83.74"
+      },
+      "app/services/dashboard_renderer.py": {
+        "covered_lines": 451,
+        "num_statements": 482,
+        "percent_covered": 93.56846473029046,
+        "percent_covered_display": "93.57",
+        "missing_lines": 31,
+        "excluded_lines": 0,
+        "percent_statements_covered": 93.56846473029046,
+        "percent_statements_covered_display": "93.57"
+      },
+      "app/services/demo_manager.py": {
+        "covered_lines": 113,
+        "num_statements": 120,
+        "percent_covered": 94.16666666666667,
+        "percent_covered_display": "94.17",
+        "missing_lines": 7,
+        "excluded_lines": 0,
+        "percent_statements_covered": 94.16666666666667,
+        "percent_statements_covered_display": "94.17"
+      },
+      "app/services/digest_manager.py": {
+        "covered_lines": 138,
+        "num_statements": 216,
+        "percent_covered": 63.888888888888886,
+        "percent_covered_display": "63.89",
+        "missing_lines": 78,
+        "excluded_lines": 0,
+        "percent_statements_covered": 63.888888888888886,
+        "percent_statements_covered_display": "63.89"
+      },
+      "app/services/household_manager.py": {
+        "covered_lines": 124,
+        "num_statements": 151,
+        "percent_covered": 82.11920529801324,
+        "percent_covered_display": "82.12",
+        "missing_lines": 27,
+        "excluded_lines": 0,
+        "percent_statements_covered": 82.11920529801324,
+        "percent_statements_covered_display": "82.12"
+      },
+      "app/services/log_context.py": {
+        "covered_lines": 21,
+        "num_statements": 25,
+        "percent_covered": 84.0,
+        "percent_covered_display": "84.00",
+        "missing_lines": 4,
+        "excluded_lines": 3,
+        "percent_statements_covered": 84.0,
+        "percent_statements_covered_display": "84.00"
+      },
+      "app/services/log_manager.py": {
+        "covered_lines": 176,
+        "num_statements": 202,
+        "percent_covered": 87.12871287128714,
+        "percent_covered_display": "87.13",
+        "missing_lines": 26,
+        "excluded_lines": 0,
+        "percent_statements_covered": 87.12871287128714,
+        "percent_statements_covered_display": "87.13"
+      },
+      "app/services/loop_prevention.py": {
+        "covered_lines": 47,
+        "num_statements": 50,
+        "percent_covered": 94.0,
+        "percent_covered_display": "94.00",
+        "missing_lines": 3,
+        "excluded_lines": 0,
+        "percent_statements_covered": 94.0,
+        "percent_statements_covered_display": "94.00"
+      },
+      "app/services/multi_tracker.py": {
+        "covered_lines": 274,
+        "num_statements": 512,
+        "percent_covered": 53.515625,
+        "percent_covered_display": "53.52",
+        "missing_lines": 238,
+        "excluded_lines": 0,
+        "percent_statements_covered": 53.515625,
+        "percent_statements_covered_display": "53.52"
+      },
+      "app/services/notifier.py": {
+        "covered_lines": 442,
+        "num_statements": 657,
+        "percent_covered": 67.27549467275495,
+        "percent_covered_display": "67.28",
+        "missing_lines": 215,
+        "excluded_lines": 0,
+        "percent_statements_covered": 67.27549467275495,
+        "percent_statements_covered_display": "67.28"
+      },
+      "app/services/persistence_guard.py": {
+        "covered_lines": 21,
+        "num_statements": 21,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100.00",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100.00"
+      },
+      "app/services/playback_manager.py": {
+        "covered_lines": 137,
+        "num_statements": 151,
+        "percent_covered": 90.72847682119205,
+        "percent_covered_display": "90.73",
+        "missing_lines": 14,
+        "excluded_lines": 0,
+        "percent_statements_covered": 90.72847682119205,
+        "percent_statements_covered_display": "90.73"
+      },
+      "app/services/queue_manager.py": {
+        "covered_lines": 284,
+        "num_statements": 348,
+        "percent_covered": 81.60919540229885,
+        "percent_covered_display": "81.61",
+        "missing_lines": 64,
+        "excluded_lines": 0,
+        "percent_statements_covered": 81.60919540229885,
+        "percent_statements_covered_display": "81.61"
+      },
+      "app/services/result_normalizer.py": {
+        "covered_lines": 80,
+        "num_statements": 87,
+        "percent_covered": 91.95402298850574,
+        "percent_covered_display": "91.95",
+        "missing_lines": 7,
+        "excluded_lines": 0,
+        "percent_statements_covered": 91.95402298850574,
+        "percent_statements_covered_display": "91.95"
+      },
+      "app/services/reverse_sync_manager.py": {
+        "covered_lines": 282,
+        "num_statements": 512,
+        "percent_covered": 55.078125,
+        "percent_covered_display": "55.08",
+        "missing_lines": 230,
+        "excluded_lines": 0,
+        "percent_statements_covered": 55.078125,
+        "percent_statements_covered_display": "55.08"
+      },
+      "app/services/settings_manager.py": {
+        "covered_lines": 522,
+        "num_statements": 595,
+        "percent_covered": 87.73109243697479,
+        "percent_covered_display": "87.73",
+        "missing_lines": 73,
+        "excluded_lines": 0,
+        "percent_statements_covered": 87.73109243697479,
+        "percent_statements_covered_display": "87.73"
+      },
+      "app/services/token_health_monitor.py": {
+        "covered_lines": 76,
+        "num_statements": 113,
+        "percent_covered": 67.2566371681416,
+        "percent_covered_display": "67.26",
+        "missing_lines": 37,
+        "excluded_lines": 0,
+        "percent_statements_covered": 67.2566371681416,
+        "percent_statements_covered_display": "67.26"
+      },
+      "app/services/user_manager.py": {
+        "covered_lines": 172,
+        "num_statements": 194,
+        "percent_covered": 88.65979381443299,
+        "percent_covered_display": "88.66",
+        "missing_lines": 22,
+        "excluded_lines": 0,
+        "percent_statements_covered": 88.65979381443299,
+        "percent_statements_covered_display": "88.66"
+      },
+      "app/services/watch_list_manager.py": {
+        "covered_lines": 359,
+        "num_statements": 416,
+        "percent_covered": 86.29807692307692,
+        "percent_covered_display": "86.30",
+        "missing_lines": 57,
+        "excluded_lines": 0,
+        "percent_statements_covered": 86.29807692307692,
+        "percent_statements_covered_display": "86.30"
+      },
+      "app/services/webhook_debugger.py": {
+        "covered_lines": 93,
+        "num_statements": 96,
+        "percent_covered": 96.875,
+        "percent_covered_display": "96.88",
+        "missing_lines": 3,
+        "excluded_lines": 0,
+        "percent_statements_covered": 96.875,
+        "percent_statements_covered_display": "96.88"
+      }
+    },
+    "container": "mcr.microsoft.com/playwright/python:v1.63.0-noble",
+    "network": "Docker network disabled; pytest DNS/TCP guard enabled"
+  },
+  "python314": {
+    "version": "3.14.10",
+    "tests": {
+      "total": 409,
+      "passed": 409,
+      "failed": 0,
+      "skipped": 0
+    },
+    "seconds": 7.25,
+    "source_state_metadata_unchanged": true,
+    "execution": "Workspace tests outside filesystem sandbox; pytest environment/path/network guard enabled"
+  },
+  "independent_boundary_cases": {
+    "passed": 30,
+    "seconds": 2.77
+  },
+  "checks": {
+    "openapi": "Default app and both complete apps match full CQ0 schema: 163 operations, 140 paths, existing schemas",
+    "ruff_legacy_diagnostics": 2511,
+    "ruff_new_diagnostics": 0,
+    "ruff_removed_since_previous_core_slice": 588,
+    "ruff_delta_from_cq1": -647,
+    "mypy": "6 explicit files pass strict checking; moved controller retains former legacy import policy",
+    "formatting": "13 selected files pass",
+    "actionlint": "passed",
+    "local_runner": "bash -n passed",
+    "static_demo": "Regenerated in isolated checkout; docs/index.html synchronized; CSS/JS assets match",
+    "dashboard_bundle": "current"
+  },
+  "harness_correction": "Initial new-checkout accessibility cases failed because ignored node_modules/axe-core was absent. Copied existing local axe-core 4.14.0; full rerun passes without skips or assertion changes.",
+  "limits": [
+    "Service imports still create some persistent legacy defaults and load default configuration; full import-time I/O isolation is incomplete.",
+    "Default-app integration fixtures still have session-scoped objects and temporary settings adapters.",
+    "Remaining legacy clocks/transports, complete randomized-order proof and partial-construction cleanup remain pending.",
+    "Controller remains large; full implementation typing and domain decomposition are later work.",
+    "GitHub matrix not run; Python 3.10/3.11/3.13 not run locally.",
+    "No commits, pushes or release."
+  ],
+  "source_sha256": [
+    {
+      "sha256": "2625ef6e2d6d3884b1aee5ccb4e6ce2bbd0c4c9199c8d42e7120920ff1e1cb27",
+      "path": ".github/workflows/ci.yml"
+    },
+    {
+      "sha256": "31036bc18076c72cba97357a1c92e29b9996af84a752a19e1d0c8087b3bb256c",
+      "path": "app/application.py"
+    },
+    {
+      "sha256": "8bb3397c947fa0556889bbe3bccc9502e18d08539a29eca6cb9e4384067c5e38",
+      "path": "app/clients/anilist_client.py"
+    },
+    {
+      "sha256": "1f93acd7ecc143d2240622d751b7e3c80bce08fc953b0b4a6a22fbf5f95bd9cd",
+      "path": "app/clients/mal_client.py"
+    },
+    {
+      "sha256": "34e29379c1af3debdf821737d7ade8e95dcc60b910270dcf71214683cd48ff77",
+      "path": "app/clients/overseerr_client.py"
+    },
+    {
+      "sha256": "fbd3720817e73ccbcd817be49288cfd626d102a07676cde5e5ecdd0da49da20e",
+      "path": "app/clients/plex_api_client.py"
+    },
+    {
+      "sha256": "25e327eb93797079b04aaa2ede4439fe212cf7691a2bd85186d464ae76bb63d6",
+      "path": "app/clients/radarr_client.py"
+    },
+    {
+      "sha256": "5cc3e737dc8ca0c0910737a27c5e1bcdd7077d9c2ec1171ed6c7fa1c384f5a82",
+      "path": "app/clients/simkl_client.py"
+    },
+    {
+      "sha256": "581b5eba5e41ff01ad481ba3a53557a9fcf45800f7e24f5e42b2f97f4d0be325",
+      "path": "app/clients/sonarr_client.py"
+    },
+    {
+      "sha256": "9ae9302e14e329eb97ab7887e17b83f2f5e1b16ad2579f91a30dc64b130ad82f",
+      "path": "app/clients/trakt_client.py"
+    },
+    {
+      "sha256": "2a3e924096a63c0c80917bbf3c6cb965ac5adc7f0d9da595d59083d9b2f8f2dd",
+      "path": "app/composition.py"
+    },
+    {
+      "sha256": "9820941237267812228dedc8b1eddc4fc6e8c5212dc68cec70264d6a9fbfd742",
+      "path": "app/dependencies.py"
+    },
+    {
+      "sha256": "89c9fe9a81635b334319697bec95f2277bf5e3c16240639d8057dc1d2763063e",
+      "path": "app/main.py"
+    },
+    {
+      "sha256": "f1f39cc518d25e9f3b7811e5ac119c13d985f8cca73734ba98ba8a6d185048f5",
+      "path": "app/routes/acquisition.py"
+    },
+    {
+      "sha256": "b5ca719f2325d3c1177be24a5e3dae4dcaa709dd268de27867ccc7cc2330feb9",
+      "path": "app/runtime.py"
+    },
+    {
+      "sha256": "d6c9b9f040937de232a66decc2e1eeb2ac0fc9ba8e5e2683e42a518815dcd6eb",
+      "path": "app/services/activity_delivery.py"
+    },
+    {
+      "sha256": "365346a7a841ba50f2e21908b6fe8dfa8b266860239867710eeb3a5c155b2d54",
+      "path": "app/services/analytics_manager.py"
+    },
+    {
+      "sha256": "8aca29fd9c73aefda528eedd9e16ebe407ac766e2d08f30a978bf1bd1e90ddf5",
+      "path": "app/services/arr_bridge.py"
+    },
+    {
+      "sha256": "b90b2b6a2d7340e97a5eac8eae40db384fdcabe88de2cb046638a6dbf91aa059",
+      "path": "app/services/cloud_sync_manager.py"
+    },
+    {
+      "sha256": "799b1b06672e947a75dcd190e1b33314943c05ea5a481a60b8f6649f5b448888",
+      "path": "app/services/cross_tracker_sync.py"
+    },
+    {
+      "sha256": "884e3fc7b7d054b45e58d0cd934ce89291862e1c6df477eec174e6146f89a3e2",
+      "path": "app/services/crypto_manager.py"
+    },
+    {
+      "sha256": "c9c1b25f9a2104aa5ab6573021dfd72535c2369e0a9ea67e69a74db1a9a4492a",
+      "path": "app/services/dashboard_renderer.py"
+    },
+    {
+      "sha256": "3fbb679430e917c865cd65a1f61def61017fa25e3e3113c499fe0d2b19867ff0",
+      "path": "app/services/demo_manager.py"
+    },
+    {
+      "sha256": "ee256c1621f722054230f9779259d95810d97fb400381007930be87be751d26b",
+      "path": "app/services/digest_manager.py"
+    },
+    {
+      "sha256": "5b19ffb97d1d75ce88a9e2c0cd29a8689425a829b5b2755551f271f4fd6ce68a",
+      "path": "app/services/log_context.py"
+    },
+    {
+      "sha256": "fd556f7e1b37f104a9714a294b4ba16a4c61d6754410d20c1c3e359dd3fe2d62",
+      "path": "app/services/log_manager.py"
+    },
+    {
+      "sha256": "ee00e07466ee37af48d6d013f02947d0a66b3e5e5a876d743cc79e26fab1a4a3",
+      "path": "app/services/loop_prevention.py"
+    },
+    {
+      "sha256": "ebd4974d2edb62410910deef4967f99ba213805d87ccb626b90cb66ecde77921",
+      "path": "app/services/multi_tracker.py"
+    },
+    {
+      "sha256": "1c0c0dd1476a6a8fdb34ce9e6d838dfb07dce7bbc87787c841551f19fdbd7f35",
+      "path": "app/services/notifier.py"
+    },
+    {
+      "sha256": "8d9c04ea74f8272394db11e8ebad9a91e8bb7726dc1d8c614875cd55760eda57",
+      "path": "app/services/playback_manager.py"
+    },
+    {
+      "sha256": "d597fa24bebcba68f0124e5908b68db96797c27e1008ba04a913359a94a185e6",
+      "path": "app/services/result_normalizer.py"
+    },
+    {
+      "sha256": "4a50e8c93f8279c2e11d1b243e48f25fc1dd50232e45f4d978eda766111a37af",
+      "path": "app/services/reverse_sync_manager.py"
+    },
+    {
+      "sha256": "47446da0b7d394fb9449c952bd9fd2a3b4081c840700c1a3980b3e573f33f964",
+      "path": "app/services/settings_manager.py"
+    },
+    {
+      "sha256": "adc6f566d65db7cf318eb31cc4dadd600a94b0db941b754c7781b029a5e7e655",
+      "path": "app/services/token_health_monitor.py"
+    },
+    {
+      "sha256": "c08e6418629f605ef6b9187fc9db4e5c95cc2154c435fed313ffea43f18e415b",
+      "path": "app/services/user_manager.py"
+    },
+    {
+      "sha256": "37c30eca88a8035b6c308ad0dffe531635c8804b2155b6cdbca4270d02447a81",
+      "path": "pyproject.toml"
+    },
+    {
+      "sha256": "c8e9d0f03c5edf3ec323d60b801b5a719dda0039163ec492789a16f21a89961d",
+      "path": "requirements-dev.txt"
+    },
+    {
+      "sha256": "7a9262cf504ea3bffd4b6682e4e31896accab7d55b69f92b4bf03ea9dd19961a",
+      "path": "scripts/check_quality.py"
+    },
+    {
+      "sha256": "81524577ef2c098e40233865585536d076f7d17e1570f35ade77f13ccd498ab3",
+      "path": "scripts/ruff_baseline.json"
+    },
+    {
+      "sha256": "d7b7233a9b5c3e672443d8a88fcf83297b35110cf181274f5f59d15ac2c52cfc",
+      "path": "scripts/test_local.sh"
+    },
+    {
+      "sha256": "837f43c21ee9019c77a9dc44d574679172ed0dfc5ac802c68264686614e4ab2e",
+      "path": "tests/conftest.py"
+    },
+    {
+      "sha256": "2a1f7460ba7820b4584cf587fd97f77a58ef3f0d55640eeda60a95529b0b15b3",
+      "path": "tests/helpers.py"
+    },
+    {
+      "sha256": "e6b1bdd30b6726d821f7949052b6d61228e266eb1f4a5f0f86097d6d3ebaa01f",
+      "path": "tests/test_analytics_debugger.py"
+    },
+    {
+      "sha256": "e9f809438b4d74d403342b252f037003b6e612e3e107994674102f173d694f80",
+      "path": "tests/test_analytics_export.py"
+    },
+    {
+      "sha256": "c8cbba6cb75520dc9ed3870b26218b3a0bfc76b39792a6ebda43bcd08192abaf",
+      "path": "tests/test_anime.py"
+    },
+    {
+      "sha256": "eebe2b28ee0bd736f966c7a8b601c1e25cf2eb4ce04853e165707773f8d9ecc2",
+      "path": "tests/test_application.py"
+    },
+    {
+      "sha256": "aabcc8583deb17b553470a3c6e3f71c07920361963ff790fa22f53d44b32e476",
+      "path": "tests/test_arr_acquisition.py"
+    },
+    {
+      "sha256": "f6e058cc705543348f023baecaf952e160b94664fb9c091c4a39b34712fd4fd8",
+      "path": "tests/test_automation_rules.py"
+    },
+    {
+      "sha256": "e8ff4e204ea058efb453f0ac8110c98afde38a85a6281d448d0c8e6e86d4ae5e",
+      "path": "tests/test_cloud_trackers.py"
+    },
+    {
+      "sha256": "6c8bac081de955326d34415ccadb01e226b0bdb751ad2cfef33488d88da261af",
+      "path": "tests/test_composition.py"
+    },
+    {
+      "sha256": "fb0c36a68e82f0dd593fb4fb3facb2facebddbd54d47a068942af94071ed4eff",
+      "path": "tests/test_cowatch_household.py"
+    },
+    {
+      "sha256": "a1c3f02079474afa76ee45446a2bdd3a87be3d159e857826fdad32a0a3a6e242",
+      "path": "tests/test_cowatch_sync.py"
+    },
+    {
+      "sha256": "7bd6ccc7ef5f314adfdd1c1dd5f72a0bcb5ad630badbbeb155a8e5d2d39d1299",
+      "path": "tests/test_dashboard_auth_manager.py"
+    },
+    {
+      "sha256": "145ddcfc11a3e28547f188fd760d0ceb4d43941ee45b7e94d5dd17f0e7204947",
+      "path": "tests/test_dashboard_demo.py"
+    },
+    {
+      "sha256": "d3e53c89eaf799d8caf4c89f6ff0d56944bd517418dcf5376a7c208491187f5d",
+      "path": "tests/test_dashboard_playwright.py"
+    },
+    {
+      "sha256": "5e1aaa5285c7bdf5739a5f78ec13a4ad0ff910ee0e1098b38c29125ee3f6c5f1",
+      "path": "tests/test_manual_scrobble.py"
+    },
+    {
+      "sha256": "a71eb7a49ae663590344c05f1d8991aff005355600c17eef5c4a1f3b545da083",
+      "path": "tests/test_manual_scrobble_recovery.py"
+    },
+    {
+      "sha256": "b08f5a25f6220681a78034fecc4a075477a20a71a49414a64316356d82dd97b6",
+      "path": "tests/test_notifications.py"
+    },
+    {
+      "sha256": "22799b79bd2f3a2f9a5bfdc0096eebf43a10b94d96abfe69b91864bbfadd0d13",
+      "path": "tests/test_playback.py"
+    },
+    {
+      "sha256": "3ee2ed612505ed2cac1a485b0c09a48a08f14825b8584ba6a37ae39de65539fe",
+      "path": "tests/test_playback_sessions.py"
+    },
+    {
+      "sha256": "2d6c53c4a845b6726654d6ae753cdd01fb580e0c84990058c51a3cfb6ab23926",
+      "path": "tests/test_quality_gate.py"
+    },
+    {
+      "sha256": "b320ae0c4de0bd2717a9ce64b7cf8db3df70bde0c5073203b5de1665c9474024",
+      "path": "tests/test_queue_delivery.py"
+    },
+    {
+      "sha256": "ac9e7cdf5ed4a35e5dbaa473658b1b01f83dfea3dec35041c26b9c00f57fdaea",
+      "path": "tests/test_recovery_routes.py"
+    },
+    {
+      "sha256": "a3b01791a00f45172ff43ff36bbb719a84b78078c359599f852a2bd0af6bf179",
+      "path": "tests/test_runtime_isolation.py"
+    },
+    {
+      "sha256": "8229aa750a6d5ea9caf405a5e37236bba5a8d32b7e67536708a35b126be4cc21",
+      "path": "tests/test_settings_security.py"
+    },
+    {
+      "sha256": "093e870aaa470aef11ef3652f69fffef69c7b1bfc05f8fd8cc95a4f6b0e46566",
+      "path": "tests/test_simkl.py"
+    },
+    {
+      "sha256": "562985460609453a4d6c11c97c903e3e93b64b28cb25abcd1afd9e54ac5ac89e",
+      "path": "tests/test_test_isolation.py"
+    },
+    {
+      "sha256": "dff7114e7f71dad178cc9bc208ef759b6bde57f008a1e513d08224e91b2c32e4",
+      "path": "tests/test_watch_list_manager.py"
+    }
+  ],
+  "generated_artifacts": [
+    {
+      "sha256": "af6d4c826b92783826a321409097d821241abe92d2e9f1365f0806471f60ccf0",
+      "path": "docs/index.html"
+    }
+  ]
+}

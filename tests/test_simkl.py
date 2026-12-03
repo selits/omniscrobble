@@ -1,28 +1,65 @@
 """Focused tests migrated from the former test_scrobbler monolith."""
 
+import json
+from unittest.mock import AsyncMock, patch
+
+import httpx
 import pytest
 
-from tests.helpers import *  # noqa: F403
-from tests.helpers import _ensure_servers_enabled_for_tests  # noqa: F401
+from app.plex_parser import ParsedMedia
+from tests.helpers import (
+    _ensure_servers_enabled_for_tests,  # noqa: F401
+    dashboard_asset_text,
+    make_async_test_client,
+)
 
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_manual_scrobble_simkl_override_when_auto_sync_paused():
-    """Verify that when Simkl is paused in settings (stopping automatic media server webhook sync),
-    explicit manual scrobble to Simkl via selected_trackers still succeeds without double-scrobbling incoming webhooks."""
-    from app.services.settings_manager import settings_mgr
-    from app.main import multi_tracker, simkl
+@pytest.mark.parametrize("change", ["none", "pause", "filter"])
+@pytest.mark.asyncio
+async def test_simkl_rechecks_before_followup_history(runtime, monkeypatch, change):
+    runtime.settings_mgr.set_tracker_enabled("simkl", True)
+    monkeypatch.setattr(runtime.simkl, "is_authenticated", lambda: True)
+    monkeypatch.setattr(runtime.simkl, "is_enabled", lambda: True)
+    media = ParsedMedia(
+        event="media.scrobble", username="viewer", media_type="movie",
+        title="Example Film", progress=100, library_section_title="Test Library",
+    )
+
+    async def stop(_media, progress):
+        if change == "pause":
+            runtime.settings_mgr.set_tracker_enabled("simkl", False)
+        elif change == "filter":
+            runtime.settings_mgr.update_rules_settings({"ignore_libraries": ["Test Library"]})
+        return {"status": "success"}
+
+    monkeypatch.setattr(runtime.simkl, "scrobble_stop", AsyncMock(side_effect=stop))
+    history = AsyncMock(return_value={"status": "success"})
+    monkeypatch.setattr(runtime.simkl, "sync_history", history)
+
+    result = await runtime.execute_simkl_scrobble(media, "scrobble_stop", media.event)
+    runtime.simkl.scrobble_stop.assert_awaited_once_with(media, progress=100)
+    assert result["status"] == "success"
+    if change == "none":
+        history.assert_awaited_once()
+        assert "reason" not in result
+    else:
+        history.assert_not_awaited()
+        assert result["reason"].startswith("History skipped")
+
+
+@pytest.mark.asyncio
+async def test_manual_scrobble_simkl_honors_tracker_pause(offline_anime_resolution, runtime):
+    """Verify that paused Simkl skips automatic and explicitly selected manual delivery."""
 
     # 1. Pause Simkl in settings (as user does to prevent webhook double-scrobbles)
-    orig_simkl_setting = settings_mgr.is_tracker_enabled("simkl")
+    orig_simkl_setting = runtime.settings_mgr.is_tracker_enabled("simkl")
     try:
-        settings_mgr.set_tracker_enabled("simkl", False)
-        assert settings_mgr.is_tracker_enabled("simkl") is False
+        runtime.settings_mgr.set_tracker_enabled("simkl", False)
+        assert runtime.settings_mgr.is_tracker_enabled("simkl") is False
 
         # 2. Verify incoming webhook would not trigger Simkl auto-sync
-        from app.main import execute_multi_tracker_dispatch
         parsed_webhook = ParsedMedia(
             event="media.scrobble",
             username="testuser",
@@ -31,53 +68,57 @@ async def test_manual_scrobble_simkl_override_when_auto_sync_paused():
             year=2024,
             progress=100.0,
         )
-        with patch("app.main.execute_simkl_scrobble", new_callable=AsyncMock) as mock_simkl_auto:
-            await execute_multi_tracker_dispatch(parsed_webhook, "mark_watched", "media.scrobble", 100.0)
+        with patch.object(runtime, "execute_simkl_scrobble", new_callable=AsyncMock) as mock_simkl_auto:
+            await runtime.execute_multi_tracker_dispatch(parsed_webhook, "mark_watched", "media.scrobble", 100.0)
             mock_simkl_auto.assert_not_called()
 
-        # 3. Verify manual scrobble with explicit trackers=['simkl'] DOES dispatch to Simkl
-        with patch.object(simkl, "is_enabled", return_value=True), \
-             patch.object(simkl, "is_authenticated", return_value=True), \
-             patch.object(simkl, "sync_history", new_callable=AsyncMock) as mock_simkl_manual, \
-             patch.object(simkl, "scrobble_start", new_callable=AsyncMock) as mock_simkl_start:
-
+        # 3. Verify that explicitly selecting Simkl still honors the pause.
+        with (
+            patch.object(runtime.simkl, "is_enabled", return_value=True),
+            patch.object(runtime.simkl, "is_authenticated", return_value=True),
+            patch.object(runtime.simkl, "sync_history", new_callable=AsyncMock) as mock_simkl_manual,
+            patch.object(runtime.simkl, "scrobble_start", new_callable=AsyncMock) as mock_simkl_start,
+        ):
             mock_simkl_manual.return_value = {"added": {"movies": 1}}
             mock_simkl_start.return_value = {"action": "start"}
 
             # A. Manual watched to Simkl
-            res_manual = await multi_tracker.dispatch_manual_scrobble(
+            res_manual = await runtime.multi_tracker.dispatch_manual_scrobble(
                 media=parsed_webhook,
-                trakt_client=trakt,
+                trakt_client=runtime.trakt,
                 selected_trackers=["simkl"],
             )
-            assert "simkl" in res_manual["synced_trackers"]
-            mock_simkl_manual.assert_called_once()
+            assert "simkl" not in res_manual["synced_trackers"]
+            mock_simkl_manual.assert_not_called()
 
             # B. Manual start to Simkl
-            res_start = await multi_tracker.dispatch_scrobble(
+            res_start = await runtime.multi_tracker.dispatch_scrobble(
                 action="start",
                 media=parsed_webhook,
-                trakt_client=trakt,
+                trakt_client=runtime.trakt,
                 progress=1.0,
                 selected_trackers=["simkl"],
             )
-            assert "simkl" in res_start["trackers"]
-            mock_simkl_start.assert_called_once()
+            assert "simkl" not in res_start["trackers"]
+            mock_simkl_start.assert_not_called()
 
     finally:
-        settings_mgr.set_tracker_enabled("simkl", orig_simkl_setting)
+        runtime.settings_mgr.set_tracker_enabled("simkl", orig_simkl_setting)
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_simkl_client_token_lifecycle(tmp_path):
+
+@pytest.mark.asyncio
+async def test_simkl_client_token_lifecycle(tmp_path, runtime):
     """Verify Simkl token file persistence, loading, and deletion."""
     from app.clients.simkl_client import SimklClient
-    from app.config import Config
 
     test_tokens_file = tmp_path / "simkl_tokens.json"
     client = SimklClient(
         client_id="test_simkl_id",
         client_secret="test_simkl_secret",
         tokens_file=test_tokens_file,
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
     )
 
     assert client.is_authenticated() is False
@@ -93,6 +134,9 @@ async def test_simkl_client_token_lifecycle(tmp_path):
     client2 = SimklClient(
         client_id="test_simkl_id",
         tokens_file=test_tokens_file,
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
     )
     assert client2.is_authenticated() is True
     assert client2.get_access_token() == "simkl_secret_token_123"
@@ -104,12 +148,18 @@ async def test_simkl_client_token_lifecycle(tmp_path):
     await client.close()
     await client2.close()
 
-def test_simkl_client_payload_builder():
+
+def test_simkl_client_payload_builder(runtime):
     """Verify Simkl JSON payload formatting for movies and TV episodes."""
     from app.clients.simkl_client import SimklClient
     from app.plex_parser import ParsedMedia
 
-    client = SimklClient(client_id="test_id")
+    client = SimklClient(
+        client_id="test_id",
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
+    )
 
     # 1. Movie payload
     movie = ParsedMedia(
@@ -150,11 +200,13 @@ def test_simkl_client_payload_builder():
     assert e_payload["episode"]["season"] == 1
     assert e_payload["episode"]["number"] == 9
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_simkl_client_device_pin_and_poll(tmp_path):
+
+@pytest.mark.asyncio
+async def test_simkl_client_device_pin_and_poll(tmp_path, runtime):
     """Verify Simkl OAuth Device PIN flow request and polling."""
-    from app.clients.simkl_client import SimklClient
     import httpx
+
+    from app.clients.simkl_client import SimklClient
 
     tokens_file = tmp_path / "simkl_test_tokens.json"
 
@@ -174,7 +226,14 @@ async def test_simkl_client_device_pin_and_poll(tmp_path):
     transport = httpx.MockTransport(mock_pin_handler)
     mock_http = httpx.AsyncClient(transport=transport)
 
-    client = SimklClient(client_id="test_client_id", tokens_file=tokens_file, client=mock_http)
+    client = SimklClient(
+        client_id="test_client_id",
+        tokens_file=tokens_file,
+        client=mock_http,
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
+    )
     pin_data = await client.get_device_pin()
     assert pin_data["user_code"] == "DEMO-PIN"
     assert "https://simkl.com/pin/DEMO-PIN" in pin_data["verification_url"]
@@ -186,25 +245,35 @@ async def test_simkl_client_device_pin_and_poll(tmp_path):
     assert client.get_access_token() == "simkl_access_abc"
     await client.close()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_simkl_client_scrobble_actions(tmp_path):
+
+@pytest.mark.asyncio
+async def test_simkl_client_scrobble_actions(tmp_path, runtime):
     """Verify Simkl scrobble_start, scrobble_pause, and scrobble_stop."""
-    from app.clients.simkl_client import SimklClient
-    from app.plex_parser import ParsedMedia
     import httpx
 
+    from app.clients.simkl_client import SimklClient
+    from app.plex_parser import ParsedMedia
+
     tokens_file = tmp_path / "simkl_tokens.json"
-    client = SimklClient(client_id="test_id", tokens_file=tokens_file)
+    client = SimklClient(
+        client_id="test_id",
+        tokens_file=tokens_file,
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
+    )
     client.save_tokens({"access_token": "valid_token"})
 
     scrobble_requests = []
 
     def mock_scrobble_handler(request: httpx.Request):
-        scrobble_requests.append({
-            "url": str(request.url),
-            "headers": dict(request.headers),
-            "body": json.loads(request.content.decode("utf-8")),
-        })
+        scrobble_requests.append(
+            {
+                "url": str(request.url),
+                "headers": dict(request.headers),
+                "body": json.loads(request.content.decode("utf-8")),
+            }
+        )
         return httpx.Response(200, json={"result": "ok"})
 
     transport = httpx.MockTransport(mock_scrobble_handler)
@@ -240,24 +309,34 @@ async def test_simkl_client_scrobble_actions(tmp_path):
 
     await client.close()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_simkl_client_sync_history_and_ratings(tmp_path):
+
+@pytest.mark.asyncio
+async def test_simkl_client_sync_history_and_ratings(tmp_path, runtime):
     """Verify Simkl sync_history and sync_ratings with ParsedMedia objects."""
-    from app.clients.simkl_client import SimklClient
-    from app.plex_parser import ParsedMedia
     import httpx
 
+    from app.clients.simkl_client import SimklClient
+    from app.plex_parser import ParsedMedia
+
     tokens_file = tmp_path / "simkl_tokens.json"
-    client = SimklClient(client_id="test_id", tokens_file=tokens_file)
+    client = SimklClient(
+        client_id="test_id",
+        tokens_file=tokens_file,
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
+    )
     client.save_tokens({"access_token": "valid_token"})
 
     posted_requests = []
 
     def mock_post_handler(request: httpx.Request):
-        posted_requests.append({
-            "url": str(request.url),
-            "body": json.loads(request.content.decode("utf-8")),
-        })
+        posted_requests.append(
+            {
+                "url": str(request.url),
+                "body": json.loads(request.content.decode("utf-8")),
+            }
+        )
         return httpx.Response(200, json={"result": "ok"})
 
     transport = httpx.MockTransport(mock_post_handler)
@@ -324,27 +403,38 @@ async def test_simkl_client_sync_history_and_ratings(tmp_path):
 
     await client.close()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_multi_tracker_manual_scrobble_simkl_live_dispatch(tmp_path):
+
+@pytest.mark.asyncio
+async def test_multi_tracker_manual_scrobble_simkl_live_dispatch(tmp_path, offline_anime_resolution, runtime):
     """Verify dispatch_manual_scrobble works end-to-end with Simkl without AttributeError."""
-    from app.services.multi_tracker import MultiTrackerManager
+    from unittest.mock import AsyncMock
+
+    import httpx
+
     from app.clients.simkl_client import SimklClient
     from app.clients.trakt_client import TraktClient
     from app.plex_parser import ParsedMedia
-    from unittest.mock import AsyncMock
-    import httpx
+    from app.services.multi_tracker import MultiTrackerManager
 
     tokens_file = tmp_path / "simkl_tokens.json"
-    simkl = SimklClient(client_id="test_id", tokens_file=tokens_file)
+    simkl = SimklClient(
+        client_id="test_id",
+        tokens_file=tokens_file,
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
+    )
     simkl.save_tokens({"access_token": "valid_token"})
 
     simkl_requests = []
 
     def mock_simkl_handler(request: httpx.Request):
-        simkl_requests.append({
-            "url": str(request.url),
-            "body": json.loads(request.content.decode("utf-8")),
-        })
+        simkl_requests.append(
+            {
+                "url": str(request.url),
+                "body": json.loads(request.content.decode("utf-8")),
+            }
+        )
         return httpx.Response(200, json={"result": "ok"})
 
     simkl._client = httpx.AsyncClient(transport=httpx.MockTransport(mock_simkl_handler))
@@ -353,7 +443,9 @@ async def test_multi_tracker_manual_scrobble_simkl_live_dispatch(tmp_path):
     mock_trakt.is_authenticated.return_value = True
     mock_trakt.sync_history.return_value = {"added": {"movies": 1}}
 
-    mt_mgr = MultiTrackerManager(simkl_client=simkl)
+    mt_mgr = MultiTrackerManager(
+        simkl_client=simkl, config=runtime.Config, settings=runtime.settings_mgr, notifier_service=runtime.notifier
+    )
 
     media = ParsedMedia(
         raw_payload={},
@@ -380,10 +472,11 @@ async def test_multi_tracker_manual_scrobble_simkl_live_dispatch(tmp_path):
 
     await simkl.close()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_simkl_api_endpoints_and_views():
+
+@pytest.mark.asyncio
+async def test_simkl_api_endpoints_and_views(runtime):
     """Verify /api/simkl/status, /api/simkl/pin, /api/simkl/poll, and /auth/simkl routes."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     # 1. Demo Status
     demo_resp = await client.get("/api/simkl/status?demo=true")
@@ -399,11 +492,11 @@ async def test_simkl_api_endpoints_and_views():
     assert live_resp.status_code == 200
 
     # 3. Auth Simkl page (Admin protected)
-    if Config.WEBHOOK_SECRET:
+    if runtime.Config.WEBHOOK_SECRET:
         unauth_page = await client.get("/auth/simkl")
         assert unauth_page.status_code == 401
 
-        auth_page = await client.get(f"/auth/simkl?token={Config.WEBHOOK_SECRET}")
+        auth_page = await client.get(f"/auth/simkl?token={runtime.Config.WEBHOOK_SECRET}")
         assert auth_page.status_code == 200
         assert "Simkl" in auth_page.text
         assert "Device PIN Authorization" in auth_page.text
@@ -413,11 +506,11 @@ async def test_simkl_api_endpoints_and_views():
         assert "Simkl" in auth_page.text
 
     # 4. Disconnect Simkl route
-    if Config.WEBHOOK_SECRET:
+    if runtime.Config.WEBHOOK_SECRET:
         unauth_disc = await client.post("/api/simkl/disconnect")
         assert unauth_disc.status_code == 401
 
-        auth_disc = await client.post(f"/api/simkl/disconnect?token={Config.WEBHOOK_SECRET}")
+        auth_disc = await client.post(f"/api/simkl/disconnect?token={runtime.Config.WEBHOOK_SECRET}")
         assert auth_disc.status_code == 200
         assert auth_disc.json()["status"] == "ok"
     else:
@@ -426,33 +519,48 @@ async def test_simkl_api_endpoints_and_views():
         assert auth_disc.json()["status"] == "ok"
 
     # 5. Simkl PIN endpoint
-    from app.main import simkl
-    with patch.object(Config, "WEBHOOK_SECRET", "testsecret"):
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", "testsecret"):
         unauth_pin = await client.post("/api/simkl/pin")
         assert unauth_pin.status_code == 401
 
-        with patch.object(simkl, "get_device_pin", return_value={"error": "SIMKL_CLIENT_ID not configured"}):
+        with patch.object(runtime.simkl, "get_device_pin", return_value={"error": "SIMKL_CLIENT_ID not configured"}):
             err_pin = await client.post("/api/simkl/pin?token=testsecret")
             assert err_pin.status_code == 400
             assert "SIMKL_CLIENT_ID not configured" in err_pin.json()["detail"]
 
-        with patch.object(simkl, "get_device_pin", return_value={"user_code": "ABCD-1234", "device_code": "dev_123", "verification_url": "https://simkl.com/pin?user_code=ABCD-1234"}):
+        with patch.object(
+            runtime.simkl,
+            "get_device_pin",
+            return_value={
+                "user_code": "ABCD-1234",
+                "device_code": "dev_123",
+                "verification_url": "https://simkl.com/pin?user_code=ABCD-1234",
+            },
+        ):
             ok_pin = await client.post("/api/simkl/pin?token=testsecret")
             assert ok_pin.status_code == 200
             assert ok_pin.json()["user_code"] == "ABCD-1234"
             assert ok_pin.json()["device_code"] == "dev_123"
 
-        with patch.object(simkl, "poll_device_pin", return_value={"status": "success", "result": "OK", "access_token": "tok123"}) as mock_poll:
-            poll_resp = await client.post("/api/simkl/poll?token=testsecret", json={"user_code": "ABCD-1234", "device_code": "dev_123"})
+        with patch.object(
+            runtime.simkl,
+            "poll_device_pin",
+            return_value={"status": "success", "result": "OK", "access_token": "tok123"},
+        ) as mock_poll:
+            poll_resp = await client.post(
+                "/api/simkl/poll?token=testsecret", json={"user_code": "ABCD-1234", "device_code": "dev_123"}
+            )
             assert poll_resp.status_code == 200
             assert poll_resp.json()["status"] == "success"
             mock_poll.assert_called_once_with("ABCD-1234", device_code="dev_123")
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_simkl_client_auth_v2_device_flow(tmp_path):
+
+@pytest.mark.asyncio
+async def test_simkl_client_auth_v2_device_flow(tmp_path, runtime):
     """Verify Simkl AUTH V2 Device PIN request, polling, and token refresh."""
-    from app.clients.simkl_client import SimklClient
     import httpx
+
+    from app.clients.simkl_client import SimklClient
 
     tokens_file = tmp_path / "simkl_v2_tokens.json"
 
@@ -477,7 +585,9 @@ async def test_simkl_client_auth_v2_device_flow(tmp_path):
                 if "pending" in body:
                     return httpx.Response(400, json={"error": "authorization_pending"})
                 if "unauth_test" in body:
-                    return httpx.Response(401, json={"error": "invalid_client", "error_description": "Missing client_secret"})
+                    return httpx.Response(
+                        401, json={"error": "invalid_client", "error_description": "Missing client_secret"}
+                    )
                 if "with_secret" in body:
                     assert "client_secret=my_secret_123" in body
                 return httpx.Response(
@@ -509,7 +619,15 @@ async def test_simkl_client_auth_v2_device_flow(tmp_path):
     transport = httpx.MockTransport(mock_v2_handler)
     mock_http = httpx.AsyncClient(transport=transport)
 
-    client = SimklClient(client_id="test_v2_client_id", client_secret="my_secret_123", tokens_file=tokens_file, client=mock_http)
+    client = SimklClient(
+        client_id="test_v2_client_id",
+        client_secret="my_secret_123",
+        tokens_file=tokens_file,
+        client=mock_http,
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
+    )
     assert client.effective_client_secret == "my_secret_123"
 
     pin_data = await client.get_device_pin()
@@ -519,7 +637,14 @@ async def test_simkl_client_auth_v2_device_flow(tmp_path):
     assert "https://simkl.com/pin?user_code=WXYZ-1234" in pin_data["verification_url"]
 
     # Poll 401 without secret guidance test
-    client_no_secret = SimklClient(client_id="test_v2_client_id", tokens_file=tmp_path / "nosec.json", client=mock_http)
+    client_no_secret = SimklClient(
+        client_id="test_v2_client_id",
+        tokens_file=tmp_path / "nosec.json",
+        client=mock_http,
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
+    )
     assert client_no_secret.effective_client_secret == ""
     err_401_data = await client_no_secret.poll_device_pin("WXYZ-1234", device_code="unauth_test")
     assert err_401_data["status"] == "error"
@@ -544,10 +669,11 @@ async def test_simkl_client_auth_v2_device_flow(tmp_path):
     await client.close()
     await client_no_secret.close()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_dashboard_renders_simkl_card():
+
+@pytest.mark.asyncio
+async def test_dashboard_renders_simkl_card(runtime):
     """Verify that the dashboard template renders the Simkl Multi-Tracker card and modal."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
     resp = await client.get("/")
     assert resp.status_code == 200
     html = resp.text + await dashboard_asset_text(client)
@@ -558,17 +684,30 @@ async def test_dashboard_renders_simkl_card():
     assert "openSimklModal" in html
     assert "disconnectSimkl" in html
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_simkl_client_all_items_and_bulk_sync(tmp_path):
+
+@pytest.mark.asyncio
+async def test_simkl_client_all_items_and_bulk_sync(tmp_path, runtime):
     """Verify SimklClient get_all_items, get_activities, bulk_sync_history, and bulk_sync_ratings."""
     from app.clients.simkl_client import SimklClient
 
     def handler(request: httpx.Request) -> httpx.Response:
         url_str = str(request.url)
         if "/sync/all-items/movies" in url_str:
-            return httpx.Response(200, json={"movies": [{"movie": {"title": "Inception", "year": 2010, "ids": {"imdb": "tt1375666"}}, "status": "completed"}]})
+            return httpx.Response(
+                200,
+                json={
+                    "movies": [
+                        {
+                            "movie": {"title": "Inception", "year": 2010, "ids": {"imdb": "tt1375666"}},
+                            "status": "completed",
+                        }
+                    ]
+                },
+            )
         elif "/sync/activities" in url_str:
-            return httpx.Response(200, json={"all": "2026-09-28T12:00:00Z", "movies": {"completed": "2026-09-28T12:00:00Z"}})
+            return httpx.Response(
+                200, json={"all": "2026-09-28T12:00:00Z", "movies": {"completed": "2026-09-28T12:00:00Z"}}
+            )
         elif "/sync/history" in url_str and request.method == "POST":
             return httpx.Response(200, json={"status": "success", "added": {"movies": 1}})
         elif "/sync/ratings" in url_str and request.method == "POST":
@@ -578,7 +717,14 @@ async def test_simkl_client_all_items_and_bulk_sync(tmp_path):
     transport = httpx.MockTransport(handler)
     async with httpx.AsyncClient(transport=transport) as async_client:
         tokens_file = tmp_path / "simkl_tokens.json"
-        client = SimklClient(client=async_client, tokens_file=tokens_file, client_id="test_client_id")
+        client = SimklClient(
+            client=async_client,
+            tokens_file=tokens_file,
+            client_id="test_client_id",
+            config=runtime.Config,
+            settings=runtime.settings_mgr,
+            crypto=runtime.application_services.settings.crypto,
+        )
         client.access_token = "valid_token"
 
         # 1. get_all_items
@@ -598,10 +744,11 @@ async def test_simkl_client_all_items_and_bulk_sync(tmp_path):
         rate_res = await client.bulk_sync_ratings({"movies": [{"title": "Dune", "rating": 10}]})
         assert rate_res.get("status") == "success"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_quick_scrobble_modal_defaults_and_simkl_button():
+
+@pytest.mark.asyncio
+async def test_quick_scrobble_modal_defaults_and_simkl_button(runtime):
     """Verify that the quick scrobble modal only defaults to configured trackers and co-watch is unchecked."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     # 1. Test live dashboard (unauthenticated trackers by default in mock env)
     resp = await client.get("/")
@@ -634,4 +781,3 @@ async def test_quick_scrobble_modal_defaults_and_simkl_button():
     # Simkl card renders Quick Scrobble button
     assert "🍿 Quick Scrobble" in demo_html
     assert 'onclick="openManualScrobbleModal()"' in demo_html
-

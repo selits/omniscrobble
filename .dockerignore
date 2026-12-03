@@ -18,3 +18,4 @@ htmlcov
 .idea
 *.md
 tests/
+node_modules/

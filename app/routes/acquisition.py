@@ -37,7 +37,9 @@ class AcquisitionHandlers:
         is_admin_request: Callable[[Request], bool], watch_list_actor: Callable[[Request], Any],
         sonarr_client: Any, radarr_client: Any, overseerr_client: Any,
         ecosystem_clients: Mapping[str, Any], logger: Any,
+        monotonic: Callable[[], float] | None = None,
     ) -> None:
+        self.monotonic = monotonic or (lambda: time.monotonic())
         self.config = config
         self.arr_bridge = arr_bridge
         self.settings_mgr = settings_mgr
@@ -94,7 +96,7 @@ class AcquisitionHandlers:
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         cached = self._config_cache.get("data")
-        if cached is not None and time.monotonic() < self._config_cache["expires_at"]:
+        if cached is not None and self.monotonic() < self._config_cache["expires_at"]:
             return cached
         arr_settings = self.settings_mgr.get_arr_settings(mask=False)
 
@@ -110,7 +112,7 @@ class AcquisitionHandlers:
             "radarr": await details(self.arr_bridge.radarr, arr_settings.get("radarr_root_folder"), arr_settings.get("radarr_quality_profile_id")),
             "co_watch_user": self.config.CO_WATCH_USER or None,
         }
-        self._config_cache.update({"expires_at": time.monotonic() + 300.0, "data": config})
+        self._config_cache.update({"expires_at": self.monotonic() + 300.0, "data": config})
         return config
 
     async def add_media(self, payload: ArrAddRequest, request: Request):

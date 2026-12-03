@@ -15,7 +15,7 @@ Omniscrobble operates as an asynchronous, decoupled media event bus and synchron
                                            │ Webhook POST
                                            ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│ Fast-Bypass & Secret Gate (app/main.py: verify_webhook_token)                │
+│ Fast-Bypass & Secret Gate (app/routes/ingestion.py)                         │
 └──────────────────────────────────────────┬──────────────────────────────────┘
                                            ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -43,7 +43,7 @@ Omniscrobble operates as an asynchronous, decoupled media event bus and synchron
 └──────────────────────────────────────────┬──────────────────────────────────┘
                                            ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│ 9-Tracker Hub Coordinator & Capability Registry (app/services/multi_tracker.py)│
+│ 9-Tracker Hub Coordinator (app/services/multi_tracker.py)                     │
 │ ├── Primary Trackers: Trakt.tv & Simkl                                      │
 │ ├── Anime Engines: AniList, MyAnimeList & Kitsu                             │
 │ ├── Library & Ratings: TMDb, Letterboxd, Serializd & MDBList                │
@@ -60,10 +60,26 @@ Omniscrobble operates as an asynchronous, decoupled media event bus and synchron
 
 ### 1. Ingestion & Routing Layer
 
-- **`app/main.py`**: The core FastAPI application. Handles route registration, application lifespan (startup/shutdown of HTTP clients and background workers), authenticated admin endpoints, SSR dashboard rendering, and webhook ingestion.
-- **`app/routes/recovery.py`**: Owns the admin recovery snapshot and explicit integration connection-test routes. It delegates application orchestration to handlers registered on `app.state`.
-- **`app/routes/watch_lists.py`**: Owns route declarations for personal and shared watch-list APIs. `app/main.py` supplies the typed handlers through an explicit callable map, preserving request models, authorization, and business logic while removing implicit global lookup for this route family.
-- **`app/routes/accounts.py`**: Owns dashboard account session and local-account management handlers with explicit policy, configuration, logger, and authentication-manager dependencies. The legacy admin unlock/lock handlers remain in `app/main.py` while sharing its rate-limit state.
+- **`app/main.py`**: Default ASGI entrypoint and read-only compatibility attributes for its application runtime. Explicitly loads dotenv configuration, keeps the release version and existing import paths, and constructs one default app.
+- **`app/runtime.py`**: Per-application composition and compatibility controller for the complete production route graph. It binds current owned dependencies into focused HTTP and domain components while preserving route signatures. Activity/history storage, statistics, metrics, profile/unlock caches and previews belong to the runtime. It supplies worker callbacks to the lifecycle owner and exposes compatibility reads for their status. Backup, watch-list, household and analytics orchestration and worker loop bodies remain here; later synchronization and service work continues incrementally.
+- **`app/lifecycle.py`**: Typed lifecycle component independent of HTTP composition. Owns startup diagnostics, conditional worker registration, startup reconciliation, worker cycle heartbeats and terminal-state recording, and dispatch task cleanup. It rejects overlapping lifespans, drains tasks before delegating client/log cleanup to `ProductionServices.aclose()`, preserves startup/body errors and shares one shutdown operation between concurrent callers. Closing an app prevents further task creation. Worker and dispatch failures are logged with sanitized text; the admin recovery snapshot reports worker state/heartbeat age and dispatch counts/recent failures. Conservative staleness thresholds apply to fixed-cycle workers. Queue and heartbeat workers use bounded restarts; dispatch health warns on recent failures and tasks pending over five minutes. Other workers await per-worker idempotency and partial-write recovery contracts. Client adapters retain lazy-session and borrowed-session ownership; the user manager excludes shared graph-owned clients and closes each remaining cached client once.
+- **`app/application.py`**: Import-safe HTTP construction from explicit configuration, owned service references, optional routers and a lifespan callback. Installs the existing proxy/security/cache middleware. Its lazy `create_production_app` entrypoint builds a complete runtime; resolved configuration values are copied when the factory constructs services. Two complete HTTP apps are tested with separate credentials, stores, logs and workers.
+- **`app/resources.py`**: Typed rollback scope for synchronous construction. Registers resource cleanup until ownership transfers; attempts all closes on failure and preserves the original error. Graph, controller and log-handler construction use this scope. HTTP clients are lazy; live async resources are closed by the owning graph's lifecycle.
+- **`app/clocks.py`**: Strictly typed epoch-seconds clock and async-delay boundaries with stateless system defaults. The explicit factory clock is forwarded through service graphs, partner tracker clients and runtime activity/demo dependencies. Session/queue expiry, synchronization telemetry, rolling windows, OAuth timestamps and acquisition-client cache TTLs use owned time; standard logging retains LogRecord time. Signal/deadline races cancel and drain both child waits.
+- **`app/transports.py`**: Typed, lazy outbound HTTP-session construction. A per-app factory creates fresh async transports on first use; primary/partner clients, nested workflows and temporary connection probes receive it. Borrowed HTTP clients remain caller-owned. Existing timeouts, headers and tracker behavior are retained.
+- **`app/config.py`**: Strictly typed resolved defaults from the process environment. Library imports do not read dotenv or initialize resources. `Config.load_environment()` is called explicitly by default service/auth startup. Service-module legacy singleton attributes are lazy; the default entrypoint binds them to its runtime. Complete explicit production construction leaves those defaults unused.
+- **`app/dependencies.py`**: Typed application-owned tracker and domain-service references, worker tasks, worker health and dispatch status, and request-scoped access to those references. It imports concrete service types for static checking only, avoiding singleton construction when the factory is imported. Domain services continue to receive their individual dependencies.
+- **`app/composition.py`**: Explicit configuration builds the core production services, including owned settings, encryption, tracker/media clients, accounts, queue, household, reconciliation and acquisition. The default app uses this builder and keeps compatibility exports; additional graphs keep their own stores and do not register root logging handlers. `ProductionServices.aclose()` cancels its workers and attempts every client cleanup. Main's lifecycle also tracks startup reconciliation and cleans up after startup, worker and close failures. Construction failures close owned log resources without creating HTTP sessions or tasks; injected graphs retain caller ownership. Integration tests now consume fresh fixture-owned graphs rather than patching default-app consumers.
+- **`app/routes/recovery.py`**: Owns typed admin authorization and explicit connection-test orchestration in `RecoveryHandlers`, while retaining the existing routes and `app.state` handler bindings. Probes delegate to the existing tracker, media-server, acquisition and notification handlers; results and exceptions are reduced to the established redacted response shape. Token-health checks retain their admin gate.
+- **`app/routes/watch_lists.py`**: Owns route declarations for personal and shared watch-list APIs. `app/runtime.py` supplies the typed handlers through an explicit callable map, preserving request models, authorization, and business logic while removing implicit global lookup for this route family.
+- **`app/routes/accounts.py`**: Owns dashboard account session and local-account management handlers with explicit policy, configuration, logger, and authentication-manager dependencies. The legacy admin unlock/lock handlers remain in `app/runtime.py` while sharing its rate-limit state.
+- **`app/routes/ingestion.py`**: Owns webhook secret checks, payload decoding and the Plex/Jellyfin/Emby/standalone ingestion handlers. Shared media-server HTTP control flow keeps parser, source, metrics endpoint and inspector path explicit. Native parsers preserve server-specific user matching, identifiers, timestamps and playback units. The direct bridge retains its existing request model, action aliases, default identity and validation behavior. The webhook router registers these through thin runtime compatibility delegates.
+- **`app/routes/webhooks.py`**: Registers the existing webhook aliases, information endpoints and inspection/test routes. Owns distinct Sonarr/Radarr collection workflows, debugger authorization, dry-run/replay and synthetic tests over explicit owned services. Secret checks precede collection decoding; demo replay cannot bypass authorization for dispatch. Collection retries, statistics and notifications retain the existing queue/lifecycle callbacks.
+- **`app/routes/activity.py`**: Owns activity pagination and public/member/admin projection, activity clearing, statistics reset, profile-scoped playback and sanitized log reads. Persistence and masking callbacks bind the current runtime's state.
+- **`app/routes/queue.py`**: Owns admin-authorized queue drain, clear, prune and activity-linked retry responses. Calls existing queue/worker primitives with owned clients and delivery callbacks; uncertain history still requires explicit confirmation.
+- **`app/routes/settings.py`**: Owns Settings Hub reads, writes, rules, toggles and save aliases, notification tests/route previews and digest triggers. Existing settings validation/persistence runs before owned client reconfiguration, reconciliation signaling and acquisition-cache invalidation.
+- **`app/routes/automation.py`**: Owns rule CRUD, evaluation, preview, and review decisions. Approval checks current filters against the saved evidence, then claims the event before yielding. Errors and cancellation restore pending status. Eligible replays use the normalized event processor.
+- **`app/routes/manual.py`**: Owns manual scrobble/history HTTP authorization, demo responses and cached profile/actor resolution. Delegates real work to the explicit manual workflow after authorization. `app/runtime.py` retains route declarations and compatibility delegates.
 - **`app/routes/acquisition.py`**: Owns Sonarr/Radarr/Overseerr acquisition handlers and route declarations. Application configuration, bridge, clients, access checks, and logging are injected explicitly; request and response behavior stays at the existing API paths.
 - **`app/routes/reconciliation.py`**: Owns media-server and cross-tracker reconciliation route declarations plus injected settings, connection-test, preview, execution, background-sync, cross-tracker, and media-server webhook registration handlers.
 - **`app/routes/integrations.py`**: Owns personal tracker authorization/status and cloud tracker diagnostics/export handlers, plus route declarations. Application clients, permissions, demo data, templates, and masking are injected explicitly; anime inspection and remaining cross-cutting callbacks are supplied through a validated handler map.
@@ -72,21 +88,42 @@ Omniscrobble operates as an asynchronous, decoupled media event bus and synchron
 
 ### Route ownership map
 
+Media webhook ingestion checks viewing admission after parsing and before
+debugger capture. The media event processor also checks admission before
+activity, playback state, or dispatch. Live replay and automation approval
+apply the same policy to their reconstructed input.
+
+`app/services/retained_activity.py` projects historical viewing bypasses out
+of activity, analytics, digests, and logs. Backups and restores apply the
+same projection to their copies of the activity and log files. The projection
+uses the recorded bypass for each event and preserves other watches of the
+same media.
+
+The production graph shares viewing eligibility across server and tracker
+reconciliation, persisted retries, and Letterboxd outputs. The app-managed
+Letterboxd CSV is regenerated from the same policy at startup, after
+settings changes or restore, and during the scheduled export cycle.
+
 | Route family | Current owner | Responsibility |
 | --- | --- | --- |
-| Recovery diagnostics and explicit connection tests | `app/routes/recovery.py` (HTTP boundary), `app/main.py` (orchestration) | Read-only recovery status and admin-triggered integration checks. |
-| Personal and shared watch lists | `app/routes/watch_lists.py` (route declarations and explicit handler binding), `app/main.py` (typed handlers and orchestration) | CRUD, sharing, import/export, availability, and acquisition actions. The watch-list router validates its required handler bindings when the application is built. |
-| Dashboard account sessions and local accounts | `app/routes/accounts.py` (typed handlers and route declarations), `app/main.py` (dependency binding and admin unlock/lock handlers) | Login, logout, identity, account management, and admin lock controls. |
-| Tracker integrations | `app/routes/integrations.py` (typed account/diagnostic handlers and route declarations), `app/main.py` (dependency binding and recovery compatibility wrappers) | Tracker authorization/status, exports, anime resolution, and cloud tracker diagnostics. |
-| Content Bridge acquisition | `app/routes/acquisition.py` (typed handlers and route declarations), `app/main.py` (dependency binding) | Sonarr/Radarr lookup and acquisition, Overseerr connection checks, Trakt Watchlist automation status, and ecosystem status. |
-| Server and cross-tracker reconciliation | `app/routes/reconciliation.py` (route declarations and injected media-server/cross-tracker handlers), `app/main.py` (dependency binding) | Configuration, diff, preview, execution, background sync, webhook registration, and provenance. |
-| Webhooks and direct scrobbling | `app/main.py` | Media-server/player ingestion and dispatch. |
-| Dashboard, activity, and administration | `app/main.py`; activity outcomes in `app/services/activity_delivery.py` | Server-rendered dashboard, authenticated operational APIs, and persisted destination status. |
-| Household and co-watch | `app/main.py` | Household access and shared playback controls. |
-| Activity, settings, queue, backup, automation, and notifications | `app/main.py` | Operational controls and application data workflows. |
-| Static assets and health/metrics | `app/main.py` | Browser assets and process-level probes/metrics. |
+| Recovery diagnostics and explicit connection tests | `app/routes/recovery.py` (HTTP/probes), `app/services/recovery_diagnostics.py` (local health), `app/runtime.py` (composition/delegates) | Read-only recovery status and admin-triggered integration checks using owned services and worker state. |
+| Personal and shared watch lists | `app/routes/watch_lists.py` (route declarations and explicit handler binding), `app/runtime.py` (typed handlers and orchestration) | CRUD, sharing, import/export, availability, and acquisition actions. The watch-list router validates its required handler bindings when the application is built. |
+| Dashboard account sessions and local accounts | `app/routes/accounts.py` (typed handlers and route declarations), `app/runtime.py` (dependency binding and admin unlock/lock handlers) | Login, logout, identity, account management, and admin lock controls. |
+| Tracker integrations | `app/routes/integrations.py` (typed account/diagnostic handlers and route declarations), `app/runtime.py` (dependency binding and recovery compatibility wrappers) | Tracker authorization/status, exports, anime resolution, and cloud tracker diagnostics. |
+| Content Bridge acquisition | `app/routes/acquisition.py` (typed handlers and route declarations), `app/runtime.py` (dependency binding) | Sonarr/Radarr lookup and acquisition, Overseerr connection checks, Trakt Watchlist automation status, and ecosystem status. |
+| Server and cross-tracker reconciliation | `app/routes/reconciliation.py` (route declarations and injected media-server/cross-tracker handlers), `app/runtime.py` (dependency binding) | Configuration, diff, preview, execution, background sync, webhook registration, and provenance. |
+| Webhooks and direct scrobbling | `app/routes/webhooks.py` (registration, collection and tools), `app/routes/ingestion.py` (media ingestion), `app/services/media_events.py` (normalized workflows), `app/runtime.py` (composition/delegates) | Media-server/player ingestion, distinct Sonarr/Radarr collection, inspector/test/replay, policy and dispatch. |
+| Manual playback/history | `app/routes/manual.py` (HTTP), `app/services/manual_scrobble.py` (workflow), `app/runtime.py` (composition/delegates) | Manual start, watched-history submission and history removal; existing delivery/queue/activity primitives. Ratings retain the normalized event processor. |
+| Dashboard | `app/routes/dashboard.py`, `app/services/dashboard_view.py`, `app/services/dashboard_renderer.py`; runtime composition/delegates | Typed presentation gathering, existing card markup, viewer scope, headers and cookies. |
+| Activity, playback and logs | `app/routes/activity.py`; storage in `app/runtime.py`, outcomes in `app/services/activity_delivery.py` | Public/member/admin projections, pagination, clearing/statistics, scoped playback and private sanitized logs. |
+| Queue recovery | `app/routes/queue.py`, `app/services/queue_manager.py`; runtime composition/delegates | Drain, clear, prune and event-linked retry with duplicate-history confirmation and owned delivery callbacks. |
+| Settings and notification tools | `app/routes/settings.py`, existing settings/notification/digest services; runtime composition/delegates | Settings Hub updates, runtime reconfiguration, saved-route previews and digest triggers. |
+| Automation rules and review | `app/routes/automation.py`, `app/services/automation_rules.py`; runtime composition/delegates | Rule evaluation/preview, admin review claims and approved replay through the existing event processor. |
+| Household and co-watch | `app/runtime.py` | Household access and shared playback controls. |
+| Backup/restore and analytics | `app/runtime.py` | Snapshot/restore, profile-scoped analytics and authorized exports. |
+| Static assets and health/metrics | `app/runtime.py` | Browser assets and process-level probes/metrics. |
 
-Recovery handlers are registered on `app.state`; dashboard account and watch-list routers receive explicit handler bindings. The integrations and reconciliation routers still look up names from `app/main.py` through `globals()`. Most route behavior remains centralized, so continue replacing implicit bindings and move one cohesive behavior set into its route/service module without changing paths, methods, authorization, or response contracts. The map records current ownership, not a target architecture.
+Recovery handlers are registered on `app.state`; the other focused routers receive explicit instance-bound handler maps. Activity, queue, settings, automation and webhook handlers bind current owned dependencies per invocation and retain runtime compatibility methods. Ten related request models live with their HTTP family and remain re-exported from the runtime. Router response-model policy explicitly preserves the complete existing schema while implementation methods gain return types. The map records remaining controller responsibilities as well as extracted boundaries.
 
 ### 2. Normalization & Parsing Layer
 
@@ -96,11 +133,21 @@ Recovery handlers are registered on `app.state`; dashboard account and watch-lis
 
 ### 3. Business Logic & Dispatch Layer
 
-- **`app/services/multi_tracker.py`**: Coordinates dispatch across the nine integrated cloud trackers (Trakt, Simkl, AniList, MyAnimeList, TMDb, Letterboxd, Kitsu, Serializd, MDBList). Its shared capability registry describes supported media types and operations, and the coordinator routes work based on media type and runtime enablement.
-- **`app/services/activity_delivery.py`**: `ActivityDeliveryManager` classifies tracker outcomes, redacts explanations, aggregates destination status, and records queue, household, and media-server delivery updates against the originating event. The event store, persistence callback, queue, log manager, and notifier are explicit constructor dependencies. Co-Watch queue entries retain their source event and a persisted household destination mapping. Recovery updates the household aggregate without replacing the owner's tracker status or clearing failures from other household destinations.
+- **`app/operations.py`**: Immutable operation facts with separate event/operation identity, source and destination routing references, provider/series/native media scope, occurrence/recording/queue times, explicit playback sessions and provenance. Progress, history, ratings, collection, watch-list, removal and activity observations have distinct payload types. Unknown legacy metadata stays unknown; these types make no matching, authorization or eligibility decisions.
+- **`app/services/operation_conversion.py`**: Converts decoded legacy activity and queue records into typed projections with immutable JSON snapshots. Round trips preserve unknown fields and provider request values. Batch projection retains every explicit movie, episode, show and season; malformed or unrecognized structures are flagged. Queue dispatch uses the preserved provider payload rather than rebuilding it from projected facts. Native session/instance identity and source occurrence time require explicit evidence; recording/queue timestamps never substitute for source time.
+- **`app/services/multi_tracker.py`**: Coordinates dispatch across the nine integrated cloud trackers (Trakt, Simkl, AniList, MyAnimeList, TMDb, Letterboxd, Kitsu, Serializd, MDBList). It routes work based on media type, selected destinations, runtime enablement and completion thresholds. Trakt/Simkl mapping and calls delegate to focused adapters; partial results, retry metadata, exceptions and notifications remain coordinated here.
+- **`app/services/tracker_capabilities.py`**: The existing nine-tracker registry and capability skip-reason function, extracted without metadata changes. `multi_tracker.TRACKER_REGISTRY` remains a re-export of the same object; public registry reads still return deep copies. This is descriptive capability metadata, separate from execution eligibility.
+- **`app/services/eligibility.py`**: Shared structured decisions over existing media filters, tracker pause state, capability metadata and Co-Watch eligibility. Each provider call in multi-tracker dispatch, household fan-out, and heartbeat evaluates current media and destination rules, including follow-up calls after an await. Automatic household routing rechecks the original recipients against current rules. Profile routes retain their explicit recipients and use enabled tracker defaults when trackers are omitted. Heartbeat verifies that its playback snapshot is still current before sending and recording progress. Queue replay, cross-tracker sync, reverse reconciliation, and mirror workers also check eligibility at their dispatch boundaries. Authentication and HTTP authorization stay with their existing owners.
+- **`app/services/tracker_adapters.py`**: Small Trakt and Simkl delivery adapters bind the exact client supplied by the caller. Explicit playback, history, rating and removal methods retain provider-specific arguments and mapping. Trakt manual show/season matching stays separate from direct episode-ID history; Simkl keeps its existing client mapping. Adapters neither choose accounts nor own resources, eligibility, retries, notifications or activity persistence. Other trackers retain their existing specific client APIs. See [CQ-021 tracker adapters](./TRACKER_ADAPTERS.md).
+- **`app/services/media_events.py`**: Typed normalized live-event processor over explicit services, counters and delivery callbacks. Keeps echo suppression and media filters before ordered automation, profile/default fallback, playback transitions, watched thresholds, queue/activity linkage, household routing and background tracker/mirror delivery. HTTP authentication remains in ingestion. Approved review events use this same processor while retaining media filters. Focused tests instantiate it without the production HTTP controller.
+- **`app/services/manual_scrobble.py`**: Typed manual playback/history workflow and existing request models. Uses the shared multi-tracker dispatcher, activity classification and queue recovery contracts; preserves explicit tracker selection, primary/partner account targeting, original retry payloads, partial success and lifecycle-owned notifications. Confirmed rate limits remain pending; uncertain history writes remain failed until explicit duplicate-risk confirmation. It imports no HTTP framework or production controller. Ratings continue through `MediaEventProcessor` with their existing safe-retry behavior.
+- **`app/services/recovery_diagnostics.py`**: Typed public-health shaping, token-health cycle delegation, configuration-source validation and recovery snapshots over explicit owned dependencies. Local recovery snapshots make no active integration probes. Worker status reads the app's live lifecycle registry, including the required heartbeat, and encrypted settings metadata uses the owning settings crypto manager. Environment source metadata is supplied explicitly. Imports construct no graph, HTTP client or default state.
+- **`app/services/activity_delivery.py`**: `ActivityDeliveryManager` classifies tracker outcomes, redacts explanations, aggregates destination status, and records queue, household, and media-server delivery updates against the originating event. The event store, persistence callback, queue, log manager, and notifier are explicit constructor dependencies. Its read-only `get_delivery_outcomes()` projects legacy destination details into immutable shared outcomes without saving records or authorizing retries. Co-Watch queue entries retain their source event and a persisted household destination mapping. Recovery updates the household aggregate without replacing the owner's tracker status or clearing failures from other household destinations.
+- **Operation adoption**: Runtime activity logging builds a typed observation while preserving its existing stored fields and identifiers. `ActivityDeliveryManager.get_operation()` and `QueueManager.get_operation()` expose read-only projections over owned records. A queue row's destination identifies its routing intent. The worker resolves the Trakt client or uses the supplied primary Simkl client. New retry records retain private source provenance separately under queue schema v3. Account verification at execution and broader operation propagation remain Gate C work.
 - **Rewatch Detection & Scrobbler Fidelity**: Embeds explicit ISO-8601 `watched_at` timestamps on completed scrobbles across Trakt, Simkl, and Letterboxd (`is_rewatch = True`, `"Rewatch": "Yes"`), ensuring accurate play count increments and preserving separate diary entries for repeated viewings rather than dropping duplicates.
 - **`app/services/settings_manager.py`**: Houses the **Dynamic Rules & Filters Engine**. Evaluates granular episode (default: 80%) and movie (default: 90%) scrobble thresholds, minimum playback duration (with episode exemption toggle), dynamic library ignore lists, and error-tolerant regex file path exclusions (`is_media_allowed()`, `get_effective_threshold()`).
 - **`app/services/automation_rules.py`**: Stores ordered event rules with server, library, media type, device/player, user, and timezone-aware time-window conditions. Evaluates safe default-allow policies, explains precedence conflicts, and supports non-mutating sample previews. Suppress and review decisions are applied before tracker dispatch; route rules use the existing multi-tracker and household dispatch paths.
+- **`app/services/automation_review.py`**: Captures versioned, private filter and playback evidence for held events. Approval reconstructs the path and upstream identifiers used by policy and playback routing. Older rows stay pending if current filters need missing facts. Review evidence stays out of dashboard responses and is removed from the held row after approval or rejection.
 - **`app/services/cowatch_manager.py`**: Evaluates watch-together eligibility. Checks whether an episode or movie matches configured show whitelists, allowed players, and user profiles. Returns structured `(eligible, reason)` tuples for transparent telemetry.
 - **`app/services/household_manager.py`**: Extends Co-Watch into arbitrary multi-tenant household routing beyond 2 users (`HouseholdManager(CowatchManager)`). Evaluates granular routing rules matching player client devices, media types, and show titles to resolve concurrent scrobble targets across family and roommate profiles while preserving full backward compatibility with legacy 2-user `CO_WATCH_*` environments.
 - **`app/services/loop_prevention.py`**: Thread-safe in-memory cache tracking recently synced rating keys and GUIDs with automated TTL cleanup to prevent infinite ping-pong loops between media servers and trackers.
@@ -111,11 +158,12 @@ Recovery handlers are registered on `app.state`; dashboard account and watch-lis
 
 - **`app/clients/trakt_client.py`**: Trakt API client featuring OAuth Device Code flow, proactive token refresh (refreshes within 24h of expiration), automatic 401 retries, 429 rate limit backoff, and TV show year extraction.
 - **`app/clients/simkl_client.py`**: Simkl REST API client for OAuth Device PIN authorization, dual-scrobbling, and ratings synchronization.
+- Trakt and Simkl media POSTs recheck the operation's policy immediately before each application-bound send. That includes sends after authentication or backoff. The operation scope is local to the awaited call and resets on cancellation. OAuth and read paths keep their existing behavior.
 - **`app/clients/anilist_client.py`**: AniList GraphQL API client for scrobbling anime episode progress and synchronizing user lists.
 - **`app/clients/mal_client.py`**: MyAnimeList REST API v2 client with PKCE OAuth flow for scrobbling anime and rating synchronization.
 - **`app/clients/kitsu_client.py`**: Kitsu JSON:API v1 client for anime episode progress, ratings, and library updates.
 - **`app/clients/tmdb_client.py`**: The Movie Database (TMDb) API v3/v4 client for watchlist synchronization, movie/TV ratings, and metadata enrichment.
-- **`app/clients/letterboxd_client.py`**: Letterboxd client and CSV diary exporter for watched history, ratings, and list synchronization.
+- **`app/clients/letterboxd_client.py`**: Stores the local film diary atomically and retains private source facts with new entries. The download, background CSV snapshot, and diary feed share row-level eligibility based on current media filters and tracker pause. Dedupe preserves independently observed sources. Admin backup and restore use the owned diary file, and restore updates the live reader.
 - **`app/clients/serializd_client.py`**: Serializd client for episode logging and TV diary management.
 - **`app/clients/mdblist_client.py`**: MDBList client for aggregated scores and rating synchronization.
 - **`app/clients/plex_api_client.py`**, **`jellyfin_api_client.py`**, **`emby_api_client.py`**: Direct REST clients for media servers supporting library section discovery, watch status toggling, rating management, and 1-click webhook auto-registration.
@@ -127,33 +175,37 @@ Recovery handlers are registered on `app.state`; dashboard account and watch-lis
 - **`app/services/atomic_writer.py`**: Thread-safe, crash-resilient atomic file persistence (`atomic_write_json`, `atomic_write_text`). Writes data to a temporary file in the destination directory and performs `os.fsync` before executing an atomic filesystem rename (`os.replace`), preventing corrupted JSON state or empty OAuth token files during sudden power losses or process interruptions.
 - **`app/services/crypto_manager.py`**: At-rest authenticated encryption service implementing AES-256-GCM symmetric encryption with PBKDF2-HMAC-SHA256 key derivation (100,000 iterations). Transparently secures tokens (`trakt_tokens.json`, `simkl_tokens.json`, `mal_tokens.json`, `anilist_token.json`, and partner accounts) and `data/settings.json` when `CONFIG_ENCRYPTION_KEY` is provided, while guaranteeing seamless fallback for unencrypted JSON stores and passphrase-protected `/api/backup` exports.
 - **`app/services/persistence_guard.py`**: Serializes persisted mutations, rejects unsupported newer schemas before memory changes, and rolls back failed account, rules, watch-list, and settings updates. Nested Settings Hub updates defer persistence to the outer operation.
-- **`app/services/queue_manager.py`**: SQLite-backed persistent retry queue (`data/queue.db`, schema v2) for Trakt and Simkl history recovery. Operates with Write-Ahead Logging (`PRAGMA journal_mode=WAL;`, `PRAGMA synchronous=NORMAL;`, `PRAGMA busy_timeout=5000;`) for high concurrency and non-blocking reads. Atomic per-item leases prevent concurrent workers from dispatching the same item. Expired uncertain Trakt and Simkl history writes move to failed state for explicit duplicate-aware recovery and update Activity so the confirmation-required retry action becomes available; other operations return to pending. Each drain skips previously examined items, and disconnected destinations do not consume its delivery budget or block connected destinations. Manual Trakt retries retain the original request payload, including show IDs, season/episode coordinates, and watch timestamp. Queue entries retain the originating activity event ID and tracker, and outcomes update that activity record. Definite rate limits retry automatically; uncertain history outcomes require confirmation. Completed and old failed records are pruned after 90 days.
-- **`app/services/result_normalizer.py`**: Shared classifier for tracker response shapes, delivery states, error categories, and retryability. It returns only normalized metadata and does not retain or expose upstream response text.
-- **`app/services/settings_manager.py`**: Thread-safe runtime settings manager (`data/settings.json`). Preserves media server listener states, tracker pause states, dynamic rules & filters, and active servers across reboots without modifying `.env`.
+- **`app/services/queue_manager.py`**: SQLite-backed persistent retry queue (`data/queue.db`, schema v3) for Trakt and Simkl history recovery. Operates with write-ahead logging (`PRAGMA journal_mode=WAL`, `PRAGMA synchronous=NORMAL`, `PRAGMA busy_timeout=5000`). The nullable `source_context` column preserves upstream account and session evidence separately from the destination account and original provider request. Schema v1 and v2 migrate in a transaction with unknown provenance left empty. Atomic per-item leases prevent concurrent delivery. Definite rate limits retry automatically, and expired or uncertain Trakt and Simkl history writes require confirmation. Queue outcomes retain their original activity event link. Completed and old failed records are pruned after 90 days. Backup snapshots committed SQLite state, including WAL pages. Restore validates and migrates a staged database, then applies it through SQLite. Queue restore returns a conflict during an active delivery.
+- **`app/services/result_normalizer.py`**: Shared classifier for tracker response shapes, delivery states, error categories, and retryability. Immutable `DeliveryOutcome`, `DeliveryState` and `RetryDisposition` separate internal uncertainty/unsupported/retry-pending states from existing public badges. Attempted history writes permit automatic retry only on confirmed rate limits; transient/unknown or interrupted outcomes require duplicate-history confirmation. Recorded badges never grant retry permission. Owner and household status aggregation retain their existing distinct truth tables. The module returns only metadata and does not retain or expose upstream response text. See [CQ-020 delivery outcomes](./DELIVERY_OUTCOMES.md).
+- **`app/services/settings_manager.py`** owns runtime updates and persists them through the atomic JSON store. **`settings_defaults.py`** derives defaults and legacy listener detection from the app configuration. **`settings_domains.py`** validates typed fields, and **`settings_migration.py`** overlays a file snapshot on startup defaults during startup and backup restore. See the [settings persistence contract](SETTINGS_DOMAINS.md).
 - **`app/services/compatibility_manager.py`**: Read-only compatibility rules for app/Python versions, local data schemas, and integration versions observed during explicit connection tests. Unknown integration majors remain unclassified unless an official supported range is documented.
 - **`app/services/user_manager.py`**: Manages isolated multi-user profiles and token storage in `data/tokens/{username}_tokens.json` (including partner secondary cloud trackers: `_simkl_tokens.json`, `_anilist_tokens.json`, `_mal_tokens.json`), client caching, and live tracker status matrices.
 - **`app/services/dashboard_auth_manager.py`**: Stores local dashboard account password hashes and security audit records under `data/`, applies admin/member permissions, rate-limits failed logins, and manages revocable in-memory sessions with CSRF tokens.
 
 ### 6. Background Workers & Automation Engines
 
-- **`app/services/cloud_sync_manager.py`**: Orchestrates automated background cloud synchronization, periodic two-way media server diffs, Simkl cross-sync, Letterboxd RFC-4180 CSV watch diary snapshots (`data/exports/letterboxd_diary.csv`), and shared concurrency mutex locks (`asyncio.Lock`) preventing collisions with manual reconciliation.
-- **`app/services/reverse_sync_manager.py`**: Bi-directional reconciliation and real-time mirroring engine. Periodically scans media server libraries and Trakt watched history, identifying discrepancies (`Trakt Only`, `Server Only`, `Rating Mismatch`) and performing batch reconciliation. Features memory-efficient chunked streaming diff generation (`get_chunked_diff`) maintaining sub-50MB RAM footprints. When `MULTI_SERVER_MIRRORING` is active, instantly mirrors scrobbles and ratings across active media servers (Plex ⇄ Jellyfin / Emby) with cross-server item lookup (`find_item`) and echo suppression (`loop_prevention.ignore(key, ttl=180.0)`). Also handles 1-click webhook registration across Plex, Jellyfin, and Emby.
-- **`app/services/cross_tracker_sync.py`**: Cross-tracker reconciliation engine for Trakt and Simkl history/ratings and exact-TMDb-ID two-way Trakt/TMDb movie/TV ratings. TMDb account reads paginate sequentially; selected rating writes use the existing TMDb client or Trakt rating sync. Rating conflicts resolve through manual, source-preference, or timestamp-based newest policies; unresolved bulk conflicts are skipped. Applied conflict decisions are bounded and persisted in `data/cross_sync_provenance.json`.
+- **`app/services/cloud_sync_manager.py`**: Orchestrates automated background cloud synchronization, periodic media server reconciliation, Simkl cross-sync, and Letterboxd RFC-4180 CSV watch diary snapshots (`data/exports/letterboxd_diary.csv`). It takes fresh scans, applies the configured media-server direction, and holds the shared reconciliation lock until writes finish. Cycle totals come from successful writes. Redacts credentials in saved diagnostics and on load. The public status response contains only aggregate fields and fixed task statuses. Authenticated admins can view the underlying diagnostics.
+- **`app/services/reverse_sync_manager.py`** owns server–Trakt reads, preview eligibility, execution, cached results, and live mirroring. **`server_reconciliation.py`** builds Trakt history and rating indices, matches the media-server rows, classifies discrepancies, and builds Trakt payloads. Mirroring retains server lookup and echo suppression.
+- **`app/services/cross_tracker_sync.py`** owns tracker reads, action batching, progress, and provenance storage. **`tracker_reconciliation.py`** compares Trakt–Simkl history and ratings and exact-ID Trakt–TMDb ratings, resolves conflicts, and builds provider payloads. [Reconciliation stages and provider limits](RECONCILIATION_STAGES.md).
+- **`app/media_identity.py`** provides comparison keys for reconciliation and mirroring, plus the source identifiers used by playback and operation observations. [Media identity contracts](MEDIA_IDENTITY.md).
 - **`app/services/arr_bridge.py`**: Content Bridge manager. Polls Trakt Watchlists and intelligently routes acquisitions to Overseerr/Jellyseerr requests (honoring user quotas and approval flows) or directly to Radarr and Sonarr. Its unified `lookup_media` and `acquire_media` methods also serve the authenticated dashboard `/api/arr/*` routes.
 - **`app/services/digest_manager.py`**: Scheduled weekly activity digest engine. Computes 7-day watch metrics (watch hours, scrobbles, ratings, co-watch sessions, active servers, top clients) and generates rich multi-channel reports.
 - **`app/services/token_health_monitor.py`**: Proactive OAuth lifespan evaluator and self-healing resilience worker. Periodically monitors expiration windows for Trakt, Simkl, MyAnimeList, and partner accounts, proactively attempting automatic renewal within 24 hours of expiration and dispatching rich push notifications with re-authorization links when manual action is needed.
-- **Scrobble Keep-Alive Heartbeat Worker**: Periodic background worker loop in FastAPI lifespan periodically evaluating active playing sessions in `PlaybackManager` (> 10 minutes) and dispatching keep-alive `scrobble_start` to Trakt and Simkl to prevent live "Watching Now" indicator timeout during long movies.
-- **`app/services/notifier.py`**: Multi-channel alert dispatcher (Discord with Action Row Link Buttons, Telegram, Ntfy, Pushover, Gotify, Matrix) with an in-memory 30-minute deduplication cooldown.
+- **Scrobble Keep-Alive Heartbeat Worker**: Periodic background worker loop in FastAPI lifespan periodically evaluating active playing sessions in `PlaybackManager` (> 10 minutes) and dispatching keep-alive `scrobble_start` to each session's Trakt profile and the configured Simkl account to prevent live "Watching Now" indicator timeout during long movies. An unauthenticated non-default Trakt profile is skipped; it never falls through to the primary account.
+- **`app/services/notifier.py`** coordinates alert dispatch. **`notification_preferences.py`** resolves destinations, severity, profiles, and per-app cooldowns. **`notification_delivery.py`** formats and sends messages through Discord, Telegram, Ntfy, Pushover, Gotify, and Matrix using the app-owned HTTP client. [Notification delivery contracts](NOTIFICATION_DELIVERY.md).
 
 ### 7. Observability & UI Layer
 
-- **Activity event history (`app/main.py`)**: Persists stable operation IDs and per-destination delivery summaries with redacted reasons, timestamps, attempt counts, and bounded outcome history in `data/events.json`. Admin activity responses expose delivery details to the dashboard; public activity responses omit operation IDs and delivery details. Asynchronous Simkl/AniList/MAL results update the originating event.
-- **`app/services/dashboard_renderer.py`**: Decoupled server-side HTML rendering engine. Assembles template contexts, card data structures, active playback stream items, ecosystem health indicators, activity feed rows, and per-tracker delivery badges.
+- **Activity event history (`app/runtime.py`)**: Persists stable operation IDs and per-destination delivery summaries with redacted reasons, timestamps, attempt counts, and bounded outcome history in `data/events.json`. Admin activity responses expose delivery details to the dashboard; public activity responses omit operation IDs and delivery details. Asynchronous Simkl/AniList/MAL results update the originating event.
+- **`app/services/dashboard_view.py`**: Gathers owned service data into typed dashboard scope, statistics, activity, cards and template replacements. Preserves public masking, member scoping and synthetic demo data without importing the production controller or HTTP framework.
+- **`app/routes/dashboard.py`**: Resolves the HTTP viewer scope, renders the existing dashboard template, and applies no-cache headers and authentication/CSRF cookies to the returned response. Query-token login persists across subsequent requests.
+- **`app/services/dashboard_renderer.py`**: Decoupled server-side HTML rendering engine for card markup, active playback stream items, ecosystem health indicators, activity feed rows, per-tracker delivery badges and template substitution. Dashboard orchestration is owned by the typed view builder.
 - **`app/services/analytics_manager.py`**: Personal analytics computation engine and "OmniWrapped" annual retrospective generator. Aggregates lifetime and windowed watch telemetry (using playhead offsets for threshold stops and runtime for completed watches, plus completed scrobbles, unique titles, solo vs shared co-watching ratios, multi-server distributions, top binged shows and genres) with viewer personality archetype heuristics. Shared filter logic powers dashboard summary calculations and the admin analytics export.
 - **`app/services/webhook_debugger.py`**: In-memory raw webhook ring buffer and payload debugger. Securely captures incoming payloads across Plex, Jellyfin, Emby, Radarr, Sonarr, and standalone players with automatic token redaction, UTC ISO-8601 timestamps, searchable source/status filtering, and payload inspection. Separately retains a bounded, secret-free count of webhook authentication rejections by endpoint for recovery diagnostics.
 - **`app/templates/dashboard.html`**: Responsive dashboard shell with six keyboard-accessible workspaces, an adaptive setup checklist, direct tracker/listener/queue recovery shortcuts, activity filters, shared diagnostics, and mobile bottom navigation. It composes reusable markup from `app/templates/dashboard/`, while theme tokens, layout rules, and interactions are served from `app/static/dashboard-theme.css`, `app/static/dashboard.css`, and `app/static/dashboard.js`.
 - **`app/metrics.py`**: Custom thread-safe Prometheus metrics registry exporting directly on `/metrics`.
-- **`app/services/log_manager.py`**: Real-time log streamer combining UTC-formatted `journalctl --user` output with an in-memory 1,000-line ring buffer and a private, size-rotated application log archive under `data/logs/`. Archive size and backup count are bounded by `LOG_ARCHIVE_MAX_BYTES`, `LOG_ARCHIVE_BACKUP_COUNT`, and a 128 MiB combined cap; file output passes through secret redaction and uses owner-only permissions. Backup snapshots include the active log and retained numbered archives; restore previews classify these files and restore them with private permissions. Buffer responses expose structured timestamp, severity, logger, message, and line fields; journal output retains a compatible rendered-line fallback. Uvicorn access-log redaction preserves the structured arguments required by its formatter; the dashboard filters by severity, formats parseable timestamps in the browser's local zone while exposing UTC in a tooltip, and supports optional polling refresh.
+- **`app/services/log_manager.py`**: Each app owns a UTC-formatted, 1,000-line ring buffer and private, size-rotated archive under its `data/logs/`. Context filters keep another app's records out of both. Dashboard reads use the app's buffer; shared systemd journals are available to operators outside the dashboard. The standalone reader retains journal support. Archive size and backup count are bounded by `LOG_ARCHIVE_MAX_BYTES`, `LOG_ARCHIVE_BACKUP_COUNT`, and a 128 MiB combined cap; output passes through secret redaction and uses owner-only permissions. Scoped capture also installs a shared filter on existing root and Uvicorn error handlers. It redacts messages, tracebacks and stack text using the current app's sanitizer when available. Backup snapshots include the active log and retained numbered archives; restore previews restore private permissions. Uvicorn access redaction preserves formatter argument types. Dashboard filtering, local-zone display with UTC tooltips and optional polling remain supported.
+- **`app/services/log_context.py`**: A typed context identity propagates through HTTP handling, streaming responses and child tasks. Owned log handlers filter on that identity; one stateless Uvicorn access filter selects the current owner's sanitizer.
 
 ---
 
@@ -165,11 +217,29 @@ omniscrobble/
 │   ├── routes/                     # Focused HTTP route modules
 │   │   ├── accounts.py             # Dashboard account and admin account route declarations
 │   │   ├── acquisition.py          # Sonarr/Radarr acquisition behavior and route declarations
+│   │   ├── activity.py             # Activity projection, clearing, stats, playback and logs
+│   │   ├── automation.py           # Rule previews, review claims and approved event dispatch
+│   │   ├── dashboard.py            # Viewer scope, HTML response and dashboard cookies
 │   │   ├── integrations.py         # Tracker authorization, diagnostics, and route bindings
+│   │   ├── ingestion.py            # Webhook authentication, decoding and media/player ingestion
+│   │   ├── manual.py               # Manual scrobble/history authorization, demo and actor resolution
+│   │   ├── queue.py                # Drain, prune and event-linked retry HTTP contracts
 │   │   ├── __init__.py             # Route package
 │   │   ├── reconciliation.py      # Reconciliation routes and settings/workflow handlers
-│   │   ├── recovery.py             # Recovery diagnostics and integration test routes
-│   │   └── watch_lists.py          # Personal and shared watch-list route declarations
+│   │   ├── recovery.py             # Typed admin recovery/probe handlers and existing routes
+│   │   ├── settings.py             # Settings Hub and notification/digest HTTP contracts
+│   │   ├── watch_lists.py          # Personal and shared watch-list route declarations
+│   │   └── webhooks.py             # Webhook routes, collection ingestion, inspection and replay
+│   ├── application.py             # Import-safe HTTP construction and security/cache middleware
+│   ├── composition.py             # Config-owned production services and resource cleanup
+│   ├── lifecycle.py               # Startup diagnostics, worker lifetime and shutdown delegation
+│   ├── resources.py               # Synchronous construction rollback and ownership transfer
+│   ├── clocks.py                  # Typed, stateless clock and async-delay dependencies
+│   ├── transports.py              # Lazy HTTP sessions and per-app transport factories
+│   ├── media_identity.py           # Provider matches, release years and source-scoped playback keys
+│   ├── operations.py              # Immutable operation, media/account/session and payload facts
+│   ├── runtime.py                 # Complete HTTP controller and per-app runtime state
+│   ├── dependencies.py            # Typed owned references and per-request dependency access
 │   ├── static/                      # Dashboard stylesheet and static assets
 │   │   ├── dashboard.css            # Responsive dashboard layout, themes, and component styles
 │   │   ├── dashboard-theme.css      # Theme palettes, accent colors, density, and accessibility preferences
@@ -214,6 +284,7 @@ omniscrobble/
 │   │   ├── dashboard_auth_manager.py # Local household account and session policy
 │   │   ├── compatibility_manager.py # App/runtime and persisted schema compatibility checks
 │   │   ├── automation_rules.py        # Ordered event policy evaluation and preview
+│   │   ├── automation_review.py       # Private filter and playback evidence for approval
 │   │   ├── analytics_manager.py     # Personal viewing analytics, exports, watch time, co-watch ratio & OmniWrapped engine
 │   │   ├── activity_delivery.py      # Delivery classification and activity event outcome persistence
 │   │   ├── anime_resolver.py        # Anime detection heuristics, title normalization & GUID caching
@@ -225,19 +296,36 @@ omniscrobble/
 │   │   ├── cross_tracker_sync.py    # Trakt/Simkl and two-way Trakt/TMDb reconciliation
 │   │   ├── crypto_manager.py        # At-rest AES-256-GCM symmetric encryption & PBKDF2 key derivation
 │   │   ├── dashboard_renderer.py    # Decoupled SSR dashboard HTML component & card renderer
+│   │   ├── dashboard_view.py        # Typed dashboard scope, gathering and presentation values
 │   │   ├── demo_manager.py          # Air-gapped mock playback, stats, and activity generator
 │   │   ├── digest_manager.py        # Scheduled weekly activity digest engine & multi-channel report generator
 │   │   ├── household_manager.py     # Household multi-tenant routing engine, player/show rules & multi-target resolver
-│   │   ├── log_manager.py           # Systemd journalctl reader, in-memory ring buffer & secret redaction
+│   │   ├── log_context.py           # Context identity and per-app logging filters
+│   │   ├── log_manager.py           # Owned ring buffer/archive, secret redaction and standalone journal reader
 │   │   ├── loop_prevention.py       # Thread-safe TTL cache for echo loop suppression
 │   │   ├── multi_tracker.py         # Multi-tracker coordinator for dual-dispatch scrobbling and rating sync
-│   │   ├── notifier.py              # Multi-channel notifications (Discord, Telegram, Ntfy, Pushover, Gotify, Matrix)
+│   │   ├── media_events.py          # Normalized event policy, playback and dispatch workflow
+│   │   ├── manual_scrobble.py       # Manual playback/history workflow and existing request models
+│   │   ├── recovery_diagnostics.py  # Owned health/configuration snapshots and worker status
+│   │   ├── notification_delivery.py # Provider payloads and HTTP delivery for all six notification channels
+│   │   ├── notification_preferences.py # Event routing, runtime overrides and cooldowns
+│   │   ├── notifier.py              # Notification dispatch and public provider methods
+│   │   ├── operation_conversion.py # Lossless legacy envelopes and typed activity/queue projections
 │   │   ├── playback_manager.py      # Active streaming sessions & dashboard cards
 │   │   ├── persistence_guard.py    # Rollback on save failure; reject newer schemas before mutations
 │   │   ├── queue_manager.py         # Persistent SQLite offline retry queue with WAL mode & background worker
 │   │   ├── result_normalizer.py     # Shared tracker response, delivery category & retryability classification
+│   │   ├── retained_activity.py     # Legacy viewing bypass filtering for activity and log disclosure
 │   │   ├── reverse_sync_manager.py  # Bi-directional library reconciliation & reverse sync engine
+│   │   ├── server_reconciliation.py # Server–Trakt normalization, match keys, discrepancies and payloads
+│   │   ├── settings_defaults.py     # Environment-backed domain defaults and listener upgrade detection
+│   │   ├── settings_domains.py      # Pydantic validation for runtime and stored settings
+│   │   ├── settings_migration.py    # Legacy and current settings snapshot projection
 │   │   ├── settings_manager.py      # Persistent runtime media server listeners, tracker pause toggles & rules engine
+│   │   ├── eligibility.py           # Shared media, destination and household decision boundary
+│   │   ├── tracker_adapters.py      # Trakt/Simkl mapping and delivery over caller-selected clients
+│   │   ├── tracker_reconciliation.py # Tracker comparisons, conflict policies and provider payloads
+│   │   ├── tracker_capabilities.py  # Shared nine-tracker metadata and capability skip reasons
 │   │   ├── token_health_monitor.py  # Proactive token expiration evaluation, automated renewal & push alerts
 │   │   ├── user_manager.py          # Multi-user account client cache & token persistence
 │   │   └── webhook_debugger.py      # In-memory webhook ring buffer, credential redaction, auth-rejection counts & payload inspector
@@ -261,24 +349,34 @@ omniscrobble/
 │   │   ├── auth_anilist.html        # AniList access token authorization view
 │   │   ├── auth_mal.html            # MyAnimeList access token authorization view
 │   │   └── auth_locked.html         # Admin authorization gate view
-│   ├── config.py                    # Centralized environment & directory configuration
-│   ├── main.py                      # FastAPI application, route handlers & template rendering
+│   ├── config.py                    # Typed defaults; explicit dotenv loading at entrypoints
+│   ├── main.py                      # Default ASGI entrypoint and legacy compatibility reads
 │   ├── metrics.py                   # Thread-safe Prometheus metrics registry & exposition formatter
 │   ├── plex_parser.py               # Plex multipart/JSON webhook parsing & media models
 │   ├── jellyfin_parser.py           # Jellyfin webhook parsing & provider ID translation
 │   └── emby_parser.py               # Emby server webhook parsing & provider ID translation
 ├── docs/                            # Documentation & GitHub Pages static demo
 │   ├── index.html                   # Standalone GitHub Pages demo with client-side API simulator
-│   ├── API.md                       # REST API specification (133 registered routes)
+│   ├── API.md                       # REST API specification (163 method/path operations, 140 paths)
 │   ├── ARCHITECTURE.md              # Architectural blueprint & component design (this file)
 │   ├── FEATURES.md                  # In-depth feature guides (Co-Watch, Reconciliation, Content Bridge)
 │   ├── TROUBLESHOOTING.md           # FAQ, webhook diagnostics, networking & error handling
 │   ├── LOCAL_TESTING.md             # Development environment, browser testing, and quality gates
 │   ├── APP_BLOAT_REVIEW.md          # Phase 4 maintainability findings and staged recommendations
+│   ├── CODE_QUALITY_BASELINE.md     # CQ0 measurements, known failures and follow-up verification
+│   ├── APPLICATION_ISOLATION.md    # CQ2 construction/isolation evidence and remaining gates
+│   ├── LIFECYCLE_OWNERSHIP.md      # CQ-013 lifecycle extraction and verification
+│   ├── MEDIA_EVENT_PROCESSING.md   # CQ-014 event/ingestion extraction and verification
+│   ├── MANUAL_SCROBBLE_WORKFLOWS.md # CQ-015 manual workflows and rating/recovery verification
+│   ├── RECOVERY_DIAGNOSTICS.md     # CQ-016 recovery extraction and ownership corrections
+│   ├── INCOGNITO_READINESS.md      # Gate C evidence and remaining privacy prerequisites
+│   ├── baselines/                  # Historical CQ0 source, API and test evidence
 │   ├── ROADMAP_RELIABILITY.md       # Reliability phases and project follow-up plan
 │   └── .nojekyll                    # Bypass Jekyll processing on GitHub Pages
 ├── scripts/                         # Maintenance, test & asset generation scripts
 │   ├── build_dashboard_bundle.py    # Bundles ordered dashboard JavaScript source modules
+│   ├── check_quality.py             # Rejects new lint debt and requires resolved debt to leave the baseline
+│   ├── ruff_baseline.json           # Reviewed existing Ruff diagnostic fingerprints
 │   ├── test_local.sh                 # Local quality gates, including bundle consistency
 │   ├── generate_static_demo.py      # Compiles dashboard template & mock datasets into static demo
 │   └── generate_logo_assets.py      # Renders branding, banner, and social card graphics
@@ -290,6 +388,19 @@ omniscrobble/
 │   ├── test_analytics_export.py     # Analytics download and export behavior
 │   ├── test_analytics_debugger.py   # Watch analytics, webhook diagnostics, and replay behavior
 │   ├── test_anime.py                # Anime clients, resolution, and multi-tracker dispatch
+│   ├── test_application.py          # Factory, owned services, account coexistence and lifespan contracts
+│   ├── test_composition.py          # Real service-graph state, credential, crypto and clock isolation
+│   ├── test_lifecycle.py            # Lifecycle startup, shutdown, failures and HTTP ownership
+│   ├── test_media_identity.py       # Media and playback identity collision regressions
+│   ├── test_media_events.py         # Domain event gates, playback, retries and delivery callbacks
+│   ├── test_ingestion.py            # Independent HTTP decoding, authorization and native parser contracts
+│   ├── test_manual_workflows.py     # Manual intent, partner targeting, retries, ratings and HTTP boundaries
+│   ├── test_recovery_diagnostics.py # Independent recovery shaping, authorization and ownership regressions
+│   ├── test_dashboard_view.py       # Typed presentation, privacy scope and query-login cookies
+│   ├── test_http_handler_extraction.py # Independent activity, queue, settings, automation and webhook contracts
+│   ├── test_operations.py          # Typed facts, identity scope, JSON round trips and boundary compatibility
+│   ├── test_runtime_isolation.py    # Complete HTTP apps, credentials, state, logs, clocks and cleanup
+│   ├── conftest.py                  # Early test environment/state isolation and network guard
 │   ├── test_arr_acquisition.py      # Sonarr, Radarr, and Overseerr acquisition workflows
 │   ├── test_automation_rules.py     # Event automation rule evaluation and preview
 │   ├── test_cloud_trackers.py       # Cloud tracker clients and sync behavior
@@ -310,17 +421,29 @@ omniscrobble/
 │   ├── test_playback_sessions.py    # Playback session tracking and completion behavior
 │   ├── test_queue_delivery.py       # Queue processing and webhook queue integration
 │   ├── test_queue_recovery.py       # Persistent queue recovery and retry behavior
+│   ├── test_notification_delivery.py # Provider diagnostics privacy and independent cooldowns
+│   ├── test_settings_domains.py     # Settings migration and rollback contracts
+│   ├── test_quality_gate.py         # Lint debt accounting and fingerprint regression checks
 │   ├── test_recovery_routes.py      # Recovery route behavior and authorization
+│   ├── test_reconciliation_stages.py # Eligibility rechecks, demo isolation and conflict scope
 │   ├── test_reverse_sync.py         # Media-server reverse sync and reconciliation
+│   ├── test_delivery_outcomes.py   # Typed delivery outcomes, legacy badges and retry safety
 │   ├── test_result_normalizer.py    # External delivery result classification
 │   ├── test_route_modules.py        # Route registration and access control
 │   ├── test_settings_security.py    # Settings, credentials, authorization, and privacy
 │   ├── test_simkl.py                # Simkl client and API integration behavior
+│   ├── test_tracker_adapters.py    # Coordinator contracts and cross-provider call preservation
+│   ├── test_tracker_adapter_units.py # Adapter mapping, cancellation and registry contracts
 │   ├── test_trakt.py                # Trakt client resilience, authentication, and search
+│   ├── test_test_isolation.py        # Subprocess proof of dotenv/environment/state isolation
+│   ├── test_import_safety.py         # All-library imports, explicit factory and legacy startup proofs
+│   ├── test_construction_failures.py # Partial assembly, descriptor and caller-ownership failure proofs
+│   ├── test_service_clocks.py       # Deterministic service/client expiry, telemetry and time-window checks
+│   ├── test_transport_injection.py  # Lazy transport, borrowed ownership, retry/startup and wait cleanup checks
 │   ├── test_watch_list_manager.py   # Watch-list persistence and API tests
 │   ├── test_watch_lists.py          # Watch-list API and sync behavior
 │   ├── test_webhook_media.py        # Webhook parsing, collection, and synthetic events
-│   ├── helpers.py                   # Shared integration-test client and settings fixture
+│   ├── helpers.py                   # Pure test HTTP utilities and listener-enabling fixture
 │   └── __init__.py                  # Test package marker
 ├── package.json                     # axe-core browser accessibility test dependency
 ├── package-lock.json                # Reproducible JavaScript test dependency lockfile
@@ -329,10 +452,11 @@ omniscrobble/
 ├── plex-trakt.service               # systemd user service definition
 ├── start.sh                         # Portable startup wrapper script
 ├── upgrade.sh                       # 1-click automated upgrade script
-├── Dockerfile                       # Multi-stage hardened non-root container image
+├── Dockerfile                       # Non-root runtime image and container healthcheck
 ├── docker-compose.yml               # Container deployment specification
 ├── requirements.txt                 # Runtime Python dependencies
 ├── requirements-dev.txt             # Runtime dependencies plus Python test tools
+├── pyproject.toml                   # Incremental Ruff/mypy scope and coverage floors
 ├── CONFIGURATION.md                 # Complete configuration, credentials, and network guide
 ├── DEPLOYMENT.md                    # 24/7 server & container deployment guide
 └── README.md                        # Project overview and quick start guide

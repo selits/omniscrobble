@@ -2,20 +2,19 @@
 
 from __future__ import annotations
 
-from app.services.persistence_guard import persisted_mutation
-
-from dataclasses import dataclass
 import hashlib
 import hmac
 import json
 import re
 import secrets
 import threading
-import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
+from app.clocks import Clock, resolve_clock
 from app.services.atomic_writer import atomic_write_json
+from app.services.persistence_guard import persisted_mutation
 
 _USERNAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{2,31}$")
 _PBKDF2_ITERATIONS = 310_000
@@ -28,6 +27,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
 
 
 @dataclass(frozen=True)
+
 class DashboardPrincipal:
     username: str
     role: str
@@ -44,7 +44,14 @@ class DashboardSession:
 class DashboardAuthManager:
     """Persist account password hashes and hold revocable browser sessions in memory."""
 
-    def __init__(self, accounts_file: Optional[Path] = None, session_lifetime_seconds: int = _SESSION_LIFETIME_SECONDS):
+    def __init__(
+        self,
+        accounts_file: Optional[Path] = None,
+        session_lifetime_seconds: int = _SESSION_LIFETIME_SECONDS,
+        *,
+        clock: Clock | None = None,
+    ):
+        self._clock = resolve_clock(clock)
         self.accounts_file = Path(accounts_file or (Path(__file__).resolve().parents[2] / "data" / "dashboard_accounts.json"))
         self.audit_file = self.accounts_file.with_name("dashboard_accounts_audit.json")
         self.session_lifetime_seconds = session_lifetime_seconds
@@ -123,7 +130,7 @@ class DashboardAuthManager:
         with self._lock:
             if name in self._accounts:
                 raise ValueError("An account with that username already exists.")
-            now = int(time.time())
+            now = int(self._clock())
             self._accounts[name] = {
                 "username": name,
                 "role": role,
@@ -151,7 +158,7 @@ class DashboardAuthManager:
     def authenticate(self, username: str, password: str, client_key: str = "unknown") -> Optional[DashboardSession]:
         name = str(username or "").strip().lower()
         with self._lock:
-            now = time.time()
+            now = self._clock()
             attempts = [stamp for stamp in self._failed_logins.get(client_key, []) if now - stamp < 60]
             if len(attempts) >= 10:
                 self._failed_logins[client_key] = attempts
@@ -181,7 +188,7 @@ class DashboardAuthManager:
             session = self._sessions.get(key)
             if not session:
                 return None
-            if time.time() >= session["expires_at"]:
+            if self._clock() >= session["expires_at"]:
                 self._sessions.pop(key, None)
                 return None
             account = self._accounts.get(session["username"])
@@ -197,7 +204,10 @@ class DashboardAuthManager:
         supplied = hashlib.sha256(csrf_token.encode()).hexdigest()
         with self._lock:
             session = self._sessions.get(key)
-            return bool(session and time.time() < session["expires_at"] and hmac.compare_digest(session["csrf_hash"], supplied))
+            return bool(
+                session and self._clock() < session["expires_at"]
+                and hmac.compare_digest(session["csrf_hash"], supplied)
+            )
 
     def revoke_session(self, session_token: str) -> None:
         if session_token:
@@ -221,7 +231,7 @@ class DashboardAuthManager:
                 account["password_hash"] = self._password_record(password)
             if enabled is not None:
                 account["enabled"] = bool(enabled)
-            account["updated_at"] = int(time.time())
+            account["updated_at"] = int(self._clock())
             self._save()
             if not account["enabled"] or password is not None or role is not None:
                 self._revoke_user_sessions(name)
@@ -251,7 +261,7 @@ class DashboardAuthManager:
                 entries = existing if isinstance(existing, list) else []
             except (FileNotFoundError, OSError, ValueError):
                 entries = []
-            entries.append({"timestamp": int(time.time()), "actor": actor, "action": action, "subject": subject})
+            entries.append({"timestamp": int(self._clock()), "actor": actor, "action": action, "subject": subject})
             atomic_write_json(self.audit_file, entries[-500:])
 
     @staticmethod

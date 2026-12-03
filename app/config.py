@@ -1,19 +1,167 @@
+"""Resolved environment settings with deliberate dotenv loading at entrypoints."""
+
+from __future__ import annotations
+
 import os
 from pathlib import Path
 from typing import Optional
+
 from dotenv import load_dotenv
 
-# BASE_DIR anchors to the repository root directory
 BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(BASE_DIR / ".env")
+
 
 class Config:
+    """Process-environment defaults; importing this module never opens .env."""
+
+    _dotenv_initialized: bool = False
     BASE_DIR: Path = BASE_DIR
-    BACKUP_RETENTION_COUNT: int = max(1, min(50, int(os.getenv("BACKUP_RETENTION_COUNT", "5"))))
-    LOG_ARCHIVE_MAX_TOTAL_BYTES: int = 128 * 1024 * 1024
-    LOG_ARCHIVE_MAX_FILE_BYTES: int = 64 * 1024 * 1024
-    LOG_ARCHIVE_MAX_BYTES: int = max(1_048_576, min(67_108_864, int(os.getenv("LOG_ARCHIVE_MAX_BYTES", "10485760"))))
-    LOG_ARCHIVE_BACKUP_COUNT: int = max(1, min(50, int(os.getenv("LOG_ARCHIVE_BACKUP_COUNT", "5"))))
+    BACKUP_RETENTION_COUNT: int
+    LOG_ARCHIVE_MAX_TOTAL_BYTES: int
+    LOG_ARCHIVE_MAX_FILE_BYTES: int
+    LOG_ARCHIVE_MAX_BYTES: int
+    LOG_ARCHIVE_BACKUP_COUNT: int
+    TRAKT_CLIENT_ID: str
+    TRAKT_CLIENT_SECRET: str
+    TRAKT_API_URL: str
+    _tokens_env: Optional[str]
+    TRAKT_TOKENS_FILE: Path
+    _queue_env: Optional[str]
+    QUEUE_DB_FILE: Path
+    QUEUE_RETRY_INTERVAL: int
+    WEBHOOK_SECRET: str
+    PLEX_ALLOWED_USERS: list[str]
+    _settings_env: Optional[str]
+    SETTINGS_FILE: Path
+    _plex_env: Optional[str]
+    PLEX_ENABLED: Optional[bool]
+    _jellyfin_env: Optional[str]
+    JELLYFIN_ENABLED: Optional[bool]
+    _emby_env: Optional[str]
+    EMBY_ENABLED: Optional[bool]
+    TRAKT_ENABLED: bool
+    SERVER_HOST: str
+    SERVER_PORT: int
+    DEBUG: bool
+    SCROBBLE_MODE: str
+    SCROBBLE_THRESHOLD: float
+    EPISODE_SCROBBLE_THRESHOLD: float
+    MOVIE_SCROBBLE_THRESHOLD: float
+    MAX_EVENT_HISTORY: int
+    DISCORD_WEBHOOK_URL: str
+    TELEGRAM_BOT_TOKEN: str
+    TELEGRAM_CHAT_ID: str
+    NTFY_URL: str
+    NTFY_AUTH_TOKEN: str
+    NTFY_PRIORITY: str
+    PUSHOVER_USER_KEY: str
+    PUSHOVER_API_TOKEN: str
+    PUSHOVER_PRIORITY: int
+    GOTIFY_URL: str
+    GOTIFY_TOKEN: str
+    GOTIFY_PRIORITY: int
+    MATRIX_HOMESERVER_URL: str
+    MATRIX_ACCESS_TOKEN: str
+    MATRIX_ROOM_ID: str
+    WEEKLY_DIGEST_ENABLED: bool
+    WEEKLY_DIGEST_DAY: str
+    WEEKLY_DIGEST_HOUR: int
+    NOTIFY_ON_SCROBBLE: bool
+    NOTIFY_ON_RATE: bool
+    NOTIFY_ON_COLLECTION: bool
+    NOTIFY_ON_FAILURE: bool
+    SYNC_COLLECTION: bool
+    _allowed_libs_env: Optional[str]
+    ALLOWED_LIBRARIES: list[str]
+    _excluded_libs_env: Optional[str]
+    EXCLUDED_LIBRARIES: list[str]
+    MIN_DURATION_SECONDS: int
+    APPLY_MIN_DURATION_TO_EPISODES: bool
+    _ignored_paths_env: Optional[str]
+    IGNORED_PATH_PATTERNS: list[str]
+    PROMETHEUS_METRICS_ENABLED: bool
+    CO_WATCH_USER: str
+    _cowatch_shows_env: Optional[str]
+    CO_WATCH_SHOWS: list[str]
+    _cowatch_players_env: Optional[str]
+    CO_WATCH_PLAYERS: list[str]
+    CO_WATCH_MOVIES: bool
+    _cowatch_shows_file_env: Optional[str]
+    CO_WATCH_DATA_FILE: Path
+    _cowatch_devices_file_env: Optional[str]
+    CO_WATCH_DEVICES_DATA_FILE: Path
+    _household_rules_file_env: Optional[str]
+    HOUSEHOLD_RULES_DATA_FILE: Path
+    SONARR_URL: str
+    SONARR_API_KEY: str
+    RADARR_URL: str
+    RADARR_API_KEY: str
+    AUTO_ADD_FROM_WATCHLIST: bool
+    SEARCH_ON_ADD: bool
+    ARR_WATCHLIST_INTERVAL: int
+    SONARR_QUALITY_PROFILE_ID: Optional[int]
+    SONARR_ROOT_FOLDER: Optional[str]
+    RADARR_QUALITY_PROFILE_ID: Optional[int]
+    RADARR_ROOT_FOLDER: Optional[str]
+    ARR_NOTIFY_ON_ADD: bool
+    OVERSEERR_URL: str
+    OVERSEERR_API_KEY: str
+    OVERSEERR_ENABLED: bool
+    PLEX_URL: str
+    PLEX_TOKEN: str
+    JELLYFIN_URL: str
+    JELLYFIN_TOKEN: str
+    JELLYFIN_USER_ID: str
+    EMBY_URL: str
+    EMBY_TOKEN: str
+    EMBY_USER_ID: str
+    REVERSE_SYNC_INTERVAL: int
+    REVERSE_SYNC_ON_STARTUP: bool
+    REVERSE_SYNC_RATINGS: bool
+    BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS: int
+    SIMKL_CLIENT_ID: str
+    SIMKL_CLIENT_SECRET: str
+    SIMKL_API_URL: str
+    SIMKL_ENABLED: bool
+    _simkl_tokens_env: Optional[str]
+    SIMKL_TOKENS_FILE: Path
+    ANIME_AUTO_DETECT: bool
+    _anime_cache_env: Optional[str]
+    ANIME_CACHE_FILE: Path
+    ANILIST_CLIENT_ID: str
+    ANILIST_CLIENT_SECRET: str
+    ANILIST_ENABLED: bool
+    _anilist_tokens_env: Optional[str]
+    ANILIST_TOKENS_FILE: Path
+    MAL_CLIENT_ID: str
+    MAL_CLIENT_SECRET: str
+    MAL_ENABLED: bool
+    _mal_tokens_env: Optional[str]
+    MAL_TOKENS_FILE: Path
+    TMDB_API_KEY: str
+    TMDB_READ_ACCESS_TOKEN: str
+    TMDB_SESSION_ID: str
+    TMDB_ACCOUNT_ID: str
+    TMDB_ENABLED: bool
+    KITSU_API_KEY: str
+    KITSU_USER_ID: str
+    KITSU_ENABLED: bool
+    LETTERBOXD_USERNAME: str
+    LETTERBOXD_ENABLED: bool
+    _letterboxd_diary_env: Optional[str]
+    LETTERBOXD_DIARY_FILE: Path
+    LETTERBOXD_DATA_FILE: Path
+    SERIALIZD_USERNAME: str
+    SERIALIZD_TOKEN: str
+    SERIALIZD_ENABLED: bool
+    MDBLIST_API_KEY: str
+    MDBLIST_ENABLED: bool
+    SSL_CERTFILE: str
+    SSL_KEYFILE: str
+    EXTERNAL_URL: str
+    CONFIG_ENCRYPTION_KEY: str
+    COOKIE_SAMESITE: str
+    MULTI_SERVER_MIRRORING: bool
 
     @classmethod
     def normalize_log_archive_settings(cls, max_bytes: int, backup_count: int) -> dict[str, int]:
@@ -22,74 +170,6 @@ class Config:
         count = max(1, min(50, int(backup_count)))
         allowed_count = max(1, min(50, cls.LOG_ARCHIVE_MAX_TOTAL_BYTES // size - 1))
         return {"max_bytes": size, "backup_count": min(count, allowed_count)}
-    TRAKT_CLIENT_ID: str = os.getenv("TRAKT_CLIENT_ID", "")
-    TRAKT_CLIENT_SECRET: str = os.getenv("TRAKT_CLIENT_SECRET", "")
-    TRAKT_API_URL: str = os.getenv("TRAKT_API_URL", "https://api.trakt.tv").rstrip("/")
-    _tokens_env = os.getenv("TRAKT_TOKENS_FILE", "trakt_tokens.json")
-    TRAKT_TOKENS_FILE: Path = (
-        Path(_tokens_env) if Path(_tokens_env).is_absolute() else (BASE_DIR / _tokens_env)
-    )
-
-    _queue_env = os.getenv("QUEUE_DB_FILE", "data/queue.db")
-    QUEUE_DB_FILE: Path = (
-        Path(_queue_env) if Path(_queue_env).is_absolute() else (BASE_DIR / _queue_env)
-    )
-    QUEUE_RETRY_INTERVAL: int = int(os.getenv("QUEUE_RETRY_INTERVAL", "300"))
-
-    # Optional secret token to authenticate incoming webhook requests (e.g. /webhook?token=YOUR_SECRET)
-    WEBHOOK_SECRET: str = os.getenv("WEBHOOK_SECRET", "").strip()
-
-    # Optional comma-separated list of Plex usernames allowed to scrobble
-    # If empty, all Plex users triggering this webhook are processed
-    PLEX_ALLOWED_USERS: list[str] = [
-        u.strip() for u in os.getenv("PLEX_ALLOWED_USERS", "").split(",") if u.strip()
-    ]
-
-    # Dynamic Runtime Settings File
-    _settings_env = os.getenv("SETTINGS_FILE", "data/settings.json")
-    SETTINGS_FILE: Path = (
-        Path(_settings_env) if Path(_settings_env).is_absolute() else (BASE_DIR / _settings_env)
-    )
-
-    # Server Ingestion Enablement Flags (Plex, Jellyfin, Emby)
-    # Default is None when not specified in .env, allowing dynamic detection on upgrade or explicit bool override
-    _plex_env = os.getenv("PLEX_ENABLED")
-    PLEX_ENABLED: Optional[bool] = (
-        _plex_env.lower() in ("true", "1", "yes") if _plex_env is not None else None
-    )
-
-    _jellyfin_env = os.getenv("JELLYFIN_ENABLED")
-    JELLYFIN_ENABLED: Optional[bool] = (
-        _jellyfin_env.lower() in ("true", "1", "yes") if _jellyfin_env is not None else None
-    )
-
-    _emby_env = os.getenv("EMBY_ENABLED")
-    EMBY_ENABLED: Optional[bool] = (
-        _emby_env.lower() in ("true", "1", "yes") if _emby_env is not None else None
-    )
-
-    # Primary Tracker Enablement Flag
-    TRAKT_ENABLED: bool = os.getenv("TRAKT_ENABLED", "true").lower() in ("true", "1", "yes")
-
-    # Server settings
-    SERVER_HOST: str = os.getenv("SERVER_HOST", "0.0.0.0")
-    SERVER_PORT: int = int(os.getenv("SERVER_PORT", "8080"))
-    DEBUG: bool = os.getenv("DEBUG", "false").lower() in ("true", "1", "yes")
-
-    # Behavior: "scrobble" (real-time play/pause/stop + scrobble) or "watched_only" (only marks watched on scrobble)
-    SCROBBLE_MODE: str = os.getenv("SCROBBLE_MODE", "scrobble").lower()
-
-    # Minimum watched percentage to mark as viewed (Trakt standard is >= 80%)
-    SCROBBLE_THRESHOLD: float = float(os.getenv("SCROBBLE_THRESHOLD", "80.0"))
-    EPISODE_SCROBBLE_THRESHOLD: float = float(
-        os.getenv("EPISODE_SCROBBLE_THRESHOLD", os.getenv("SCROBBLE_THRESHOLD", "80.0"))
-    )
-    MOVIE_SCROBBLE_THRESHOLD: float = float(
-        os.getenv("MOVIE_SCROBBLE_THRESHOLD", os.getenv("SCROBBLE_THRESHOLD", "90.0"))
-    )
-
-    # Maximum activity history events retained in memory and persisted to data/events.json
-    MAX_EVENT_HISTORY: int = int(os.getenv("MAX_EVENT_HISTORY", "100"))
 
     @classmethod
     def get_threshold(cls, media_type: str) -> float:
@@ -101,189 +181,238 @@ class Config:
             return cls.EPISODE_SCROBBLE_THRESHOLD
         return cls.SCROBBLE_THRESHOLD
 
-    # Outgoing Notifications (Discord, Telegram, Ntfy, Pushover, Gotify, Matrix)
-    DISCORD_WEBHOOK_URL: str = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
-    TELEGRAM_BOT_TOKEN: str = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-    TELEGRAM_CHAT_ID: str = os.getenv("TELEGRAM_CHAT_ID", "").strip()
-    NTFY_URL: str = os.getenv("NTFY_URL", "").strip()
-    NTFY_AUTH_TOKEN: str = os.getenv("NTFY_AUTH_TOKEN", "").strip()
-    NTFY_PRIORITY: str = os.getenv("NTFY_PRIORITY", "default").strip()
-    PUSHOVER_USER_KEY: str = os.getenv("PUSHOVER_USER_KEY", "").strip()
-    PUSHOVER_API_TOKEN: str = os.getenv("PUSHOVER_API_TOKEN", "").strip()
-    PUSHOVER_PRIORITY: int = int(os.getenv("PUSHOVER_PRIORITY", "0"))
-    GOTIFY_URL: str = os.getenv("GOTIFY_URL", "").strip().rstrip("/")
-    GOTIFY_TOKEN: str = os.getenv("GOTIFY_TOKEN", "").strip()
-    GOTIFY_PRIORITY: int = int(os.getenv("GOTIFY_PRIORITY", "5"))
-    MATRIX_HOMESERVER_URL: str = os.getenv("MATRIX_HOMESERVER_URL", "").strip().rstrip("/")
-    MATRIX_ACCESS_TOKEN: str = os.getenv("MATRIX_ACCESS_TOKEN", "").strip()
-    MATRIX_ROOM_ID: str = os.getenv("MATRIX_ROOM_ID", "").strip()
-    WEEKLY_DIGEST_ENABLED: bool = os.getenv("WEEKLY_DIGEST_ENABLED", "false").lower() in ("true", "1", "yes")
-    WEEKLY_DIGEST_DAY: str = os.getenv("WEEKLY_DIGEST_DAY", "sunday").strip().lower()
-    WEEKLY_DIGEST_HOUR: int = int(os.getenv("WEEKLY_DIGEST_HOUR", "20"))
-    NOTIFY_ON_SCROBBLE: bool = os.getenv("NOTIFY_ON_SCROBBLE", "true").lower() in ("true", "1", "yes")
-    NOTIFY_ON_RATE: bool = os.getenv("NOTIFY_ON_RATE", "true").lower() in ("true", "1", "yes")
-    NOTIFY_ON_COLLECTION: bool = os.getenv("NOTIFY_ON_COLLECTION", "true").lower() in ("true", "1", "yes")
-    NOTIFY_ON_FAILURE: bool = os.getenv("NOTIFY_ON_FAILURE", "true").lower() in ("true", "1", "yes")
+    @classmethod
+    def _read_environment(cls) -> None:
+        cls.BACKUP_RETENTION_COUNT = max(1, min(50, int(os.getenv("BACKUP_RETENTION_COUNT", "5"))))
+        cls.LOG_ARCHIVE_MAX_TOTAL_BYTES = 128 * 1024 * 1024
+        cls.LOG_ARCHIVE_MAX_FILE_BYTES = 64 * 1024 * 1024
+        cls.LOG_ARCHIVE_MAX_BYTES = max(1_048_576, min(67_108_864, int(os.getenv("LOG_ARCHIVE_MAX_BYTES", "10485760"))))
+        cls.LOG_ARCHIVE_BACKUP_COUNT = max(1, min(50, int(os.getenv("LOG_ARCHIVE_BACKUP_COUNT", "5"))))
+        cls.TRAKT_CLIENT_ID = os.getenv("TRAKT_CLIENT_ID", "")
+        cls.TRAKT_CLIENT_SECRET = os.getenv("TRAKT_CLIENT_SECRET", "")
+        cls.TRAKT_API_URL = os.getenv("TRAKT_API_URL", "https://api.trakt.tv").rstrip("/")
+        cls._tokens_env = os.getenv("TRAKT_TOKENS_FILE", "trakt_tokens.json")
+        cls.TRAKT_TOKENS_FILE = (
+            Path(cls._tokens_env) if Path(cls._tokens_env).is_absolute() else (cls.BASE_DIR / cls._tokens_env)
+        )
+        cls._queue_env = os.getenv("QUEUE_DB_FILE", "data/queue.db")
+        cls.QUEUE_DB_FILE = (
+            Path(cls._queue_env) if Path(cls._queue_env).is_absolute() else (cls.BASE_DIR / cls._queue_env)
+        )
+        cls.QUEUE_RETRY_INTERVAL = int(os.getenv("QUEUE_RETRY_INTERVAL", "300"))
+        cls.WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "").strip()
+        cls.PLEX_ALLOWED_USERS = [u.strip() for u in os.getenv("PLEX_ALLOWED_USERS", "").split(",") if u.strip()]
+        cls._settings_env = os.getenv("SETTINGS_FILE", "data/settings.json")
+        cls.SETTINGS_FILE = (
+            Path(cls._settings_env) if Path(cls._settings_env).is_absolute() else (cls.BASE_DIR / cls._settings_env)
+        )
+        cls._plex_env = os.getenv("PLEX_ENABLED")
+        cls.PLEX_ENABLED = cls._plex_env.lower() in ("true", "1", "yes") if cls._plex_env is not None else None
+        cls._jellyfin_env = os.getenv("JELLYFIN_ENABLED")
+        cls.JELLYFIN_ENABLED = (
+            cls._jellyfin_env.lower() in ("true", "1", "yes") if cls._jellyfin_env is not None else None
+        )
+        cls._emby_env = os.getenv("EMBY_ENABLED")
+        cls.EMBY_ENABLED = cls._emby_env.lower() in ("true", "1", "yes") if cls._emby_env is not None else None
+        cls.TRAKT_ENABLED = os.getenv("TRAKT_ENABLED", "true").lower() in ("true", "1", "yes")
+        cls.SERVER_HOST = os.getenv("SERVER_HOST", "0.0.0.0")
+        cls.SERVER_PORT = int(os.getenv("SERVER_PORT", "8080"))
+        cls.DEBUG = os.getenv("DEBUG", "false").lower() in ("true", "1", "yes")
+        cls.SCROBBLE_MODE = os.getenv("SCROBBLE_MODE", "scrobble").lower()
+        cls.SCROBBLE_THRESHOLD = float(os.getenv("SCROBBLE_THRESHOLD", "80.0"))
+        cls.EPISODE_SCROBBLE_THRESHOLD = float(
+            os.getenv("EPISODE_SCROBBLE_THRESHOLD", os.getenv("SCROBBLE_THRESHOLD", "80.0"))
+        )
+        cls.MOVIE_SCROBBLE_THRESHOLD = float(
+            os.getenv("MOVIE_SCROBBLE_THRESHOLD", os.getenv("SCROBBLE_THRESHOLD", "90.0"))
+        )
+        cls.MAX_EVENT_HISTORY = int(os.getenv("MAX_EVENT_HISTORY", "100"))
+        cls.DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
+        cls.TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+        cls.TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+        cls.NTFY_URL = os.getenv("NTFY_URL", "").strip()
+        cls.NTFY_AUTH_TOKEN = os.getenv("NTFY_AUTH_TOKEN", "").strip()
+        cls.NTFY_PRIORITY = os.getenv("NTFY_PRIORITY", "default").strip()
+        cls.PUSHOVER_USER_KEY = os.getenv("PUSHOVER_USER_KEY", "").strip()
+        cls.PUSHOVER_API_TOKEN = os.getenv("PUSHOVER_API_TOKEN", "").strip()
+        cls.PUSHOVER_PRIORITY = int(os.getenv("PUSHOVER_PRIORITY", "0"))
+        cls.GOTIFY_URL = os.getenv("GOTIFY_URL", "").strip().rstrip("/")
+        cls.GOTIFY_TOKEN = os.getenv("GOTIFY_TOKEN", "").strip()
+        cls.GOTIFY_PRIORITY = int(os.getenv("GOTIFY_PRIORITY", "5"))
+        cls.MATRIX_HOMESERVER_URL = os.getenv("MATRIX_HOMESERVER_URL", "").strip().rstrip("/")
+        cls.MATRIX_ACCESS_TOKEN = os.getenv("MATRIX_ACCESS_TOKEN", "").strip()
+        cls.MATRIX_ROOM_ID = os.getenv("MATRIX_ROOM_ID", "").strip()
+        cls.WEEKLY_DIGEST_ENABLED = os.getenv("WEEKLY_DIGEST_ENABLED", "false").lower() in ("true", "1", "yes")
+        cls.WEEKLY_DIGEST_DAY = os.getenv("WEEKLY_DIGEST_DAY", "sunday").strip().lower()
+        cls.WEEKLY_DIGEST_HOUR = int(os.getenv("WEEKLY_DIGEST_HOUR", "20"))
+        cls.NOTIFY_ON_SCROBBLE = os.getenv("NOTIFY_ON_SCROBBLE", "true").lower() in ("true", "1", "yes")
+        cls.NOTIFY_ON_RATE = os.getenv("NOTIFY_ON_RATE", "true").lower() in ("true", "1", "yes")
+        cls.NOTIFY_ON_COLLECTION = os.getenv("NOTIFY_ON_COLLECTION", "true").lower() in ("true", "1", "yes")
+        cls.NOTIFY_ON_FAILURE = os.getenv("NOTIFY_ON_FAILURE", "true").lower() in ("true", "1", "yes")
+        cls.SYNC_COLLECTION = os.getenv("SYNC_COLLECTION", "true").lower() in ("true", "1", "yes")
+        cls._allowed_libs_env = os.getenv("ALLOWED_LIBRARIES", "")
+        cls.ALLOWED_LIBRARIES = [s.strip() for s in cls._allowed_libs_env.split(",") if s.strip()]
+        cls._excluded_libs_env = os.getenv("EXCLUDED_LIBRARIES", "")
+        cls.EXCLUDED_LIBRARIES = [s.strip() for s in cls._excluded_libs_env.split(",") if s.strip()]
+        cls.MIN_DURATION_SECONDS = int(os.getenv("MIN_DURATION_SECONDS", "300"))
+        cls.APPLY_MIN_DURATION_TO_EPISODES = os.getenv("APPLY_MIN_DURATION_TO_EPISODES", "false").lower() in (
+            "true",
+            "1",
+            "yes",
+        )
+        cls._ignored_paths_env = os.getenv("IGNORED_PATH_PATTERNS", "")
+        cls.IGNORED_PATH_PATTERNS = [s.strip() for s in cls._ignored_paths_env.split(",") if s.strip()]
+        cls.PROMETHEUS_METRICS_ENABLED = os.getenv("PROMETHEUS_METRICS_ENABLED", "true").lower() in ("true", "1", "yes")
+        cls.CO_WATCH_USER = os.getenv("CO_WATCH_USER", "").strip()
+        cls._cowatch_shows_env = os.getenv("CO_WATCH_SHOWS", "")
+        cls.CO_WATCH_SHOWS = [s.strip() for s in cls._cowatch_shows_env.split(",") if s.strip()]
+        cls._cowatch_players_env = os.getenv("CO_WATCH_PLAYERS", "")
+        cls.CO_WATCH_PLAYERS = [p.strip() for p in cls._cowatch_players_env.split(",") if p.strip()]
+        cls.CO_WATCH_MOVIES = os.getenv("CO_WATCH_MOVIES", "false").lower() in ("true", "1", "yes")
+        cls._cowatch_shows_file_env = os.getenv("CO_WATCH_DATA_FILE", "data/cowatch_shows.json")
+        cls.CO_WATCH_DATA_FILE = (
+            Path(cls._cowatch_shows_file_env)
+            if Path(cls._cowatch_shows_file_env).is_absolute()
+            else (cls.BASE_DIR / cls._cowatch_shows_file_env)
+        )
+        cls._cowatch_devices_file_env = os.getenv("CO_WATCH_DEVICES_DATA_FILE", "data/cowatch_devices.json")
+        cls.CO_WATCH_DEVICES_DATA_FILE = (
+            Path(cls._cowatch_devices_file_env)
+            if Path(cls._cowatch_devices_file_env).is_absolute()
+            else (cls.BASE_DIR / cls._cowatch_devices_file_env)
+        )
+        cls._household_rules_file_env = os.getenv("HOUSEHOLD_RULES_DATA_FILE", "data/household_rules.json")
+        cls.HOUSEHOLD_RULES_DATA_FILE = (
+            Path(cls._household_rules_file_env)
+            if Path(cls._household_rules_file_env).is_absolute()
+            else (cls.BASE_DIR / cls._household_rules_file_env)
+        )
+        cls.SONARR_URL = os.getenv("SONARR_URL", "").strip().rstrip("/")
+        cls.SONARR_API_KEY = os.getenv("SONARR_API_KEY", "").strip()
+        cls.RADARR_URL = os.getenv("RADARR_URL", "").strip().rstrip("/")
+        cls.RADARR_API_KEY = os.getenv("RADARR_API_KEY", "").strip()
+        cls.AUTO_ADD_FROM_WATCHLIST = os.getenv("AUTO_ADD_FROM_WATCHLIST", "false").lower() in ("true", "1", "yes")
+        cls.SEARCH_ON_ADD = os.getenv("SEARCH_ON_ADD", "true").lower() in ("true", "1", "yes")
+        cls.ARR_WATCHLIST_INTERVAL = int(os.getenv("ARR_WATCHLIST_INTERVAL", "0"))
+        cls.SONARR_QUALITY_PROFILE_ID = (
+            int(os.getenv("SONARR_QUALITY_PROFILE_ID", "").strip())
+            if os.getenv("SONARR_QUALITY_PROFILE_ID", "").strip()
+            else None
+        )
+        cls.SONARR_ROOT_FOLDER = os.getenv("SONARR_ROOT_FOLDER", "").strip() or None
+        cls.RADARR_QUALITY_PROFILE_ID = (
+            int(os.getenv("RADARR_QUALITY_PROFILE_ID", "").strip())
+            if os.getenv("RADARR_QUALITY_PROFILE_ID", "").strip()
+            else None
+        )
+        cls.RADARR_ROOT_FOLDER = os.getenv("RADARR_ROOT_FOLDER", "").strip() or None
+        cls.ARR_NOTIFY_ON_ADD = os.getenv("ARR_NOTIFY_ON_ADD", "true").lower() in ("true", "1", "yes")
+        cls.OVERSEERR_URL = os.getenv("OVERSEERR_URL", os.getenv("JELLYSEERR_URL", "")).strip().rstrip("/")
+        cls.OVERSEERR_API_KEY = os.getenv("OVERSEERR_API_KEY", os.getenv("JELLYSEERR_API_KEY", "")).strip()
+        cls.OVERSEERR_ENABLED = os.getenv("OVERSEERR_ENABLED", os.getenv("JELLYSEERR_ENABLED", "false")).lower() in (
+            "true",
+            "1",
+            "yes",
+        )
+        cls.PLEX_URL = os.getenv("PLEX_URL", "").strip().rstrip("/")
+        cls.PLEX_TOKEN = os.getenv("PLEX_TOKEN", "").strip()
+        cls.JELLYFIN_URL = os.getenv("JELLYFIN_URL", "").strip().rstrip("/")
+        cls.JELLYFIN_TOKEN = os.getenv("JELLYFIN_TOKEN", "").strip()
+        cls.JELLYFIN_USER_ID = os.getenv("JELLYFIN_USER_ID", "").strip()
+        cls.EMBY_URL = os.getenv("EMBY_URL", "").strip().rstrip("/")
+        cls.EMBY_TOKEN = os.getenv("EMBY_TOKEN", "").strip()
+        cls.EMBY_USER_ID = os.getenv("EMBY_USER_ID", "").strip()
+        cls.REVERSE_SYNC_INTERVAL = int(os.getenv("REVERSE_SYNC_INTERVAL", "0"))
+        cls.REVERSE_SYNC_ON_STARTUP = os.getenv("REVERSE_SYNC_ON_STARTUP", "false").lower() in ("true", "1", "yes")
+        cls.REVERSE_SYNC_RATINGS = os.getenv("REVERSE_SYNC_RATINGS", "true").lower() in ("true", "1", "yes")
+        cls.BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS = int(os.getenv("BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS", "24"))
+        cls.SIMKL_CLIENT_ID = os.getenv("SIMKL_CLIENT_ID", "").strip()
+        cls.SIMKL_CLIENT_SECRET = os.getenv("SIMKL_CLIENT_SECRET", "").strip()
+        cls.SIMKL_API_URL = os.getenv("SIMKL_API_URL", "https://api.simkl.com").rstrip("/")
+        cls.SIMKL_ENABLED = os.getenv("SIMKL_ENABLED", "true" if os.getenv("SIMKL_CLIENT_ID") else "false").lower() in (
+            "true",
+            "1",
+            "yes",
+        )
+        cls._simkl_tokens_env = os.getenv("SIMKL_TOKENS_FILE", "data/simkl_tokens.json")
+        cls.SIMKL_TOKENS_FILE = (
+            Path(cls._simkl_tokens_env)
+            if Path(cls._simkl_tokens_env).is_absolute()
+            else (cls.BASE_DIR / cls._simkl_tokens_env)
+        )
+        cls.ANIME_AUTO_DETECT = os.getenv("ANIME_AUTO_DETECT", "true").lower() in ("true", "1", "yes")
+        cls._anime_cache_env = os.getenv("ANIME_CACHE_FILE", "data/anime_cache.json")
+        cls.ANIME_CACHE_FILE = (
+            Path(cls._anime_cache_env)
+            if Path(cls._anime_cache_env).is_absolute()
+            else (cls.BASE_DIR / cls._anime_cache_env)
+        )
+        cls.ANILIST_CLIENT_ID = os.getenv("ANILIST_CLIENT_ID", "").strip()
+        cls.ANILIST_CLIENT_SECRET = os.getenv("ANILIST_CLIENT_SECRET", "").strip()
+        cls.ANILIST_ENABLED = os.getenv("ANILIST_ENABLED", "true").lower() in ("true", "1", "yes")
+        cls._anilist_tokens_env = os.getenv("ANILIST_TOKENS_FILE", "data/anilist_tokens.json")
+        cls.ANILIST_TOKENS_FILE = (
+            Path(cls._anilist_tokens_env)
+            if Path(cls._anilist_tokens_env).is_absolute()
+            else (cls.BASE_DIR / cls._anilist_tokens_env)
+        )
+        cls.MAL_CLIENT_ID = os.getenv("MAL_CLIENT_ID", "").strip()
+        cls.MAL_CLIENT_SECRET = os.getenv("MAL_CLIENT_SECRET", "").strip()
+        cls.MAL_ENABLED = os.getenv("MAL_ENABLED", "true").lower() in ("true", "1", "yes")
+        cls._mal_tokens_env = os.getenv("MAL_TOKENS_FILE", "data/mal_tokens.json")
+        cls.MAL_TOKENS_FILE = (
+            Path(cls._mal_tokens_env)
+            if Path(cls._mal_tokens_env).is_absolute()
+            else (cls.BASE_DIR / cls._mal_tokens_env)
+        )
+        cls.TMDB_API_KEY = os.getenv("TMDB_API_KEY", "").strip()
+        cls.TMDB_READ_ACCESS_TOKEN = os.getenv("TMDB_READ_ACCESS_TOKEN", "").strip()
+        cls.TMDB_SESSION_ID = os.getenv("TMDB_SESSION_ID", "").strip()
+        cls.TMDB_ACCOUNT_ID = os.getenv("TMDB_ACCOUNT_ID", "").strip()
+        cls.TMDB_ENABLED = os.getenv("TMDB_ENABLED", "true").lower() in ("true", "1", "yes")
+        cls.KITSU_API_KEY = os.getenv("KITSU_API_KEY", "").strip()
+        cls.KITSU_USER_ID = os.getenv("KITSU_USER_ID", "").strip()
+        cls.KITSU_ENABLED = os.getenv("KITSU_ENABLED", "true").lower() in ("true", "1", "yes")
+        cls.LETTERBOXD_USERNAME = os.getenv("LETTERBOXD_USERNAME", "").strip()
+        cls.LETTERBOXD_ENABLED = os.getenv("LETTERBOXD_ENABLED", "true").lower() in ("true", "1", "yes")
+        cls._letterboxd_diary_env = os.getenv("LETTERBOXD_DIARY_FILE", "data/letterboxd_diary.json")
+        cls.LETTERBOXD_DIARY_FILE = (
+            Path(cls._letterboxd_diary_env)
+            if Path(cls._letterboxd_diary_env).is_absolute()
+            else (cls.BASE_DIR / cls._letterboxd_diary_env)
+        )
+        cls.LETTERBOXD_DATA_FILE = cls.LETTERBOXD_DIARY_FILE
+        cls.SERIALIZD_USERNAME = os.getenv("SERIALIZD_USERNAME", "").strip()
+        cls.SERIALIZD_TOKEN = os.getenv("SERIALIZD_TOKEN", "").strip()
+        cls.SERIALIZD_ENABLED = os.getenv("SERIALIZD_ENABLED", "true").lower() in ("true", "1", "yes")
+        cls.MDBLIST_API_KEY = os.getenv("MDBLIST_API_KEY", "").strip()
+        cls.MDBLIST_ENABLED = os.getenv("MDBLIST_ENABLED", "true").lower() in ("true", "1", "yes")
+        cls.SSL_CERTFILE = os.getenv("SSL_CERTFILE", "").strip()
+        cls.SSL_KEYFILE = os.getenv("SSL_KEYFILE", "").strip()
+        cls.EXTERNAL_URL = os.getenv("EXTERNAL_URL", "").strip()
+        cls.CONFIG_ENCRYPTION_KEY = os.getenv("CONFIG_ENCRYPTION_KEY", "").strip()
+        cls.COOKIE_SAMESITE = os.getenv("COOKIE_SAMESITE", "lax").strip().lower()
+        cls.MULTI_SERVER_MIRRORING = os.getenv("MULTI_SERVER_MIRRORING", "false").lower() in ("true", "1", "yes")
 
-    # Trakt Collection Sync (library.new events)
-    SYNC_COLLECTION: bool = os.getenv("SYNC_COLLECTION", "true").lower() in ("true", "1", "yes")
+    @classmethod
+    def load_environment(cls, path: Path | None = None) -> type[Config]:
+        """Load a chosen dotenv file explicitly and refresh resolved defaults.
 
-    # Library Section Filtering (comma-separated list of Plex library names)
-    _allowed_libs_env = os.getenv("ALLOWED_LIBRARIES", "")
-    ALLOWED_LIBRARIES: list[str] = [
-        s.strip() for s in _allowed_libs_env.split(",") if s.strip()
-    ]
-    _excluded_libs_env = os.getenv("EXCLUDED_LIBRARIES", "")
-    EXCLUDED_LIBRARIES: list[str] = [
-        s.strip() for s in _excluded_libs_env.split(",") if s.strip()
-    ]
-    MIN_DURATION_SECONDS: int = int(os.getenv("MIN_DURATION_SECONDS", "300"))
-    APPLY_MIN_DURATION_TO_EPISODES: bool = os.getenv("APPLY_MIN_DURATION_TO_EPISODES", "false").lower() in ("true", "1", "yes")
-    _ignored_paths_env = os.getenv("IGNORED_PATH_PATTERNS", "")
-    IGNORED_PATH_PATTERNS: list[str] = [
-        s.strip() for s in _ignored_paths_env.split(",") if s.strip()
-    ]
+        Existing environment values keep python-dotenv's normal precedence. A
+        missing/disabled file leaves already resolved or injected values intact.
+        """
+        if load_dotenv(path if path is not None else cls.BASE_DIR / ".env"):
+            cls._read_environment()
+        cls._dotenv_initialized = True
+        return cls
 
-    # Homelab Observability & Metrics
-    PROMETHEUS_METRICS_ENABLED: bool = os.getenv("PROMETHEUS_METRICS_ENABLED", "true").lower() in ("true", "1", "yes")
-
-    # Multi-User & Co-Watching ("Watch Together") Settings
-    CO_WATCH_USER: str = os.getenv("CO_WATCH_USER", "").strip()
-    _cowatch_shows_env = os.getenv("CO_WATCH_SHOWS", "")
-    CO_WATCH_SHOWS: list[str] = [
-        s.strip() for s in _cowatch_shows_env.split(",") if s.strip()
-    ]
-    _cowatch_players_env = os.getenv("CO_WATCH_PLAYERS", "")
-    CO_WATCH_PLAYERS: list[str] = [
-        p.strip() for p in _cowatch_players_env.split(",") if p.strip()
-    ]
-    CO_WATCH_MOVIES: bool = os.getenv("CO_WATCH_MOVIES", "false").lower() in ("true", "1", "yes")
-    _cowatch_shows_file_env = os.getenv("CO_WATCH_DATA_FILE", "data/cowatch_shows.json")
-    CO_WATCH_DATA_FILE: Path = (
-        Path(_cowatch_shows_file_env) if Path(_cowatch_shows_file_env).is_absolute() else (BASE_DIR / _cowatch_shows_file_env)
-    )
-    _cowatch_devices_file_env = os.getenv("CO_WATCH_DEVICES_DATA_FILE", "data/cowatch_devices.json")
-    CO_WATCH_DEVICES_DATA_FILE: Path = (
-        Path(_cowatch_devices_file_env) if Path(_cowatch_devices_file_env).is_absolute() else (BASE_DIR / _cowatch_devices_file_env)
-    )
-    _household_rules_file_env = os.getenv("HOUSEHOLD_RULES_DATA_FILE", "data/household_rules.json")
-    HOUSEHOLD_RULES_DATA_FILE: Path = (
-        Path(_household_rules_file_env) if Path(_household_rules_file_env).is_absolute() else (BASE_DIR / _household_rules_file_env)
-    )
-
-    # Sonarr & Radarr Integrations & Watchlist Automation
-    SONARR_URL: str = os.getenv("SONARR_URL", "").strip().rstrip("/")
-    SONARR_API_KEY: str = os.getenv("SONARR_API_KEY", "").strip()
-    RADARR_URL: str = os.getenv("RADARR_URL", "").strip().rstrip("/")
-    RADARR_API_KEY: str = os.getenv("RADARR_API_KEY", "").strip()
-    AUTO_ADD_FROM_WATCHLIST: bool = os.getenv("AUTO_ADD_FROM_WATCHLIST", "false").lower() in ("true", "1", "yes")
-    SEARCH_ON_ADD: bool = os.getenv("SEARCH_ON_ADD", "true").lower() in ("true", "1", "yes")
-    ARR_WATCHLIST_INTERVAL: int = int(os.getenv("ARR_WATCHLIST_INTERVAL", "0"))
-    SONARR_QUALITY_PROFILE_ID: Optional[int] = int(os.getenv("SONARR_QUALITY_PROFILE_ID", "").strip()) if os.getenv("SONARR_QUALITY_PROFILE_ID", "").strip() else None
-    SONARR_ROOT_FOLDER: Optional[str] = os.getenv("SONARR_ROOT_FOLDER", "").strip() or None
-    RADARR_QUALITY_PROFILE_ID: Optional[int] = int(os.getenv("RADARR_QUALITY_PROFILE_ID", "").strip()) if os.getenv("RADARR_QUALITY_PROFILE_ID", "").strip() else None
-    RADARR_ROOT_FOLDER: Optional[str] = os.getenv("RADARR_ROOT_FOLDER", "").strip() or None
-    ARR_NOTIFY_ON_ADD: bool = os.getenv("ARR_NOTIFY_ON_ADD", "true").lower() in ("true", "1", "yes")
-
-    # Overseerr & Jellyseerr Request Bridge
-    OVERSEERR_URL: str = os.getenv("OVERSEERR_URL", os.getenv("JELLYSEERR_URL", "")).strip().rstrip("/")
-    OVERSEERR_API_KEY: str = os.getenv("OVERSEERR_API_KEY", os.getenv("JELLYSEERR_API_KEY", "")).strip()
-    OVERSEERR_ENABLED: bool = os.getenv("OVERSEERR_ENABLED", os.getenv("JELLYSEERR_ENABLED", "false")).lower() in ("true", "1", "yes")
-
-    # Two-Way Synchronization & Reverse Sync (Trakt -> Media Server)
-    PLEX_URL: str = os.getenv("PLEX_URL", "").strip().rstrip("/")
-    PLEX_TOKEN: str = os.getenv("PLEX_TOKEN", "").strip()
-    JELLYFIN_URL: str = os.getenv("JELLYFIN_URL", "").strip().rstrip("/")
-    JELLYFIN_TOKEN: str = os.getenv("JELLYFIN_TOKEN", "").strip()
-    JELLYFIN_USER_ID: str = os.getenv("JELLYFIN_USER_ID", "").strip()
-    EMBY_URL: str = os.getenv("EMBY_URL", "").strip().rstrip("/")
-    EMBY_TOKEN: str = os.getenv("EMBY_TOKEN", "").strip()
-    EMBY_USER_ID: str = os.getenv("EMBY_USER_ID", "").strip()
-    REVERSE_SYNC_INTERVAL: int = int(os.getenv("REVERSE_SYNC_INTERVAL", "0"))
-    REVERSE_SYNC_ON_STARTUP: bool = os.getenv("REVERSE_SYNC_ON_STARTUP", "false").lower() in ("true", "1", "yes")
-    REVERSE_SYNC_RATINGS: bool = os.getenv("REVERSE_SYNC_RATINGS", "true").lower() in ("true", "1", "yes")
-    BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS: int = int(os.getenv("BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS", "24"))
-
-    # Multi-Tracker Integration (Simkl)
-    SIMKL_CLIENT_ID: str = os.getenv("SIMKL_CLIENT_ID", "").strip()
-    SIMKL_CLIENT_SECRET: str = os.getenv("SIMKL_CLIENT_SECRET", "").strip()
-    SIMKL_API_URL: str = os.getenv("SIMKL_API_URL", "https://api.simkl.com").rstrip("/")
-    SIMKL_ENABLED: bool = os.getenv("SIMKL_ENABLED", "true" if os.getenv("SIMKL_CLIENT_ID") else "false").lower() in ("true", "1", "yes")
-    _simkl_tokens_env = os.getenv("SIMKL_TOKENS_FILE", "data/simkl_tokens.json")
-    SIMKL_TOKENS_FILE: Path = (
-        Path(_simkl_tokens_env) if Path(_simkl_tokens_env).is_absolute() else (BASE_DIR / _simkl_tokens_env)
-    )
-
-    # Anime Tracking & Resolution Engine
-    ANIME_AUTO_DETECT: bool = os.getenv("ANIME_AUTO_DETECT", "true").lower() in ("true", "1", "yes")
-    _anime_cache_env = os.getenv("ANIME_CACHE_FILE", "data/anime_cache.json")
-    ANIME_CACHE_FILE: Path = (
-        Path(_anime_cache_env) if Path(_anime_cache_env).is_absolute() else (BASE_DIR / _anime_cache_env)
-    )
-
-    # AniList Integration
-    ANILIST_CLIENT_ID: str = os.getenv("ANILIST_CLIENT_ID", "").strip()
-    ANILIST_CLIENT_SECRET: str = os.getenv("ANILIST_CLIENT_SECRET", "").strip()
-    ANILIST_ENABLED: bool = os.getenv("ANILIST_ENABLED", "true").lower() in ("true", "1", "yes")
-    _anilist_tokens_env = os.getenv("ANILIST_TOKENS_FILE", "data/anilist_tokens.json")
-    ANILIST_TOKENS_FILE: Path = (
-        Path(_anilist_tokens_env) if Path(_anilist_tokens_env).is_absolute() else (BASE_DIR / _anilist_tokens_env)
-    )
-
-    # MyAnimeList (MAL) Integration
-    MAL_CLIENT_ID: str = os.getenv("MAL_CLIENT_ID", "").strip()
-    MAL_CLIENT_SECRET: str = os.getenv("MAL_CLIENT_SECRET", "").strip()
-    MAL_ENABLED: bool = os.getenv("MAL_ENABLED", "true").lower() in ("true", "1", "yes")
-    _mal_tokens_env = os.getenv("MAL_TOKENS_FILE", "data/mal_tokens.json")
-    MAL_TOKENS_FILE: Path = (
-        Path(_mal_tokens_env) if Path(_mal_tokens_env).is_absolute() else (BASE_DIR / _mal_tokens_env)
-    )
-
-    # TMDb Integration
-    TMDB_API_KEY: str = os.getenv("TMDB_API_KEY", "").strip()
-    TMDB_READ_ACCESS_TOKEN: str = os.getenv("TMDB_READ_ACCESS_TOKEN", "").strip()
-    TMDB_SESSION_ID: str = os.getenv("TMDB_SESSION_ID", "").strip()
-    TMDB_ACCOUNT_ID: str = os.getenv("TMDB_ACCOUNT_ID", "").strip()
-    TMDB_ENABLED: bool = os.getenv("TMDB_ENABLED", "true").lower() in ("true", "1", "yes")
-
-    # Kitsu Integration
-    KITSU_API_KEY: str = os.getenv("KITSU_API_KEY", "").strip()
-    KITSU_USER_ID: str = os.getenv("KITSU_USER_ID", "").strip()
-    KITSU_ENABLED: bool = os.getenv("KITSU_ENABLED", "true").lower() in ("true", "1", "yes")
-
-    # Letterboxd Integration
-    LETTERBOXD_USERNAME: str = os.getenv("LETTERBOXD_USERNAME", "").strip()
-    LETTERBOXD_ENABLED: bool = os.getenv("LETTERBOXD_ENABLED", "true").lower() in ("true", "1", "yes")
-    _letterboxd_diary_env = os.getenv("LETTERBOXD_DIARY_FILE", "data/letterboxd_diary.json")
-    LETTERBOXD_DIARY_FILE: Path = (
-        Path(_letterboxd_diary_env) if Path(_letterboxd_diary_env).is_absolute() else (BASE_DIR / _letterboxd_diary_env)
-    )
-    LETTERBOXD_DATA_FILE: Path = LETTERBOXD_DIARY_FILE
-
-    # Serializd Integration
-    SERIALIZD_USERNAME: str = os.getenv("SERIALIZD_USERNAME", "").strip()
-    SERIALIZD_TOKEN: str = os.getenv("SERIALIZD_TOKEN", "").strip()
-    SERIALIZD_ENABLED: bool = os.getenv("SERIALIZD_ENABLED", "true").lower() in ("true", "1", "yes")
-
-    # MDBList Integration
-    MDBLIST_API_KEY: str = os.getenv("MDBLIST_API_KEY", "").strip()
-    MDBLIST_ENABLED: bool = os.getenv("MDBLIST_ENABLED", "true").lower() in ("true", "1", "yes")
-
-    # SSL & External Reverse Proxy Configuration
-    SSL_CERTFILE: str = os.getenv("SSL_CERTFILE", "").strip()
-    SSL_KEYFILE: str = os.getenv("SSL_KEYFILE", "").strip()
-    EXTERNAL_URL: str = os.getenv("EXTERNAL_URL", "").strip()
-
-    # Master Passphrase for At-Rest Token & Configuration Encryption
-    CONFIG_ENCRYPTION_KEY: str = os.getenv("CONFIG_ENCRYPTION_KEY", "").strip()
-
-    # Cookie Security Settings
-    COOKIE_SAMESITE: str = os.getenv("COOKIE_SAMESITE", "lax").strip().lower()
-
-    # Multi-Server Direct Real-Time Mirroring (Plex ⇄ Jellyfin ⇄ Emby)
-    MULTI_SERVER_MIRRORING: bool = os.getenv("MULTI_SERVER_MIRRORING", "false").lower() in ("true", "1", "yes")
+    @classmethod
+    def ensure_environment(cls) -> type[Config]:
+        """Initialize deliberate legacy access once without resetting live values."""
+        if not cls._dotenv_initialized:
+            cls.load_environment()
+        return cls
 
 
-
-
-
+# Reading process environment values is pure; filesystem loading is explicit.
+Config._read_environment()

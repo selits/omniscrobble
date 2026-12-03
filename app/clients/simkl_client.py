@@ -6,19 +6,21 @@ and real-time scrobble (start, pause, stop) and history/ratings sync.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-import json
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
 import httpx
 
+from app.clocks import Clock, resolve_clock
 from app.config import Config
 from app.plex_parser import ParsedMedia
-from app.services.atomic_writer import atomic_write_json
+from app.services.eligibility import blocked_media_send
+from app.transports import TransportFactory, create_http_client
 
 logger = logging.getLogger("omniscrobble.simkl")
+
 
 
 class SimklClient:
@@ -31,11 +33,19 @@ class SimklClient:
         tokens_file: Optional[Path] = None,
         client_id: Optional[str] = None,
         client_secret: Optional[str] = None,
+        *,
+        settings=None,
+        crypto=None,
+        clock: Clock | None = None,
+        transport_factory: TransportFactory | None = None,
     ) -> None:
+        self._transport_factory = transport_factory
+        self._clock = resolve_clock(clock)
         self.config = config
+        self._settings = settings
+        self._crypto = crypto
         try:
-            from app.services.settings_manager import settings_mgr
-            stored_creds = settings_mgr.get_tracker_credentials("simkl", mask=False)
+            stored_creds = self.settings.get_tracker_credentials("simkl", mask=False)
         except Exception:
             stored_creds = {}
         self.client_id = client_id or stored_creds.get("client_id") or config.SIMKL_CLIENT_ID
@@ -43,7 +53,7 @@ class SimklClient:
         self.base_url = config.SIMKL_API_URL.rstrip("/")
         self.tokens_file = tokens_file or config.SIMKL_TOKENS_FILE
         self._external_client = client is not None
-        self._client = client or httpx.AsyncClient(timeout=15.0)
+        self._client: Optional[httpx.AsyncClient] = client
 
         self.access_token: Optional[str] = None
         self.refresh_token: Optional[str] = None
@@ -51,6 +61,20 @@ class SimklClient:
         self.expires_in: Optional[int] = None
         self.user_name: Optional[str] = None
         self.load_tokens()
+
+    @property
+    def settings(self):
+        if self._settings is not None:
+            return self._settings
+        from app.services.settings_manager import settings_mgr
+        return settings_mgr
+
+    @property
+    def crypto(self):
+        if self._crypto is not None:
+            return self._crypto
+        from app.services.crypto_manager import crypto_mgr
+        return crypto_mgr
 
     def update_credentials(self, client_id: Optional[str] = None, client_secret: Optional[str] = None) -> None:
         """Update client credentials in-memory dynamically."""
@@ -64,8 +88,7 @@ class SimklClient:
         if self.client_id:
             return self.client_id
         try:
-            from app.services.settings_manager import settings_mgr
-            return settings_mgr.get_tracker_credentials("simkl", mask=False).get("client_id", "")
+            return self.settings.get_tracker_credentials("simkl", mask=False).get("client_id", "")
         except Exception:
             return getattr(self.config, "SIMKL_CLIENT_ID", "")
 
@@ -74,8 +97,7 @@ class SimklClient:
         if self.client_secret:
             return self.client_secret
         try:
-            from app.services.settings_manager import settings_mgr
-            return settings_mgr.get_tracker_credentials("simkl", mask=False).get("client_secret", "")
+            return self.settings.get_tracker_credentials("simkl", mask=False).get("client_secret", "")
         except Exception:
             return getattr(self.config, "SIMKL_CLIENT_SECRET", "")
 
@@ -84,8 +106,7 @@ class SimklClient:
         if not self.tokens_file.exists():
             return
         try:
-            from app.services.crypto_manager import crypto_mgr
-            data = crypto_mgr.read_secure_json(self.tokens_file)
+            data = self.crypto.read_secure_json(self.tokens_file)
             if data and isinstance(data, dict):
                 self.access_token = data.get("access_token")
                 self.refresh_token = data.get("refresh_token")
@@ -116,8 +137,7 @@ class SimklClient:
                 "user_name": self.user_name,
                 "user": self.user_name,
             }
-            from app.services.crypto_manager import crypto_mgr
-            crypto_mgr.write_secure_json(self.tokens_file, save_payload)
+            self.crypto.write_secure_json(self.tokens_file, save_payload)
             logger.info("Saved Simkl token for user: %s", self.user_name or "unknown")
         except Exception as e:
             logger.error("Failed to save Simkl tokens: %s", e)
@@ -147,8 +167,7 @@ class SimklClient:
     def is_enabled(self) -> bool:
         """Check if Simkl tracking is configured and enabled."""
         try:
-            from app.services.settings_manager import settings_mgr
-            tracker_active = settings_mgr.is_tracker_enabled("simkl")
+            tracker_active = self.settings.is_tracker_enabled("simkl")
         except Exception:
             tracker_active = self.config.SIMKL_ENABLED
         return bool(self.effective_client_id) and tracker_active
@@ -183,7 +202,7 @@ class SimklClient:
             "scope": "media:read media:write",
         }
         try:
-            resp = await self._client.post(
+            resp = await self.get_client().post(
                 v2_url,
                 data=v2_data,
                 headers={"Content-Type": "application/x-www-form-urlencoded", "User-Agent": "Omniscrobble/2.5"},
@@ -214,7 +233,7 @@ class SimklClient:
         v1_url = f"{self.base_url}/oauth/pin"
         params = {"client_id": cid}
         try:
-            resp = await self._client.get(
+            resp = await self.get_client().get(
                 v1_url,
                 params=params,
                 headers={"Content-Type": "application/json", "User-Agent": "Omniscrobble/2.5"},
@@ -264,7 +283,7 @@ class SimklClient:
             if c_secret:
                 data["client_secret"] = c_secret
             try:
-                resp = await self._client.post(
+                resp = await self.get_client().post(
                     token_url,
                     data=data,
                     headers={"Content-Type": "application/x-www-form-urlencoded", "User-Agent": "Omniscrobble/2.5"},
@@ -273,8 +292,7 @@ class SimklClient:
                     token_data = resp.json()
                     self.access_token = token_data.get("access_token")
                     self.refresh_token = token_data.get("refresh_token")
-                    import time
-                    self.created_at = int(time.time())
+                    self.created_at = int(self._clock())
                     self.expires_in = token_data.get("expires_in", 604800)
 
                     profile = await self.get_user_profile()
@@ -327,7 +345,9 @@ class SimklClient:
         url = f"{self.base_url}/oauth/pin/{user_code}"
         params = {"client_id": cid}
         try:
-            resp = await self._client.get(url, params=params, headers={"Content-Type": "application/json", "User-Agent": "Omniscrobble/2.5"})
+            resp = await self.get_client().get(
+                url, params=params, headers={"Content-Type": "application/json", "User-Agent": "Omniscrobble/2.5"}
+            )
             if resp.status_code == 200:
                 data = resp.json()
                 result = data.get("result")
@@ -384,7 +404,7 @@ class SimklClient:
         if c_secret:
             data["client_secret"] = c_secret
         try:
-            resp = await self._client.post(
+            resp = await self.get_client().post(
                 token_url,
                 data=data,
                 headers={"Content-Type": "application/x-www-form-urlencoded", "User-Agent": "Omniscrobble/2.5"},
@@ -394,8 +414,7 @@ class SimklClient:
                 self.access_token = token_data.get("access_token")
                 if token_data.get("refresh_token"):
                     self.refresh_token = token_data.get("refresh_token")
-                import time
-                self.created_at = int(time.time())
+                self.created_at = int(self._clock())
                 self.expires_in = token_data.get("expires_in", 604800)
                 self.save_tokens({
                     "access_token": self.access_token,
@@ -419,7 +438,7 @@ class SimklClient:
 
         url = f"{self.base_url}/users/settings"
         try:
-            resp = await self._client.get(url, headers=self._get_headers(auth=True))
+            resp = await self.get_client().get(url, headers=self._get_headers(auth=True))
             if resp.status_code == 200:
                 return resp.json()
             return {"error": f"HTTP {resp.status_code}", "detail": resp.text}
@@ -551,7 +570,7 @@ class SimklClient:
         if not self.is_authenticated():
             return {"status": "skipped", "reason": "not_authenticated"}
 
-        timestamp = watched_at or datetime.now(timezone.utc).isoformat()
+        timestamp = watched_at or datetime.fromtimestamp(self._clock(), timezone.utc).isoformat()
         ids: dict[str, str] = {}
         if getattr(media, "ids", None):
             for k, v in media.ids.items():
@@ -671,7 +690,7 @@ class SimklClient:
         url = f"{self.base_url}{endpoint}"
         headers = self._get_headers(auth=True)
         try:
-            resp = await self._client.get(url, params=params, headers=headers)
+            resp = await self.get_client().get(url, params=params, headers=headers)
             if resp.status_code == 200:
                 try:
                     return resp.json()
@@ -683,7 +702,7 @@ class SimklClient:
                     refreshed = await self.refresh_access_token()
                     if refreshed:
                         retry_headers = self._get_headers(auth=True)
-                        retry_resp = await self._client.get(url, params=params, headers=retry_headers)
+                        retry_resp = await self.get_client().get(url, params=params, headers=retry_headers)
                         if retry_resp.status_code == 200:
                             try:
                                 return retry_resp.json()
@@ -704,8 +723,11 @@ class SimklClient:
         """Internal helper to execute authorized POST requests."""
         url = f"{self.base_url}{endpoint}"
         headers = self._get_headers(auth=True)
+        denied = blocked_media_send()
+        if denied:
+            return denied
         try:
-            resp = await self._client.post(url, json=payload, headers=headers)
+            resp = await self.get_client().post(url, json=payload, headers=headers)
             if resp.status_code in (200, 201):
                 try:
                     return {"status": "success", "data": resp.json()}
@@ -717,7 +739,11 @@ class SimklClient:
                     refreshed = await self.refresh_access_token()
                     if refreshed:
                         retry_headers = self._get_headers(auth=True)
-                        retry_resp = await self._client.post(url, json=payload, headers=retry_headers)
+                        denied = blocked_media_send()
+                        if denied:
+                            return {"status": "error", "error": "unauthorized", "code": 401,
+                                    "retry_blocked": denied["reason"]}
+                        retry_resp = await self.get_client().post(url, json=payload, headers=retry_headers)
                         if retry_resp.status_code in (200, 201):
                             try:
                                 return {"status": "success", "data": retry_resp.json()}
@@ -734,7 +760,14 @@ class SimklClient:
             logger.error("Network error communicating with Simkl on %s: %s", endpoint, e)
             return {"status": "error", "error": "network_error", "detail": str(e)}
 
+    def get_client(self) -> httpx.AsyncClient:
+        """Create the owned HTTP session only when an operation needs it."""
+        if self._client is None or self._client.is_closed:
+            self._client = create_http_client(timeout=15.0, transport_factory=self._transport_factory)
+            self._external_client = False
+        return self._client
+
     async def close(self) -> None:
         """Close the underlying HTTP client if owned."""
-        if not self._external_client and not self._client.is_closed:
+        if not self._external_client and self._client is not None and not self._client.is_closed:
             await self._client.aclose()
