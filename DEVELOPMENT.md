@@ -18,7 +18,7 @@ Welcome to Omniscrobble development! This document provides guidelines, environm
 - [**Reconciliation Stages (CQ-027)**](./docs/RECONCILIATION_STAGES.md) — Scan stages, preview and apply, and provider limitations.
 - [**Media Identity (CQ-028)**](./docs/MEDIA_IDENTITY.md) — Provider, native, and playback identity rules and collision handling.
 - [**Maintenance Cleanup (CQ-029)**](./docs/MAINTENANCE_CLEANUP.md) — Reachability evidence, dependency use, and packaging verification.
-- [**Gate C Incognito Readiness**](./docs/INCOGNITO_READINESS.md) — Write-path inventory, local evidence, and open prerequisites.
+- [**Gate C Incognito Readiness**](./docs/INCOGNITO_READINESS.md) — Gate verification, write-path inventory, and the Incognito implementation contract.
 
 ---
 

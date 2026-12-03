@@ -1,9 +1,13 @@
 # Gate C Incognito readiness review
 
-**Gate C is ready for CI verification.** The local work covers ambiguous
-automatic writes and diary exports, legacy retry and restore handling,
-and the treatment of existing snapshots. The GitHub matrix still needs
-to run against these changes before accepting the gate.
+**Gate C passed.** Commit `74d38d6` passed the GitHub matrix on Python 3.10
+through 3.14. The Python 3.12 full suite passed 1,321 tests with 84.49%
+application coverage. The two browser skips cover the Chromium-only mobile
+emulation case on Firefox and WebKit. [GitHub Actions run](https://github.com/selits/omniscrobble/actions/runs/47144332744)
+
+The [Incognito readiness contract](INCOGNITO_CONTRACT.md) records the I0
+write-path review, identity and persistence decisions, and acceptance checks
+for I1 and the later feature phases.
 
 ## Gate criteria
 
@@ -149,6 +153,3 @@ temporary stores, and mock HTTP responses.
 - The isolated Playwright run passed 91 tests across Chromium, Firefox, and
   WebKit. The two deliberate skips were the Chromium-only mobile-emulation
   case on the other engines.
-
-The Gate C branch changes still require the GitHub matrix. The project
-requires explicit approval for the commit and push that trigger this CI.
