@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Optional, Union
+
 import httpx
+
+from app.transports import TransportFactory, create_http_client
 
 try:
     from app.config import Config
@@ -21,9 +24,12 @@ class OverseerrClient:
         base_url: Optional[str] = None,
         api_key: Optional[str] = None,
         client: Optional[httpx.AsyncClient] = None,
+        *,
+        transport_factory: TransportFactory | None = None,
     ):
-        self.base_url = (base_url or getattr(Config, "OVERSEERR_URL", "")).rstrip("/")
-        self.api_key = api_key or getattr(Config, "OVERSEERR_API_KEY", "")
+        self._transport_factory = transport_factory
+        self.base_url = (base_url if base_url is not None else getattr(Config, "OVERSEERR_URL", "")).rstrip("/")
+        self.api_key = api_key if api_key is not None else getattr(Config, "OVERSEERR_API_KEY", "")
         self._external_client = client
         self._internal_client: Optional[httpx.AsyncClient] = None
 
@@ -35,7 +41,7 @@ class OverseerrClient:
         if self._external_client is not None:
             return self._external_client
         if self._internal_client is None or self._internal_client.is_closed:
-            self._internal_client = httpx.AsyncClient(timeout=15.0)
+            self._internal_client = create_http_client(timeout=15.0, transport_factory=self._transport_factory)
         return self._internal_client
 
     async def close(self) -> None:

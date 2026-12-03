@@ -10,13 +10,17 @@ import collections
 import datetime
 import json
 import logging
-from pathlib import Path
 import re
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Optional
 
+from app.clocks import Clock, resolve_clock
 from app.config import Config
+from app.services.retained_activity import visible_activity_rows
 
 logger = logging.getLogger("omniscrobble.analytics_manager")
+
 
 
 class AnalyticsManager:
@@ -25,7 +29,16 @@ class AnalyticsManager:
     # Event actions that represent a completed watch (legacy "scrobble" variants included)
     COMPLETED_WATCH_ACTIONS = frozenset({"mark_watched", "scrobble_stop", "manual_scrobble", "scrobble", "watched"})
 
-    def __init__(self, events_file: Optional[Path] = None, stats_file: Optional[Path] = None):
+    def __init__(
+        self,
+        events_file: Optional[Path] = None,
+        stats_file: Optional[Path] = None,
+        *,
+        config=Config,
+        clock: Clock | None = None,
+    ):
+        self._clock = resolve_clock(clock)
+        self.config = config
         self.events_file = events_file or (Config.BASE_DIR / "data" / "events.json")
         self.stats_file = stats_file or (Config.BASE_DIR / "data" / "stats.json")
 
@@ -35,8 +48,7 @@ class AnalyticsManager:
             return []
         try:
             with open(self.events_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                return data if isinstance(data, list) else []
+                return visible_activity_rows(json.load(f))
         except Exception as e:
             logger.warning(f"Could not load events for analytics: {e}")
             return []
@@ -266,7 +278,7 @@ class AnalyticsManager:
                 ],
             }
 
-        now = datetime.datetime.now()
+        now = datetime.datetime.fromtimestamp(self._clock())
         events = self._load_events()
         stats = self._load_stats()
         filters_active = bool(profile_username or start_date or end_date or media_type_filter or server_filter or tracker_filter or viewing_filter)
@@ -496,7 +508,7 @@ class AnalyticsManager:
         profile_username: Optional[str] = None,
     ) -> dict[str, Any]:
         """Generate an annual 'OmniWrapped' retrospective summary for a given calendar year."""
-        target_year = year if year is not None else datetime.datetime.now().year
+        target_year = year if year is not None else datetime.datetime.fromtimestamp(self._clock()).year
         summary = self.get_summary(period="all", year=target_year, demo=demo, is_admin=is_admin, profile_username=profile_username)
 
         # Determine personality archetype based on metrics
@@ -524,7 +536,7 @@ class AnalyticsManager:
             top_show_name = "No series logged yet"
             top_show_episodes = 0
 
-        partner_raw = getattr(Config, "CO_WATCH_USER", "partner") or "Partner"
+        partner_raw = "Partner" if demo else (getattr(self.config, "CO_WATCH_USER", "partner") or "Partner")
         if not is_admin and not demo:
             if partner_raw and partner_raw.lower() != "partner":
                 partner_display = partner_raw[:2] + "****" if len(partner_raw) > 2 else "****"
@@ -557,8 +569,18 @@ class AnalyticsManager:
             },
             "server_distribution": summary["server_distribution"],
             "top_genres": summary.get("top_genres", []),
-            "generated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "generated_at": datetime.datetime.fromtimestamp(self._clock()).strftime("%Y-%m-%d %H:%M:%S"),
         }
 
 
-analytics_mgr = AnalyticsManager()
+@lru_cache(maxsize=1)
+def _legacy_default():
+    """Construct the compatibility default only when explicitly requested."""
+    Config.ensure_environment()
+    return AnalyticsManager()
+
+
+def __getattr__(name):
+    if name == "analytics_mgr":
+        return _legacy_default()
+    raise AttributeError(name)

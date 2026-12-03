@@ -48,7 +48,7 @@ This is the canonical instruction file for all autonomous and pair-programming a
 - **Version Bumping & Release Protocol:**
   - Adhere strictly to Semantic Versioning (`MAJOR.MINOR.PATCH`).
   - When releasing, bump `APP_VERSION` in `app/main.py`.
-  - Update version assertion in `tests/test_scrobbler.py:test_dashboard_footer_and_repo_link`.
+  - Update version assertion in `tests/test_dashboard_demo.py:test_dashboard_footer_and_repo_link`.
   - Annotated git tags (`vX.Y.Z`) are cut on `main` only after full test verification.
 - **Pull Request Automation (`gh` CLI):**
   - When the user explicitly requests to commit, push, and create a PR, execute the full pipeline autonomously without intermediate stops.
@@ -74,7 +74,7 @@ This is the canonical instruction file for all autonomous and pair-programming a
     .venv/bin/pytest
     ```
 
-  - All unit tests in `tests/test_scrobbler.py` must pass with 0 failures before completing any code changes or committing.
+  - All tests under `tests/` must pass with 0 failures before completing any code changes or committing. Record browser skips and their reasons explicitly.
   - When adding new features or endpoints, add corresponding unit tests using `pytest` and `httpx.ASGITransport` / `starlette.testclient`.
 - **Secret Detection & Leak Prevention Protocol:**
   - Before proposing any commit or pushing, always verify that zero secrets, personal infrastructure hostnames, or tokens are leaked using `gitleaks`:

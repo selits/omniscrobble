@@ -152,7 +152,7 @@ For in-depth guides, variable references, and operational walk-throughs, explore
 | [**Deployment Guide**](./DEPLOYMENT.md) | systemd user service setup, Docker Compose, Unraid/TrueNAS, lingering, and reverse proxies. |
 | [**Feature Guides**](./docs/FEATURES.md) | Deep dives for household roles and shared watch lists, Co-Watching, Two-Way Reconciliation, Content Bridge, Queue, and Notifications. |
 | [**Architecture Blueprint**](./docs/ARCHITECTURE.md) | Complete component layers, data flows, and file-by-file directory manifest. |
-| [**REST API Specification**](./docs/API.md) | Documentation for all 133 registered REST routes, webhook payloads, and Prometheus scrape metrics. |
+| [**REST API Specification**](./docs/API.md) | Documentation for 163 registered method/path operations across 140 paths, webhook payloads, and Prometheus scrape metrics. |
 | [**Troubleshooting & FAQ**](./docs/TROUBLESHOOTING.md) | Solutions for common errors (422, 409, 80%), health diagnostics, and networking setup. |
 
 ---
@@ -166,14 +166,20 @@ omniscrobble/
 ├── app/
 │   ├── clients/             # API integrations (Trakt, Simkl, AniList, MAL, Plex, JF, Emby, *Arr, Overseerr)
 │   ├── services/            # Core engines (co-watch, reconciliation, multi-tracker, queue, alerts, analytics, debugger)
+│   ├── routes/              # Focused HTTP handlers and compatible route declarations
 │   ├── templates/           # Real-time HTML5/JS responsive web dashboard & auth views
 │   ├── config.py            # Centralized settings & environment variables
-│   ├── main.py              # FastAPI app, route handlers & webhook ingestion
+│   ├── main.py              # Default ASGI entrypoint and compatibility exports
+│   ├── application.py       # Import-safe HTTP construction and middleware
+│   ├── composition.py       # Owned services, clients and resource cleanup
+│   ├── operations.py        # Typed operation identity, scope, timing and payload facts
+│   ├── lifecycle.py         # Startup diagnostics and task shutdown
+│   ├── runtime.py           # Per-app composition, state and compatibility delegates
 │   └── metrics.py           # Thread-safe Prometheus metrics registry
 ├── docs/                    # Static demo (GitHub Pages), Architecture, API, Features & FAQ
 ├── scripts/                 # Demo compilation & branding asset generators
 ├── templates/               # Community App Store XML (Unraid) & Portainer compose stacks
-└── tests/                   # Pytest test suite (260 unit & integration tests)
+└── tests/                   # Isolated unit, integration, contract and browser tests
 ```
 
 > 🏛️ For the complete architectural diagram, component layers, and detailed directory manifest, see [**`docs/ARCHITECTURE.md`**](./docs/ARCHITECTURE.md).
@@ -189,7 +195,7 @@ The proposed reliability and maintainability sequence—including recovery UX, g
 - [x] **Bi-Directional Library Reconciliation**: Discrepancy diffing and played/rating sync across Plex, Jellyfin, Emby, Trakt, and Simkl.
 - [x] **Watch Together / Co-Watch**: Dynamic multi-user partner scrobbling with show and device whitelists.
 - [x] **Content Bridge & Request Engine**: Automated Trakt Watchlist sync to Overseerr/Jellyseerr requests or direct Sonarr/Radarr grabs.
-- [x] **Offline Queue & Resilience**: SQLite persistence with exponential backoff and transient failure retries.
+- [x] **Offline Queue & Resilience**: SQLite persistence with exponential backoff and transient failure retries; uncertain history writes wait for explicit duplicate-history confirmation.
 - [x] **Homelab Notifications & Weekly Digests**: Live configuration of Discord (with Action Row Link Buttons), Telegram, Ntfy, Pushover, Gotify, Matrix, and scheduled weekly activity digests.
 - [x] **Dynamic Rules & Filters Engine**: Granular episode vs. movie thresholds, minimum duration filters, library section ignore lists, and path regex pattern matching.
 - [x] **Automated Background Cloud Reconciliation & Co-Watch Multi-Tracker Hub**: Periodic Letterboxd RFC-4180 CSV snapshots, two-way server diffs, Simkl cross-sync, and partner cloud tracker profiles (Simkl, AniList, MAL).

@@ -1,0 +1,609 @@
+"""Webhook setup, collection ingestion, inspection and replay HTTP handlers."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Optional, Protocol
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from app.clients.sonarr_client import parse_radarr_webhook, parse_sonarr_webhook
+from app.emby_parser import parse_emby_webhook
+from app.jellyfin_parser import parse_jellyfin_webhook
+from app.plex_parser import ParsedMedia, parse_plex_webhook
+from app.routes.ingestion import ProcessMediaEvent, StandaloneScrobblePayload
+from app.services.eligibility import OBSERVATION_EXCLUDED_REASON, EligibilityPolicy, send_with_eligibility
+from app.services.media_events import EventLog
+
+if TYPE_CHECKING:
+    from app.clients.trakt_client import TraktClient
+    from app.config import Config
+    from app.metrics import MetricsRegistry
+    from app.services.demo_manager import DemoManager
+    from app.services.household_manager import HouseholdManager
+    from app.services.notifier import Notifier
+    from app.services.queue_manager import QueueManager
+    from app.services.settings_manager import SettingsManager
+    from app.services.user_manager import UserClientManager
+    from app.services.webhook_debugger import WebhookDebugger
+
+
+class CowatchSync(Protocol):
+    def __call__(self, parsed: ParsedMedia, action: str, *, targets: list[str]) -> Coroutine[Any, Any, Any]: ...
+
+
+class TestWebhookRequest(BaseModel):
+    event: str = "media.scrobble"
+    media_type: str = "episode"
+    title: str = "Synthetic Test Title"
+    show_title: Optional[str] = "Synthetic Test Show"
+    season: Optional[int] = 1
+    episode: Optional[int] = 1
+    year: Optional[int] = 2025
+    progress: float = 100.0
+    execute_trakt: bool = False
+    library_section_title: Optional[str] = None
+    file_path: Optional[str] = None
+
+
+class ReplayWebhookRequest(BaseModel):
+    source: str = Field(..., description="Source format: plex, jellyfin, emby, radarr, sonarr, or standalone")
+    payload: dict[str, Any] = Field(..., description="Raw JSON webhook payload")
+    dispatch: bool = Field(
+        False,
+        description=(
+            "If True, dispatches to actual scrobbler / multi_"
+            "tracker pipeline; if False, only performs parser"
+            " dry-run simulation"
+        ),
+    )
+
+
+@dataclass(kw_only=True)
+class WebhookHandlers:
+    config: type[Config]
+    settings_mgr: SettingsManager
+    queue_mgr: QueueManager
+    user_mgr: UserClientManager
+    trakt: TraktClient
+    notifier: Notifier
+    cowatch_mgr: HouseholdManager
+    demo_mgr: DemoManager
+    webhook_debugger: WebhookDebugger
+    metrics_registry: MetricsRegistry
+    scrobble_stats: dict[str, int]
+    logger: logging.Logger
+    is_admin_request: Callable[[Request], bool]
+    verify_webhook_token: Callable[[Request, str], None]
+    get_effective_excluded_libraries: Callable[[], list[str]]
+    is_temporary_error: Callable[[dict[str, Any]], bool]
+    create_task: Callable[[Coroutine[Any, Any, Any]], asyncio.Task[Any]]
+    log_event: EventLog
+    process_media_event: ProcessMediaEvent
+    execute_cowatch_sync: CowatchSync
+    observation_policy: EligibilityPolicy | None = None
+
+    def get_webhook_info(self) -> dict[str, Any]:
+        """Friendly information endpoint when /webhook is visited in a browser (HTTP GET)."""
+        return {
+            "status": "online",
+            "message": "Plex Webhook endpoint is active and waiting for HTTP POST events from Plex Media Server.",
+            "dashboard_url": "/",
+        }
+
+    def jellyfin_info(self) -> dict[str, Any]:
+        """Information endpoint for Jellyfin Webhook plugin integration."""
+        return {
+            "status": "online",
+            "service": "Omniscrobble Jellyfin Webhook Handler",
+            "method": "POST",
+            "instructions": (
+                "In Jellyfin, install the Webhook plugin and conf"
+                "igure a Generic Webhook targeting this endpoint "
+                "(e.g. /webhook/jellyfin or /webhook/jellyfin?tok"
+                "en=...)."
+            ),
+        }
+
+    def emby_info(self) -> dict[str, Any]:
+        """Information endpoint for Emby Server Webhooks integration."""
+        return {
+            "status": "online",
+            "service": "Omniscrobble Emby Webhook Handler",
+            "method": "POST",
+            "instructions": (
+                "In Emby, go to Server Settings -> Webhooks -> Ad"
+                "d Webhook and point the URL to this endpoint (e."
+                "g. /webhook/emby or /webhook/emby?token=...)."
+            ),
+        }
+
+    def standalone_scrobble_info(self) -> dict[str, Any]:
+        """Information and contract specification for the Standalone Player Scrobble REST bridge."""
+        return {
+            "status": "online",
+            "service": "Omniscrobble Standalone Player REST Bridge",
+            "method": "POST",
+            "description": (
+                "Direct scrobbler endpoint for standalone video p"
+                "layers (Infuse, Kodi, VLC, Stremio, MPV, etc.) w"
+                "ithout requiring a media server."
+            ),
+            "payload_schema": {
+                "title": "string (required)",
+                "year": "integer (optional)",
+                "progress": "float (0-100, optional, default: 0.0)",
+                "action": "string ('play', 'pause', 'stop', 'scrobble', 'rate', optional, default: 'play')",
+                "media_type": "string ('movie' or 'episode', optional, default: 'movie')",
+                "show_title": "string (optional for episodes)",
+                "season": "integer (optional for episodes)",
+                "episode": "integer (optional for episodes)",
+                "ids": "object (optional e.g. {'imdb': 'tt...', 'tmdb': '...', 'tvdb': '...'})",
+                "player": "string (optional e.g. 'Infuse', 'Kodi', 'VLC', 'Stremio')",
+                "user": "string (optional username)",
+                "rating": "float (optional rating 1-10)",
+            },
+        }
+
+    def sonarr_info(self) -> dict[str, Any]:
+        """Friendly information endpoint for Sonarr webhook setup."""
+        return {
+            "status": "online",
+            "service": "Sonarr Webhook Handler",
+            "method": "POST",
+            "instructions": (
+                "In Sonarr, go to Settings -> Connect -> Add Webh"
+                "ook and point the URL to this endpoint (e.g. /so"
+                "narr or /sonarr?token=...)."
+            ),
+        }
+
+    def radarr_info(self) -> dict[str, Any]:
+        """Friendly information endpoint for Radarr webhook setup."""
+        return {
+            "status": "online",
+            "service": "Radarr Webhook Handler",
+            "method": "POST",
+            "instructions": (
+                "In Radarr, go to Settings -> Connect -> Add Webh"
+                "ook and point the URL to this endpoint (e.g. /ra"
+                "darr or /radarr?token=...)."
+            ),
+        }
+
+    async def sonarr_webhook(self, request: Request) -> dict[str, Any]:
+        """Receives webhooks from Sonarr for instant Trakt collection sync."""
+        self.verify_webhook_token(request, "sonarr")
+
+        try:
+            payload = await request.json()
+        except Exception as e:
+            self.logger.error(f"Failed to parse Sonarr JSON payload: {e}")
+            self.metrics_registry.record_request("sonarr", 400)
+            raise HTTPException(status_code=400, detail="Invalid JSON payload")
+
+        debug_entry = self.webhook_debugger.record(
+            source="sonarr",
+            endpoint="/sonarr",
+            payload=payload if isinstance(payload, dict) else {"raw": str(payload)},
+            headers=dict(request.headers),
+            status="processing",
+        )
+
+        event_type, trakt_payload, parsed = parse_sonarr_webhook(payload)
+
+        if event_type == "test":
+            self.logger.info("Received Sonarr test webhook - connection verified!")
+            self.metrics_registry.record_request("sonarr", 200)
+            self.webhook_debugger.update_status(debug_entry["id"], status="test", reason="Connection verified")
+            return {"status": "success", "message": "Sonarr webhook received successfully"}
+
+        if event_type == "ignored" or not trakt_payload or not parsed:
+            self.metrics_registry.record_request("sonarr", 200)
+            self.webhook_debugger.update_status(
+                debug_entry["id"], status="ignored", reason=f"Event '{payload.get('eventType')}' ignored"
+            )
+            return {"status": "ignored", "reason": f"Event '{payload.get('eventType')}' ignored"}
+
+        if not self.config.SYNC_COLLECTION:
+            self.metrics_registry.record_request("sonarr", 200)
+            self.webhook_debugger.update_status(
+                debug_entry["id"], status="ignored", reason="Collection sync is disabled (SYNC_COLLECTION=false)"
+            )
+            return {"status": "ignored", "reason": "Collection sync is disabled (SYNC_COLLECTION=false)"}
+
+        active_client = self.user_mgr.get_client()
+        action_taken = "collection"
+        self.logger.info(
+            (
+                "Sonarr: Adding new media to Trakt collection: "
+                f"{parsed.show_title}"
+                " S"
+                f"{parsed.season:02d}"
+                "E"
+                f"{parsed.episode:02d}"
+            )
+        )
+        try:
+            result = await self._send_trakt(parsed, "collection", active_client.sync_collection(trakt_payload))
+            if self.is_temporary_error(result):
+                self.queue_mgr.enqueue(
+                    "sync_collection",
+                    trakt_payload,
+                    error=str(result.get("error", "")),
+                    username="default",
+                    eligibility_media=parsed,
+                    source_service="sonarr",
+                )
+                self.metrics_registry.record_collection("episode", "queued")
+            elif result.get("status") != "skipped":
+                self.metrics_registry.record_collection("episode", "success")
+
+            if not result.get("send_blocked"):
+                self.scrobble_stats["collections"] = self.scrobble_stats.get("collections", 0) + 1
+            self.log_event(parsed, action_taken, result)
+
+            if self.config.NOTIFY_ON_COLLECTION and not result.get("send_blocked"):
+                self.create_task(self.notifier.dispatch(parsed, "collection"))
+
+            self.metrics_registry.record_request("sonarr", 200)
+            self.webhook_debugger.update_status(debug_entry["id"], status="processed", reason="Collection sync success")
+            return {"status": "success", "event": "sonarr.download", "action": "collection", "result": result}
+        except Exception as e:
+            self.logger.error(f"Error processing Sonarr collection sync: {e}")
+            self.queue_mgr.enqueue(
+                "sync_collection",
+                trakt_payload,
+                error=str(e),
+                username="default",
+                eligibility_media=parsed,
+                source_service="sonarr",
+            )
+            self.metrics_registry.record_collection("episode", "queued")
+            self.log_event(parsed, action_taken, {"error": str(e), "queued": True})
+            self.metrics_registry.record_request("sonarr", 500)
+            self.webhook_debugger.update_status(debug_entry["id"], status="error", reason=str(e))
+            return {"status": "error", "error": str(e), "queued": True}
+
+    async def radarr_webhook(self, request: Request) -> dict[str, Any]:
+        """Receives webhooks from Radarr for instant Trakt collection sync."""
+        self.verify_webhook_token(request, "radarr")
+
+        try:
+            payload = await request.json()
+        except Exception as e:
+            self.logger.error(f"Failed to parse Radarr JSON payload: {e}")
+            self.metrics_registry.record_request("radarr", 400)
+            raise HTTPException(status_code=400, detail="Invalid JSON payload")
+
+        debug_entry = self.webhook_debugger.record(
+            source="radarr",
+            endpoint="/radarr",
+            payload=payload if isinstance(payload, dict) else {"raw": str(payload)},
+            headers=dict(request.headers),
+            status="processing",
+        )
+
+        event_type, trakt_payload, parsed = parse_radarr_webhook(payload)
+
+        if event_type == "test":
+            self.logger.info("Received Radarr test webhook - connection verified!")
+            self.metrics_registry.record_request("radarr", 200)
+            self.webhook_debugger.update_status(debug_entry["id"], status="test", reason="Connection verified")
+            return {"status": "success", "message": "Radarr webhook received successfully"}
+
+        if event_type == "ignored" or not trakt_payload or not parsed:
+            self.metrics_registry.record_request("radarr", 200)
+            self.webhook_debugger.update_status(
+                debug_entry["id"], status="ignored", reason=f"Event '{payload.get('eventType')}' ignored"
+            )
+            return {"status": "ignored", "reason": f"Event '{payload.get('eventType')}' ignored"}
+
+        if not self.config.SYNC_COLLECTION:
+            self.metrics_registry.record_request("radarr", 200)
+            self.webhook_debugger.update_status(
+                debug_entry["id"], status="ignored", reason="Collection sync is disabled (SYNC_COLLECTION=false)"
+            )
+            return {"status": "ignored", "reason": "Collection sync is disabled (SYNC_COLLECTION=false)"}
+
+        active_client = self.user_mgr.get_client()
+        action_taken = "collection"
+        self.logger.info(f"Radarr: Adding new movie to Trakt collection: {parsed.title} ({parsed.year})")
+        try:
+            result = await self._send_trakt(parsed, "collection", active_client.sync_collection(trakt_payload))
+            if self.is_temporary_error(result):
+                self.queue_mgr.enqueue(
+                    "sync_collection",
+                    trakt_payload,
+                    error=str(result.get("error", "")),
+                    username="default",
+                    eligibility_media=parsed,
+                    source_service="radarr",
+                )
+                self.metrics_registry.record_collection("movie", "queued")
+            elif result.get("status") != "skipped":
+                self.metrics_registry.record_collection("movie", "success")
+
+            if not result.get("send_blocked"):
+                self.scrobble_stats["collections"] = self.scrobble_stats.get("collections", 0) + 1
+            self.log_event(parsed, action_taken, result)
+
+            if self.config.NOTIFY_ON_COLLECTION and not result.get("send_blocked"):
+                self.create_task(self.notifier.dispatch(parsed, "collection"))
+
+            self.metrics_registry.record_request("radarr", 200)
+            self.webhook_debugger.update_status(debug_entry["id"], status="processed", reason="Collection sync success")
+            return {"status": "success", "event": "radarr.download", "action": "collection", "result": result}
+        except Exception as e:
+            self.logger.error(f"Error processing Radarr collection sync: {e}")
+            self.queue_mgr.enqueue(
+                "sync_collection",
+                trakt_payload,
+                error=str(e),
+                username="default",
+                eligibility_media=parsed,
+                source_service="radarr",
+            )
+            self.metrics_registry.record_collection("movie", "queued")
+            self.log_event(parsed, action_taken, {"error": str(e), "queued": True})
+            self.metrics_registry.record_request("radarr", 500)
+            self.webhook_debugger.update_status(debug_entry["id"], status="error", reason=str(e))
+            return {"status": "error", "error": str(e), "queued": True}
+
+    async def _send_trakt(
+        self,
+        media: ParsedMedia,
+        capability: str,
+        request: Awaitable[dict[str, Any]],
+    ) -> dict[str, Any]:
+        policy = EligibilityPolicy(
+            media_filter=self.settings_mgr.is_media_allowed,
+            tracker_enabled=self.settings_mgr.is_tracker_enabled,
+        )
+        if capability == "collection":
+            return await send_with_eligibility(
+                lambda: policy.destination("trakt", capability, media.media_type), request
+            )
+        return await policy.send(media, "trakt", capability, request)
+
+    async def trigger_test_webhook(self, payload: TestWebhookRequest, request: Request) -> dict[str, Any]:
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+
+        username = self.config.PLEX_ALLOWED_USERS[0] if self.config.PLEX_ALLOWED_USERS else "admin"
+        mock_payload = {
+            "event": payload.event,
+            "user": True,
+            "Account": {"id": 1, "title": username},
+            "Server": {"title": "SyntheticPlexServer", "uuid": "synthetic-uuid"},
+            "Player": {
+                "title": self.config.CO_WATCH_PLAYERS[0] if self.config.CO_WATCH_PLAYERS else "Living Room TV",
+                "local": True,
+            },
+            "Metadata": {
+                "librarySectionType": "show" if payload.media_type == "episode" else "movie",
+                "librarySectionTitle": payload.library_section_title
+                or ("TV Shows" if payload.media_type == "episode" else "Movies"),
+                "type": payload.media_type,
+                "title": payload.title,
+                "year": payload.year,
+                "duration": 3600000,
+                "viewOffset": int(3600000 * (payload.progress / 100.0)),
+                "grandparentTitle": payload.show_title if payload.media_type == "episode" else None,
+                "parentIndex": payload.season if payload.media_type == "episode" else None,
+                "index": payload.episode if payload.media_type == "episode" else None,
+                "Guid": [{"id": "imdb://tt0000001"}],
+                "Media": [{"Part": [{"file": payload.file_path}]}] if payload.file_path else [],
+            },
+        }
+
+        parsed = parse_plex_webhook(
+            mock_payload,
+            allowed_users=self.config.PLEX_ALLOWED_USERS,
+            allowed_libraries=self.config.ALLOWED_LIBRARIES,
+            excluded_libraries=self.get_effective_excluded_libraries(),
+        )
+        if not parsed:
+            return {"status": "ignored", "reason": "Filtered or invalid media payload"}
+
+        allowed, bypass_reason = self.settings_mgr.is_media_allowed(parsed)
+        if not allowed:
+            return {"status": "ignored", "reason": bypass_reason}
+
+        eligible, reason = self.cowatch_mgr.check_cowatch_eligibility(parsed)
+        targets = self.cowatch_mgr.resolve_targets(parsed)
+        simulated_result: dict[str, Any] = {"status": "ok", "mode": "simulated"}
+        cowatch_synced = False
+
+        if payload.execute_trakt:
+            if not self.settings_mgr.is_tracker_enabled("trakt"):
+                simulated_result = {"status": "skipped", "reason": "Tracker is paused in global settings."}
+            elif self.trakt.is_authenticated():
+                simulated_result = await self._send_trakt(
+                    parsed, "history", self.trakt.sync_history(parsed.to_trakt_history_payload())
+                )
+                if targets or (eligible and self.config.CO_WATCH_USER):
+                    requested = targets or [self.config.CO_WATCH_USER]
+                    outcome = await self.execute_cowatch_sync(parsed, "test_webhook", targets=requested)
+                    cowatch_synced = outcome == "success"
+            else:
+                simulated_result = {"status": "warning", "message": "Trakt not authenticated"}
+
+        action_name = "test_webhook"
+        primary_target = targets[0] if targets else self.config.CO_WATCH_USER
+        cw_info = {
+            "synced": cowatch_synced,
+            "reason": reason,
+            "target": primary_target,
+            "targets": targets,
+        }
+        self.log_event(parsed, action_name, simulated_result, cowatch_status=cw_info)
+
+        return {
+            "status": "success",
+            "parsed": {
+                "title": parsed.title,
+                "media_type": parsed.media_type,
+                "show_title": parsed.show_title,
+                "season": parsed.season,
+                "episode": parsed.episode,
+                "progress": parsed.progress,
+                "duration_ms": parsed.duration_ms,
+                "view_offset_ms": parsed.view_offset_ms,
+            },
+            "cowatch": {
+                "eligible": eligible or bool(targets),
+                "reason": reason,
+                "partner": self.config.CO_WATCH_USER,
+                "targets": targets,
+            },
+            "result": simulated_result,
+        }
+
+    async def get_debug_webhooks(self, request: Request, limit: int = 15, demo: bool = False) -> dict[str, Any]:
+        """Retrieve recent captured raw webhook payloads for in-browser inspection."""
+        is_demo = demo or request.query_params.get("demo") == "true"
+        if is_demo:
+            return {"webhooks": self.demo_mgr.get_demo_webhook_debug_history()[:limit]}
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=403, detail="Admin authorization required to view raw webhook payloads")
+        return {"webhooks": self.webhook_debugger.get_history(limit=limit)}
+
+    async def clear_debug_webhooks(self, request: Request) -> dict[str, Any]:
+        """Purge the in-memory raw webhook ring buffer."""
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=403, detail="Admin authorization required to clear webhook payloads")
+        self.webhook_debugger.clear()
+        return {"status": "ok", "message": "Webhook debugger buffer cleared"}
+
+    async def replay_debug_webhook(self, request: Request, body: ReplayWebhookRequest) -> dict[str, Any]:
+        """Replay or simulate a captured webhook payload through parser and pipeline."""
+        is_demo = request.query_params.get("demo") == "true"
+        if not self.is_admin_request(request) and not is_demo:
+            raise HTTPException(status_code=403, detail="Admin authorization required to replay webhooks")
+
+        # Pipeline dispatch strictly requires admin authorization (cannot be bypassed via ?demo=true)
+        if body.dispatch and not self.is_admin_request(request):
+            raise HTTPException(
+                status_code=403,
+                detail="Admin authorization required to dispatch replayed webhooks into the pipeline",
+            )
+
+        source = body.source.lower().strip()
+        raw = body.payload
+        parsed: Optional[ParsedMedia] = None
+        entrypoint = f"debug_replay_{source}"
+        guard = self.observation_policy if not is_demo or body.dispatch else None
+        providers = {"plex": parse_plex_webhook, "jellyfin": parse_jellyfin_webhook, "emby": parse_emby_webhook}
+
+        if source in providers:
+            try:
+                parsed = providers[source](
+                    raw,
+                    allowed_users=self.config.PLEX_ALLOWED_USERS,
+                    allowed_libraries=self.config.ALLOWED_LIBRARIES,
+                    excluded_libraries=self.get_effective_excluded_libraries(),
+                )
+            except (AttributeError, KeyError, TypeError, ValueError):
+                if guard is not None and guard.observation_guard_enabled:
+                    return {"status": "error", "message": "Invalid media payload."}
+                raise
+        elif source == "sonarr":
+            _, _, parsed = parse_sonarr_webhook(raw)
+        elif source == "radarr":
+            _, _, parsed = parse_radarr_webhook(raw)
+        elif source in ("standalone", "player"):
+            try:
+                parsed = StandaloneScrobblePayload(**raw).to_media(self.config.PLEX_ALLOWED_USERS)
+            except Exception as e:
+                if guard is not None and guard.observation_guard_enabled:
+                    return {"status": "error", "message": "Invalid media payload."}
+                return {"status": "error", "message": f"Invalid standalone scrobble payload: {e}"}
+        else:
+            return {"status": "error", "message": f"Unsupported webhook source '{source}'"}
+
+        if (
+            guard is not None
+            and source not in {"sonarr", "radarr"}
+            and not guard.admits_observation(parsed, entrypoint)
+        ):
+            return {"status": "filtered", "message": OBSERVATION_EXCLUDED_REASON}
+        if not parsed:
+            return {
+                "status": "filtered",
+                "message": (
+                    "Payload was filtered out or ignored (non-media event, excluded user/library, or invalid format)"
+                ),
+                "source": source,
+            }
+
+        parsed_dict = {
+            "event": parsed.event,
+            "media_type": parsed.media_type,
+            "title": parsed.title,
+            "year": parsed.year,
+            "progress": parsed.progress,
+            "show_title": parsed.show_title,
+            "season": parsed.season,
+            "episode": parsed.episode,
+            "user": parsed.username or getattr(parsed, "user"),
+            "player": parsed.player,
+            "ids": parsed.ids,
+            "rating": parsed.rating,
+        }
+
+        if not body.dispatch:
+            return {
+                "status": "simulated",
+                "message": "Payload successfully parsed in dry-run mode (not dispatched)",
+                "parsed": parsed_dict,
+            }
+
+        dispatch_res = await self.process_media_event(parsed, endpoint_name=entrypoint)
+        if dispatch_res.get("reason") == OBSERVATION_EXCLUDED_REASON:
+            return {"status": "filtered", "message": OBSERVATION_EXCLUDED_REASON}
+        return {
+            "status": "dispatched",
+            "message": "Payload parsed and dispatched through pipeline",
+            "parsed": parsed_dict,
+            "result": dispatch_res,
+        }
+
+
+_ROUTES = (
+    ("/webhook", "get_webhook_info", ["GET"]),
+    ("/webhook", "plex_webhook", ["POST"]),
+    ("/jellyfin", "jellyfin_info", ["GET"]),
+    ("/webhook/jellyfin", "jellyfin_info", ["GET"]),
+    ("/jellyfin", "jellyfin_webhook", ["POST"]),
+    ("/webhook/jellyfin", "jellyfin_webhook", ["POST"]),
+    ("/emby", "emby_info", ["GET"]),
+    ("/webhook/emby", "emby_info", ["GET"]),
+    ("/emby", "emby_webhook", ["POST"]),
+    ("/webhook/emby", "emby_webhook", ["POST"]),
+    ("/api/scrobble", "standalone_scrobble_info", ["GET"]),
+    ("/api/scrobble", "standalone_scrobble_endpoint", ["POST"]),
+    ("/sonarr", "sonarr_info", ["GET"]),
+    ("/sonarr", "sonarr_webhook", ["POST"]),
+    ("/radarr", "radarr_info", ["GET"]),
+    ("/radarr", "radarr_webhook", ["POST"]),
+    ("/api/test/webhook", "trigger_test_webhook", ["POST"]),
+    ("/api/debug/webhooks", "get_debug_webhooks", ["GET"]),
+    ("/api/debug/webhooks", "clear_debug_webhooks", ["DELETE"]),
+    ("/api/debug/replay", "replay_debug_webhook", ["POST"]),
+)
+
+
+def create_router(handlers: Mapping[str, Callable[..., Any]]) -> APIRouter:
+    required = {name for _, name, _ in _ROUTES}
+    missing = sorted(required - handlers.keys())
+    if missing:
+        raise ValueError(f"Missing webhooks route handlers: {', '.join(missing)}")
+    router = APIRouter()
+    for path, name, methods in _ROUTES:
+        router.add_api_route(path, handlers[name], methods=methods, name=name, response_model=None)
+    return router

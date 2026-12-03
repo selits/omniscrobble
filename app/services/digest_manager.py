@@ -11,28 +11,50 @@ import datetime
 import html
 import json
 import logging
-import time
 import urllib.parse
+from functools import lru_cache
 from typing import Any, Optional
+
 import httpx
 
+from app.clocks import Clock, Sleep, resolve_clock, resolve_sleep
 from app.config import Config
-from app.services.notifier import notifier, DISCORD_COLOR_COWATCH, DISCORD_COLOR_SCROBBLE
-from app.services.settings_manager import settings_mgr
+from app.services.notifier import DISCORD_COLOR_COWATCH
+from app.services.retained_activity import visible_activity_rows
 
 logger = logging.getLogger("omniscrobble.digest_manager")
+
 
 
 class DigestManager:
     """Computes weekly viewing statistics and formats multi-channel digest reports."""
 
-    def __init__(self, events_file: Optional[Any] = None):
-        self.events_file = events_file or (Config.BASE_DIR / "data" / "events.json")
+    def __init__(
+        self,
+        events_file: Optional[Any] = None,
+        *,
+        config: type[Config] = Config,
+        notifier_service=None,
+        clock: Clock | None = None,
+        sleep: Sleep | None = None,
+    ):
+        self._sleep = resolve_sleep(sleep)
+        self._clock = resolve_clock(clock)
+        self.config = config
+        self._notifier = notifier_service
+        self.events_file = events_file or (self.config.BASE_DIR / "data" / "events.json")
         self._last_digest_sent: float = 0.0
+
+    @property
+    def notifier(self):
+        if self._notifier is not None:
+            return self._notifier
+        from app.services.notifier import notifier
+        return notifier
 
     def generate_digest_stats(self, days: int = 7, demo: bool = False) -> dict[str, Any]:
         """Compute aggregated watch statistics over the specified past day range."""
-        now = datetime.datetime.now()
+        now = datetime.datetime.fromtimestamp(self._clock())
         start_time = now - datetime.timedelta(days=days)
 
         if demo:
@@ -64,9 +86,7 @@ class DigestManager:
         if self.events_file and self.events_file.exists():
             try:
                 with open(self.events_file, "r", encoding="utf-8") as f:
-                    raw = json.load(f)
-                    if isinstance(raw, list):
-                        events = raw
+                    events = visible_activity_rows(json.load(f))
             except Exception as e:
                 logger.warning(f"Could not load events for weekly digest: {e}")
 
@@ -82,9 +102,6 @@ class DigestManager:
         recent_titles: list[str] = []
 
         for ev in events:
-            if not isinstance(ev, dict):
-                continue
-
             # Parse event timestamp
             ts_str = ev.get("timestamp")
             if ts_str:
@@ -183,7 +200,7 @@ class DigestManager:
                 },
             ],
             "footer": {"text": "Omniscrobble • Scheduled Weekly Digest"},
-            "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "timestamp": datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc).isoformat(),
         }
 
         # Co-Watch field
@@ -268,8 +285,8 @@ class DigestManager:
         """Dispatch weekly digest across all active notification channels."""
         stats = self.generate_digest_stats(days=days, demo=demo)
         if demo:
-            await asyncio.sleep(0.05)
-            self._last_digest_sent = time.time()
+            await self._sleep(0.05)
+            self._last_digest_sent = self._clock()
             return {
                 "status": "success",
                 "success": True,
@@ -279,21 +296,21 @@ class DigestManager:
                 "message": "Demo Mode: Weekly activity digest dispatched successfully!",
             }
 
-        http = client or notifier.get_client()
+        http = client or self.notifier.get_client()
         tasks = []
         dispatched: list[str] = []
-        destinations, _ = notifier._notification_route("digest")
+        destinations, _ = self.notifier._notification_route("digest")
 
         # 1. Discord
-        discord_url = notifier._get_discord_url()
+        discord_url = self.notifier._get_discord_url()
         if "discord" in destinations and discord_url:
             payload = self.format_discord_digest(stats)
             tasks.append(("discord", http.post(discord_url, json=payload)))
             dispatched.append("discord")
 
         # 2. Telegram
-        tg_token = notifier._get_telegram_token()
-        tg_chat = notifier._get_telegram_chat_id()
+        tg_token = self.notifier._get_telegram_token()
+        tg_chat = self.notifier._get_telegram_chat_id()
         if "telegram" in destinations and tg_token and tg_chat:
             tg_url = f"https://api.telegram.org/bot{tg_token}/sendMessage"
             html_text = self.format_html_digest(stats).replace("<br>", "\n")
@@ -306,23 +323,23 @@ class DigestManager:
             dispatched.append("telegram")
 
         # 3. Ntfy
-        ntfy_url = notifier._get_ntfy_url()
+        ntfy_url = self.notifier._get_ntfy_url()
         if "ntfy" in destinations and ntfy_url:
             plain_text = self.format_plain_digest(stats)
             headers = {
                 "Title": "Omniscrobble Weekly Activity Digest",
                 "Tags": "chart_with_upwards_trend,calendar,omniscrobble",
-                "Priority": Config.NTFY_PRIORITY or "default",
+                "Priority": self.config.NTFY_PRIORITY or "default",
             }
-            auth_token = notifier._get_ntfy_auth_token()
+            auth_token = self.notifier._get_ntfy_auth_token()
             if auth_token:
                 headers["Authorization"] = f"Bearer {auth_token}"
             tasks.append(("ntfy", http.post(ntfy_url, content=plain_text.encode("utf-8"), headers=headers)))
             dispatched.append("ntfy")
 
         # 4. Pushover
-        p_user = notifier._get_pushover_user_key()
-        p_token = notifier._get_pushover_api_token()
+        p_user = self.notifier._get_pushover_user_key()
+        p_token = self.notifier._get_pushover_api_token()
         if "pushover" in destinations and p_user and p_token:
             plain_text = self.format_plain_digest(stats)
             p_payload = {
@@ -330,20 +347,20 @@ class DigestManager:
                 "user": p_user,
                 "title": "Omniscrobble Weekly Digest",
                 "message": plain_text,
-                "priority": Config.PUSHOVER_PRIORITY,
+                "priority": self.config.PUSHOVER_PRIORITY,
             }
             tasks.append(("pushover", http.post("https://api.pushover.net/1/messages.json", data=p_payload)))
             dispatched.append("pushover")
 
         # 5. Gotify
-        g_url = notifier._get_gotify_url()
-        g_token = notifier._get_gotify_token()
+        g_url = self.notifier._get_gotify_url()
+        g_token = self.notifier._get_gotify_token()
         if "gotify" in destinations and g_url and g_token:
             plain_text = self.format_plain_digest(stats)
             g_payload = {
                 "title": "Omniscrobble Weekly Activity Digest",
                 "message": plain_text,
-                "priority": notifier._get_gotify_priority(),
+                "priority": self.notifier._get_gotify_priority(),
                 "extras": {"client::display": {"contentType": "text/markdown"}},
             }
             headers = {"X-Gotify-Key": g_token, "Content-Type": "application/json"}
@@ -351,11 +368,11 @@ class DigestManager:
             dispatched.append("gotify")
 
         # 6. Matrix
-        m_hs = notifier._get_matrix_homeserver_url()
-        m_tok = notifier._get_matrix_access_token()
-        m_rm = notifier._get_matrix_room_id()
+        m_hs = self.notifier._get_matrix_homeserver_url()
+        m_tok = self.notifier._get_matrix_access_token()
+        m_rm = self.notifier._get_matrix_room_id()
         if "matrix" in destinations and m_hs and m_tok and m_rm:
-            txn_id = f"digest_{int(time.time() * 1000)}"
+            txn_id = f"digest_{int(self._clock() * 1000)}"
             encoded_room = urllib.parse.quote(m_rm, safe="") if hasattr(urllib, "parse") else m_rm
             m_url = f"{m_hs}//_matrix/client/v3/rooms/{encoded_room}/send/m.room.message/{txn_id}".replace("///", "/")
             html_text = self.format_html_digest(stats)
@@ -387,7 +404,7 @@ class DigestManager:
             elif not isinstance(res, Exception):
                 logger.warning(f"Digest channel {ch_name} returned status {getattr(res, 'status_code', 'unknown')}")
 
-        self._last_digest_sent = time.time()
+        self._last_digest_sent = self._clock()
         return {
             "status": "success",
             "success": True,
@@ -398,4 +415,14 @@ class DigestManager:
         }
 
 
-digest_mgr = DigestManager()
+@lru_cache(maxsize=1)
+def _legacy_default():
+    """Construct the compatibility default only when explicitly requested."""
+    Config.ensure_environment()
+    return DigestManager()
+
+
+def __getattr__(name):
+    if name == "digest_mgr":
+        return _legacy_default()
+    raise AttributeError(name)

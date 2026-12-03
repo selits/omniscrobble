@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from app.services.persistence_guard import persisted_mutation
-
-import threading
 import json
 import logging
 import re
 import shutil
+import threading
 import unicodedata
 import urllib.parse
 import uuid
@@ -16,9 +14,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app.clocks import Clock, resolve_clock
 from app.services.atomic_writer import atomic_write_json
+from app.services.persistence_guard import persisted_mutation
 
 logger = logging.getLogger("omniscrobble.watch_list_manager")
+
 
 
 class WatchListError(ValueError):
@@ -32,15 +33,15 @@ class WatchListManager:
     MAX_TITLE = 300
     MEDIA_TYPES = {"movie", "tv", "anime"}
 
-    def __init__(self, file_path: Path):
+    def __init__(self, file_path: Path, *, clock: Clock | None = None):
+        self._clock = resolve_clock(clock)
         self._lock = threading.RLock()
         self.file_path = Path(file_path)
         self._future_schema_version: int | None = None
         self._document = self._load()
 
-    @staticmethod
-    def _now() -> str:
-        return datetime.now(timezone.utc).isoformat()
+    def _now(self) -> str:
+        return datetime.fromtimestamp(self._clock(), timezone.utc).isoformat()
 
     @staticmethod
     def _id() -> str:
@@ -57,9 +58,8 @@ class WatchListManager:
                 self._future_schema_version = version
             return self._validate_document(value)
         except (json.JSONDecodeError, WatchListError) as exc:
-            backup_path = self.file_path.with_name(
-                f"{self.file_path.name}.invalid-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
-            )
+            timestamp = datetime.fromtimestamp(self._clock(), timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            backup_path = self.file_path.with_name(f"{self.file_path.name}.invalid-{timestamp}")
             try:
                 shutil.copy2(self.file_path, backup_path)
                 logger.error("Invalid watch-list data was preserved at %s: %s", backup_path, exc)

@@ -1,7 +1,8 @@
 """Regression tests for application log selection and credential redaction."""
 
-import logging
+import io
 import json
+import logging
 import os
 from unittest.mock import AsyncMock, MagicMock
 
@@ -69,7 +70,15 @@ async def test_journal_fallback_checks_current_systemd_unit(monkeypatch: pytest.
     manager = make_log_manager()
     process = MagicMock(returncode=0)
     payload = {"MESSAGE": "service log", "PRIORITY": "3", "SYSLOG_IDENTIFIER": "omniscrobble", "__REALTIME_TIMESTAMP": "1791680400000000"}
-    process.communicate = AsyncMock(return_value=((json.dumps(payload) + "\n").encode(), b""))
+    excluded = {
+        **payload,
+        "MESSAGE": (
+            "2026-10-10 09:00:00,001 [INFO] plex_trakt_scrobbler: "
+            "Rules filter: bypassing event 'media.scrobble' for 'Excluded journal title' (minimum duration)"
+        ),
+    }
+    stdout = "\n".join(json.dumps(record) for record in (excluded, payload)).encode()
+    process.communicate = AsyncMock(return_value=(stdout, b""))
     create_process = AsyncMock(return_value=process)
     monkeypatch.setattr(log_manager_module.shutil, "which", lambda _name: "/usr/bin/journalctl")
     monkeypatch.setattr(log_manager_module.asyncio, "create_subprocess_exec", create_process)
@@ -77,12 +86,19 @@ async def test_journal_fallback_checks_current_systemd_unit(monkeypatch: pytest.
     result = await manager.get_logs(source="journalctl")
 
     assert result["source"] == "journalctl"
+    assert len(result["entries"]) == 1
     assert result["entries"][0]["level"] == "ERROR"
     assert result["entries"][0]["name"] == "omniscrobble"
     assert result["entries"][0]["message"] == "service log"
     assert result["lines"] == [result["entries"][0]["line"]]
     assert create_process.await_args.args[:4] == ("journalctl", "--user", "-u", "omniscrobble.service")
     assert "--output=json" in create_process.await_args.args
+
+
+def test_outbound_http_log_keeps_status_and_hides_provider_url() -> None:
+    line = 'HTTP Request: POST https://discord.example.invalid/hooks/sample "HTTP/1.1 204 No Content"'
+    manager = make_log_manager()
+    assert manager.sanitize_line(line) == 'HTTP Request: POST [redacted URL] "HTTP/1.1 204 No Content"'
 
 
 def test_uvicorn_access_log_filter_redacts_webhook_query_token(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -95,6 +111,40 @@ def test_uvicorn_access_log_filter_redacts_webhook_query_token(monkeypatch: pyte
     assert SecretRedactionFilter().filter(record)
     assert "private-secret" not in record.getMessage()
     assert "token=●●●●●●●●" in record.getMessage()
+
+
+@pytest.mark.parametrize("logger_name", ["omniscrobble.log-test", "uvicorn.error"])
+def test_scoped_output_redacts_messages_and_tracebacks(tmp_path, logger_name):
+    class ScopedConfig(Config):
+        BASE_DIR = tmp_path
+        WEBHOOK_SECRET = "scoped-webhook-secret"
+
+    manager = LogManager(config=ScopedConfig, attach=False)
+    logger = logging.getLogger(logger_name)
+    console = io.StringIO()
+    handler = logging.StreamHandler(console)
+    output_logger = logger if logger_name == "uvicorn.error" else logging.getLogger()
+    output_logger.addHandler(handler)
+    try:
+        with manager.capture_context():
+            try:
+                raise ValueError("failed at /webhook?token=query-credential&source=plex")
+            except ValueError:
+                logger.exception("Delivery failed for %s with Bearer %s", "scoped-webhook-secret", "api-credential")
+
+        outputs = [console.getvalue()]
+        if logger_name != "uvicorn.error":
+            outputs.append((tmp_path / "data" / "logs" / "omniscrobble.log").read_text(encoding="utf-8"))
+            outputs.append("\n".join(manager.get_buffer_logs()))
+        credentials = ("scoped-webhook-secret", "api-credential", "query-credential")
+        for output in outputs:
+            assert "Delivery failed" in output
+            assert "ValueError: failed at /webhook?token=●●●●●●●●&source=plex" in output
+            assert all(secret not in output for secret in credentials)
+    finally:
+        output_logger.removeHandler(handler)
+        handler.close()
+        manager.close()
 
 
 @pytest.mark.parametrize("path", ["/health", "/webhook?token=private-secret&source=plex"])

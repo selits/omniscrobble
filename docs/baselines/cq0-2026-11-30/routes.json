@@ -1,0 +1,2730 @@
+{
+  "registered_api_routes": 163,
+  "unique_api_paths": 140,
+  "method_path_pairs": 163,
+  "routes": [
+    {
+      "path": "/webhook",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_webhook_info",
+      "source": "app/main.py",
+      "line": 1233,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/webhook",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.plex_webhook",
+      "source": "app/main.py",
+      "line": 1749,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/jellyfin",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.jellyfin_info",
+      "source": "app/main.py",
+      "line": 1791,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/webhook/jellyfin",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.jellyfin_info",
+      "source": "app/main.py",
+      "line": 1791,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/jellyfin",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.jellyfin_webhook",
+      "source": "app/main.py",
+      "line": 1803,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/webhook/jellyfin",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.jellyfin_webhook",
+      "source": "app/main.py",
+      "line": 1803,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/emby",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.emby_info",
+      "source": "app/main.py",
+      "line": 1846,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/webhook/emby",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.emby_info",
+      "source": "app/main.py",
+      "line": 1846,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/emby",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.emby_webhook",
+      "source": "app/main.py",
+      "line": 1858,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/webhook/emby",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.emby_webhook",
+      "source": "app/main.py",
+      "line": 1858,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/scrobble",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.standalone_scrobble_info",
+      "source": "app/main.py",
+      "line": 1920,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/scrobble",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.standalone_scrobble_endpoint",
+      "source": "app/main.py",
+      "line": 1945,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/sonarr",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.sonarr_info",
+      "source": "app/main.py",
+      "line": 2015,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/sonarr",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.sonarr_webhook",
+      "source": "app/main.py",
+      "line": 2026,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/radarr",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.radarr_info",
+      "source": "app/main.py",
+      "line": 2094,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/radarr",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.radarr_webhook",
+      "source": "app/main.py",
+      "line": 2105,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/health",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.health_check",
+      "source": "app/main.py",
+      "line": 2192,
+      "direct_authorization_signals": [
+        "WEBHOOK_SECRET"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/health/tokens",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_token_health",
+      "source": "app/main.py",
+      "line": 2230,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/manifest.json",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.pwa_manifest",
+      "source": "app/main.py",
+      "line": 2700,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/sw.js",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.service_worker",
+      "source": "app/main.py",
+      "line": 2729,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/static/icons/icon-512.svg",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.pwa_icon",
+      "source": "app/main.py",
+      "line": 2743,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/static/icons/icon-192.svg",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.pwa_icon",
+      "source": "app/main.py",
+      "line": 2743,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/static/dashboard.css",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.dashboard_stylesheet",
+      "source": "app/main.py",
+      "line": 2750,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/static/dashboard-theme.css",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.dashboard_theme_stylesheet",
+      "source": "app/main.py",
+      "line": 2760,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/static/dashboard.js",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.dashboard_script",
+      "source": "app/main.py",
+      "line": 2770,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/metrics",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_metrics",
+      "source": "app/main.py",
+      "line": 2780,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/backup",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.export_backup",
+      "source": "app/main.py",
+      "line": 2946,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/backup/snapshots",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.list_backup_snapshots",
+      "source": "app/main.py",
+      "line": 3045,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/backup/snapshots",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.create_backup_snapshot",
+      "source": "app/main.py",
+      "line": 3061,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/restore/preview",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.preview_backup_restore",
+      "source": "app/main.py",
+      "line": 3094,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/restore",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.import_backup",
+      "source": "app/main.py",
+      "line": 3111,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/events",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_events",
+      "source": "app/main.py",
+      "line": 3195,
+      "direct_authorization_signals": [
+        "get_dashboard_principal"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/events/clear",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.clear_events",
+      "source": "app/main.py",
+      "line": 3271,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/events/{event_id}/retry",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.retry_event_delivery",
+      "source": "app/main.py",
+      "line": 3282,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/stats/reset",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.reset_stats_endpoint",
+      "source": "app/main.py",
+      "line": 3319,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/queue/retry",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.trigger_queue_retry",
+      "source": "app/main.py",
+      "line": 3332,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/queue/clear",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.trigger_queue_clear",
+      "source": "app/main.py",
+      "line": 3342,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/queue/prune",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.trigger_queue_prune",
+      "source": "app/main.py",
+      "line": 3356,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/playback",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_playback_status",
+      "source": "app/main.py",
+      "line": 3368,
+      "direct_authorization_signals": [
+        "get_dashboard_principal",
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/logs",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_system_logs",
+      "source": "app/main.py",
+      "line": 3384,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/settings",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_settings_endpoint",
+      "source": "app/main.py",
+      "line": 3478,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/settings",
+      "methods": [
+        "PUT"
+      ],
+      "endpoint": "app.main.update_settings_endpoint",
+      "source": "app/main.py",
+      "line": 3499,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "PUT": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/settings",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.update_settings_endpoint",
+      "source": "app/main.py",
+      "line": 3499,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/notifications/test",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.test_notification_endpoint",
+      "source": "app/main.py",
+      "line": 3564,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/notifications/preview-route",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.preview_notification_route_endpoint",
+      "source": "app/main.py",
+      "line": 3597,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/notifications/digest",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.trigger_weekly_digest_endpoint",
+      "source": "app/main.py",
+      "line": 3621,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/automation/rules",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_automation_rules",
+      "source": "app/main.py",
+      "line": 3645,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/automation/rules",
+      "methods": [
+        "PUT"
+      ],
+      "endpoint": "app.main.replace_automation_rules",
+      "source": "app/main.py",
+      "line": 3652,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "PUT": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/automation/rules/evaluate",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.evaluate_automation_rules",
+      "source": "app/main.py",
+      "line": 3663,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/automation/rules/preview",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.preview_automation_rules",
+      "source": "app/main.py",
+      "line": 3670,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/automation/review",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.list_automation_review_events",
+      "source": "app/main.py",
+      "line": 3688,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/automation/review/{event_id}",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.decide_automation_review",
+      "source": "app/main.py",
+      "line": 3709,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/settings/save-all",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.save_all_settings_alias",
+      "source": "app/main.py",
+      "line": 3748,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/settings/rules",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_rules_endpoint",
+      "source": "app/main.py",
+      "line": 3754,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/settings/rules",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.update_rules_endpoint",
+      "source": "app/main.py",
+      "line": 3763,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/settings/toggle",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.toggle_setting_endpoint",
+      "source": "app/main.py",
+      "line": 3774,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/search",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.search_media_endpoint",
+      "source": "app/main.py",
+      "line": 3794,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/scrobble/manual",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.manual_scrobble",
+      "source": "app/main.py",
+      "line": 3810,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/history/remove",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.remove_history_endpoint",
+      "source": "app/main.py",
+      "line": 4029,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/watchlist",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.add_to_watchlist",
+      "source": "app/main.py",
+      "line": 4520,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/cowatch",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_cowatch_details",
+      "source": "app/main.py",
+      "line": 4560,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/cowatch/shows",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.add_cowatch_show",
+      "source": "app/main.py",
+      "line": 4582,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/cowatch/shows",
+      "methods": [
+        "DELETE"
+      ],
+      "endpoint": "app.main.delete_cowatch_show",
+      "source": "app/main.py",
+      "line": 4597,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "DELETE": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/cowatch/devices",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.add_cowatch_device",
+      "source": "app/main.py",
+      "line": 4612,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/cowatch/devices",
+      "methods": [
+        "DELETE"
+      ],
+      "endpoint": "app.main.delete_cowatch_device",
+      "source": "app/main.py",
+      "line": 4625,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "DELETE": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/sonarr/shows",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_sonarr_shows",
+      "source": "app/main.py",
+      "line": 4636,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/cowatch/sync",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.cowatch_manual_sync",
+      "source": "app/main.py",
+      "line": 4652,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/cowatch/settings",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.update_cowatch_settings",
+      "source": "app/main.py",
+      "line": 4703,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/cowatch/trackers",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_cowatch_trackers_status",
+      "source": "app/main.py",
+      "line": 4714,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/household/rules",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_household_rules",
+      "source": "app/main.py",
+      "line": 4746,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/household/rules",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.save_household_rule",
+      "source": "app/main.py",
+      "line": 4764,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/household/rules/{rule_id}",
+      "methods": [
+        "DELETE"
+      ],
+      "endpoint": "app.main.delete_household_rule",
+      "source": "app/main.py",
+      "line": 4794,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "DELETE": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/household/rules/{rule_id}/toggle",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.toggle_household_rule",
+      "source": "app/main.py",
+      "line": 4808,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/test/webhook",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.trigger_test_webhook",
+      "source": "app/main.py",
+      "line": 4980,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/debug/webhooks",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_debug_webhooks",
+      "source": "app/main.py",
+      "line": 5273,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/debug/webhooks",
+      "methods": [
+        "DELETE"
+      ],
+      "endpoint": "app.main.clear_debug_webhooks",
+      "source": "app/main.py",
+      "line": 5284,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "DELETE": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/debug/replay",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.replay_debug_webhook",
+      "source": "app/main.py",
+      "line": 5293,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/analytics/summary",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_analytics_summary",
+      "source": "app/main.py",
+      "line": 5415,
+      "direct_authorization_signals": [
+        "get_dashboard_principal"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/analytics/wrapped",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_analytics_wrapped",
+      "source": "app/main.py",
+      "line": 5452,
+      "direct_authorization_signals": [
+        "get_dashboard_principal"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/analytics/export",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.export_analytics",
+      "source": "app/main.py",
+      "line": 5463,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/auth",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.auth_page",
+      "source": "app/main.py",
+      "line": 5580,
+      "direct_authorization_signals": [
+        "get_dashboard_principal"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/login",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.dashboard_login_page",
+      "source": "app/main.py",
+      "line": 5621,
+      "direct_authorization_signals": [
+        "get_dashboard_principal"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/demo",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.demo_dashboard",
+      "source": "app/main.py",
+      "line": 5632,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.dashboard",
+      "source": "app/main.py",
+      "line": 5637,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/health/recovery",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.recovery.get_recovery_health",
+      "source": "app/routes/recovery.py",
+      "line": 14,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/health/recovery/test",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.recovery.test_recovery_connection",
+      "source": "app/routes/recovery.py",
+      "line": 23,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/watch-lists",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_watch_lists",
+      "source": "app/main.py",
+      "line": 4174,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/watch-lists/anime-search",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.search_watch_list_anime",
+      "source": "app/main.py",
+      "line": 4186,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/watch-lists",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.create_watch_list",
+      "source": "app/main.py",
+      "line": 4200,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/watch-lists/{list_id}",
+      "methods": [
+        "PATCH"
+      ],
+      "endpoint": "app.main.rename_watch_list",
+      "source": "app/main.py",
+      "line": 4205,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "PATCH": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/watch-lists/{list_id}",
+      "methods": [
+        "DELETE"
+      ],
+      "endpoint": "app.main.delete_watch_list",
+      "source": "app/main.py",
+      "line": 4211,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "DELETE": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/watch-lists/{list_id}/items",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.add_watch_list_item",
+      "source": "app/main.py",
+      "line": 4218,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/watch-lists/{list_id}/items/order",
+      "methods": [
+        "PATCH"
+      ],
+      "endpoint": "app.main.reorder_watch_list_items",
+      "source": "app/main.py",
+      "line": 4231,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "PATCH": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/watch-lists/{list_id}/items/{item_id}",
+      "methods": [
+        "DELETE"
+      ],
+      "endpoint": "app.main.delete_watch_list_item",
+      "source": "app/main.py",
+      "line": 4237,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "DELETE": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/watch-lists/{list_id}/items/{item_id}",
+      "methods": [
+        "PATCH"
+      ],
+      "endpoint": "app.main.update_watch_list_item",
+      "source": "app/main.py",
+      "line": 4244,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "PATCH": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/watch-lists/{list_id}/access",
+      "methods": [
+        "PUT"
+      ],
+      "endpoint": "app.main.set_watch_list_access",
+      "source": "app/main.py",
+      "line": 4258,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "PUT": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/watch-lists/{list_id}/automation",
+      "methods": [
+        "PUT"
+      ],
+      "endpoint": "app.main.set_watch_list_automation",
+      "source": "app/main.py",
+      "line": 4268,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "PUT": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/watch-lists/{list_id}/availability",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.refresh_watch_list_availability",
+      "source": "app/main.py",
+      "line": 4349,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/watch-lists/{list_id}/items/{item_id}/request",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.request_watch_list_item",
+      "source": "app/main.py",
+      "line": 4463,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/watch-lists/import/preview",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.preview_watch_list_import",
+      "source": "app/main.py",
+      "line": 4496,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/watch-lists/import",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.import_watch_lists",
+      "source": "app/main.py",
+      "line": 4502,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/watch-lists/export",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.export_watch_lists",
+      "source": "app/main.py",
+      "line": 4508,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/account/login",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.accounts.DashboardAccountHandlers.login",
+      "source": "app/routes/accounts.py",
+      "line": 55,
+      "direct_authorization_signals": [
+        "WEBHOOK_SECRET"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/account/logout",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.accounts.DashboardAccountHandlers.logout",
+      "source": "app/routes/accounts.py",
+      "line": 68,
+      "direct_authorization_signals": [
+        "is_admin_request",
+        "require_dashboard_permission"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/account/me",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.accounts.DashboardAccountHandlers.me",
+      "source": "app/routes/accounts.py",
+      "line": 82,
+      "direct_authorization_signals": [
+        "get_dashboard_principal"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/admin/accounts",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.accounts.DashboardAccountHandlers.list_accounts",
+      "source": "app/routes/accounts.py",
+      "line": 88,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/admin/accounts",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.accounts.DashboardAccountHandlers.create_account",
+      "source": "app/routes/accounts.py",
+      "line": 92,
+      "direct_authorization_signals": [
+        "get_dashboard_principal"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/admin/accounts/{username}",
+      "methods": [
+        "PATCH"
+      ],
+      "endpoint": "app.routes.accounts.DashboardAccountHandlers.update_account",
+      "source": "app/routes/accounts.py",
+      "line": 104,
+      "direct_authorization_signals": [
+        "get_dashboard_principal"
+      ],
+      "openapi_status_codes": {
+        "PATCH": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/admin/accounts/{username}",
+      "methods": [
+        "DELETE"
+      ],
+      "endpoint": "app.routes.accounts.DashboardAccountHandlers.delete_account",
+      "source": "app/routes/accounts.py",
+      "line": 118,
+      "direct_authorization_signals": [
+        "get_dashboard_principal"
+      ],
+      "openapi_status_codes": {
+        "DELETE": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/admin/unlock",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.admin_unlock",
+      "source": "app/main.py",
+      "line": 5109,
+      "direct_authorization_signals": [
+        "WEBHOOK_SECRET"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/admin/lock",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.main.admin_lock",
+      "source": "app/main.py",
+      "line": 5144,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/sync/settings",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.reconciliation.ReconciliationSettingsHandlers.get_settings",
+      "source": "app/routes/reconciliation.py",
+      "line": 87,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/sync/settings",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.reconciliation.ReconciliationSettingsHandlers.save_settings",
+      "source": "app/routes/reconciliation.py",
+      "line": 104,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/sync/test-connection",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.reconciliation.ReconciliationSettingsHandlers.test_connection",
+      "source": "app/routes/reconciliation.py",
+      "line": 139,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/sync/status",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_sync_status",
+      "source": "app/main.py",
+      "line": 4834,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/sync/diff",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.main.get_sync_diff",
+      "source": "app/main.py",
+      "line": 4840,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/sync/reconcile/preview",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.reconciliation.ReconciliationWorkflowHandlers.preview",
+      "source": "app/routes/reconciliation.py",
+      "line": 202,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/sync/reconcile",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.reconciliation.ReconciliationWorkflowHandlers.execute",
+      "source": "app/routes/reconciliation.py",
+      "line": 238,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/sync/progress",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.reconciliation.ReconciliationWorkflowHandlers.get_progress",
+      "source": "app/routes/reconciliation.py",
+      "line": 258,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/sync/background/status",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.reconciliation.ReconciliationWorkflowHandlers.get_background_status",
+      "source": "app/routes/reconciliation.py",
+      "line": 262,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/sync/background/run",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.reconciliation.ReconciliationWorkflowHandlers.trigger_background_sync",
+      "source": "app/routes/reconciliation.py",
+      "line": 268,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/sync/register-webhook",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.reconciliation.MediaServerWebhookHandlers.register",
+      "source": "app/routes/reconciliation.py",
+      "line": 364,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/cross-sync/status",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.reconciliation.CrossTrackerSyncHandlers.get_status",
+      "source": "app/routes/reconciliation.py",
+      "line": 301,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/cross-sync/diff",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.reconciliation.CrossTrackerSyncHandlers.get_diff",
+      "source": "app/routes/reconciliation.py",
+      "line": 305,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/cross-sync/scan",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.reconciliation.CrossTrackerSyncHandlers.scan",
+      "source": "app/routes/reconciliation.py",
+      "line": 315,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/cross-sync/execute",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.reconciliation.CrossTrackerSyncHandlers.execute",
+      "source": "app/routes/reconciliation.py",
+      "line": 325,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/cross-sync/progress",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.reconciliation.CrossTrackerSyncHandlers.get_progress",
+      "source": "app/routes/reconciliation.py",
+      "line": 343,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/cross-sync/provenance",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.reconciliation.CrossTrackerSyncHandlers.get_provenance",
+      "source": "app/routes/reconciliation.py",
+      "line": 347,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/auth/start",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.integrations.TrackerAccountHandlers.auth_start",
+      "source": "app/routes/integrations.py",
+      "line": 69,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/auth/poll",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.integrations.TrackerAccountHandlers.auth_poll",
+      "source": "app/routes/integrations.py",
+      "line": 78,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/trakt/status",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerAccountHandlers.get_trakt_status",
+      "source": "app/routes/integrations.py",
+      "line": 95,
+      "direct_authorization_signals": [
+        "get_dashboard_principal"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/trakt/disconnect",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.integrations.TrackerAccountHandlers.disconnect_trakt",
+      "source": "app/routes/integrations.py",
+      "line": 115,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/simkl/status",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerAccountHandlers.get_simkl_status",
+      "source": "app/routes/integrations.py",
+      "line": 123,
+      "direct_authorization_signals": [
+        "get_dashboard_principal"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/simkl/pin",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.integrations.TrackerAccountHandlers.get_simkl_pin",
+      "source": "app/routes/integrations.py",
+      "line": 138,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/simkl/poll",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.integrations.TrackerAccountHandlers.poll_simkl_pin",
+      "source": "app/routes/integrations.py",
+      "line": 155,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/simkl/disconnect",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.integrations.TrackerAccountHandlers.disconnect_simkl",
+      "source": "app/routes/integrations.py",
+      "line": 165,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/auth/simkl",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerAccountHandlers.auth_simkl_page",
+      "source": "app/routes/integrations.py",
+      "line": 174,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/anilist/status",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerAccountHandlers.get_anilist_status",
+      "source": "app/routes/integrations.py",
+      "line": 179,
+      "direct_authorization_signals": [
+        "get_dashboard_principal"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/anilist/token",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.integrations.TrackerAccountHandlers.save_anilist_token",
+      "source": "app/routes/integrations.py",
+      "line": 194,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/anilist/disconnect",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.integrations.TrackerAccountHandlers.disconnect_anilist",
+      "source": "app/routes/integrations.py",
+      "line": 214,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/auth/anilist",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerAccountHandlers.auth_anilist_page",
+      "source": "app/routes/integrations.py",
+      "line": 223,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/mal/status",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerAccountHandlers.get_mal_status",
+      "source": "app/routes/integrations.py",
+      "line": 236,
+      "direct_authorization_signals": [
+        "get_dashboard_principal"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/mal/token",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.integrations.TrackerAccountHandlers.save_mal_token",
+      "source": "app/routes/integrations.py",
+      "line": 251,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/mal/disconnect",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.integrations.TrackerAccountHandlers.disconnect_mal",
+      "source": "app/routes/integrations.py",
+      "line": 254,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/auth/mal",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerAccountHandlers.auth_mal_page",
+      "source": "app/routes/integrations.py",
+      "line": 263,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/anime/resolve",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerDiagnosticsHandlers.resolve_anime_api",
+      "source": "app/routes/integrations.py",
+      "line": 297,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/trackers/status",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerDiagnosticsHandlers.get_multi_trackers_status",
+      "source": "app/routes/integrations.py",
+      "line": 305,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/tmdb/status",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerDiagnosticsHandlers.get_tmdb_status",
+      "source": "app/routes/integrations.py",
+      "line": 320,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/kitsu/status",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerDiagnosticsHandlers.get_kitsu_status",
+      "source": "app/routes/integrations.py",
+      "line": 327,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/letterboxd/status",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerDiagnosticsHandlers.get_letterboxd_status",
+      "source": "app/routes/integrations.py",
+      "line": 341,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/serializd/status",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerDiagnosticsHandlers.get_serializd_status",
+      "source": "app/routes/integrations.py",
+      "line": 356,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/mdblist/status",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerDiagnosticsHandlers.get_mdblist_status",
+      "source": "app/routes/integrations.py",
+      "line": 370,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/relay/status",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerDiagnosticsHandlers.get_relay_status",
+      "source": "app/routes/integrations.py",
+      "line": 382,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/letterboxd/export",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerDiagnosticsHandlers.export_letterboxd_csv",
+      "source": "app/routes/integrations.py",
+      "line": 394,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/letterboxd/diary",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerDiagnosticsHandlers.get_letterboxd_diary",
+      "source": "app/routes/integrations.py",
+      "line": 401,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/mdblist/ratings",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.integrations.TrackerDiagnosticsHandlers.get_mdblist_ratings",
+      "source": "app/routes/integrations.py",
+      "line": 411,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/arr/lookup",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.acquisition.AcquisitionHandlers.lookup_media",
+      "source": "app/routes/acquisition.py",
+      "line": 57,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/arr/config",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.acquisition.AcquisitionHandlers.get_config",
+      "source": "app/routes/acquisition.py",
+      "line": 89,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/arr/add",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.acquisition.AcquisitionHandlers.add_media",
+      "source": "app/routes/acquisition.py",
+      "line": 116,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/arr/test-connection",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.acquisition.AcquisitionHandlers.test_connection",
+      "source": "app/routes/acquisition.py",
+      "line": 149,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200",
+          "422"
+        ]
+      }
+    },
+    {
+      "path": "/api/arr/status",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.acquisition.AcquisitionHandlers.get_status",
+      "source": "app/routes/acquisition.py",
+      "line": 182,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/arr/sync",
+      "methods": [
+        "POST"
+      ],
+      "endpoint": "app.routes.acquisition.AcquisitionHandlers.trigger_sync",
+      "source": "app/routes/acquisition.py",
+      "line": 186,
+      "direct_authorization_signals": [
+        "is_admin_request"
+      ],
+      "openapi_status_codes": {
+        "POST": [
+          "200"
+        ]
+      }
+    },
+    {
+      "path": "/api/ecosystem",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "app.routes.acquisition.AcquisitionHandlers.get_ecosystem_status",
+      "source": "app/routes/acquisition.py",
+      "line": 193,
+      "direct_authorization_signals": [],
+      "openapi_status_codes": {
+        "GET": [
+          "200"
+        ]
+      }
+    }
+  ],
+  "limitations": "Signals are lexical, not proof of authorization. Handler delegation and runtime role/CSRF/profile behavior require focused tests. OpenAPI responses omit many runtime errors."
+}

@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import os
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional
 
@@ -105,7 +106,9 @@ class CryptoManager:
     @property
     def effective_key(self) -> str:
         """Resolve effective encryption key from instance or global config."""
-        return self._default_key or getattr(Config, "CONFIG_ENCRYPTION_KEY", "") or ""
+        return (
+            self._default_key if self._default_key is not None else (getattr(Config, "CONFIG_ENCRYPTION_KEY", "") or "")
+        )
 
     def is_encryption_enabled(self) -> bool:
         """Check whether at-rest encryption is globally active."""
@@ -150,4 +153,14 @@ class CryptoManager:
 
 
 # Global singleton instance
-crypto_mgr = CryptoManager()
+@lru_cache(maxsize=1)
+def _legacy_default():
+    """Construct the compatibility default only when explicitly requested."""
+    Config.ensure_environment()
+    return CryptoManager()
+
+
+def __getattr__(name):
+    if name == "crypto_mgr":
+        return _legacy_default()
+    raise AttributeError(name)

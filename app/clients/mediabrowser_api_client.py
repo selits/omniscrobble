@@ -2,9 +2,13 @@
 
 import logging
 from typing import Any, Optional
+
 import httpx
 
 from app.jellyfin_parser import _extract_provider_ids
+from app.media_identity import IdentityIndex, find_unique_media, match_identity
+from app.services.eligibility import require_media_send
+from app.transports import TransportFactory, create_http_client
 
 logger = logging.getLogger("omniscrobble.mediabrowser_api")
 
@@ -19,7 +23,10 @@ class BaseMediaBrowserClient:
         user_id: Optional[str] = None,
         client: Optional[httpx.AsyncClient] = None,
         server_type: str = "jellyfin",
+        *,
+        transport_factory: TransportFactory | None = None,
     ):
+        self._transport_factory = transport_factory
         self.base_url = (base_url or "").rstrip("/")
         self.token = token or ""
         self.user_id = user_id or ""
@@ -36,7 +43,7 @@ class BaseMediaBrowserClient:
         if self._external_client is not None:
             return self._external_client
         if self._internal_client is None or self._internal_client.is_closed:
-            self._internal_client = httpx.AsyncClient(timeout=15.0)
+            self._internal_client = create_http_client(timeout=15.0, transport_factory=self._transport_factory)
         return self._internal_client
 
     async def close(self) -> None:
@@ -198,6 +205,7 @@ class BaseMediaBrowserClient:
                     "view_count": view_count,
                     "is_watched": is_watched,
                     "last_viewed_at": last_viewed_at,
+                    "duration_ms": item["RunTimeTicks"] // 10_000 if type(item.get("RunTimeTicks")) is int else None,
                     "user_rating": user_rating,
                     "rating": user_rating,
                 })
@@ -228,10 +236,34 @@ class BaseMediaBrowserClient:
                 return []
 
             container = resp.json().get("Items", [])
+            parent_ids = {
+                str(item["SeriesId"])
+                for item in container
+                if item.get("SeriesId") and not item.get("SeriesProviderIds")
+            }
+            parents: dict[str, Any] = {}
+            if parent_ids:
+                try:
+                    parent_response = await client.get(
+                        url, headers=self._get_headers(),
+                        params={
+                            "ParentId": section_key, "IncludeItemTypes": "Series", "Recursive": "true",
+                            "Fields": "ProviderIds,ProductionYear",
+                        },
+                    )
+                    if parent_response.status_code == 200:
+                        parents = {
+                            str(row["Id"]): row
+                            for row in parent_response.json().get("Items", [])
+                            if str(row.get("Id")) in parent_ids
+                        }
+                except httpx.RequestError:
+                    logger.warning("Could not fetch %s series identity for episode reconciliation.", self.product_name)
             episodes = []
             for item in container:
                 rating_key = str(item.get("Id", ""))
                 series_title = item.get("SeriesName", "")
+                series = parents.get(str(item.get("SeriesId")), {})
                 season_index = item.get("ParentIndexNumber")
                 episode_index = item.get("IndexNumber")
                 episode_title = item.get("Name", "")
@@ -248,6 +280,10 @@ class BaseMediaBrowserClient:
                 episodes.append({
                     "rating_key": rating_key,
                     "series_title": series_title,
+                    "series_year": item.get("SeriesProductionYear") or series.get("ProductionYear"),
+                    "series_ids": _extract_provider_ids(
+                        item.get("SeriesProviderIds") or series.get("ProviderIds") or {}, {}
+                    ),
                     "season": season_index,
                     "episode": episode_index,
                     "title": episode_title,
@@ -256,6 +292,7 @@ class BaseMediaBrowserClient:
                     "view_count": view_count,
                     "is_watched": is_watched,
                     "last_viewed_at": last_viewed_at,
+                    "duration_ms": item["RunTimeTicks"] // 10_000 if type(item.get("RunTimeTicks")) is int else None,
                     "user_rating": user_rating,
                     "rating": user_rating,
                 })
@@ -277,6 +314,7 @@ class BaseMediaBrowserClient:
         url = f"{self.base_url}/Users/{user_id}/PlayedItems/{rating_key}"
         client = self.get_client()
         try:
+            require_media_send()
             resp = await client.post(url, headers=self._get_headers())
             return resp.status_code in (200, 204)
         except httpx.RequestError as exc:
@@ -364,9 +402,16 @@ class BaseMediaBrowserClient:
                     params={"SearchTerm": search_title, "IncludeItemTypes": "Series", "Recursive": "true"},
                 )
                 if series_resp.status_code == 200:
-                    series_list = series_resp.json().get("Items", [])
-                    if series_list:
-                        s_id = series_list[0].get("Id")
+                    series_index: IdentityIndex[dict] = IdentityIndex()
+                    for series in series_resp.json().get("Items", []):
+                        identity = match_identity(
+                            "show", series.get("ProviderIds"), series.get("Name"), series.get("ProductionYear")
+                        )
+                        series_index.add(identity, series)
+                    target_series = match_identity("show", {}, search_title, getattr(media, "show_year", None))
+                    matched_series = series_index.match(target_series).value
+                    if matched_series and matched_series.get("Id"):
+                        s_id = matched_series["Id"]
                         ep_resp = await client.get(
                             url,
                             headers=self._get_headers(),
@@ -381,54 +426,28 @@ class BaseMediaBrowserClient:
                         )
                         if ep_resp.status_code == 200:
                             items = ep_resp.json().get("Items", [])
+                            for item in items:
+                                item.setdefault("SeriesName", matched_series.get("Name"))
+                                item.setdefault("SeriesProductionYear", matched_series.get("ProductionYear"))
 
-            target_ids = getattr(media, "ids", {}) or {}
-
-            for item in items:
-                provider_ids = item.get("ProviderIds") or {}
-                item_ids = _extract_provider_ids(provider_ids, item)
-
-                # Match by provider IDs
-                for id_type, id_val in target_ids.items():
-                    if id_val and item_ids.get(id_type) == str(id_val):
-                        return {
-                            "rating_key": str(item.get("Id")),
-                            "title": item.get("Name"),
-                            "ids": item_ids,
-                            "type": item.get("Type"),
-                        }
-
-                # Match by season/episode or title/year
-                if is_episode:
-                    p_index = item.get("ParentIndexNumber")
-                    ep_index = item.get("IndexNumber")
-                    m_season = getattr(media, "season", None)
-                    m_episode = getattr(media, "episode", None)
-                    if (
-                        m_season is not None
-                        and m_episode is not None
-                        and p_index == m_season
-                        and ep_index == m_episode
-                    ):
-                        return {
-                            "rating_key": str(item.get("Id")),
-                            "title": item.get("Name"),
-                            "ids": item_ids,
-                            "type": item.get("Type"),
-                        }
-                else:
-                    item_name = item.get("Name", "").strip().lower()
-                    m_title = str(getattr(media, "title", "")).strip().lower()
-                    if item_name == m_title:
-                        item_year = item.get("ProductionYear")
-                        m_year = getattr(media, "year", None)
-                        if not m_year or not item_year or int(item_year) == int(m_year):
-                            return {
-                                "rating_key": str(item.get("Id")),
-                                "title": item.get("Name"),
-                                "ids": item_ids,
-                                "type": item.get("Type"),
-                            }
+            candidates = [
+                {
+                    "rating_key": item.get("Id"),
+                    "title": item.get("Name"),
+                    "ids": _extract_provider_ids(item.get("ProviderIds") or {}, item),
+                    "type": item.get("Type"),
+                    "kind": str(item.get("Type") or item_type).lower(),
+                    "year": item.get("ProductionYear"),
+                    "series_title": item.get("SeriesName"),
+                    "series_year": item.get("SeriesProductionYear"),
+                    "season": item.get("ParentIndexNumber"),
+                    "episode": item.get("IndexNumber"),
+                }
+                for item in items
+            ]
+            match = find_unique_media(media, candidates)
+            if match is not None:
+                return {key: match[key] for key in ("rating_key", "title", "ids", "type")}
         except httpx.RequestError as exc:
             logger.error("Failed to search %s for item %s: %s", self.product_name, search_title, exc)
         return None

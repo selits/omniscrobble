@@ -1,9 +1,9 @@
-from app.services.dashboard_auth_manager import DashboardAuthManager
-from app.config import Config
-from app.main import app, recent_events
+from unittest.mock import AsyncMock
+
 import httpx
 import pytest
-from unittest.mock import AsyncMock
+
+from app.services.dashboard_auth_manager import DashboardAuthManager
 
 
 def test_account_storage_and_password_authentication(tmp_path):
@@ -78,18 +78,31 @@ def test_role_permissions_keep_global_actions_admin_only():
 
 
 @pytest.mark.asyncio
-async def test_local_account_api_session_and_profile_scoping(tmp_path, monkeypatch):
-    from app import main as main_mod
+async def test_local_account_api_session_and_profile_scoping(tmp_path, monkeypatch, runtime):
 
-    monkeypatch.setattr(Config, "WEBHOOK_SECRET", "admin-bootstrap-secret")
-    monkeypatch.setattr(main_mod, "dashboard_auth_mgr", DashboardAuthManager(tmp_path / "api-accounts.json"))
-    original_events = list(recent_events)
-    recent_events.clear()
-    recent_events.extend([
-        {"event_id": "member-event", "user": "casey", "title": "Casey Film", "tracker_delivery": {"trakt": "success"}, "raw_result": {"private": "upstream payload"}, "rule_evaluation": {"decision": "route", "profiles": ["secret-sibling"], "trackers": ["trakt"]}},
-        {"event_id": "other-event", "user": "jordan", "title": "Jordan Film", "tracker_delivery": {"trakt": "success"}},
-    ])
-    transport = httpx.ASGITransport(app=app)
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "admin-bootstrap-secret")
+    monkeypatch.setattr(runtime, "dashboard_auth_mgr", DashboardAuthManager(tmp_path / "api-accounts.json"))
+    original_events = list(runtime.recent_events)
+    runtime.recent_events.clear()
+    runtime.recent_events.extend(
+        [
+            {
+                "event_id": "member-event",
+                "user": "casey",
+                "title": "Casey Film",
+                "tracker_delivery": {"trakt": "success"},
+                "raw_result": {"private": "upstream payload"},
+                "rule_evaluation": {"decision": "route", "profiles": ["secret-sibling"], "trackers": ["trakt"]},
+            },
+            {
+                "event_id": "other-event",
+                "user": "jordan",
+                "title": "Jordan Film",
+                "tracker_delivery": {"trakt": "success"},
+            },
+        ]
+    )
+    transport = httpx.ASGITransport(app=runtime.app)
     try:
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
             login_page = await client.get("/login")
@@ -103,13 +116,18 @@ async def test_local_account_api_session_and_profile_scoping(tmp_path, monkeypat
             assert created.status_code == 200
             assert "password_hash" not in created.json()["account"]
 
-            login = await client.post("/api/account/login", json={"username": "casey", "password": "correct horse battery staple"})
+            login = await client.post(
+                "/api/account/login", json={"username": "casey", "password": "correct horse battery staple"}
+            )
             assert login.status_code == 200
             assert login.json()["role"] == "member"
             assert client.cookies.get("dashboard_session")
 
             identity = await client.get("/api/account/me")
             assert identity.json()["username"] == "casey"
+            login_redirect = await client.get("/login", follow_redirects=False)
+            assert login_redirect.status_code == 303
+            assert login_redirect.headers["location"] == "/"
             events = await client.get("/api/events")
             assert events.json()["total"] == 1
             assert events.json()["events"][0]["title"] == "Casey Film"
@@ -119,12 +137,12 @@ async def test_local_account_api_session_and_profile_scoping(tmp_path, monkeypat
 
             # Keep the member's initial server-rendered page on the same profile
             # scope as the activity API, without contacting upstream services.
-            monkeypatch.setattr(main_mod.trakt, "is_authenticated", lambda: False)
-            monkeypatch.setattr(main_mod.reverse_sync_mgr, "get_status", AsyncMock(return_value={}))
-            monkeypatch.setattr(main_mod.cloud_sync_mgr, "get_status", lambda: {})
-            monkeypatch.setattr(main_mod.arr_bridge, "get_ecosystem_status", AsyncMock(return_value={}))
-            monkeypatch.setattr(main_mod.arr_bridge, "get_status", AsyncMock(return_value={}))
-            monkeypatch.setattr(main_mod.multi_tracker, "get_status", AsyncMock(return_value={"trackers": {}}))
+            monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: False)
+            monkeypatch.setattr(runtime.reverse_sync_mgr, "get_status", AsyncMock(return_value={}))
+            monkeypatch.setattr(runtime.cloud_sync_mgr, "get_status", lambda: {})
+            monkeypatch.setattr(runtime.arr_bridge, "get_ecosystem_status", AsyncMock(return_value={}))
+            monkeypatch.setattr(runtime.arr_bridge, "get_status", AsyncMock(return_value={}))
+            monkeypatch.setattr(runtime.multi_tracker, "get_status", AsyncMock(return_value={"trackers": {}}))
             dashboard = await client.get("/")
             assert dashboard.status_code == 200
             assert "Casey Film" in dashboard.text
@@ -147,5 +165,5 @@ async def test_local_account_api_session_and_profile_scoping(tmp_path, monkeypat
             assert logout.status_code == 200
             assert (await client.get("/api/account/me")).status_code == 401
     finally:
-        recent_events.clear()
-        recent_events.extend(original_events)
+        runtime.recent_events.clear()
+        runtime.recent_events.extend(original_events)

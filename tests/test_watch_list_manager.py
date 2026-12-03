@@ -1,16 +1,15 @@
-import json
-import io
-import zipfile
 import asyncio
+import io
+import json
+import zipfile
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+
 import httpx
 import pytest
 
-from app.config import Config
-from app.main import app
-from app.services.watch_list_manager import WatchListError, WatchListManager
 from app.services.dashboard_auth_manager import DashboardAuthManager
+from app.services.watch_list_manager import WatchListError, WatchListManager
 
 
 def test_crud_persists_lists_and_reorders_items(tmp_path):
@@ -41,14 +40,26 @@ def test_duplicate_and_invalid_items_are_rejected(tmp_path):
     with pytest.raises(WatchListError, match="already in the list"):
         manager.update_item(watch_list["id"], item["id"], {"title": "Arrival", "year": None})
     with pytest.raises(WatchListError, match="at most 20"):
-        manager.add_item(watch_list["id"], {"title": "Too many tags", "media_type": "movie", "tags": [f"tag-{i}" for i in range(21)]})
+        manager.add_item(
+            watch_list["id"], {"title": "Too many tags", "media_type": "movie", "tags": [f"tag-{i}" for i in range(21)]}
+        )
 
 
 def test_json_and_text_round_trip_and_merge_duplicates(tmp_path):
     path = tmp_path / "watch_lists.json"
     manager = WatchListManager(path)
     watch_list = manager.create_list("Anime queue")
-    manager.add_item(watch_list["id"], {"title": "Frieren", "media_type": "anime", "year": 2023, "ids": {"anilist": 154587}, "tags": ["comfort", "favorites"], "notes": "Watch with family"})
+    manager.add_item(
+        watch_list["id"],
+        {
+            "title": "Frieren",
+            "media_type": "anime",
+            "year": 2023,
+            "ids": {"anilist": 154587},
+            "tags": ["comfort", "favorites"],
+            "notes": "Watch with family",
+        },
+    )
 
     text = manager.export_text()
     preview = manager.preview_import(text)
@@ -127,19 +138,18 @@ def test_watch_list_auto_action_defaults_to_manual_and_is_persisted(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_shared_watch_list_api_enforces_owner_editor_viewer_and_csrf(tmp_path, monkeypatch):
-    import app.main as main_module
+async def test_shared_watch_list_api_enforces_owner_editor_viewer_and_csrf(tmp_path, monkeypatch, runtime):
 
-    monkeypatch.setattr(Config, "WEBHOOK_SECRET", "test-admin-secret")
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "test-admin-secret")
     manager = DashboardAuthManager(tmp_path / "accounts.json")
     manager.create_account("alice", "a sufficiently long password", "member")
     manager.create_account("bob", "another sufficiently long password", "member")
     alice_session = manager.authenticate("alice", "a sufficiently long password")
     bob_session = manager.authenticate("bob", "another sufficiently long password")
     assert alice_session and bob_session
-    monkeypatch.setattr(main_module, "dashboard_auth_mgr", manager)
-    monkeypatch.setattr(main_module, "watch_list_mgr", WatchListManager(tmp_path / "shared_api.json"))
-    transport = httpx.ASGITransport(app=app)
+    monkeypatch.setattr(runtime, "dashboard_auth_mgr", manager)
+    monkeypatch.setattr(runtime, "watch_list_mgr", WatchListManager(tmp_path / "shared_api.json"))
+    transport = httpx.ASGITransport(app=runtime.app)
 
     def session_headers(session, csrf=False):
         headers = {"cookie": f"dashboard_session={session.session_token}; csrf_token={session.csrf_token}"}
@@ -148,64 +158,105 @@ async def test_shared_watch_list_api_enforces_owner_editor_viewer_and_csrf(tmp_p
         return headers
 
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-        created = await client.post("/api/watch-lists", json={"name": "Shared"}, headers=session_headers(alice_session, csrf=True))
+        created = await client.post(
+            "/api/watch-lists", json={"name": "Shared"}, headers=session_headers(alice_session, csrf=True)
+        )
         assert created.status_code == 200
         list_id = created.json()["id"]
         unshared = await client.get("/api/watch-lists", headers=session_headers(bob_session))
         assert unshared.json()["lists"] == []
 
-        shared = await client.put(f"/api/watch-lists/{list_id}/access", json={"members": {"bob": "viewer"}}, headers=session_headers(alice_session, csrf=True))
+        shared = await client.put(
+            f"/api/watch-lists/{list_id}/access",
+            json={"members": {"bob": "viewer"}},
+            headers=session_headers(alice_session, csrf=True),
+        )
         assert shared.status_code == 200
         viewer_lists = await client.get("/api/watch-lists", headers=session_headers(bob_session))
         assert viewer_lists.json()["lists"][0]["can_edit"] is False
-        viewer_auto = await client.put(f"/api/watch-lists/{list_id}/automation", json={"action": "request"}, headers=session_headers(bob_session, csrf=True))
+        viewer_auto = await client.put(
+            f"/api/watch-lists/{list_id}/automation",
+            json={"action": "request"},
+            headers=session_headers(bob_session, csrf=True),
+        )
         assert viewer_auto.status_code == 404
-        denied_edit = await client.post(f"/api/watch-lists/{list_id}/items", json={"title": "Arrival", "media_type": "movie"}, headers=session_headers(bob_session, csrf=True))
+        denied_edit = await client.post(
+            f"/api/watch-lists/{list_id}/items",
+            json={"title": "Arrival", "media_type": "movie"},
+            headers=session_headers(bob_session, csrf=True),
+        )
         assert denied_edit.status_code == 404
 
-        await client.put(f"/api/watch-lists/{list_id}/access", json={"members": {"bob": "editor"}}, headers=session_headers(alice_session, csrf=True))
-        allowed_edit = await client.post(f"/api/watch-lists/{list_id}/items", json={"title": "Arrival", "media_type": "movie"}, headers=session_headers(bob_session, csrf=True))
+        await client.put(
+            f"/api/watch-lists/{list_id}/access",
+            json={"members": {"bob": "editor"}},
+            headers=session_headers(alice_session, csrf=True),
+        )
+        allowed_edit = await client.post(
+            f"/api/watch-lists/{list_id}/items",
+            json={"title": "Arrival", "media_type": "movie"},
+            headers=session_headers(bob_session, csrf=True),
+        )
         assert allowed_edit.status_code == 200
         item_id = allowed_edit.json()["id"]
-        annotation = await client.patch(f"/api/watch-lists/{list_id}/items/{item_id}", json={"tags": ["family", "weekend"], "notes": "Pick this for Friday"}, headers=session_headers(bob_session, csrf=True))
+        annotation = await client.patch(
+            f"/api/watch-lists/{list_id}/items/{item_id}",
+            json={"tags": ["family", "weekend"], "notes": "Pick this for Friday"},
+            headers=session_headers(bob_session, csrf=True),
+        )
         assert annotation.status_code == 200
         assert annotation.json()["tags"] == ["family", "weekend"]
         assert annotation.json()["notes"] == "Pick this for Friday"
-        csrf_denied = await client.post(f"/api/watch-lists/{list_id}/items", json={"title": "Dune", "media_type": "movie"}, headers=session_headers(bob_session))
+        csrf_denied = await client.post(
+            f"/api/watch-lists/{list_id}/items",
+            json={"title": "Dune", "media_type": "movie"},
+            headers=session_headers(bob_session),
+        )
         assert csrf_denied.status_code == 403
 
 
 @pytest.mark.asyncio
-async def test_owner_can_opt_in_to_automatic_request_on_item_add(tmp_path, monkeypatch):
-    import app.main as main_module
+async def test_owner_can_opt_in_to_automatic_request_on_item_add(tmp_path, monkeypatch, runtime):
 
-    monkeypatch.setattr(Config, "WEBHOOK_SECRET", "test-admin-secret")
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "test-admin-secret")
     auth = DashboardAuthManager(tmp_path / "accounts.json")
     auth.create_account("alice", "a sufficiently long password", "member")
     session = auth.authenticate("alice", "a sufficiently long password")
     assert session
     manager = WatchListManager(tmp_path / "automatic_request.json")
-    monkeypatch.setattr(main_module, "dashboard_auth_mgr", auth)
-    monkeypatch.setattr(main_module, "watch_list_mgr", manager)
+    monkeypatch.setattr(runtime, "dashboard_auth_mgr", auth)
+    monkeypatch.setattr(runtime, "watch_list_mgr", manager)
     overseerr = SimpleNamespace(
-        is_configured=True, base_url="http://request-service",
+        is_configured=True,
+        base_url="http://request-service",
         has_media=AsyncMock(return_value=False),
         request_media=AsyncMock(return_value={"success": True}),
     )
-    monkeypatch.setattr(main_module, "arr_bridge", SimpleNamespace(
-        sonarr=SimpleNamespace(is_configured=False), radarr=SimpleNamespace(is_configured=False), overseerr=overseerr
-    ))
-    monkeypatch.setattr(main_module.settings_mgr, "is_overseerr_enabled", lambda: True)
-    transport = httpx.ASGITransport(app=app)
-    headers = {"cookie": f"dashboard_session={session.session_token}; csrf_token={session.csrf_token}", "x-csrf-token": session.csrf_token}
+    monkeypatch.setattr(
+        runtime,
+        "arr_bridge",
+        SimpleNamespace(
+            sonarr=SimpleNamespace(is_configured=False),
+            radarr=SimpleNamespace(is_configured=False),
+            overseerr=overseerr,
+        ),
+    )
+    monkeypatch.setattr(runtime.settings_mgr, "is_overseerr_enabled", lambda: True)
+    transport = httpx.ASGITransport(app=runtime.app)
+    headers = {
+        "cookie": f"dashboard_session={session.session_token}; csrf_token={session.csrf_token}",
+        "x-csrf-token": session.csrf_token,
+    }
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         created = await client.post("/api/watch-lists", json={"name": "Requests"}, headers=headers)
         list_id = created.json()["id"]
         choice = await client.put(f"/api/watch-lists/{list_id}/automation", json={"action": "request"}, headers=headers)
         assert choice.status_code == 200
-        added = await client.post(f"/api/watch-lists/{list_id}/items", json={
-            "title": "Arrival", "media_type": "movie", "ids": {"tmdb": 329865}
-        }, headers=headers)
+        added = await client.post(
+            f"/api/watch-lists/{list_id}/items",
+            json={"title": "Arrival", "media_type": "movie", "ids": {"tmdb": 329865}},
+            headers=headers,
+        )
         assert added.status_code == 200
         assert added.json()["automation"]["status"] == "requested"
         saved_item = WatchListManager(tmp_path / "automatic_request.json").get_all()["lists"][0]["items"][0]
@@ -215,46 +266,67 @@ async def test_owner_can_opt_in_to_automatic_request_on_item_add(tmp_path, monke
 
 
 @pytest.mark.asyncio
-async def test_automatic_arr_acquisition_requires_exact_match_and_uses_saved_defaults(monkeypatch):
-    import app.main as main_module
+async def test_automatic_arr_acquisition_requires_exact_match_and_uses_saved_defaults(monkeypatch, runtime):
 
     candidate = {"title": "Arrival", "tmdbId": 329865}
     radarr = SimpleNamespace(is_configured=True, has_movie=AsyncMock(return_value=False))
-    monkeypatch.setattr(main_module, "arr_bridge", SimpleNamespace(
-        radarr=radarr, sonarr=SimpleNamespace(is_configured=False),
-        lookup_media=AsyncMock(return_value=[candidate]),
-        acquire_media=AsyncMock(return_value={"success": True}),
-    ))
-    monkeypatch.setattr(main_module.settings_mgr, "get_arr_settings", lambda mask=False: {
-        "radarr_root_folder": "/movies", "radarr_quality_profile_id": 4, "search_on_add": True,
-    })
-    result = await main_module._run_watch_list_auto_action("acquire", {
-        "title": "Arrival", "media_type": "movie", "ids": {"tmdb": 329865}
-    })
+    monkeypatch.setattr(
+        runtime,
+        "arr_bridge",
+        SimpleNamespace(
+            radarr=radarr,
+            sonarr=SimpleNamespace(is_configured=False),
+            lookup_media=AsyncMock(return_value=[candidate]),
+            acquire_media=AsyncMock(return_value={"success": True}),
+        ),
+    )
+    monkeypatch.setattr(
+        runtime.settings_mgr,
+        "get_arr_settings",
+        lambda mask=False: {
+            "radarr_root_folder": "/movies",
+            "radarr_quality_profile_id": 4,
+            "search_on_add": True,
+        },
+    )
+    result = await runtime._run_watch_list_auto_action(
+        "acquire", {"title": "Arrival", "media_type": "movie", "ids": {"tmdb": 329865}}
+    )
     assert result["status"] == "acquired"
-    main_module.arr_bridge.acquire_media.assert_awaited_once_with(
-        "movie", candidate, root_folder_path="/movies", quality_profile_id=4,
-        monitored=True, search_now=True, monitor_option="all",
+    runtime.arr_bridge.acquire_media.assert_awaited_once_with(
+        "movie",
+        candidate,
+        root_folder_path="/movies",
+        quality_profile_id=4,
+        monitored=True,
+        search_now=True,
+        monitor_option="all",
     )
 
-    main_module.arr_bridge.lookup_media.return_value = [{"title": "Wrong Arrival", "tmdbId": 999}]
-    no_match = await main_module._run_watch_list_auto_action("acquire", {
-        "title": "Arrival", "media_type": "movie", "ids": {"tmdb": 329865}
-    })
+    runtime.arr_bridge.lookup_media.return_value = [{"title": "Wrong Arrival", "tmdbId": 999}]
+    no_match = await runtime._run_watch_list_auto_action(
+        "acquire", {"title": "Arrival", "media_type": "movie", "ids": {"tmdb": 329865}}
+    )
     assert no_match["status"] == "skipped"
-    assert main_module.arr_bridge.acquire_media.await_count == 1
+    assert runtime.arr_bridge.acquire_media.await_count == 1
 
 
 @pytest.mark.asyncio
-async def test_watch_list_availability_and_selected_overseerr_request(tmp_path, monkeypatch):
-    import app.main as main_module
+async def test_watch_list_availability_and_selected_overseerr_request(tmp_path, monkeypatch, runtime):
 
-    monkeypatch.setattr(Config, "WEBHOOK_SECRET", "test-admin-secret")
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "test-admin-secret")
     manager = WatchListManager(tmp_path / "availability.json")
     watch_list = manager.create_list("Tonight")
     movie = manager.add_item(watch_list["id"], {"title": "Arrival", "media_type": "movie", "ids": {"tmdb": 329865}})
-    show = manager.add_item(watch_list["id"], {"title": "Severance", "media_type": "tv", "ids": {"tmdb": 95396, "tvdb": 371980}})
-    extra_items = [manager.add_item(watch_list["id"], {"title": f"Extra {index}", "media_type": "movie", "ids": {"tmdb": 400000 + index}}) for index in range(8)]
+    show = manager.add_item(
+        watch_list["id"], {"title": "Severance", "media_type": "tv", "ids": {"tmdb": 95396, "tvdb": 371980}}
+    )
+    extra_items = [
+        manager.add_item(
+            watch_list["id"], {"title": f"Extra {index}", "media_type": "movie", "ids": {"tmdb": 400000 + index}}
+        )
+        for index in range(8)
+    ]
     radarr = SimpleNamespace(
         is_configured=True,
         check_connection=AsyncMock(return_value={"status": "connected"}),
@@ -284,10 +356,10 @@ async def test_watch_list_availability_and_selected_overseerr_request(tmp_path, 
         has_media=AsyncMock(return_value=False),
         request_media=AsyncMock(return_value={"success": True, "request": {"id": 88}}),
     )
-    monkeypatch.setattr(main_module, "watch_list_mgr", manager)
-    monkeypatch.setattr(main_module, "arr_bridge", SimpleNamespace(sonarr=sonarr, radarr=radarr, overseerr=overseerr))
-    monkeypatch.setattr(main_module.settings_mgr, "is_overseerr_enabled", lambda: True)
-    transport = httpx.ASGITransport(app=app)
+    monkeypatch.setattr(runtime, "watch_list_mgr", manager)
+    monkeypatch.setattr(runtime, "arr_bridge", SimpleNamespace(sonarr=sonarr, radarr=radarr, overseerr=overseerr))
+    monkeypatch.setattr(runtime.settings_mgr, "is_overseerr_enabled", lambda: True)
+    transport = httpx.ASGITransport(app=runtime.app)
     headers = {"x-webhook-secret": "test-admin-secret"}
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         refreshed = await client.post(f"/api/watch-lists/{watch_list['id']}/availability", headers=headers)
@@ -303,32 +375,41 @@ async def test_watch_list_availability_and_selected_overseerr_request(tmp_path, 
         assert reloaded.get_all()["lists"][0]["items"][1]["availability"] == stored[show["id"]]
 
         request_headers = {**headers, "cookie": "csrf_token=test-csrf", "x-csrf-token": "test-csrf"}
-        requested = await client.post(f"/api/watch-lists/{watch_list['id']}/items/{show['id']}/request", headers=request_headers)
+        requested = await client.post(
+            f"/api/watch-lists/{watch_list['id']}/items/{show['id']}/request", headers=request_headers
+        )
         assert requested.status_code == 200
         assert requested.json()["status"] == "requested"
         overseerr.has_media.assert_awaited_once_with("tv", 95396)
         overseerr.request_media.assert_awaited_once_with("tv", 95396, seasons="all")
 
         overseerr.has_media.return_value = True
-        duplicate = await client.post(f"/api/watch-lists/{watch_list['id']}/items/{show['id']}/request", headers=request_headers)
+        duplicate = await client.post(
+            f"/api/watch-lists/{watch_list['id']}/items/{show['id']}/request", headers=request_headers
+        )
         assert duplicate.status_code == 200
         assert duplicate.json()["status"] == "skipped"
         assert overseerr.request_media.await_count == 1
 
         overseerr.has_media.return_value = False
-        overseerr.request_media.return_value = {"success": True, "skipped": True, "reason": "Already requested or available"}
-        raced_duplicate = await client.post(f"/api/watch-lists/{watch_list['id']}/items/{show['id']}/request", headers=request_headers)
+        overseerr.request_media.return_value = {
+            "success": True,
+            "skipped": True,
+            "reason": "Already requested or available",
+        }
+        raced_duplicate = await client.post(
+            f"/api/watch-lists/{watch_list['id']}/items/{show['id']}/request", headers=request_headers
+        )
         assert raced_duplicate.status_code == 200
         assert raced_duplicate.json()["status"] == "skipped"
 
 
 @pytest.mark.asyncio
-async def test_watch_list_api_requires_admin_and_supports_crud(tmp_path, monkeypatch):
-    import app.main as main_module
+async def test_watch_list_api_requires_admin_and_supports_crud(tmp_path, monkeypatch, runtime):
 
-    monkeypatch.setattr(Config, "WEBHOOK_SECRET", "test-admin-secret")
-    monkeypatch.setattr(main_module, "watch_list_mgr", WatchListManager(tmp_path / "api_lists.json"))
-    transport = httpx.ASGITransport(app=app)
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "test-admin-secret")
+    monkeypatch.setattr(runtime, "watch_list_mgr", WatchListManager(tmp_path / "api_lists.json"))
+    transport = httpx.ASGITransport(app=runtime.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         denied = await client.get("/api/watch-lists")
         assert denied.status_code == 401
@@ -336,25 +417,31 @@ async def test_watch_list_api_requires_admin_and_supports_crud(tmp_path, monkeyp
         created = await client.post("/api/watch-lists", json={"name": "API list"}, headers=headers)
         assert created.status_code == 200
         list_id = created.json()["id"]
-        added = await client.post(f"/api/watch-lists/{list_id}/items", json={"title": "Arrival", "media_type": "movie"}, headers=headers)
+        added = await client.post(
+            f"/api/watch-lists/{list_id}/items", json={"title": "Arrival", "media_type": "movie"}, headers=headers
+        )
         assert added.status_code == 200
         fetched = await client.get("/api/watch-lists", headers=headers)
         assert fetched.json()["lists"][0]["items"][0]["title"] == "Arrival"
         cowatch = await client.get("/api/cowatch", headers=headers)
         assert cowatch.status_code == 200
         assert isinstance(cowatch.json()["status"]["shows"], list)
-        invalid_import = await client.post("/api/watch-lists/import/preview", json={"data": {"version": 1, "lists": [{"name": "Bad", "items": None}]}}, headers=headers)
+        invalid_import = await client.post(
+            "/api/watch-lists/import/preview",
+            json={"data": {"version": 1, "lists": [{"name": "Bad", "items": None}]}},
+            headers=headers,
+        )
         assert invalid_import.status_code == 400
 
 
 @pytest.mark.asyncio
-async def test_full_backup_includes_watch_lists(tmp_path, monkeypatch):
-    monkeypatch.setattr(Config, "WEBHOOK_SECRET", "test-admin-secret")
-    monkeypatch.setattr(Config, "BASE_DIR", tmp_path)
+async def test_full_backup_includes_watch_lists(tmp_path, monkeypatch, runtime):
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "test-admin-secret")
+    monkeypatch.setattr(runtime.Config, "BASE_DIR", tmp_path)
     watch_file = tmp_path / "data" / "watch_lists.json"
     watch_file.parent.mkdir()
     watch_file.write_text(json.dumps({"version": 1, "lists": []}), encoding="utf-8")
-    transport = httpx.ASGITransport(app=app)
+    transport = httpx.ASGITransport(app=runtime.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         response = await client.get("/api/backup", headers={"x-webhook-secret": "test-admin-secret"})
     assert response.status_code == 200

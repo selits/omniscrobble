@@ -1,0 +1,238 @@
+"""Two complete production HTTP applications must never share private state."""
+
+import asyncio
+import json
+import logging
+import time
+from contextlib import AsyncExitStack
+from datetime import timezone
+from pathlib import Path
+
+import httpx
+import pytest
+
+from app.application import create_production_app
+from tests.test_composition import owned_config
+
+
+def make_config(directory, label):
+    config = owned_config(directory)
+    config.WEBHOOK_SECRET = f"{label}-webhook-fixture"
+    config.TRAKT_CLIENT_ID = f"{label}-client-fixture"
+    config.PLEX_ENABLED = True
+    config.SCROBBLE_MODE = "watched_only"
+    config.ANIME_AUTO_DETECT = False
+    config.AUTO_ADD_FROM_WATCHLIST = False
+    config.BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS = 0
+    return config
+
+
+@pytest.mark.asyncio
+async def test_complete_http_apps_isolate_dispatch_credentials_history_metrics_settings_and_profile_cache(tmp_path):
+    requests = {"first": [], "second": []}
+    applications = []
+    try:
+        for label in requests:
+            config = make_config(tmp_path / label, label)
+
+            def transport(request, owner=label):
+                requests[owner].append(request)
+                if request.url.path == "/users/settings":
+                    return httpx.Response(200, json={"user": {"username": owner}})
+                if request.url.path == "/scrobble/stop":
+                    return httpx.Response(200, json={"action": "scrobble"})
+                assert request.url.path == "/sync/history", request.url
+                return httpx.Response(200, json={"added": {"movies": 1}})
+
+            app = create_production_app(
+                config,
+                version="3.5.0",
+                transport_factory=lambda handler=transport: httpx.MockTransport(handler),
+            )
+            assert app.state.config is not config
+            assert app.state.config.CO_WATCH_SHOWS is not config.CO_WATCH_SHOWS
+            applications.append(app)
+            runtime = app.state.runtime
+            runtime.trakt.save_tokens(
+                {"access_token": f"{label}-access-fixture", "created_at": int(time.time()), "expires_in": 30 * 86400}
+            )
+
+        one, two = applications
+        baseline = Path(__file__).resolve().parents[1] / "docs/baselines/cq0-2026-11-30/openapi.json"
+        assert one.openapi() == two.openapi() == json.loads(baseline.read_text())
+        async with (
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=one),
+                base_url="http://testserver",
+                headers={"x-webhook-secret": one.state.config.WEBHOOK_SECRET},
+            ) as first,
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=two),
+                base_url="http://testserver",
+                headers={"x-webhook-secret": two.state.config.WEBHOOK_SECRET},
+            ) as second,
+        ):
+            for client, label in [(first, "first"), (second, "second")]:
+                assert (await client.get("/health")).json()["trakt_user"] == label
+                assert (await client.get("/health")).json()["trakt_user"] == label
+                assert len(requests[label]) == 1  # The cache belongs to this app only.
+            result = await first.post(
+                "/api/scrobble",
+                json={
+                    "title": "First private movie",
+                    "media_type": "movie",
+                    "action": "scrobble",
+                    "progress": 100,
+                    "ids": {"trakt": 123},
+                    "user": "casey",
+                },
+            )
+            assert result.status_code == 200
+            assert result.json()["status"] == "success", result.text
+            if one.state.runtime.pending_tasks:
+                await asyncio.gather(*one.state.runtime.pending_tasks)
+            history = (await first.get("/api/events")).json()
+            assert history["total"] == 1
+            assert history["events"][0]["title"] == "First private movie (N/A)"
+            assert (await second.get("/api/events")).json()["total"] == 0
+            assert one.state.runtime.scrobble_stats["total"] == 1
+            assert two.state.runtime.scrobble_stats["total"] == 0
+            assert (
+                'plex_trakt_scrobbles_total{media_type="movie",status="success"} 1'
+                in (await first.get("/metrics")).text
+            )
+            assert (
+                'plex_trakt_scrobbles_total{media_type="movie",status="success"} 1'
+                not in (await second.get("/metrics")).text
+            )
+            one.state.runtime.settings_mgr.update_notifications({"ntfy_url": "https://first.invalid/private"})
+            assert two.state.runtime.settings_mgr.get_custom_notifications().get("ntfy_url") is None
+            forbidden = await second.post(
+                "/api/stats/reset", headers={"x-webhook-secret": one.state.config.WEBHOOK_SECRET}
+            )
+            assert forbidden.status_code == 401
+            assert len(requests["first"]) == 3 and len(requests["second"]) == 1
+            for owner, outgoing in requests.items():
+                assert all(r.headers["authorization"] == f"Bearer {owner}-access-fixture" for r in outgoing)
+                assert all(r.headers["trakt-api-key"] == f"{owner}-client-fixture" for r in outgoing)
+            assert not two.state.runtime.EVENTS_FILE.exists()
+            assert json.loads(one.state.runtime.EVENTS_FILE.read_text())[0]["title"] == "First private movie (N/A)"
+    finally:
+        for app in applications:
+            await app.state.runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_complete_apps_keep_accounts_sessions_logs_and_pending_dispatch_tasks_separate(tmp_path):
+    one = create_production_app(make_config(tmp_path / "one", "one"), version="3.5.0")
+    two = create_production_app(make_config(tmp_path / "two", "two"), version="3.5.0")
+    try:
+        one.state.config.CO_WATCH_USER = "first-private-partner"
+        assert two.state.config.CO_WATCH_USER != "first-private-partner"
+        one.state.runtime.dashboard_auth_mgr.create_account("casey", "first password")
+        two.state.runtime.dashboard_auth_mgr.create_account("casey", "second password")
+        async with (
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=one), base_url="http://testserver") as first,
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=two), base_url="http://testserver") as second,
+        ):
+            assert (
+                await first.post("/api/account/login", json={"username": "casey", "password": "first password"})
+            ).status_code == 200
+            assert (
+                await second.post("/api/account/login", json={"username": "casey", "password": "first password"})
+            ).status_code == 401
+            assert (
+                await second.post("/api/account/login", json={"username": "casey", "password": "second password"})
+            ).status_code == 200
+            cookie = first.cookies["dashboard_session"]
+            assert (
+                await second.get("/api/account/me", headers={"cookie": f"dashboard_session={cookie}"})
+            ).status_code == 401
+            assert (await first.get("/api/account/me")).json()["username"] == "casey"
+        for runtime, label in [(one.state.runtime, "first private log"), (two.state.runtime, "second private log")]:
+            with runtime.log_mgr.capture_context():
+                logging.getLogger("app-isolation").warning(label)
+        assert "first private log" in "\n".join(one.state.runtime.log_mgr.get_buffer_logs())
+        assert "second private log" not in "\n".join(one.state.runtime.log_mgr.get_buffer_logs())
+        assert "first private log" not in "\n".join(two.state.runtime.log_mgr.get_buffer_logs())
+        second_client = two.state.runtime.simkl.get_client()
+        first_task = one.state.runtime.create_task(asyncio.Event().wait())
+        second_task = two.state.runtime.create_task(asyncio.Event().wait())
+        await one.state.runtime.aclose()
+        assert first_task.cancelled()
+        assert not second_task.done()
+        assert not second_client.is_closed
+    finally:
+        await one.state.runtime.aclose()
+        await two.state.runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_complete_app_lifespans_keep_workers_and_clients_owned_on_startup_failure(tmp_path, monkeypatch):
+    one = create_production_app(make_config(tmp_path / "one", "one"), version="3.5.0")
+    two = create_production_app(make_config(tmp_path / "two", "two"), version="3.5.0")
+
+    async def wait():
+        await asyncio.Event().wait()
+
+    for app in [one, two]:
+        runtime = app.state.runtime
+        for name in (
+            "queue_worker_loop",
+            "reverse_sync_worker_loop",
+            "scrobble_heartbeat_worker_loop",
+            "weekly_digest_worker_loop",
+            "partner_token_refresh_loop",
+            "token_monitor_worker_loop",
+        ):
+            monkeypatch.setattr(runtime, name, wait)
+    first_client = one.state.runtime.simkl.get_client()
+    second_client = two.state.runtime.simkl.get_client()
+    captured = []
+
+    def fail():
+        captured.extend(two.state.services.worker_tasks.values())
+        raise RuntimeError("second startup failed")
+
+    monkeypatch.setattr(two.state.runtime.trakt, "get_token_info", fail)
+    try:
+        async with AsyncExitStack() as stack:
+            await stack.enter_async_context(one.router.lifespan_context(one))
+            first_workers = list(one.state.services.worker_tasks.values())
+            with pytest.raises(RuntimeError, match="second startup failed"):
+                async with two.router.lifespan_context(two):
+                    pytest.fail("failed startup reached yield")
+            assert captured and all(task.cancelled() for task in captured)
+            assert all(not task.done() for task in first_workers)
+            assert not first_client.is_closed
+            assert second_client.is_closed
+        assert all(task.cancelled() for task in first_workers)
+    finally:
+        await one.state.runtime.aclose()
+        await two.state.runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_complete_runtime_uses_its_injected_clock(tmp_path):
+    clock = [1_700_000_000.0]
+    monotonic = [10.0]
+    app = create_production_app(
+        make_config(tmp_path, "clock"), version="3.5.0", clock=lambda: clock[0], monotonic=lambda: monotonic[0]
+    )
+    try:
+        assert app.state.runtime.now(timezone.utc).isoformat() == "2023-11-14T22:13:20+00:00"
+        assert app.state.runtime.get_uptime_str() == "0s"
+        clock[0] += 65
+        assert app.state.runtime.get_uptime_str() == "1m 5s"
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+            headers={"x-webhook-secret": app.state.config.WEBHOOK_SECRET},
+        ) as client:
+            initial = (await client.get("/api/arr/config")).json()["sonarr"]["default_root"]
+            app.state.runtime.settings_mgr.update_arr_settings({"sonarr_root_folder": "/library"})
+            assert (await client.get("/api/arr/config")).json()["sonarr"]["default_root"] == initial
+            monotonic[0] += 301
+            assert (await client.get("/api/arr/config")).json()["sonarr"]["default_root"] == "/library"
+    finally:
+        await app.state.runtime.aclose()

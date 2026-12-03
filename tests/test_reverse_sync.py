@@ -1,14 +1,21 @@
 """Focused tests migrated from the former test_scrobbler monolith."""
 
+import json
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import httpx
 import pytest
 
-from tests.helpers import *  # noqa: F403
-from tests.helpers import _ensure_servers_enabled_for_tests  # noqa: F401
+from tests.helpers import (
+    _ensure_servers_enabled_for_tests,  # noqa: F401
+    dashboard_asset_text,
+    make_async_test_client,
+)
 
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 
 
-@pytest.mark.asyncio(loop_scope="module")
+@pytest.mark.asyncio
 async def test_plex_api_client_operations():
     """Verify PlexApiClient configuration, connection checks, library parsing, and scrobbling."""
     from app.clients.plex_api_client import PlexApiClient
@@ -28,57 +35,68 @@ async def test_plex_api_client_operations():
     async def mock_handler(request: httpx.Request):
         url_str = str(request.url)
         if "/identity" in url_str:
-            return httpx.Response(200, json={"MediaContainer": {"machineIdentifier": "test-uuid-123", "version": "1.40.1"}})
+            return httpx.Response(
+                200, json={"MediaContainer": {"machineIdentifier": "test-uuid-123", "version": "1.40.1"}}
+            )
         elif "/library/sections/1/all" in url_str:
-            return httpx.Response(200, json={
-                "MediaContainer": {
-                    "Metadata": [
-                        {
-                            "ratingKey": "1001",
-                            "title": "Inception",
-                            "year": 2010,
-                            "viewCount": 0,
-                            "Guid": [{"id": "imdb://tt1375666"}, {"id": "tmdb://27205"}],
-                            "userRating": 9.0,
-                        },
-                        {
-                            "ratingKey": "1002",
-                            "title": "Interstellar",
-                            "year": 2014,
-                            "viewCount": 2,
-                            "Guid": [{"id": "imdb://tt0816692"}],
-                        }
-                    ]
-                }
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "MediaContainer": {
+                        "Metadata": [
+                            {
+                                "ratingKey": "1001",
+                                "title": "Inception",
+                                "year": 2010,
+                                "viewCount": 0,
+                                "Guid": [{"id": "imdb://tt1375666"}, {"id": "tmdb://27205"}],
+                                "userRating": 9.0,
+                            },
+                            {
+                                "ratingKey": "1002",
+                                "title": "Interstellar",
+                                "year": 2014,
+                                "viewCount": 2,
+                                "Guid": [{"id": "imdb://tt0816692"}],
+                            },
+                        ]
+                    }
+                },
+            )
         elif "/library/sections/2/all" in url_str:
-            return httpx.Response(200, json={
-                "MediaContainer": {
-                    "Metadata": [
-                        {
-                            "ratingKey": "2001",
-                            "grandparentTitle": "Severance",
-                            "grandparentRatingKey": "2000",
-                            "parentIndex": 1,
-                            "index": 1,
-                            "title": "Good News About Hell",
-                            "year": 2022,
-                            "viewCount": 1,
-                            "Guid": [{"id": "imdb://tt11280740"}],
-                        }
-                    ]
-                }
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "MediaContainer": {
+                        "Metadata": [
+                            {
+                                "ratingKey": "2001",
+                                "grandparentTitle": "Severance",
+                                "grandparentRatingKey": "2000",
+                                "parentIndex": 1,
+                                "index": 1,
+                                "title": "Good News About Hell",
+                                "year": 2022,
+                                "viewCount": 1,
+                                "Guid": [{"id": "imdb://tt11280740"}],
+                            }
+                        ]
+                    }
+                },
+            )
         elif "/library/sections" in url_str:
-            return httpx.Response(200, json={
-                "MediaContainer": {
-                    "Directory": [
-                        {"key": "1", "title": "Movies", "type": "movie", "uuid": "sec-1"},
-                        {"key": "2", "title": "TV Shows", "type": "show", "uuid": "sec-2"},
-                        {"key": "3", "title": "Music", "type": "artist", "uuid": "sec-3"},
-                    ]
-                }
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "MediaContainer": {
+                        "Directory": [
+                            {"key": "1", "title": "Movies", "type": "movie", "uuid": "sec-1"},
+                            {"key": "2", "title": "TV Shows", "type": "show", "uuid": "sec-2"},
+                            {"key": "3", "title": "Music", "type": "artist", "uuid": "sec-3"},
+                        ]
+                    }
+                },
+            )
         elif "/:/scrobble" in url_str:
             return httpx.Response(200, text="OK")
         elif "/:/unscrobble" in url_str:
@@ -126,47 +144,60 @@ async def test_plex_api_client_operations():
     assert await plex.mark_as_unwatched("1002")
     assert await plex.set_user_rating("1001", 9.5)
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_trakt_reverse_sync_fetch_methods():
+
+@pytest.mark.asyncio
+async def test_trakt_reverse_sync_fetch_methods(runtime):
     """Verify TraktClient reverse sync methods (watched movies, watched shows, ratings)."""
     from app.clients.trakt_client import TraktClient
 
     async def mock_trakt_handler(request: httpx.Request):
         url = str(request.url)
         if "/sync/watched/movies" in url:
-            return httpx.Response(200, json=[
-                {
-                    "plays": 1,
-                    "last_watched_at": "2025-01-01T00:00:00.000Z",
-                    "movie": {"title": "Inception", "year": 2010, "ids": {"imdb": "tt1375666", "tmdb": 27205}},
-                }
-            ])
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "plays": 1,
+                        "last_watched_at": "2025-01-01T00:00:00.000Z",
+                        "movie": {"title": "Inception", "year": 2010, "ids": {"imdb": "tt1375666", "tmdb": 27205}},
+                    }
+                ],
+            )
         elif "/sync/watched/shows" in url:
-            return httpx.Response(200, json=[
-                {
-                    "plays": 1,
-                    "show": {"title": "Severance", "year": 2022, "ids": {"imdb": "tt11280740"}},
-                    "seasons": [
-                        {
-                            "number": 1,
-                            "episodes": [
-                                {"number": 1, "plays": 1, "last_watched_at": "2025-01-01T00:00:00.000Z"}
-                            ]
-                        }
-                    ]
-                }
-            ])
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "plays": 1,
+                        "show": {"title": "Severance", "year": 2022, "ids": {"imdb": "tt11280740"}},
+                        "seasons": [
+                            {
+                                "number": 1,
+                                "episodes": [{"number": 1, "plays": 1, "last_watched_at": "2025-01-01T00:00:00.000Z"}],
+                            }
+                        ],
+                    }
+                ],
+            )
         elif "/sync/ratings/movies" in url:
-            return httpx.Response(200, json=[
-                {
-                    "rating": 10,
-                    "movie": {"title": "Inception", "year": 2010, "ids": {"imdb": "tt1375666"}},
-                }
-            ])
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "rating": 10,
+                        "movie": {"title": "Inception", "year": 2010, "ids": {"imdb": "tt1375666"}},
+                    }
+                ],
+            )
         return httpx.Response(404)
 
     mock_client = httpx.AsyncClient(transport=httpx.MockTransport(mock_trakt_handler))
-    t = TraktClient(Config, client=mock_client)
+    t = TraktClient(
+        runtime.Config,
+        client=mock_client,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
+    )
     t.access_token = "mock-token"
 
     watched_movies = await t.get_watched_movies()
@@ -181,12 +212,13 @@ async def test_trakt_reverse_sync_fetch_methods():
     assert len(ratings) == 1
     assert ratings[0]["rating"] == 10
 
+
 def test_loop_prevention_manager():
     """Verify thread-safe LoopPreventionManager suppression, TTL expiration, and clearing."""
     from app.services.loop_prevention import LoopPreventionManager
-    import time
 
-    lp = LoopPreventionManager(default_ttl=1.0)
+    now = [1000.0]
+    lp = LoopPreventionManager(default_ttl=1.0, clock=lambda: now[0])
     assert not lp.is_ignored("1234")
     assert not lp.is_ignored("")
     assert lp.get_active_count() == 0
@@ -195,8 +227,8 @@ def test_loop_prevention_manager():
     assert lp.is_ignored("1234")
     assert lp.get_active_count() == 1
 
-    # Wait for expiration
-    time.sleep(0.25)
+    # Advance beyond the TTL without sleeping.
+    now[0] += 0.25
     assert not lp.is_ignored("1234")
     assert lp.get_active_count() == 0
 
@@ -206,14 +238,13 @@ def test_loop_prevention_manager():
     lp.clear()
     assert not lp.is_ignored("5678")
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_webhook_echo_loop_suppression():
-    """Verify that incoming webhooks containing suppressed keys or GUIDs are ignored by loop prevention."""
-    from app.services.loop_prevention import loop_prevention
-    from app.plex_parser import ParsedMedia
-    from app.main import process_media_event
 
-    loop_prevention.clear()
+@pytest.mark.asyncio
+async def test_webhook_echo_loop_suppression(runtime):
+    """Verify that incoming webhooks containing suppressed keys or GUIDs are ignored by loop prevention."""
+    from app.plex_parser import ParsedMedia
+
+    runtime.loop_prevention.clear()
 
     # Case 1: Unsuppressed event proceeds
     unsuppressed = ParsedMedia(
@@ -228,28 +259,30 @@ async def test_webhook_echo_loop_suppression():
     )
     # Temporarily mark Trakt unauthenticated so it returns not authenticated rather than loop prevention
     # But when we suppress:
-    loop_prevention.ignore("99901", ttl=60.0)
-    res = await process_media_event(unsuppressed, endpoint_name="webhook")
+    runtime.loop_prevention.ignore("99901", ttl=60.0)
+    res = await runtime.process_media_event(unsuppressed, endpoint_name="webhook")
     assert res["status"] == "ignored"
     assert res["reason"] == "loop_prevention"
     assert res["key"] == "99901"
 
     # Case 2: Suppressed by external GUID
-    loop_prevention.clear()
-    loop_prevention.ignore("tt999001", ttl=60.0)
-    res2 = await process_media_event(unsuppressed, endpoint_name="webhook")
+    runtime.loop_prevention.clear()
+    runtime.loop_prevention.ignore("tt999001", ttl=60.0)
+    res2 = await runtime.process_media_event(unsuppressed, endpoint_name="webhook")
     assert res2["status"] == "ignored"
     assert res2["reason"] == "loop_prevention"
 
-    loop_prevention.clear()
+    runtime.loop_prevention.clear()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_reverse_sync_manager_scan_and_reconciliation():
+
+@pytest.mark.asyncio
+async def test_reverse_sync_manager_scan_and_reconciliation(runtime):
     """Verify ReverseSyncManager discrepancy detection and selective sync execution."""
-    from app.services.reverse_sync_manager import ReverseSyncManager
     from app.clients.plex_api_client import PlexApiClient
     from app.clients.trakt_client import TraktClient
     from app.services.loop_prevention import LoopPreventionManager
+    from app.services.reverse_sync_manager import ReverseSyncManager
+    runtime.settings_mgr.update_rules_settings({"min_duration_seconds": 0})
 
     # Mock Plex client
     scrobbled_keys = []
@@ -260,34 +293,35 @@ async def test_reverse_sync_manager_scan_and_reconciliation():
         if "/identity" in url:
             return httpx.Response(200, json={"MediaContainer": {"machineIdentifier": "test-uuid"}})
         elif "/library/sections/1/all" in url:
-            return httpx.Response(200, json={
-                "MediaContainer": {
-                    "Metadata": [
-                        {
-                            "ratingKey": "101",
-                            "title": "Dune",
-                            "year": 2021,
-                            "viewCount": 0,
-                            "Guid": [{"id": "imdb://tt1160419"}],
-                            "userRating": None,
-                        },
-                        {
-                            "ratingKey": "102",
-                            "title": "Blade Runner 2049",
-                            "year": 2017,
-                            "viewCount": 1,
-                            "Guid": [{"id": "imdb://tt1856101"}],
-                            "userRating": 9.0,
-                        }
-                    ]
-                }
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "MediaContainer": {
+                        "Metadata": [
+                            {
+                                "ratingKey": "101",
+                                "title": "Dune",
+                                "year": 2021,
+                                "viewCount": 0,
+                                "Guid": [{"id": "imdb://tt1160419"}],
+                                "userRating": None,
+                            },
+                            {
+                                "ratingKey": "102",
+                                "title": "Blade Runner 2049",
+                                "year": 2017,
+                                "viewCount": 1,
+                                "Guid": [{"id": "imdb://tt1856101"}],
+                                "userRating": 9.0,
+                            },
+                        ]
+                    }
+                },
+            )
         elif "/library/sections" in url:
-            return httpx.Response(200, json={
-                "MediaContainer": {
-                    "Directory": [{"key": "1", "title": "Movies", "type": "movie"}]
-                }
-            })
+            return httpx.Response(
+                200, json={"MediaContainer": {"Directory": [{"key": "1", "title": "Movies", "type": "movie"}]}}
+            )
         elif "/:/scrobble" in url:
             key = request.url.params.get("key")
             scrobbled_keys.append(key)
@@ -306,12 +340,15 @@ async def test_reverse_sync_manager_scan_and_reconciliation():
         if "/sync/watched/movies" in url:
             # Trakt has watched "Dune" (which Plex has unwatched)
             # Trakt does NOT have watched "Blade Runner 2049" (which Plex has watched)
-            return httpx.Response(200, json=[
-                {
-                    "plays": 1,
-                    "movie": {"title": "Dune", "year": 2021, "ids": {"imdb": "tt1160419"}},
-                }
-            ])
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "plays": 1,
+                        "movie": {"title": "Dune", "year": 2021, "ids": {"imdb": "tt1160419"}},
+                    }
+                ],
+            )
         elif "/sync/watched/shows" in url:
             return httpx.Response(200, json=[])
         elif "/sync/ratings/movies" in url:
@@ -324,16 +361,24 @@ async def test_reverse_sync_manager_scan_and_reconciliation():
     plex_client = PlexApiClient(
         base_url="http://mock-plex:32400",
         token="token",
-        client=httpx.AsyncClient(transport=httpx.MockTransport(mock_plex_handler))
+        client=httpx.AsyncClient(transport=httpx.MockTransport(mock_plex_handler)),
     )
     trakt_client = TraktClient(
-        Config,
-        client=httpx.AsyncClient(transport=httpx.MockTransport(mock_trakt_handler))
+        runtime.Config,
+        client=httpx.AsyncClient(transport=httpx.MockTransport(mock_trakt_handler)),
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
     )
     trakt_client.access_token = "mock-trakt-token"
     lp = LoopPreventionManager()
 
-    mgr = ReverseSyncManager(plex_client=plex_client, trakt_client=trakt_client, loop_prevention_mgr=lp)
+    mgr = ReverseSyncManager(
+        plex_client=plex_client,
+        trakt_client=trakt_client,
+        loop_prevention_mgr=lp,
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+    )
 
     # 1. Status check
     status = await mgr.get_status()
@@ -363,7 +408,7 @@ async def test_reverse_sync_manager_scan_and_reconciliation():
     assert res["reconciled"] == 1
     assert "101" in scrobbled_keys
     # Verify loop prevention suppressed key 101 during the call
-    assert lp.is_ignored("101")
+    assert lp.is_ignored("plex:native:101")
 
     # 4. Execute remaining reconciliation (plex_to_trakt: push Blade Runner 2049 to Trakt)
     res2 = await mgr.execute_reconciliation(direction="plex_to_trakt")
@@ -372,14 +417,60 @@ async def test_reverse_sync_manager_scan_and_reconciliation():
     assert len(history_synced) == 1
     assert history_synced[0]["movies"][0]["title"] == "Blade Runner 2049"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_sync_api_endpoints_and_admin_security():
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("direction,expected_action,paused", [
+    ("server_to_trakt", "sync_rating_to_trakt", False),
+    ("trakt_to_server", "sync_rating_to_plex", False),
+    ("server_to_trakt", "sync_rating_to_trakt", True),
+    ("trakt_to_server", "sync_rating_to_plex", True),
+])
+async def test_rating_reconciliation_preview_and_apply_keep_direction_and_recheck_pause(
+    runtime, monkeypatch, direction, expected_action, paused
+):
+    server_rating = {"id": "from-plex", "title": "Fixture", "type": "movie", "year": 2030, "server": "plex",
+                     "ids": {"tmdb": 42}, "server_rating": 7, "action_recommended": "sync_rating_to_trakt"}
+    trakt_rating = {"id": "from-trakt", "title": "Fixture", "type": "movie", "server": "plex", "rating_key": "9",
+                    "ids": {"tmdb": 42}, "trakt_rating": 8, "action_recommended": "sync_rating_to_plex"}
+    manager = runtime.reverse_sync_mgr
+    monkeypatch.setattr(manager, "scan_discrepancies", AsyncMock(return_value=[server_rating, trakt_rating]))
+    send_to_trakt = AsyncMock(return_value={"added": {"movies": 1}})
+    send_to_plex = AsyncMock(return_value=True)
+    monkeypatch.setattr(runtime.trakt, "sync_ratings", send_to_trakt)
+    monkeypatch.setattr(manager.plex, "set_user_rating", send_to_plex)
+    async with make_async_test_client(runtime.app) as client:
+        preview = await client.post("/api/sync/reconcile/preview", json={"direction": direction, "server": "plex"})
+        assert preview.status_code == 200 and preview.json()["actions"] == {expected_action: 1}
+        if paused and direction == "server_to_trakt":
+            runtime.settings_mgr.set_tracker_enabled("trakt", False)
+        elif paused:
+            runtime.settings_mgr.set_server_enabled("plex", False)
+        applied = await client.post(
+            "/api/sync/reconcile", json={"direction": direction, "preview_id": preview.json()["preview_id"]},
+        )
+    assert applied.status_code == 200
+    result = applied.json()
+    assert result["reconciled"] == int(not paused) and result["skipped"] == int(paused)
+    assert [item["action"] for item in result["items"]] == [expected_action]
+    if not paused and direction == "server_to_trakt":
+        send_to_trakt.assert_awaited_once_with({"movies": [{"title": "Fixture", "year": 2030,
+                                                          "ids": {"tmdb": 42}, "rating": 7}]})
+    else:
+        send_to_trakt.assert_not_awaited()
+    if not paused and direction == "trakt_to_server":
+        send_to_plex.assert_awaited_once_with("9", 8.0)
+    else:
+        send_to_plex.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_sync_api_endpoints_and_admin_security(runtime):
     """Verify /api/sync/* endpoints with admin authentication gating and demo mode simulation."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     # 1. Unauthenticated diff request is rejected
     res = await client.get("/api/sync/diff")
-    if Config.WEBHOOK_SECRET:
+    if runtime.Config.WEBHOOK_SECRET:
         assert res.status_code == 401
 
     # 2. Authenticated status endpoint
@@ -397,7 +488,7 @@ async def test_sync_api_endpoints_and_admin_security():
     assert len(demo_diff["diff"]) == 4
 
     # 4. Admin authenticated diff request
-    headers = {"x-webhook-secret": Config.WEBHOOK_SECRET} if Config.WEBHOOK_SECRET else {}
+    headers = {"x-webhook-secret": runtime.Config.WEBHOOK_SECRET} if runtime.Config.WEBHOOK_SECRET else {}
     res_diff = await client.get("/api/sync/diff", headers=headers)
     assert res_diff.status_code == 200
     assert "diff" in res_diff.json()
@@ -412,10 +503,11 @@ async def test_sync_api_endpoints_and_admin_security():
     assert res_prog.status_code == 200
     assert "in_progress" in res_prog.json()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_dashboard_reconciliation_elements():
+
+@pytest.mark.asyncio
+async def test_dashboard_reconciliation_elements(runtime):
     """Verify dashboard HTML includes Two-Way Reconciliation card and modal dialogs."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     res = await client.get("/")
     assert res.status_code == 200
@@ -442,6 +534,7 @@ async def test_dashboard_reconciliation_elements():
     assert 'id="recon-tab-btn-jellyfin"' in res_demo.text
     assert 'id="recon-srv-btn-jellyfin"' in res_demo.text
 
+
 def test_settings_manager_reconciliation(tmp_path):
     """Verify SettingsManager reconciliation getter, token masking, and updates."""
     from app.services.settings_manager import SettingsManager
@@ -457,13 +550,15 @@ def test_settings_manager_reconciliation(tmp_path):
     assert "sync_on_startup" in rec
 
     # 2. Update settings with a secret token
-    sm.update_reconciliation_settings({
-        "plex_url": "http://plex.local:32400",
-        "plex_token": "super-secret-token-1234",
-        "interval_minutes": 15,
-        "sync_ratings": False,
-        "sync_on_startup": False,
-    })
+    sm.update_reconciliation_settings(
+        {
+            "plex_url": "http://plex.local:32400",
+            "plex_token": "super-secret-token-1234",
+            "interval_minutes": 15,
+            "sync_ratings": False,
+            "sync_on_startup": False,
+        }
+    )
 
     # Masked
     masked = sm.get_reconciliation_settings(mask_token=True)
@@ -479,31 +574,34 @@ def test_settings_manager_reconciliation(tmp_path):
     assert unmasked["plex_token"] == "super-secret-token-1234"
 
     # 3. Update without modifying token (passing back masked token placeholder)
-    sm.update_reconciliation_settings({
-        "plex_token": "••••••••1234",
-        "interval_minutes": 60,
-    })
+    sm.update_reconciliation_settings(
+        {
+            "plex_token": "••••••••1234",
+            "interval_minutes": 60,
+        }
+    )
     # Token should remain unchanged
     assert sm.get_reconciliation_settings(mask_token=False)["plex_token"] == "super-secret-token-1234"
     assert sm.get_reconciliation_settings(mask_token=False)["interval_minutes"] == 60
 
     # 4. Clear token explicitly
-    sm.update_reconciliation_settings({
-        "clear_token": True,
-    })
+    sm.update_reconciliation_settings(
+        {
+            "clear_token": True,
+        }
+    )
     assert sm.get_reconciliation_settings(mask_token=False)["plex_token"] == ""
     assert sm.get_reconciliation_settings(mask_token=True)["has_token"] is False
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_sync_settings_api_and_connection_test():
-    """Verify /api/sync/settings and /api/sync/test-connection endpoints."""
-    from app.services.settings_manager import settings_mgr
-    from app.main import reverse_sync_mgr
-    client = make_async_test_client(app)
 
-    orig_recon = settings_mgr.get_reconciliation_settings(mask_token=False)
+@pytest.mark.asyncio
+async def test_sync_settings_api_and_connection_test(runtime):
+    """Verify /api/sync/settings and /api/sync/test-connection endpoints."""
+    client = make_async_test_client(runtime.app)
+
+    orig_recon = runtime.settings_mgr.get_reconciliation_settings(mask_token=False)
     try:
-        with patch.object(Config, "WEBHOOK_SECRET", "test_secret"):
+        with patch.object(runtime.Config, "WEBHOOK_SECRET", "test_secret"):
             # 1. Unauthenticated -> 401
             res = await client.get("/api/sync/settings")
             assert res.status_code == 401
@@ -517,7 +615,9 @@ async def test_sync_settings_api_and_connection_test():
             headers = {"x-webhook-secret": "test_secret"}
 
             # 2. Connection test missing params when unconfigured -> status unconfigured
-            res_bad_test = await client.post("/api/sync/test-connection", headers=headers, json={"url": "", "token": ""})
+            res_bad_test = await client.post(
+                "/api/sync/test-connection", headers=headers, json={"url": "", "token": ""}
+            )
             assert res_bad_test.status_code == 200
             assert res_bad_test.json().get("status") in ("unconfigured", "error", "unreachable")
 
@@ -529,13 +629,17 @@ async def test_sync_settings_api_and_connection_test():
             assert "plex_url" in data
 
             # 4. Authenticated POST /api/sync/settings
-            res_update = await client.post("/api/sync/settings", headers=headers, json={
-                "plex_url": "http://plex.local:32400",
-                "plex_token": "test-new-token-9999",
-                "interval_minutes": 45,
-                "sync_ratings": True,
-                "sync_on_startup": False
-            })
+            res_update = await client.post(
+                "/api/sync/settings",
+                headers=headers,
+                json={
+                    "plex_url": "http://plex.local:32400",
+                    "plex_token": "test-new-token-9999",
+                    "interval_minutes": 45,
+                    "sync_ratings": True,
+                    "sync_on_startup": False,
+                },
+            )
             assert res_update.status_code == 200
             saved = res_update.json()["settings"]
             assert saved["interval_minutes"] == 45
@@ -543,17 +647,18 @@ async def test_sync_settings_api_and_connection_test():
             assert saved["plex_token"] == "••••••••9999"
 
             # 5. Connection test successful mock
-            with patch.object(reverse_sync_mgr, "test_connection", new_callable=AsyncMock) as mock_test:
+            with patch.object(runtime.reverse_sync_mgr, "test_connection", new_callable=AsyncMock) as mock_test:
                 mock_test.return_value = {
                     "connected": True,
                     "server_name": "Living Room Plex",
                     "version": "1.41.0.8992",
                     "message": "Successfully connected to Living Room Plex (v1.41.0.8992)",
                 }
-                res_conn = await client.post("/api/sync/test-connection", headers=headers, json={
-                    "plex_url": "http://plex.local:32400",
-                    "plex_token": "••••••••9999"
-                })
+                res_conn = await client.post(
+                    "/api/sync/test-connection",
+                    headers=headers,
+                    json={"plex_url": "http://plex.local:32400", "plex_token": "••••••••9999"},
+                )
                 assert res_conn.status_code == 200
                 assert res_conn.json()["connected"] is True
                 assert res_conn.json()["server_name"] == "Living Room Plex"
@@ -562,8 +667,8 @@ async def test_sync_settings_api_and_connection_test():
                 assert mock_test.call_args.kwargs.get("url") == "http://plex.local:32400"
                 assert mock_test.call_args.kwargs.get("token") == "test-new-token-9999"
     finally:
-        settings_mgr.update_reconciliation_settings(orig_recon)
-        reverse_sync_mgr.update_config(
+        runtime.settings_mgr.update_reconciliation_settings(orig_recon)
+        runtime.reverse_sync_mgr.update_config(
             plex_url=orig_recon.get("plex_url", ""),
             plex_token=orig_recon.get("plex_token", ""),
             jellyfin_url=orig_recon.get("jellyfin_url", ""),
@@ -572,11 +677,12 @@ async def test_sync_settings_api_and_connection_test():
             emby_token=orig_recon.get("emby_token", ""),
         )
 
-@pytest.mark.asyncio(loop_scope="module")
+
+@pytest.mark.asyncio
 async def test_mediabrowser_api_client_operations():
     """Verify JellyfinApiClient and EmbyApiClient connection checks, user resolution, library views, and played status."""
-    from app.clients.jellyfin_api_client import JellyfinApiClient
     from app.clients.emby_api_client import EmbyApiClient
+    from app.clients.jellyfin_api_client import JellyfinApiClient
 
     # 1. Unconfigured checks
     unconf_jf = JellyfinApiClient(base_url="", token="")
@@ -600,18 +706,24 @@ async def test_mediabrowser_api_client_operations():
         if "/System/Info" in url_str:
             return httpx.Response(200, json={"ServerName": "My Jellyfin", "Version": "10.9.11", "Id": "jf-sys-id"})
         elif "/Users" in url_str and "/Items" not in url_str and "/Views" not in url_str:
-            return httpx.Response(200, json=[
-                {"Id": "uid-guest", "Name": "guest", "Policy": {"IsAdministrator": False}},
-                {"Id": "uid-admin", "Name": "admin", "Policy": {"IsAdministrator": True}},
-            ])
+            return httpx.Response(
+                200,
+                json=[
+                    {"Id": "uid-guest", "Name": "guest", "Policy": {"IsAdministrator": False}},
+                    {"Id": "uid-admin", "Name": "admin", "Policy": {"IsAdministrator": True}},
+                ],
+            )
         elif "/Users/uid-admin/Views" in url_str:
-            return httpx.Response(200, json={
-                "Items": [
-                    {"Id": "view-movies", "Name": "Movies", "CollectionType": "movies"},
-                    {"Id": "view-shows", "Name": "TV Shows", "CollectionType": "tvshows"},
-                    {"Id": "view-music", "Name": "Music", "CollectionType": "music"},
-                ]
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "Items": [
+                        {"Id": "view-movies", "Name": "Movies", "CollectionType": "movies"},
+                        {"Id": "view-shows", "Name": "TV Shows", "CollectionType": "tvshows"},
+                        {"Id": "view-music", "Name": "Music", "CollectionType": "music"},
+                    ]
+                },
+            )
         elif "/Rating" in url_str:
             return httpx.Response(200, json={"Rating": 8.0})
         elif "/PlayedItems/m-102" in url_str:
@@ -621,39 +733,45 @@ async def test_mediabrowser_api_client_operations():
                 return httpx.Response(200, json={"Played": False})
         elif "/Users/uid-admin/Items" in url_str:
             if "IncludeItemTypes=Movie" in url_str:
-                return httpx.Response(200, json={
-                    "Items": [
-                        {
-                            "Id": "m-101",
-                            "Name": "Inception",
-                            "ProductionYear": 2010,
-                            "ProviderIds": {"Imdb": "tt1375666", "Tmdb": "27205"},
-                            "UserData": {"Played": True, "PlayCount": 2, "Rating": 9.0},
-                        },
-                        {
-                            "Id": "m-102",
-                            "Name": "Interstellar",
-                            "ProductionYear": 2014,
-                            "ProviderIds": {"Imdb": "tt0816692"},
-                            "UserData": {"Played": False, "PlayCount": 0},
-                        }
-                    ]
-                })
+                return httpx.Response(
+                    200,
+                    json={
+                        "Items": [
+                            {
+                                "Id": "m-101",
+                                "Name": "Inception",
+                                "ProductionYear": 2010,
+                                "ProviderIds": {"Imdb": "tt1375666", "Tmdb": "27205"},
+                                "UserData": {"Played": True, "PlayCount": 2, "Rating": 9.0},
+                            },
+                            {
+                                "Id": "m-102",
+                                "Name": "Interstellar",
+                                "ProductionYear": 2014,
+                                "ProviderIds": {"Imdb": "tt0816692"},
+                                "UserData": {"Played": False, "PlayCount": 0},
+                            },
+                        ]
+                    },
+                )
             elif "IncludeItemTypes=Episode" in url_str:
-                return httpx.Response(200, json={
-                    "Items": [
-                        {
-                            "Id": "ep-201",
-                            "Name": "Good News About Hell",
-                            "SeriesName": "Severance",
-                            "ParentIndexNumber": 1,
-                            "IndexNumber": 1,
-                            "ProductionYear": 2022,
-                            "ProviderIds": {"Imdb": "tt11280740"},
-                            "UserData": {"Played": True, "PlayCount": 1},
-                        }
-                    ]
-                })
+                return httpx.Response(
+                    200,
+                    json={
+                        "Items": [
+                            {
+                                "Id": "ep-201",
+                                "Name": "Good News About Hell",
+                                "SeriesName": "Severance",
+                                "ParentIndexNumber": 1,
+                                "IndexNumber": 1,
+                                "ProductionYear": 2022,
+                                "ProviderIds": {"Imdb": "tt11280740"},
+                                "UserData": {"Played": True, "PlayCount": 1},
+                            }
+                        ]
+                    },
+                )
 
         return httpx.Response(404, text="Not Found")
 
@@ -701,20 +819,24 @@ async def test_mediabrowser_api_client_operations():
     assert await jf.set_user_rating("m-101", 8.0)
 
     # Test Emby client subclass
-    emby = EmbyApiClient(base_url="http://mock-emby:8096", token="valid-emby-token", user_id="uid-admin", client=mock_client)
+    emby = EmbyApiClient(
+        base_url="http://mock-emby:8096", token="valid-emby-token", user_id="uid-admin", client=mock_client
+    )
     assert emby.is_configured()
     assert emby.server_type == "emby"
     emby_conn = await emby.check_connection()
     assert emby_conn["status"] == "connected"
     assert await emby.mark_as_watched("m-102")
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_multi_server_reverse_sync_manager():
+
+@pytest.mark.asyncio
+async def test_multi_server_reverse_sync_manager(runtime):
     """Verify ReverseSyncManager multi-server dispatch, scanning, and reconciliation against Jellyfin."""
-    from app.services.reverse_sync_manager import ReverseSyncManager
     from app.clients.jellyfin_api_client import JellyfinApiClient
     from app.clients.trakt_client import TraktClient
     from app.services.loop_prevention import LoopPreventionManager
+    from app.services.reverse_sync_manager import ReverseSyncManager
+    runtime.settings_mgr.update_rules_settings({"min_duration_seconds": 0})
 
     loop_prev = LoopPreventionManager()
 
@@ -739,7 +861,7 @@ async def test_multi_server_reverse_sync_manager():
             "is_watched": True,
             "rating": None,
             "ids": {"imdb": "tt1856101"},
-        }
+        },
     ]
     mock_jf.get_episodes.return_value = []
     mock_jf.mark_as_watched.return_value = True
@@ -754,7 +876,9 @@ async def test_multi_server_reverse_sync_manager():
     mock_trakt.get_ratings.return_value = []
     mock_trakt.sync_history.return_value = {"added": {"movies": 1}}
 
-    sync_mgr = ReverseSyncManager(jellyfin_client=mock_jf, loop_prevention_mgr=loop_prev)
+    sync_mgr = ReverseSyncManager(
+        jellyfin_client=mock_jf, loop_prevention_mgr=loop_prev, config=runtime.Config, settings=runtime.settings_mgr
+    )
     sync_mgr.get_trakt = lambda: mock_trakt
 
     # 1. Scan Jellyfin discrepancies
@@ -773,30 +897,33 @@ async def test_multi_server_reverse_sync_manager():
     assert res["status"] == "success"
     assert res["reconciled"] == 1
     mock_jf.mark_as_watched.assert_called_with("jf-m-1")
-    assert loop_prev.is_ignored("jf-m-1")
+    assert loop_prev.is_ignored("jellyfin:native:jf-m-1")
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_multi_server_sync_settings_and_test_connection_api():
+
+@pytest.mark.asyncio
+async def test_multi_server_sync_settings_and_test_connection_api(runtime):
     """Verify settings persistence and test connection for Jellyfin and Emby."""
-    from app.services.settings_manager import settings_mgr
-    from app.main import reverse_sync_mgr
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
-    orig_recon = settings_mgr.get_reconciliation_settings(mask_token=False)
+    orig_recon = runtime.settings_mgr.get_reconciliation_settings(mask_token=False)
     try:
-        with patch.object(Config, "WEBHOOK_SECRET", "test_secret"):
+        with patch.object(runtime.Config, "WEBHOOK_SECRET", "test_secret"):
             headers = {"x-webhook-secret": "test_secret"}
 
             # 1. Update Jellyfin & Emby settings
-            res = await client.post("/api/sync/settings", headers=headers, json={
-                "server_type": "jellyfin",
-                "jellyfin_url": "http://jellyfin.local:8096",
-                "jellyfin_token": "jf-secret-token-5555",
-                "jellyfin_user_id": "jf-user-admin",
-                "emby_url": "http://emby.local:8096",
-                "emby_token": "emby-secret-token-7777",
-                "emby_user_id": "emby-user-admin",
-            })
+            res = await client.post(
+                "/api/sync/settings",
+                headers=headers,
+                json={
+                    "server_type": "jellyfin",
+                    "jellyfin_url": "http://jellyfin.local:8096",
+                    "jellyfin_token": "jf-secret-token-5555",
+                    "jellyfin_user_id": "jf-user-admin",
+                    "emby_url": "http://emby.local:8096",
+                    "emby_token": "emby-secret-token-7777",
+                    "emby_user_id": "emby-user-admin",
+                },
+            )
             assert res.status_code == 200
             settings_data = res.json()["settings"]
             assert settings_data["server_type"] == "jellyfin"
@@ -807,18 +934,18 @@ async def test_multi_server_sync_settings_and_test_connection_api():
             assert settings_data["is_emby_token_set"] is True
 
             # 2. Test Connection for Jellyfin
-            with patch.object(reverse_sync_mgr, "test_connection", new_callable=AsyncMock) as mock_test:
+            with patch.object(runtime.reverse_sync_mgr, "test_connection", new_callable=AsyncMock) as mock_test:
                 mock_test.return_value = {
                     "status": "connected",
                     "connected": True,
                     "server_name": "Living Room Jellyfin",
                     "version": "10.9.11",
                 }
-                res_jf_test = await client.post("/api/sync/test-connection", headers=headers, json={
-                    "server": "jellyfin",
-                    "url": "http://jellyfin.local:8096",
-                    "token": "••••••••5555"
-                })
+                res_jf_test = await client.post(
+                    "/api/sync/test-connection",
+                    headers=headers,
+                    json={"server": "jellyfin", "url": "http://jellyfin.local:8096", "token": "••••••••5555"},
+                )
                 assert res_jf_test.status_code == 200
                 assert res_jf_test.json()["connected"] is True
                 mock_test.assert_called_once()
@@ -826,18 +953,18 @@ async def test_multi_server_sync_settings_and_test_connection_api():
                 assert mock_test.call_args.kwargs.get("token") == "jf-secret-token-5555"
 
             # 3. Test Connection for Emby
-            with patch.object(reverse_sync_mgr, "test_connection", new_callable=AsyncMock) as mock_test_emby:
+            with patch.object(runtime.reverse_sync_mgr, "test_connection", new_callable=AsyncMock) as mock_test_emby:
                 mock_test_emby.return_value = {
                     "status": "connected",
                     "connected": True,
                     "server_name": "Living Room Emby",
                     "version": "4.8.8",
                 }
-                res_emby_test = await client.post("/api/sync/test-connection", headers=headers, json={
-                    "server": "emby",
-                    "url": "http://emby.local:8096",
-                    "token": "••••••••7777"
-                })
+                res_emby_test = await client.post(
+                    "/api/sync/test-connection",
+                    headers=headers,
+                    json={"server": "emby", "url": "http://emby.local:8096", "token": "••••••••7777"},
+                )
                 assert res_emby_test.status_code == 200
                 assert res_emby_test.json()["connected"] is True
                 mock_test_emby.assert_called_once()
@@ -845,15 +972,19 @@ async def test_multi_server_sync_settings_and_test_connection_api():
                 assert mock_test_emby.call_args.kwargs.get("token") == "emby-secret-token-7777"
 
             # 4. Clear tokens and restore server_type to plex
-            res_clear = await client.post("/api/sync/settings", headers=headers, json={
-                "server_type": "plex",
-                "jellyfin_url": "",
-                "jellyfin_user_id": "",
-                "emby_url": "",
-                "emby_user_id": "",
-                "clear_jellyfin_token": True,
-                "clear_emby_token": True,
-            })
+            res_clear = await client.post(
+                "/api/sync/settings",
+                headers=headers,
+                json={
+                    "server_type": "plex",
+                    "jellyfin_url": "",
+                    "jellyfin_user_id": "",
+                    "emby_url": "",
+                    "emby_user_id": "",
+                    "clear_jellyfin_token": True,
+                    "clear_emby_token": True,
+                },
+            )
             assert res_clear.status_code == 200
             cleared = res_clear.json()["settings"]
             assert cleared["server_type"] == "plex"
@@ -862,8 +993,8 @@ async def test_multi_server_sync_settings_and_test_connection_api():
             assert cleared["is_jellyfin_token_set"] is False
             assert cleared["is_emby_token_set"] is False
     finally:
-        settings_mgr.update_reconciliation_settings(orig_recon)
-        reverse_sync_mgr.update_config(
+        runtime.settings_mgr.update_reconciliation_settings(orig_recon)
+        runtime.reverse_sync_mgr.update_config(
             plex_url=orig_recon.get("plex_url", ""),
             plex_token=orig_recon.get("plex_token", ""),
             jellyfin_url=orig_recon.get("jellyfin_url", ""),
@@ -872,10 +1003,11 @@ async def test_multi_server_sync_settings_and_test_connection_api():
             emby_token=orig_recon.get("emby_token", ""),
         )
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_cross_sync_api_endpoints():
+
+@pytest.mark.asyncio
+async def test_cross_sync_api_endpoints(runtime):
     """Verify FastAPI route handlers for cross-tracker synchronization."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     # 1. GET /api/cross-sync/status
     res = await client.get("/api/cross-sync/status?demo=true")
@@ -889,11 +1021,11 @@ async def test_cross_sync_api_endpoints():
     assert demo_diff_res.status_code == 200
     assert len(demo_diff_res.json()["diff"]) > 0
 
-    if Config.WEBHOOK_SECRET:
+    if runtime.Config.WEBHOOK_SECRET:
         unauth_diff = await client.get("/api/cross-sync/diff")
         assert unauth_diff.status_code == 401
 
-        auth_diff = await client.get(f"/api/cross-sync/diff?token={Config.WEBHOOK_SECRET}")
+        auth_diff = await client.get(f"/api/cross-sync/diff?token={runtime.Config.WEBHOOK_SECRET}")
         assert auth_diff.status_code == 200
     else:
         auth_diff = await client.get("/api/cross-sync/diff")
@@ -917,23 +1049,40 @@ async def test_cross_sync_api_endpoints():
     provenance = await client.get("/api/cross-sync/provenance?demo=true")
     assert provenance.status_code == 200
     assert provenance.json() == {"records": []}
-    if Config.WEBHOOK_SECRET:
+    if runtime.Config.WEBHOOK_SECRET:
         private_provenance = await client.get("/api/cross-sync/provenance")
         assert private_provenance.status_code == 401
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_reconciliation_preview_is_read_only_and_apply_uses_preview():
-    from app.main import reverse_sync_mgr
-    client = make_async_test_client(app)
+
+@pytest.mark.asyncio
+async def test_reconciliation_preview_is_read_only_and_apply_uses_preview(runtime):
+    client = make_async_test_client(runtime.app)
     discrepancy = {
-        "id": "plex:movie:42", "server": "plex", "type": "movie", "title": "Example",
-        "year": 2020, "ids": {}, "status": "plex_only", "action_recommended": "sync_to_trakt",
-        "server_watched": True, "trakt_watched": False, "server_rating": None,
+        "id": "plex:movie:42",
+        "server": "plex",
+        "type": "movie",
+        "title": "Example",
+        "year": 2020,
+        "duration_ms": 5_400_000,
+        "ids": {},
+        "status": "plex_only",
+        "action_recommended": "sync_to_trakt",
+        "server_watched": True,
+        "trakt_watched": False,
+        "server_rating": None,
     }
-    with patch.object(Config, "WEBHOOK_SECRET", "preview_secret"), \
-         patch.object(reverse_sync_mgr, "scan_discrepancies", new_callable=AsyncMock, return_value=[discrepancy]) as scan, \
-         patch.object(reverse_sync_mgr, "execute_reconciliation", new_callable=AsyncMock,
-                      return_value={"status": "success", "reconciled": 1, "failed": 0}) as execute:
+    with (
+        patch.object(runtime.Config, "WEBHOOK_SECRET", "preview_secret"),
+        patch.object(
+            runtime.reverse_sync_mgr, "scan_discrepancies", new_callable=AsyncMock, return_value=[discrepancy]
+        ) as scan,
+        patch.object(
+            runtime.reverse_sync_mgr,
+            "execute_reconciliation",
+            new_callable=AsyncMock,
+            return_value={"status": "success", "reconciled": 1, "failed": 0},
+        ) as execute,
+    ):
         denied = await client.post("/api/sync/reconcile/preview", json={"direction": "all"})
         assert denied.status_code == 401
         client.cookies.set("admin_token", "preview_secret")
@@ -949,12 +1098,13 @@ async def test_reconciliation_preview_is_read_only_and_apply_uses_preview():
         assert applied.status_code == 200
         assert execute.await_args.kwargs["preview_items"] == preview["items"]
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_multi_server_mirroring_and_loop_prevention(tmp_path):
+
+@pytest.mark.asyncio
+async def test_multi_server_mirroring_and_loop_prevention(tmp_path, runtime):
     """Verify multi-server watched status mirroring and loop suppression."""
-    from app.clients.plex_api_client import PlexApiClient
-    from app.clients.jellyfin_api_client import JellyfinApiClient
     from app.clients.emby_api_client import EmbyApiClient
+    from app.clients.jellyfin_api_client import JellyfinApiClient
+    from app.clients.plex_api_client import PlexApiClient
     from app.plex_parser import ParsedMedia
     from app.services.loop_prevention import LoopPreventionManager
     from app.services.reverse_sync_manager import ReverseSyncManager
@@ -984,6 +1134,8 @@ async def test_multi_server_mirroring_and_loop_prevention(tmp_path):
         jellyfin_client=mock_jf,
         emby_client=mock_emby,
         loop_prevention_mgr=lp,
+        settings=sm,
+        config=runtime.Config,
     )
 
     media = ParsedMedia(
@@ -999,36 +1151,36 @@ async def test_multi_server_mirroring_and_loop_prevention(tmp_path):
 
     # 1. Disabled mirroring -> skipped
     sm.set_multi_server_mirroring(False)
-    with patch("app.services.reverse_sync_manager.settings_mgr", sm):
-        res_disabled = await rsm.mirror_watched_status(media, source_server="plex")
-        assert res_disabled["status"] == "skipped"
+    res_disabled = await rsm.mirror_watched_status(media, source_server="plex")
+    assert res_disabled["status"] == "skipped"
 
     # 2. Enabled mirroring -> mirrors from Plex to Jellyfin
     sm.set_multi_server_mirroring(True)
-    with patch("app.services.reverse_sync_manager.settings_mgr", sm):
-        res_enabled = await rsm.mirror_watched_status(media, source_server="plex")
-        assert res_enabled["status"] == "completed"
-        assert len(res_enabled["results"]["mirrored"]) == 1
-        assert res_enabled["results"]["mirrored"][0]["server"] == "jellyfin"
-        assert res_enabled["results"]["mirrored"][0]["rating_key"] == "jf-9999"
+    res_enabled = await rsm.mirror_watched_status(media, source_server="plex")
+    assert res_enabled["status"] == "completed"
+    assert len(res_enabled["results"]["mirrored"]) == 1
+    assert res_enabled["results"]["mirrored"][0]["server"] == "jellyfin"
+    assert res_enabled["results"]["mirrored"][0]["rating_key"] == "jf-9999"
 
-        # Verify loop prevention suppressed echo keys
-        assert lp.is_ignored("jf-9999") is True
-        assert lp.is_ignored("tt1375666") is True
-        assert lp.is_ignored("27205") is True
+    # Verify loop prevention suppressed echo keys
+    assert lp.is_ignored("jellyfin:native:jf-9999") is True
+    assert lp.is_ignored("jellyfin:imdb:tt1375666") is True
+    assert lp.is_ignored("jellyfin:tmdb:27205") is True
 
-        mock_jf.find_item.assert_awaited_once()
-        mock_jf.mark_as_watched.assert_awaited_once_with("jf-9999")
-        # Plex should NOT be mirrored since it is the source server
-        mock_plex.mark_as_watched.assert_not_called()
+    mock_jf.find_item.assert_awaited_once()
+    mock_jf.mark_as_watched.assert_awaited_once_with("jf-9999")
+    # Plex should NOT be mirrored since it is the source server
+    mock_plex.mark_as_watched.assert_not_called()
 
-@pytest.mark.asyncio(loop_scope="module")
+
+@pytest.mark.asyncio
 async def test_find_item_plex_and_mediabrowser():
     """Verify find_item API searches across Plex and Jellyfin/Emby clients."""
-    from app.clients.plex_api_client import PlexApiClient
-    from app.clients.mediabrowser_api_client import BaseMediaBrowserClient
-    from app.plex_parser import ParsedMedia
     import httpx
+
+    from app.clients.mediabrowser_api_client import BaseMediaBrowserClient
+    from app.clients.plex_api_client import PlexApiClient
+    from app.plex_parser import ParsedMedia
 
     media_movie = ParsedMedia(
         event="media.scrobble",
@@ -1089,18 +1241,21 @@ async def test_find_item_plex_and_mediabrowser():
         assert found_jf["rating_key"] == "jf-item-777"
         assert found_jf["title"] == "The Dark Knight"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_media_server_webhook_auto_registration():
+
+@pytest.mark.asyncio
+async def test_media_server_webhook_auto_registration(runtime):
     """Verify 1-click webhook registration for Plex, Jellyfin, and Emby."""
-    from app.clients.plex_api_client import PlexApiClient
-    from app.clients.jellyfin_api_client import JellyfinApiClient
     from app.clients.emby_api_client import EmbyApiClient
+    from app.clients.jellyfin_api_client import JellyfinApiClient
+    from app.clients.plex_api_client import PlexApiClient
     from app.services.reverse_sync_manager import ReverseSyncManager
 
     # 1. Plex webhook registration
     plex = PlexApiClient(base_url="http://mock-plex:32400", token="valid_plex_token")
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_plex_get, \
-         patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_plex_post:
+    with (
+        patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_plex_get,
+        patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_plex_post,
+    ):
         mock_plex_get.return_value = httpx.Response(200, json=[])
         mock_plex_post.return_value = httpx.Response(201, json={"status": "created"})
         res_plex = await plex.register_webhook("http://omniscrobble:8000/webhook/plex")
@@ -1115,8 +1270,10 @@ async def test_media_server_webhook_auto_registration():
 
     # 2. Jellyfin webhook registration (Plugin config update)
     jf = JellyfinApiClient(base_url="http://mock-jellyfin:8096", token="jf_token", user_id="jf_user")
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_jf_get, \
-         patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_jf_post:
+    with (
+        patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_jf_get,
+        patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_jf_post,
+    ):
         # Mock Plugins list
         mock_jf_get.side_effect = [
             httpx.Response(200, json=[{"Name": "Webhook", "Id": "plugin-webhook-guid-123"}]),
@@ -1132,8 +1289,10 @@ async def test_media_server_webhook_auto_registration():
 
     # 3. Emby webhook registration (/Webhooks endpoint)
     emby = EmbyApiClient(base_url="http://mock-emby:8096", token="emby_token", user_id="emby_user")
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_emby_get, \
-         patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_emby_post:
+    with (
+        patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_emby_get,
+        patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_emby_post,
+    ):
         mock_emby_get.return_value = httpx.Response(200, json=[])
         mock_emby_post.return_value = httpx.Response(200, json={"Id": "dest-123"})
         res_emby = await emby.register_webhook("http://omniscrobble:8000/webhook/emby")
@@ -1143,11 +1302,12 @@ async def test_media_server_webhook_auto_registration():
     await emby.close()
 
     # 4. ReverseSyncManager delegation
-    mgr = ReverseSyncManager()
-    with patch.object(mgr.plex, "is_configured", return_value=True), \
-         patch.object(mgr.plex, "register_webhook", new_callable=AsyncMock) as mock_reg:
+    mgr = ReverseSyncManager(config=runtime.Config, settings=runtime.settings_mgr)
+    with (
+        patch.object(mgr.plex, "is_configured", return_value=True),
+        patch.object(mgr.plex, "register_webhook", new_callable=AsyncMock) as mock_reg,
+    ):
         mock_reg.return_value = {"success": True, "message": "Plex success"}
         res = await mgr.register_webhook("plex", "http://test-webhook")
         assert res.get("success") is True
         assert res.get("message") == "Plex success"
-

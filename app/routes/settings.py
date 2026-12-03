@@ -1,0 +1,306 @@
+"""Settings Hub, notification-test and digest HTTP handlers."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Optional
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+if TYPE_CHECKING:
+    from app.clients.mal_client import MyAnimeListClient
+    from app.clients.simkl_client import SimklClient
+    from app.clients.trakt_client import TraktClient
+    from app.config import Config
+    from app.services.arr_bridge import ArrBridgeManager
+    from app.services.digest_manager import DigestManager
+    from app.services.log_manager import LogManager
+    from app.services.notifier import Notifier
+    from app.services.reverse_sync_manager import ReverseSyncManager
+    from app.services.settings_manager import SettingsManager
+    from app.services.user_manager import UserClientManager
+
+
+class SettingsToggleRequest(BaseModel):
+    category: str  # "servers" or "trackers"
+    key: str  # "plex", "jellyfin", "emby", "trakt", "simkl", "anilist", "mal"
+    enabled: bool
+
+
+class SettingsUpdateRequest(BaseModel):
+    servers: Optional[dict[str, bool]] = None
+    trackers: Optional[dict[str, bool]] = None
+    credentials: Optional[dict[str, dict[str, Any]]] = None
+    reconciliation: Optional[dict[str, Any]] = None
+    arr: Optional[dict[str, Any]] = None
+    rules: Optional[dict[str, Any]] = None
+    notifications: Optional[dict[str, Any]] = None
+    logs: Optional[dict[str, int]] = None
+    multi_server_mirroring: Optional[bool] = None
+
+    model_config = {"extra": "ignore"}
+
+
+class NotificationTestRequest(BaseModel):
+    channel: str
+    discord_webhook_url: Optional[str] = None
+    telegram_bot_token: Optional[str] = None
+    telegram_chat_id: Optional[str] = None
+    ntfy_url: Optional[str] = None
+    ntfy_auth_token: Optional[str] = None
+    pushover_user_key: Optional[str] = None
+    pushover_api_token: Optional[str] = None
+    gotify_url: Optional[str] = None
+    gotify_token: Optional[str] = None
+    gotify_priority: Optional[int] = None
+    matrix_homeserver_url: Optional[str] = None
+    matrix_access_token: Optional[str] = None
+    matrix_room_id: Optional[str] = None
+
+
+class NotificationRoutePreviewRequest(BaseModel):
+    event: str
+
+    model_config = {"extra": "ignore"}
+
+
+@dataclass(kw_only=True)
+class SettingsHandlers:
+    config: type[Config]
+    settings_mgr: SettingsManager
+    trakt: TraktClient
+    simkl: SimklClient
+    mal: MyAnimeListClient
+    user_mgr: UserClientManager
+    log_mgr: LogManager
+    reverse_sync_mgr: ReverseSyncManager
+    reverse_sync_config_updated: asyncio.Event
+    arr_bridge: ArrBridgeManager
+    notifier: Notifier
+    digest_mgr: DigestManager
+    is_admin_request: Callable[[Request], bool]
+    invalidate_arr_acquisition_config_cache: Callable[[], None]
+
+    def get_settings_endpoint(self, request: Request) -> dict[str, Any]:
+        """Retrieve current runtime enablement settings for servers and trackers."""
+        all_s = self.settings_mgr.get_all_settings()
+        if not self.is_admin_request(request):
+            # Public dashboard views only need feature enablement flags. Keep private
+            # server URLs, usernames, routing rules, and credential metadata private.
+            all_s = {
+                "servers": all_s.get("servers", {}),
+                "trackers": all_s.get("trackers", {}),
+                "multi_server_mirroring": all_s.get("multi_server_mirroring", False),
+            }
+        else:
+            all_s["notification_profiles"] = list(self.config.PLEX_ALLOWED_USERS or [])
+        return {
+            "status": "success",
+            "settings": all_s,
+            **all_s,
+        }
+
+    def update_settings_endpoint(self, payload: SettingsUpdateRequest, request: Request) -> dict[str, Any]:
+        """Update runtime settings, tracker credentials, reconciliation, or arr settings."""
+        if request and request.query_params.get("demo") == "true":
+            return {"status": "success", "settings": self.settings_mgr.get_all_settings()}
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+
+        data = payload.model_dump(exclude_unset=True)
+        updated = self.settings_mgr.update_all_settings(data)
+
+        # Dynamic in-memory reconfiguration
+        if payload.credentials:
+            if "trakt" in payload.credentials:
+                trakt_creds = self.settings_mgr.get_tracker_credentials("trakt", mask=False)
+                self.trakt.update_credentials(
+                    client_id=trakt_creds.get("client_id"), client_secret=trakt_creds.get("client_secret")
+                )
+                self.user_mgr.update_credentials(
+                    client_id=trakt_creds.get("client_id"), client_secret=trakt_creds.get("client_secret")
+                )
+            if "simkl" in payload.credentials:
+                simkl_creds = self.settings_mgr.get_tracker_credentials("simkl", mask=False)
+                self.simkl.update_credentials(
+                    client_id=simkl_creds.get("client_id"), client_secret=simkl_creds.get("client_secret")
+                )
+            if "mal" in payload.credentials:
+                mal_creds = self.settings_mgr.get_tracker_credentials("mal", mask=False)
+                self.mal.update_credentials(
+                    client_id=mal_creds.get("client_id"), client_secret=mal_creds.get("client_secret")
+                )
+
+        if payload.logs is not None:
+            try:
+                archive = self.settings_mgr.get_log_archive_settings()
+                self.log_mgr.reconfigure_archive(
+                    max_bytes=archive["max_bytes"],
+                    backup_count=archive["backup_count"],
+                )
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        if payload.reconciliation:
+            raw_recon = self.settings_mgr.get_reconciliation_settings(mask_token=False)
+            self.reverse_sync_mgr.update_config(
+                server=raw_recon.get("server_type"),
+                plex_url=raw_recon.get("plex_url"),
+                plex_token=raw_recon.get("plex_token"),
+                jellyfin_url=raw_recon.get("jellyfin_url"),
+                jellyfin_token=raw_recon.get("jellyfin_token"),
+                jellyfin_user_id=raw_recon.get("jellyfin_user_id"),
+                emby_url=raw_recon.get("emby_url"),
+                emby_token=raw_recon.get("emby_token"),
+                emby_user_id=raw_recon.get("emby_user_id"),
+            )
+            self.reverse_sync_config_updated.set()
+
+        if payload.arr:
+            arr_cfg = self.settings_mgr.get_arr_settings(mask=False)
+            self.arr_bridge.update_config(
+                sonarr_url=arr_cfg.get("sonarr_url"),
+                sonarr_api_key=arr_cfg.get("sonarr_api_key"),
+                radarr_url=arr_cfg.get("radarr_url"),
+                radarr_api_key=arr_cfg.get("radarr_api_key"),
+                overseerr_url=arr_cfg.get("overseerr_url"),
+                overseerr_api_key=arr_cfg.get("overseerr_api_key"),
+            )
+            self.invalidate_arr_acquisition_config_cache()
+
+        return {"status": "success", "settings": updated}
+
+    def save_all_settings_alias(self, payload: SettingsUpdateRequest, request: Request) -> dict[str, Any]:
+        """Atomically save all Settings Hub configurations to data/settings.json."""
+        return self.update_settings_endpoint(payload, request)
+
+    def get_rules_endpoint(self, request: Request) -> dict[str, Any]:
+        """Retrieve current dynamic scrobble rules and filters configuration."""
+        return {
+            "status": "success",
+            "rules": self.settings_mgr.get_rules_settings(),
+        }
+
+    def update_rules_endpoint(self, payload: dict[str, Any], request: Request) -> dict[str, Any]:
+        """Update dynamic scrobble rules and filters configuration."""
+        if request and request.query_params.get("demo") == "true":
+            return {"status": "success", "rules": self.settings_mgr.get_rules_settings()}
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        updated = self.settings_mgr.update_rules_settings(payload)
+        return {"status": "success", "rules": updated}
+
+    def toggle_setting_endpoint(self, payload: SettingsToggleRequest, request: Request) -> dict[str, Any]:
+        """Toggle enablement state for a media server or tracker dynamically."""
+        if request and request.query_params.get("demo") == "true":
+            return {"status": "success", "settings": self.settings_mgr.get_all_settings()}
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+
+        cat = payload.category.lower().strip()
+        k = payload.key.lower().strip()
+        if cat in ("servers", "server"):
+            updated = self.settings_mgr.set_server_enabled(k, payload.enabled)
+        elif cat in ("trackers", "tracker"):
+            updated = self.settings_mgr.set_tracker_enabled(k, payload.enabled)
+        else:
+            raise HTTPException(status_code=400, detail=f"Invalid category '{payload.category}'")
+
+        return {"status": "success", "category": cat, "key": k, "enabled": payload.enabled, "settings": updated}
+
+    async def test_notification_endpoint(
+        self, payload: NotificationTestRequest, request: Request
+    ) -> dict[str, Any] | JSONResponse:
+        """Send an immediate test alert to verify notification channel setup."""
+        if request and request.query_params.get("demo") == "true":
+            return {
+                "status": "success",
+                "success": True,
+                "message": f"Demo Mode: Test notification dispatched successfully to {payload.channel.capitalize()}!",
+            }
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+
+        success, msg = await self.notifier.send_test_notification(
+            channel=payload.channel,
+            discord_webhook_url=payload.discord_webhook_url,
+            telegram_bot_token=payload.telegram_bot_token,
+            telegram_chat_id=payload.telegram_chat_id,
+            ntfy_url=payload.ntfy_url,
+            ntfy_auth_token=payload.ntfy_auth_token,
+            pushover_user_key=payload.pushover_user_key,
+            pushover_api_token=payload.pushover_api_token,
+            gotify_url=payload.gotify_url,
+            gotify_token=payload.gotify_token,
+            gotify_priority=payload.gotify_priority,
+            matrix_homeserver_url=payload.matrix_homeserver_url,
+            matrix_access_token=payload.matrix_access_token,
+            matrix_room_id=payload.matrix_room_id,
+        )
+        if not success:
+            return JSONResponse(status_code=400, content={"status": "error", "success": False, "message": msg})
+        return {"status": "success", "success": True, "message": msg}
+
+    async def preview_notification_route_endpoint(
+        self, payload: NotificationRoutePreviewRequest, request: Request
+    ) -> dict[str, Any]:
+        """Send a sample alert through one saved event route without creating a media event."""
+        if request.query_params.get("demo") == "true":
+            return {"status": "success", "success": True, "message": "Demo route preview delivered."}
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        from app.services.settings_domains import NOTIFICATION_ROUTE_EVENTS
+
+        if payload.event not in NOTIFICATION_ROUTE_EVENTS:
+            raise HTTPException(status_code=400, detail="Unknown notification event")
+        delivered = await self.notifier.send_operational_notification(
+            payload.event,
+            f"Omniscrobble route preview: {payload.event.replace('_', ' ').title()}",
+            "Sample notification. This preview used the saved destinations and severity for this event.",
+            severity="normal",
+        )
+        return {
+            "status": "success" if delivered else "warning",
+            "success": delivered,
+            "message": "Route preview delivered."
+            if delivered
+            else "No configured selected channel accepted the route preview.",
+        }
+
+    async def trigger_weekly_digest_endpoint(self, request: Request) -> dict[str, Any]:
+        """Trigger an immediate dispatch of the weekly activity digest."""
+        is_demo = request.query_params.get("demo") == "true"
+        if is_demo:
+            return await self.digest_mgr.send_digest(demo=True)
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        return await self.digest_mgr.send_digest()
+
+
+_ROUTES = (
+    ("/api/settings", "get_settings_endpoint", ["GET"]),
+    ("/api/settings", "update_settings_endpoint", ["PUT"]),
+    ("/api/settings", "update_settings_endpoint", ["POST"]),
+    ("/api/notifications/test", "test_notification_endpoint", ["POST"]),
+    ("/api/notifications/preview-route", "preview_notification_route_endpoint", ["POST"]),
+    ("/api/notifications/digest", "trigger_weekly_digest_endpoint", ["POST"]),
+    ("/api/settings/save-all", "save_all_settings_alias", ["POST"]),
+    ("/api/settings/rules", "get_rules_endpoint", ["GET"]),
+    ("/api/settings/rules", "update_rules_endpoint", ["POST"]),
+    ("/api/settings/toggle", "toggle_setting_endpoint", ["POST"]),
+)
+
+
+def create_router(handlers: Mapping[str, Callable[..., Any]]) -> APIRouter:
+    required = {name for _, name, _ in _ROUTES}
+    missing = sorted(required - handlers.keys())
+    if missing:
+        raise ValueError(f"Missing settings route handlers: {', '.join(missing)}")
+    router = APIRouter()
+    for path, name, methods in _ROUTES:
+        router.add_api_route(path, handlers[name], methods=methods, name=name, response_model=None)
+    return router

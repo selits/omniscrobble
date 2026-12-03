@@ -1,0 +1,280 @@
+"""Authentication, payload decoding and server-specific media ingestion."""
+
+from __future__ import annotations
+
+import json
+import logging
+import secrets
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Optional, Protocol
+
+from fastapi import HTTPException, Request
+from pydantic import BaseModel, Field
+
+from app.emby_parser import parse_emby_webhook
+from app.jellyfin_parser import parse_jellyfin_webhook
+from app.plex_parser import ParsedMedia, parse_plex_webhook
+from app.services.eligibility import OBSERVATION_EXCLUDED_REASON
+
+if TYPE_CHECKING:
+    from app.config import Config
+    from app.metrics import MetricsRegistry
+    from app.services.eligibility import EligibilityPolicy
+    from app.services.settings_manager import SettingsManager
+    from app.services.webhook_debugger import WebhookDebugger
+
+
+class StandaloneScrobblePayload(BaseModel):
+    title: str = Field(..., description="Movie title or episode/show title")
+    year: Optional[int] = Field(None, description="Release year")
+    progress: float = Field(0.0, description="Playback progress percentage (0.0 - 100.0)")
+    action: str = Field("play", description="Playback action: play, start, resume, pause, stop, scrobble, rate")
+    media_type: str = Field("movie", description="Media type: 'movie' or 'episode'")
+    show_title: Optional[str] = Field(None, description="Show title (for episodes)")
+    season: Optional[int] = Field(None, description="Season number (for episodes)")
+    episode: Optional[int] = Field(None, description="Episode number (for episodes)")
+    episode_title: Optional[str] = Field(None, description="Episode title")
+    ids: Optional[dict[str, Any]] = Field(
+        default_factory=dict, description="External provider IDs (imdb, tmdb, tvdb, trakt)"
+    )
+    player: Optional[str] = Field(
+        "Standalone Player", description="Client player name (e.g. Infuse, Kodi, VLC, Stremio)"
+    )
+    device: Optional[str] = Field(None, description="Device name or client platform")
+    user: Optional[str] = Field(None, description="Username or user identifier")
+    rating: Optional[float] = Field(None, description="User rating (1-10) for rating events")
+    duration_ms: Optional[int] = Field(None, description="Duration in milliseconds")
+    view_offset_ms: Optional[int] = Field(None, description="Playback offset in milliseconds")
+
+    def to_media(self, allowed_users: list[str]) -> ParsedMedia:
+        action_lower = self.action.strip().lower()
+        if action_lower in ("play", "start", "resume"):
+            event = "media.play"
+        elif action_lower in ("pause",):
+            event = "media.pause"
+        elif action_lower in ("stop",):
+            event = "media.stop"
+        elif action_lower in ("scrobble", "finish", "watched", "complete"):
+            event = "media.scrobble"
+        elif action_lower in ("rate", "rating"):
+            event = "media.rate"
+        else:
+            event = f"media.{action_lower}"
+
+        clean_ids: dict[str, str] = {}
+        if self.ids:
+            for k, v in self.ids.items():
+                if v:
+                    clean_ids[str(k).lower().strip()] = str(v).strip()
+
+        title_val = self.title
+        show_title_val = self.show_title
+        if self.media_type == "episode" and not show_title_val and self.episode_title:
+            show_title_val = self.title
+            title_val = self.episode_title
+
+        default_user = allowed_users[0] if allowed_users else "user"
+        user_val = (self.user or default_user).strip()
+
+        return ParsedMedia.model_validate(
+            dict(
+                event=event,
+                media_type=self.media_type,
+                title=title_val,
+                year=self.year,
+                progress=self.progress,
+                rating=self.rating,
+                season=self.season,
+                episode=self.episode,
+                show_title=show_title_val,
+                grandparent_title=show_title_val,
+                ids=clean_ids,
+                player=self.player or "Standalone Player",
+                device=self.device or self.player or "Standalone Device",
+                username=user_val,
+                duration_ms=self.duration_ms,
+                view_offset_ms=self.view_offset_ms,
+            )
+        )
+
+
+class ProcessMediaEvent(Protocol):
+    def __call__(
+        self, parsed: ParsedMedia, endpoint_name: str = "webhook", skip_automation_rules: bool = False
+    ) -> Awaitable[dict[str, Any]]: ...
+
+
+@dataclass(kw_only=True)
+class IngestionHandlers:
+    """Receive authenticated inputs without owning policy, playback or clients."""
+
+    config: type[Config]
+    settings_mgr: SettingsManager
+    metrics_registry: MetricsRegistry
+    webhook_debugger: WebhookDebugger
+    logger: logging.Logger
+    process_media_event: ProcessMediaEvent
+    observation_policy: EligibilityPolicy | None = None
+
+    def _observes(self, media: ParsedMedia | None, entrypoint: str) -> bool:
+        return self.observation_policy is None or self.observation_policy.admits_observation(media, entrypoint)
+
+    def verify_webhook_token(self, request: Request, endpoint_name: str = "webhook") -> None:
+        if self.config.WEBHOOK_SECRET:
+            token = request.query_params.get("token") or request.headers.get("x-webhook-secret")
+            if not token or not secrets.compare_digest(token, self.config.WEBHOOK_SECRET):
+                self.logger.warning(f"Rejected unauthorized {endpoint_name} request: invalid or missing token.")
+                self.webhook_debugger.record_auth_rejection(endpoint_name, request.url.path)
+                self.metrics_registry.record_request(endpoint_name, 401)
+                raise HTTPException(status_code=401, detail="Unauthorized: invalid or missing webhook token")
+
+    async def extract_webhook_payload(self, request: Request, endpoint_name: str = "webhook") -> Any:
+        content_type = request.headers.get("content-type", "")
+        if "application/json" in content_type:
+            try:
+                return await request.json()
+            except ValueError:
+                self.logger.error("Failed to parse raw JSON body.")
+                self.metrics_registry.record_request(endpoint_name, 400)
+                raise HTTPException(status_code=400, detail="Invalid JSON body")
+
+        try:
+            form = await request.form()
+            payload_field = form.get("payload") or form.get("data")
+            if payload_field is not None:
+                if hasattr(payload_field, "read"):
+                    content = await payload_field.read()
+                    if isinstance(content, bytes):
+                        content = content.decode("utf-8")
+                    return json.loads(content)
+                elif isinstance(payload_field, str):
+                    return json.loads(payload_field)
+                else:
+                    return json.loads(str(payload_field))
+        except Exception:
+            self.logger.error("Failed to parse multipart form data.")
+            self.metrics_registry.record_request(endpoint_name, 400)
+            raise HTTPException(status_code=400, detail="Invalid multipart payload.")
+
+        try:
+            body = await request.body()
+            if body:
+                return json.loads(body.decode("utf-8"))
+        except Exception:
+            pass
+
+        return None
+
+    def get_effective_excluded_libraries(self) -> list[str]:
+        """Combines static Config.EXCLUDED_LIBRARIES with dynamic rules ignore_libraries."""
+        base = list(self.config.EXCLUDED_LIBRARIES or [])
+        rules_libs = self.settings_mgr.get_rules_settings().get("ignore_libraries", [])
+        for lib in rules_libs:
+            if lib and lib not in base:
+                base.append(lib)
+        return base
+
+    async def plex_webhook(self, request: Request) -> dict[str, Any]:
+        """Receives multipart/form-data or json webhook notifications from Plex Media Server."""
+        return await self._server_webhook(request, "plex", "webhook", "/webhook", parse_plex_webhook)
+
+    async def jellyfin_webhook(self, request: Request) -> dict[str, Any]:
+        """Receives webhook notifications from Jellyfin Media Server."""
+        return await self._server_webhook(
+            request, "jellyfin", "webhook_jellyfin", "/webhook/jellyfin", parse_jellyfin_webhook
+        )
+
+    async def emby_webhook(self, request: Request) -> dict[str, Any]:
+        """Receives webhook notifications from Emby Media Server."""
+        return await self._server_webhook(request, "emby", "webhook_emby", "/webhook/emby", parse_emby_webhook)
+
+    async def standalone_scrobble_endpoint(
+        self, request: Request, payload: StandaloneScrobblePayload
+    ) -> dict[str, Any]:
+        """Direct scrobble bridge endpoint for standalone players (Infuse, Kodi, VLC, Stremio)."""
+        self.verify_webhook_token(request, "api_scrobble")
+
+        parsed = payload.to_media(self.config.PLEX_ALLOWED_USERS)
+        if not self._observes(parsed, "api_scrobble"):
+            self.metrics_registry.record_request("api_scrobble", 200)
+            return {"status": "ignored", "reason": OBSERVATION_EXCLUDED_REASON}
+
+        debug_entry = self.webhook_debugger.record(
+            source=payload.player or "standalone",
+            endpoint="/api/scrobble",
+            payload=payload.model_dump(),
+            headers=dict(request.headers),
+            status="processing",
+        )
+        try:
+            res = await self.process_media_event(parsed, endpoint_name="api_scrobble")
+            self.webhook_debugger.update_status(debug_entry["id"], status="processed", reason=res.get("status"))
+            return res
+        except Exception as exc:
+            self.webhook_debugger.update_status(debug_entry["id"], status="error", reason=str(exc))
+            raise
+
+    async def _server_webhook(
+        self,
+        request: Request,
+        server: str,
+        endpoint_name: str,
+        debug_path: str,
+        parser: Callable[..., ParsedMedia | None],
+    ) -> dict[str, Any]:
+        self.verify_webhook_token(request, endpoint_name)
+
+        if not self.settings_mgr.is_server_enabled(server):
+            self.metrics_registry.record_request(endpoint_name, 200)
+            return {"status": "ignored", "reason": f"{server.capitalize()} ingestion is paused in settings"}
+
+        raw_data = await self.extract_webhook_payload(request, endpoint_name)
+        if not raw_data:
+            self.metrics_registry.record_request(endpoint_name, 400)
+            raise HTTPException(status_code=400, detail="No payload found in request")
+
+        def capture() -> dict[str, Any]:
+            return self.webhook_debugger.record(
+                source=server,
+                endpoint=debug_path,
+                payload=raw_data if isinstance(raw_data, dict) else {"raw": str(raw_data)},
+                headers=dict(request.headers),
+                status="processing",
+            )
+
+        guarded = self.observation_policy is not None and self.observation_policy.observation_guard_enabled
+        debug_entry = None if guarded else capture()
+        try:
+            parsed = parser(
+                raw_data,
+                allowed_users=self.config.PLEX_ALLOWED_USERS,
+                allowed_libraries=self.config.ALLOWED_LIBRARIES,
+                excluded_libraries=self.get_effective_excluded_libraries(),
+            )
+        except (AttributeError, KeyError, TypeError, ValueError):
+            if not guarded:
+                raise
+            self.metrics_registry.record_request(endpoint_name, 400)
+            raise HTTPException(status_code=400, detail="Invalid media payload.") from None
+        if not self._observes(parsed, endpoint_name):
+            self.metrics_registry.record_request(endpoint_name, 200)
+            return {"status": "ignored", "reason": OBSERVATION_EXCLUDED_REASON}
+        if debug_entry is None:
+            debug_entry = capture()
+        if not parsed:
+            self.metrics_registry.record_request(endpoint_name, 200)
+            self.webhook_debugger.update_status(
+                debug_entry["id"],
+                status="ignored",
+                reason="Non-media event, filtered user/library, or unsupported media type",
+            )
+            return {"status": "ignored", "reason": "Non-media event, filtered user/library, or unsupported media type"}
+
+        try:
+            res = await self.process_media_event(parsed, endpoint_name=endpoint_name)
+            self.webhook_debugger.update_status(debug_entry["id"], status="processed", reason=res.get("status"))
+            return res
+        except Exception as exc:
+            self.webhook_debugger.update_status(debug_entry["id"], status="error", reason=str(exc))
+            raise

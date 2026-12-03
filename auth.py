@@ -1,11 +1,13 @@
 import asyncio
 import sys
 import time
-from app.config import Config
+
 from app.clients.trakt_client import TraktClient
+from app.config import Config
 
 
 async def main():
+    Config.load_environment()
     print("=" * 60)
     print("Trakt Account Authorization (Device Code Flow)")
     print("=" * 60)

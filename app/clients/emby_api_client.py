@@ -1,10 +1,12 @@
 """Emby Server REST API client for two-way library reconciliation and scrobbling."""
 
 from typing import Optional
+
 import httpx
 
 from app.clients.mediabrowser_api_client import BaseMediaBrowserClient
 from app.config import Config
+from app.transports import TransportFactory
 
 
 class EmbyApiClient(BaseMediaBrowserClient):
@@ -16,6 +18,8 @@ class EmbyApiClient(BaseMediaBrowserClient):
         token: Optional[str] = None,
         user_id: Optional[str] = None,
         client: Optional[httpx.AsyncClient] = None,
+        *,
+        transport_factory: TransportFactory | None = None,
     ):
         target_url = base_url if base_url is not None else Config.EMBY_URL
         target_token = token if token is not None else Config.EMBY_TOKEN
@@ -25,5 +29,6 @@ class EmbyApiClient(BaseMediaBrowserClient):
             token=target_token,
             user_id=target_user_id,
             client=client,
+            transport_factory=transport_factory,
             server_type="emby",
         )

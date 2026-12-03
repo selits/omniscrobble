@@ -10,6 +10,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app.clocks import Clock, resolve_clock
+from app.services.queue_manager import QUEUE_SCHEMA_VERSION
+
 
 class CompatibilityManager:
     RULESET_VERSION = 1
@@ -20,7 +23,7 @@ class CompatibilityManager:
         "watch_lists": {"current": 1, "source": "app/services/watch_list_manager.py"},
         "automation_rules": {"current": 1, "source": "app/services/automation_rules.py"},
         "dashboard_accounts": {"current": 1, "source": "app/services/dashboard_auth_manager.py"},
-        "offline_queue": {"current": 2, "source": "app/services/queue_manager.py"},
+        "offline_queue": {"current": QUEUE_SCHEMA_VERSION, "source": "app/services/queue_manager.py"},
     }
     INTEGRATION_RULES = {
         "sonarr": {
@@ -30,7 +33,8 @@ class CompatibilityManager:
         },
     }
 
-    def __init__(self) -> None:
+    def __init__(self, *, clock: Clock | None = None) -> None:
+        self._clock = resolve_clock(clock)
         self._lock = threading.Lock()
         self._integration_checks: dict[str, dict[str, Any]] = {}
 
@@ -88,7 +92,7 @@ class CompatibilityManager:
                 "version": clean_version or "unknown",
                 "compatibility": compatibility,
                 "explanation": explanation,
-                "checked_at": datetime.now(timezone.utc).isoformat(),
+                "checked_at": datetime.fromtimestamp(self._clock(), timezone.utc).isoformat(),
             }
 
     def inspect(

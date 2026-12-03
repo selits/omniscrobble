@@ -1,9 +1,21 @@
+import hashlib
+import json
 import time
+from functools import lru_cache
 from typing import Any, Optional
 
+from app.media_identity import (
+    IdentityIndex,
+    PlaybackSource,
+    conflicting_ids,
+    identifier,
+    playback_source,
+    projected_media_identity,
+)
+
 try:
-    from app.services.notifier import format_media_title, get_trakt_url
     from app.plex_parser import ParsedMedia
+    from app.services.notifier import format_media_title, get_trakt_url
 except ImportError:
     from notifier import format_media_title, get_trakt_url
     from plex_parser import ParsedMedia
@@ -23,7 +35,8 @@ def mask_username_simple(username: Optional[str]) -> str:
 class PlaybackManager:
     """Tracks active Plex streaming sessions and recently finished playback."""
 
-    def __init__(self, stale_timeout_seconds: int = 21600):
+    def __init__(self, stale_timeout_seconds: int = 21600, clock=None):
+        self._clock = clock or (lambda: time.time())
         self.stale_timeout_seconds = stale_timeout_seconds
         self.sessions: dict[str, dict[str, Any]] = {}
         self.recently_finished: Optional[dict[str, Any]] = None
@@ -47,9 +60,39 @@ class PlaybackManager:
             current_sec = min(dur_sec, offset_sec + elapsed)
         return current_sec, dur_sec
 
+    @staticmethod
+    def _source(media: ParsedMedia) -> PlaybackSource:
+        return playback_source(media.server_type, media.username, media.player, media.device, media.raw_payload)
+
     def _get_key(self, media: ParsedMedia) -> str:
-        player_identifier = media.player or media.device or "default"
-        return f"{media.username}:{player_identifier}"
+        # Do not publish provider account, server, device, or session IDs.
+        return hashlib.sha256(json.dumps(self._source(media).key()).encode()).hexdigest()
+
+    @staticmethod
+    def _same_item(media: ParsedMedia, current: ParsedMedia, *, allow_legacy_slot: bool = False) -> bool:
+        first, second = projected_media_identity(media), projected_media_identity(current)
+        if first.kind != second.kind or conflicting_ids(first, second):
+            return False
+        if first.coordinates and second.coordinates and first.coordinates != second.coordinates:
+            return False
+        left_native, right_native = identifier(media.rating_key), identifier(current.rating_key)
+        if left_native and right_native:
+            return left_native == right_native
+        index: IdentityIndex[bool] = IdentityIndex()
+        index.add(second, True)
+        if index.match(first).value:
+            return True
+        # Older webhooks only have a named player and running time. Restrict
+        # this fallback to the exact player slot and never use it for lookup.
+        return bool(
+            allow_legacy_slot and first.title and first.title == second.title
+            and first.year == second.year and first.coordinates == second.coordinates
+            and media.duration_ms and media.duration_ms == current.duration_ms
+        )
+
+    def _matches_session(self, media: ParsedMedia, session: dict[str, Any] | None) -> bool:
+        previous = session.get("parsed_media") if session else None
+        return isinstance(previous, ParsedMedia) and self._same_item(media, previous, allow_legacy_slot=True)
 
     def update_playback(self, media: ParsedMedia, state: str = "playing") -> dict[str, Any]:
         """Record or update active streaming session."""
@@ -57,14 +100,10 @@ class PlaybackManager:
         title_str = format_media_title(media)
         trakt_url = get_trakt_url(media)
 
-        now = time.time()
+        now = self._clock()
         existing_session = self.sessions.get(key)
-        last_hb = existing_session.get("last_heartbeat_at", now) if existing_session else now
-        same_media = bool(
-            existing_session
-            and existing_session.get("title") == title_str
-            and existing_session.get("media_type") == media.media_type
-        )
+        same_media = self._matches_session(media, existing_session)
+        last_hb = existing_session.get("last_heartbeat_at", now) if same_media and existing_session else now
 
         view_offset_ms = media.view_offset_ms
         progress = media.progress
@@ -113,26 +152,36 @@ class PlaybackManager:
     def is_scrobbled(self, media: ParsedMedia) -> bool:
         """Return whether the active player session already recorded completion."""
         session = self.sessions.get(self._get_key(media))
-        return bool(session and session.get("scrobbled"))
+        return bool(self._matches_session(media, session) and session and session.get("scrobbled"))
 
     def mark_scrobbled(self, media: ParsedMedia) -> None:
         """Mark an active playback session as completed for duplicate suppression."""
         session = self.sessions.get(self._get_key(media))
-        if session:
+        if session and self._matches_session(media, session):
             session["scrobbled"] = True
 
     def stop_playback(self, media: ParsedMedia) -> Optional[dict[str, Any]]:
         """Remove session when playback stops or scrobbles, saving to recently finished."""
         key = self._get_key(media)
         title_str = format_media_title(media)
-        existing = self.sessions.pop(key, None)
-
-        # Fallback search if player wasn't specified accurately
-        if not existing:
-            for k, s in list(self.sessions.items()):
-                if s.get("username") == media.username and s.get("title") == title_str:
-                    existing = self.sessions.pop(k, None)
-                    break
+        existing = self.sessions.get(key)
+        if self._matches_session(media, existing):
+            self.sessions.pop(key, None)
+        else:
+            existing = None
+            source = self._source(media)
+            # An explicitly identified device or session cannot stop a different slot.
+            if not any((source.device_id, source.reference.session_id, media.player, media.device)):
+                candidates = []
+                for session_key, session in self.sessions.items():
+                    previous = session.get("parsed_media")
+                    if not isinstance(previous, ParsedMedia):
+                        continue
+                    previous_source = self._source(previous)
+                    if previous_source.key()[:3] == source.key()[:3] and self._same_item(media, previous):
+                        candidates.append(session_key)
+                if len(candidates) == 1:
+                    existing = self.sessions.pop(candidates[0])
 
         # Stop webhooks often omit the final position or report zero. Preserve
         # the best position observed during this session for the dashboard and
@@ -140,7 +189,7 @@ class PlaybackManager:
         progress = media.progress
         if existing:
             progress = max(progress, float(existing.get("progress") or 0.0))
-            estimate = self.estimate_position(existing)
+            estimate = self.estimate_position(existing, self._clock())
             if estimate:
                 current_sec, duration_sec = estimate
                 progress = max(progress, current_sec / duration_sec * 100.0)
@@ -155,7 +204,7 @@ class PlaybackManager:
             "progress": round(progress, 1),
             "duration_ms": media.duration_ms or (existing.get("duration_ms") if existing else None),
             "view_offset_ms": media.view_offset_ms if media.view_offset_ms is not None else (existing.get("view_offset_ms") if existing else None),
-            "finished_at": time.time(),
+            "finished_at": self._clock(),
             "trakt_url": trakt_url,
             "poster_url": media.poster_url or (existing.get("poster_url") if existing else None),
             "backdrop_url": media.backdrop_url or (existing.get("backdrop_url") if existing else None),
@@ -167,7 +216,7 @@ class PlaybackManager:
 
     def get_active_sessions(self, is_admin: bool = True, profile_username: Optional[str] = None) -> list[dict[str, Any]]:
         """Return non-stale active streaming sessions, applying privacy masking if needed."""
-        now = time.time()
+        now = self._clock()
         active = []
         for key, s in list(self.sessions.items()):
             if now - s.get("updated_at", 0) > self.stale_timeout_seconds:
@@ -202,22 +251,32 @@ class PlaybackManager:
 
     def get_heartbeat_candidates(self, interval_seconds: int = 600) -> list[dict[str, Any]]:
         """Return active streaming sessions in playing state that need keep-alive heartbeats."""
-        now = time.time()
+        now = self._clock()
         candidates = []
-        for key, s in list(self.sessions.items()):
-            if s.get("state") != "playing":
-                continue
-            if now - s.get("updated_at", 0) > self.stale_timeout_seconds:
-                continue
-            last_hb = s.get("last_heartbeat_at", s.get("updated_at", now))
-            if now - last_hb >= interval_seconds:
-                candidates.append(s)
+        for session in list(self.sessions.values()):
+            if self._heartbeat_is_due(session, now, interval_seconds):
+                candidates.append(session)
         return candidates
+
+    def _heartbeat_is_due(self, session: dict[str, Any], now: float, interval_seconds: int) -> bool:
+        updated_at = session.get("updated_at", 0)
+        return (
+            session.get("state") == "playing"
+            and now - updated_at <= self.stale_timeout_seconds
+            and now - session.get("last_heartbeat_at", updated_at) >= interval_seconds
+        )
+
+    def heartbeat_is_current(self, session: dict[str, Any], interval_seconds: int = 600) -> bool:
+        """Reject a candidate that was replaced, paused, removed, or aged out during a write."""
+        return (
+            self.sessions.get(session.get("key", "")) is session
+            and self._heartbeat_is_due(session, self._clock(), interval_seconds)
+        )
 
     def record_heartbeat(self, key: str, progress: Optional[float] = None) -> None:
         """Update heartbeat timestamp and optional estimated progress for an active session."""
         if key in self.sessions:
-            self.sessions[key]["last_heartbeat_at"] = time.time()
+            self.sessions[key]["last_heartbeat_at"] = self._clock()
             if progress is not None:
                 self.sessions[key]["progress"] = round(progress, 1)
 
@@ -230,7 +289,7 @@ class PlaybackManager:
         """Return recently finished media item if within 24h, applying privacy masking if needed."""
         if not self.recently_finished:
             return None
-        if time.time() - self.recently_finished.get("finished_at", 0) > 86400:
+        if self._clock() - self.recently_finished.get("finished_at", 0) > 86400:
             self.recently_finished = None
             return None
 
@@ -249,4 +308,13 @@ class PlaybackManager:
         self.recently_finished = None
 
 
-playback_mgr = PlaybackManager()
+@lru_cache(maxsize=1)
+def _legacy_default():
+    """Construct the compatibility default only when explicitly requested."""
+    return PlaybackManager()
+
+
+def __getattr__(name):
+    if name == "playback_mgr":
+        return _legacy_default()
+    raise AttributeError(name)

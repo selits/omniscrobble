@@ -5,7 +5,23 @@ import datetime
 from collections.abc import Callable, Iterable
 from typing import Any, Optional
 
-from app.services.result_normalizer import normalize_result
+from app.clocks import Clock, resolve_clock
+from app.services.log_manager import sanitize_diagnostic_data
+from app.services.operation_conversion import LegacyActivityOperation, from_activity_record
+from app.services.result_normalizer import (
+    DeliveryOutcome,
+    aggregate_delivery_states,
+    delivery_outcome,
+    normalize_result,
+    recorded_outcome,
+)
+
+
+def sanitize_activity_delivery_fields(entry: dict[str, Any], sanitize_text: Callable[[str], str]) -> None:
+    """Mask credentials in diagnostics while leaving media and routing facts intact."""
+    for field in ("raw_result", "result_status", "cowatch_status", "tracker_delivery_details"):
+        if field in entry:
+            entry[field] = sanitize_diagnostic_data(entry[field], sanitize_text)
 
 
 class ActivityDeliveryManager:
@@ -19,16 +35,53 @@ class ActivityDeliveryManager:
         queue: Any,
         log_manager: Any,
         notifier: Any,
+        task_factory=None,
+        clock: Clock | None = None,
     ):
+        self._clock = resolve_clock(clock)
+        self.task_factory = task_factory or asyncio.create_task
         self.events = events
         self.save_events = save_events
         self.queue = queue
         self.log_manager = log_manager
         self.notifier = notifier
 
+    def get_operation(self, event_id: str, *, namespace: str | None = None) -> LegacyActivityOperation | None:
+        """Read typed event facts without rewriting legacy history or delivery outcomes."""
+        entry = next((event for event in self.events if event.get("event_id") == event_id), None)
+        return from_activity_record(entry, namespace=namespace) if entry is not None else None
+
+    def get_delivery_outcomes(self, event_id: str) -> dict[str, DeliveryOutcome]:
+        """Read typed destination details without changing or saving legacy events."""
+        entry = next((event for event in self.events if event.get("event_id") == event_id), None)
+        if entry is None:
+            return {}
+        outcomes: dict[str, DeliveryOutcome] = {}
+        details = entry.get("tracker_delivery_details", {})
+        if not isinstance(details, dict):
+            details = {}
+        for destination, detail in details.items():
+            if not isinstance(detail, dict):
+                continue
+            state = str(detail.get("state", ""))
+            category = str(detail.get("category", "unknown"))
+            outcome = recorded_outcome(state, category, uncertain="uncertain" in str(detail.get("reason", "")).lower())
+            if outcome is not None:
+                outcomes[destination] = outcome
+        # Old activity entries can predate detailed delivery history.
+        badges = entry.get("tracker_delivery", {})
+        if not isinstance(badges, dict):
+            badges = {}
+        for destination, state in badges.items():
+            if destination not in outcomes:
+                outcome = recorded_outcome(str(state), "unknown")
+                if outcome is not None:
+                    outcomes[destination] = outcome
+        return outcomes
+
     def _tracker_result_state(self, result: Any) -> str:
         """Reduce upstream responses to a small, safe status for activity badges."""
-        return normalize_result(result).state
+        return delivery_outcome(result).legacy_state
 
     def _tracker_delivery_from_result(self, result: dict[str, Any], action: str) -> dict[str, str]:
         """Extract known delivery results from synchronous Trakt and manual dispatches."""
@@ -42,9 +95,14 @@ class ActivityDeliveryManager:
             aliases = {"myanimelist": "mal"}
             delivery.update({aliases.get(str(tracker).lower(), str(tracker).lower()): "success" for tracker in synced})
             delivery.update({aliases.get(str(tracker).lower(), str(tracker).lower()): "failed" for tracker in errors})
+            skipped = result.get("skipped")
+            if isinstance(skipped, dict):
+                delivery.update({aliases.get(tracker, tracker): "skipped" for tracker in skipped})
             queued = result.get("queued_trackers")
             if isinstance(queued, list):
-                delivery.update({aliases.get(str(tracker).lower(), str(tracker).lower()): "queued" for tracker in queued})
+                delivery.update(
+                    {aliases.get(str(tracker).lower(), str(tracker).lower()): "queued" for tracker in queued}
+                )
             return delivery
         aliases = {"myanimelist": "mal"}
         reported_trackers = result.get("trackers", [])
@@ -75,7 +133,7 @@ class ActivityDeliveryManager:
         for event_entry in self.events:
             if event_entry.get("event_id") != event_id:
                 continue
-            now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc).isoformat()
             current = event_entry.setdefault("tracker_delivery", {})
             details = event_entry.setdefault("tracker_delivery_details", {})
             for tracker, state in delivery.items():
@@ -96,19 +154,7 @@ class ActivityDeliveryManager:
             return
 
     def _aggregate_delivery_status(self, delivery: dict[str, str]) -> str:
-        states = set(delivery.values())
-        has_failure = bool(states.intersection({"failed", "partial"}))
-        has_success = "success" in states
-        has_queued = "queued" in states
-        if has_failure and (has_success or has_queued):
-            return "partial"
-        if has_failure:
-            return "failed"
-        if has_queued:
-            return "queued"
-        if has_success:
-            return "success"
-        return "skipped"
+        return aggregate_delivery_states(delivery.values())
 
     def _delivery_reason(self, state: str, result: Any = None) -> str:
         """Create a concise, redacted explanation for a destination outcome."""
@@ -144,7 +190,14 @@ class ActivityDeliveryManager:
             return {"success": "delivered", "queued": "queued", "partial": "partial"}[state]
         if state == "skipped":
             reason = self._delivery_reason(state, result).lower()
-            return "unsupported" if any(term in reason for term in ("unsupported", "does not support", "not applicable", "not configured", "disabled")) else "intentional_skip"
+            return (
+                "unsupported"
+                if any(
+                    term in reason
+                    for term in ("unsupported", "does not support", "not applicable", "not configured", "disabled")
+                )
+                else "intentional_skip"
+            )
         if state == "failed" and "uncertain" in self._delivery_reason(state, result).lower():
             return "transient"
 
@@ -152,7 +205,7 @@ class ActivityDeliveryManager:
 
     def _initial_delivery_details(self, result: dict[str, Any], delivery: dict[str, str]) -> dict[str, dict[str, Any]]:
         """Build compact, redacted destination details for a newly recorded event."""
-        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc).isoformat()
         details: dict[str, dict[str, Any]] = {}
         for tracker, state in delivery.items():
             tracker_result = result.get(tracker)
@@ -187,10 +240,12 @@ class ActivityDeliveryManager:
     ) -> None:
         """Attach a queue retry result and aggregate queue state to its source event."""
         tracker = "simkl" if event_type.startswith("simkl_") else "trakt"
-        destination = f"{tracker.title()} · {event_type.removeprefix('simkl_').replace('_', ' ')} · queue {queue_item_id}"
+        destination = (
+            f"{tracker.title()} · {event_type.removeprefix('simkl_').replace('_', ' ')} · queue {queue_item_id}"
+        )
         safe_reason = self.log_manager.sanitize_line(reason.strip())[:240] if reason else self._delivery_reason(state)
         category = self._delivery_category(state, {"error": safe_reason} if reason else None)
-        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc).isoformat()
         household_destination = None
         for event_entry in self.events:
             if event_entry.get("event_id") != event_id:
@@ -198,28 +253,41 @@ class ActivityDeliveryManager:
             household_destination = event_entry.get("cowatch_queue_destinations", {}).get(str(queue_item_id))
             if household_destination:
                 destination = f"Household · {destination}"
-            detail = event_entry.setdefault("tracker_delivery_details", {}).setdefault(destination, {"attempts": 0, "history": []})
+            detail = event_entry.setdefault("tracker_delivery_details", {}).setdefault(
+                destination, {"attempts": 0, "history": []}
+            )
             previous_state = detail.get("state")
             history = detail.setdefault("history", [])
             history.append({"state": state, "category": category, "reason": safe_reason, "timestamp": now})
             del history[:-10]
             scheduled_retry = state == "queued" and safe_reason == "Manually queued for retry."
-            updated_attempts = int(detail.get("attempts", 0)) if scheduled_retry else max(attempt, int(detail.get("attempts", 0)) + 1)
-            detail.update({
-                "state": state,
-                "category": category,
-                "reason": safe_reason,
-                "attempts": updated_attempts,
-                "updated_at": now,
-                "history": history,
-                "queue_item_id": queue_item_id,
-                "queue_event_type": event_type,
-            })
-            if state == "success" and previous_state == "queued" and self.notifier._profile_subscribed("queue_recovery", str(event_entry.get("user", ""))):
-                asyncio.create_task(self.notifier.send_operational_notification(
-                    "queue_recovery", "Queued sync recovered",
-                    f"A queued {event_type.replace('_', ' ')} update was delivered successfully.",
-                ))
+            updated_attempts = (
+                int(detail.get("attempts", 0)) if scheduled_retry else max(attempt, int(detail.get("attempts", 0)) + 1)
+            )
+            detail.update(
+                {
+                    "state": state,
+                    "category": category,
+                    "reason": safe_reason,
+                    "attempts": updated_attempts,
+                    "updated_at": now,
+                    "history": history,
+                    "queue_item_id": queue_item_id,
+                    "queue_event_type": event_type,
+                }
+            )
+            if (
+                state == "success"
+                and previous_state == "queued"
+                and self.notifier._profile_subscribed("queue_recovery", str(event_entry.get("user", "")))
+            ):
+                self.task_factory(
+                    self.notifier.send_operational_notification(
+                        "queue_recovery",
+                        "Queued sync recovered",
+                        f"A queued {event_type.replace('_', ' ')} update was delivered successfully.",
+                    )
+                )
             self.save_events()
             break
 
@@ -249,10 +317,7 @@ class ActivityDeliveryManager:
             if event_entry.get("event_id") == event_id:
                 delivery = event_entry.setdefault("cowatch_delivery", {})
                 delivery[destination] = state
-                states = set(delivery.values()) - {"skipped"}
-                status = self._aggregate_delivery_status(delivery)
-                if "success" in states and len(states) > 1:
-                    status = "partial"
+                status = aggregate_delivery_states(delivery.values(), household=True)
                 self.update_event_cowatch_status(event_id, status, self._delivery_reason(status))
                 return
 
@@ -261,13 +326,15 @@ class ActivityDeliveryManager:
         for event_entry in self.events:
             if event_entry.get("event_id") == event_id:
                 current = event_entry.setdefault("cowatch_status", {})
-                current.update({
-                    "status": status,
-                    "scheduled": False,
-                    "synced": status == "success",
-                })
+                current.update(
+                    {
+                        "status": status,
+                        "scheduled": False,
+                        "synced": status == "success",
+                    }
+                )
                 if reason:
-                    current["reason"] = reason
+                    current["reason"] = self.log_manager.sanitize_line(reason)
                 self.update_event_tracker_delivery(
                     event_id,
                     {"household": status},

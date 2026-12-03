@@ -1,9 +1,14 @@
 """Focused tests migrated from the former test_scrobbler monolith."""
 
+from pathlib import Path
+
 import pytest
 
-from tests.helpers import *  # noqa: F403
-from tests.helpers import _ensure_servers_enabled_for_tests  # noqa: F401
+from tests.helpers import (
+    _ensure_servers_enabled_for_tests,  # noqa: F401
+    drain_runtime_tasks,
+    make_async_test_client,
+)
 
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 
@@ -11,22 +16,26 @@ pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 def test_emby_parser_handles_null_premiere_date():
     from app.emby_parser import parse_emby_webhook
 
-    media = parse_emby_webhook({
-        "Event": "playback.start",
-        "Item": {"Type": "Movie", "Name": "Unknown Year", "ProductionYear": None, "PremiereDate": None},
-    })
+    media = parse_emby_webhook(
+        {
+            "Event": "playback.start",
+            "Item": {"Type": "Movie", "Name": "Unknown Year", "ProductionYear": None, "PremiereDate": None},
+        }
+    )
     assert media is not None
     assert media.year is None
 
-def test_get_uptime_str():
-    uptime = get_uptime_str()
+
+def test_get_uptime_str(runtime):
+    uptime = runtime.get_uptime_str()
     assert isinstance(uptime, str)
     assert len(uptime) > 0
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_prometheus_metrics_endpoint():
+
+@pytest.mark.asyncio
+async def test_prometheus_metrics_endpoint(runtime):
     """Verify that /metrics exports valid Prometheus text exposition format."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
     res = await client.get("/metrics")
     assert res.status_code == 200
     assert "text/plain" in res.headers["content-type"]
@@ -41,6 +50,7 @@ async def test_prometheus_metrics_endpoint():
     assert "# HELP plex_trakt_active_streams" in body
     assert "plex_trakt_uptime_seconds" in body
 
+
 def test_systemd_service_file_consistency():
     """Verify that the systemd user unit file contains the updated service description."""
     service_path = Path(__file__).resolve().parent.parent / "plex-trakt.service"
@@ -49,43 +59,74 @@ def test_systemd_service_file_consistency():
     assert "Omniscrobble" in content
     assert "ExecStart=%h/plex-trakt-webhook/.venv/bin/python main.py" in content
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_cross_tracker_sync_manager_scan_and_execution():
+
+@pytest.mark.asyncio
+async def test_cross_tracker_sync_manager_scan_and_execution(runtime):
     """Verify CrossTrackerSyncManager discrepancy detection and bi-directional reconciliation."""
-    import asyncio
-    from app.services.cross_tracker_sync import CrossTrackerSyncManager
     from unittest.mock import AsyncMock, MagicMock
+
+    from app.services.cross_tracker_sync import CrossTrackerSyncManager
 
     mock_trakt = MagicMock()
     mock_trakt.is_authenticated.return_value = True
-    mock_trakt.get_watched_movies = AsyncMock(return_value=[
-        {"movie": {"title": "Trakt Movie Only", "year": 2024, "ids": {"imdb": "tt9999001"}}, "last_watched_at": "2026-09-20T00:00:00Z"},
-        {"movie": {"title": "Shared Movie", "year": 2020, "ids": {"imdb": "tt9999002"}}, "last_watched_at": "2026-09-21T00:00:00Z"},
-    ])
-    mock_trakt.get_watched_shows = AsyncMock(return_value=[
-        {
-            "show": {"title": "Trakt Show", "year": 2023, "ids": {"imdb": "tt8888001"}},
-            "seasons": [{"number": 1, "episodes": [{"number": 1, "last_watched_at": "2026-09-22T00:00:00Z"}]}]
-        }
-    ])
-    mock_trakt.get_ratings = AsyncMock(side_effect=lambda media_type: [
-        {"movie": {"title": "Shared Movie", "year": 2020, "ids": {"imdb": "tt9999002"}}, "rating": 10}
-    ] if media_type == "movies" else [])
+    mock_trakt.get_watched_movies = AsyncMock(
+        return_value=[
+            {
+                "movie": {"title": "Trakt Movie Only", "year": 2024, "ids": {"imdb": "tt9999001"}},
+                "last_watched_at": "2026-09-20T00:00:00Z",
+            },
+            {
+                "movie": {"title": "Shared Movie", "year": 2020, "ids": {"imdb": "tt9999002"}},
+                "last_watched_at": "2026-09-21T00:00:00Z",
+            },
+        ]
+    )
+    mock_trakt.get_watched_shows = AsyncMock(
+        return_value=[
+            {
+                "show": {"title": "Trakt Show", "year": 2023, "ids": {"imdb": "tt8888001"}},
+                "seasons": [{"number": 1, "episodes": [{"number": 1, "last_watched_at": "2026-09-22T00:00:00Z"}]}],
+            }
+        ]
+    )
+    mock_trakt.get_ratings = AsyncMock(
+        side_effect=lambda media_type: (
+            [{"movie": {"title": "Shared Movie", "year": 2020, "ids": {"imdb": "tt9999002"}}, "rating": 10}]
+            if media_type == "movies"
+            else []
+        )
+    )
     mock_trakt.sync_history = AsyncMock(return_value={"status": 200, "added": {"movies": 1}})
     mock_trakt.sync_ratings = AsyncMock(return_value={"status": 200, "added": {"movies": 1}})
 
     mock_simkl = MagicMock()
     mock_simkl.is_authenticated.return_value = True
-    mock_simkl.get_all_items = AsyncMock(side_effect=lambda media_type: {
-        "movies": [
-            {"movie": {"title": "Shared Movie", "year": 2020, "ids": {"imdb": "tt9999002"}}, "status": "completed", "user_rating": 8},
-            {"movie": {"title": "Simkl Movie Only", "year": 2022, "ids": {"imdb": "tt7777001"}}, "status": "completed", "last_watched_at": "2026-09-23T00:00:00Z"}
-        ]
-    } if media_type == "movies" else {"shows": [], "anime": []})
+    mock_simkl.get_all_items = AsyncMock(
+        side_effect=lambda media_type: (
+            {
+                "movies": [
+                    {
+                        "movie": {"title": "Shared Movie", "year": 2020, "ids": {"imdb": "tt9999002"}},
+                        "status": "completed",
+                        "user_rating": 8,
+                    },
+                    {
+                        "movie": {"title": "Simkl Movie Only", "year": 2022, "ids": {"imdb": "tt7777001"}},
+                        "status": "completed",
+                        "last_watched_at": "2026-09-23T00:00:00Z",
+                    },
+                ]
+            }
+            if media_type == "movies"
+            else {"shows": [], "anime": []}
+        )
+    )
     mock_simkl.bulk_sync_history = AsyncMock(return_value={"status": "success"})
     mock_simkl.bulk_sync_ratings = AsyncMock(return_value={"status": "success"})
 
-    manager = CrossTrackerSyncManager(trakt_client=mock_trakt, simkl_client=mock_simkl)
+    manager = CrossTrackerSyncManager(
+        trakt_client=mock_trakt, simkl_client=mock_simkl, task_factory=runtime.create_task, clock=runtime.clock
+    )
     assert manager.is_configured() is True
 
     # 1. Scan discrepancies
@@ -93,7 +134,11 @@ async def test_cross_tracker_sync_manager_scan_and_execution():
     assert len(diff) >= 4
 
     # Trakt Movie Only -> Trakt to Simkl
-    t2s_movies = [d for d in diff if d["direction"] == "trakt_to_simkl" and d["sync_type"] == "watched" and d["title"] == "Trakt Movie Only"]
+    t2s_movies = [
+        d
+        for d in diff
+        if d["direction"] == "trakt_to_simkl" and d["sync_type"] == "watched" and d["title"] == "Trakt Movie Only"
+    ]
     assert len(t2s_movies) == 1
     assert t2s_movies[0]["ids"]["imdb"] == "tt9999001"
 
@@ -111,7 +156,11 @@ async def test_cross_tracker_sync_manager_scan_and_execution():
     assert t2s_ratings[0]["rating_conflict_key"] == s2t_ratings[0]["rating_conflict_key"]
 
     # Simkl Movie Only -> Simkl to Trakt
-    s2t_movies = [d for d in diff if d["direction"] == "simkl_to_trakt" and d["sync_type"] == "watched" and d["title"] == "Simkl Movie Only"]
+    s2t_movies = [
+        d
+        for d in diff
+        if d["direction"] == "simkl_to_trakt" and d["sync_type"] == "watched" and d["title"] == "Simkl Movie Only"
+    ]
     assert len(s2t_movies) == 1
     assert s2t_movies[0]["ids"]["imdb"] == "tt7777001"
 
@@ -120,8 +169,7 @@ async def test_cross_tracker_sync_manager_scan_and_execution():
     assert sync_res["status"] == "started"
 
     # Allow background sync task to complete
-    await asyncio.sleep(0.1)
+    await drain_runtime_tasks(runtime)
 
     assert mock_simkl.bulk_sync_history.called
     assert mock_trakt.sync_history.called
-

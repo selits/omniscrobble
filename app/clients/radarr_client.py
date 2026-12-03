@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any, Optional
+
 import httpx
+
+from app.clients.sonarr_client import parse_radarr_webhook as parse_radarr_webhook
+from app.clocks import Clock, resolve_clock
+from app.transports import TransportFactory, create_http_client
 
 try:
     from app.config import Config
@@ -12,6 +16,7 @@ except ImportError:
     from config import Config
 
 logger = logging.getLogger("radarr_client")
+
 
 
 class RadarrClient:
@@ -22,9 +27,16 @@ class RadarrClient:
         base_url: Optional[str] = None,
         api_key: Optional[str] = None,
         client: Optional[httpx.AsyncClient] = None,
+        *,
+        config: type[Config] = Config,
+        clock: Clock | None = None,
+        transport_factory: TransportFactory | None = None,
     ):
-        self.base_url = (base_url or Config.RADARR_URL).rstrip("/")
-        self.api_key = api_key or Config.RADARR_API_KEY
+        self._transport_factory = transport_factory
+        self._clock = resolve_clock(clock)
+        self.config = config
+        self.base_url = (base_url if base_url is not None else self.config.RADARR_URL).rstrip("/")
+        self.api_key = api_key if api_key is not None else self.config.RADARR_API_KEY
         self._external_client = client
         self._internal_client: Optional[httpx.AsyncClient] = None
         self._cached_movies: list[dict[str, Any]] = []
@@ -39,7 +51,7 @@ class RadarrClient:
         if self._external_client is not None:
             return self._external_client
         if self._internal_client is None or self._internal_client.is_closed:
-            self._internal_client = httpx.AsyncClient(timeout=15.0)
+            self._internal_client = create_http_client(timeout=15.0, transport_factory=self._transport_factory)
         return self._internal_client
 
     async def close(self) -> None:
@@ -81,7 +93,7 @@ class RadarrClient:
         if not self.is_configured:
             return []
 
-        now = time.time()
+        now = self._clock()
         if not force_refresh and self._cached_movies and (now - self._cache_timestamp < self._cache_ttl):
             return self._cached_movies
 
@@ -216,7 +228,7 @@ class RadarrClient:
             return {"success": False, "error": "Radarr not configured"}
 
         # Determine root folder
-        r_path = root_folder_path or Config.RADARR_ROOT_FOLDER
+        r_path = root_folder_path or self.config.RADARR_ROOT_FOLDER
         if not r_path:
             folders = await self.get_root_folders()
             if folders:
@@ -225,7 +237,7 @@ class RadarrClient:
             return {"success": False, "error": "No root folder available in Radarr"}
 
         # Determine quality profile
-        qp_id = quality_profile_id or Config.RADARR_QUALITY_PROFILE_ID
+        qp_id = quality_profile_id or self.config.RADARR_QUALITY_PROFILE_ID
         if not qp_id:
             profiles = await self.get_quality_profiles()
             if profiles:
@@ -259,4 +271,3 @@ class RadarrClient:
 
 
 # Expose parse_radarr_webhook for convenient client module access
-from app.clients.sonarr_client import parse_radarr_webhook  # noqa: E402

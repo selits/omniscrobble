@@ -8,7 +8,7 @@ This guide details how to set up a local development environment for **Omniscrob
 
 ### 1.1 Python Virtual Environment
 
-Omniscrobble requires Python 3.10+. The CI test suite runs on Python 3.12; use that version for the same verified test environment. Create and activate a local virtual environment:
+Omniscrobble requires Python 3.10+. CI is configured for Python 3.10–3.14, with the full browser and coverage checks on Python 3.12; use 3.12 for the complete test environment. Create and activate a local virtual environment:
 
 ```bash
 # Clone the repository
@@ -22,6 +22,62 @@ source .venv/bin/activate
 # Install runtime and test dependencies
 pip install -r requirements-dev.txt
 ```
+
+Use a development checkout. `tests/conftest.py` runs before application imports,
+disables dotenv loading, clears application environment values and redirects
+state paths to temporary storage. External DNS/TCP connections are rejected;
+an attempted unmocked call fails the test even if its exception was caught.
+The async `runtime` fixture owns a complete app and independent storage for each
+test. `isolated_settings` returns that graph's settings directly. Transport factories and async delays are explicit
+construction inputs. Do not copy production tokens or
+data into test fixtures, and run pytest in a fresh process with no pre-imported
+application configuration.
+
+For new construction tests, use `app.composition.build_services` with a config
+whose runtime paths all point inside `tmp_path`. Each graph receives its own
+settings, encryption context, accounts, queue and partner token directory. Close
+it with `await services.aclose()` in `finally`. Inject a clock for playback,
+echo-suppression and notification cooldown assertions. Complete-app tests use
+`app.application.create_production_app` and close `app.state.runtime` in `finally`.
+Patch the runtime or its injected services. Each complete app owns route handlers,
+activity, statistics, caches, metrics, logs and worker references. Request tests use this graph directly, without rebinding default-app consumers.
+The old session app/settings adapter has been removed.
+
+`tests/test_import_safety.py` also runs fresh subprocesses beside synthetic
+pre-existing state. It rejects private-state access, client construction and
+dotenv calls while importing every library module. A complete app with explicit
+configuration must leave source storage and lazy legacy defaults unused. Separate
+checks cover deliberate dotenv loading, environment precedence and compatibility
+bindings at default startup. The default ASGI entrypoint intentionally constructs
+its runtime; library imports leave initialization to their caller.
+
+`tests/test_construction_failures.py` injects failures during late graph assembly,
+controller clocks, route registration and log initialization. It checks that owned
+handlers/descriptors close, original errors survive cleanup failures, and an
+injected graph and a running app retain their clients, workers and bindings. It
+also rejects HTTP session construction throughout synchronous factory calls and
+unused shutdown, and verifies lazy tracker-session reuse and caller ownership.
+
+Run `.venv/bin/pytest --test-order-seed=0` or
+`.venv/bin/pytest --test-order-seed=20261130` to shuffle all collected cases
+reproducibly, including browser parameterizations. Omit the option for normal
+collection order. CI uses the latter seed; the local quality runner uses seed `0`.
+Each browser case uses the same test-owned runtime as its page fixture. Default
+entrypoint compatibility checks remain explicit; they are not the request tests'
+application instance.
+
+Use an epoch-seconds callable with `create_production_app(..., clock=...)` to
+control domain time. It propagates through session expiry/throttling, queue
+leases/pruning, history, watch lists, automation, analytics/digests, synchronization
+telemetry and relevant tracker clients/partner clients. Tests advance fake time
+for deadlines and await owned task chains for dispatch completion. See
+`tests/test_service_clocks.py`; default service behavior still uses system time.
+`transport_factory=lambda: httpx.MockTransport(handler)` routes all owned outbound
+sessions through explicit mocked I/O, including partner and temporary clients.
+`sleep=...` controls retry/startup/worker delays. Use event-gated cancellable waits
+for worker tests and recording waits for finite retries. Sessions are lazy and
+close with their owner; injected HTTP clients stay caller-owned. The default
+transport and delay preserve production behavior. See `tests/test_transport_injection.py`.
 
 ### 1.2 Browser UI Tests
 
@@ -168,10 +224,11 @@ Omniscrobble includes a one-command local quality gate runner. CI additionally r
    - Asserts that `git config user.email` is set to the GitHub privacy email (`selits@users.noreply.github.com`).
 2. **Gate 2: State Isolation**
    - Verifies that no sensitive files (`.env`, `trakt_tokens.json`, `data/`) are tracked by git.
-3. **Gate 3: Dashboard Bundle Consistency**
+3. **Gate 3: Dashboard Bundle and Python Quality**
    - Checks that `app/static/dashboard.js` matches the ordered source modules. CI runs the same check before pytest; the dashboard demo test verifies that checked-in GitHub Pages JavaScript and CSS match application assets.
+   - Runs `scripts/check_quality.py` to reject new Ruff diagnostics while retaining explicit legacy debt, checks formatting of the new quality tooling, and runs the scoped strict mypy check. See [the developer guide](../DEVELOPMENT.md#4-quality-gates--verification) for baseline review, type scope and update commands.
 4. **Gate 4: Unit and Browser Tests**
-   - Runs `.venv/bin/pytest -v` across the entire test suite. All tests must pass with 0 failures.
+   - Runs `.venv/bin/pytest -v --cov=app --cov-report=term-missing` across the entire test suite. All tests must pass with 0 failures. Application statement coverage must reach 76%; the response normalizer must reach 90%.
 5. **Gate 5: Secret Scanning (Gitleaks)**
    - Runs `gitleaks detect` across repository commits using Docker or local binary to block accidental credential leaks.
 6. **Gate 6: Static Demo Generation**
@@ -180,6 +237,11 @@ Omniscrobble includes a one-command local quality gate runner. CI additionally r
    - Runs `scripts/lint_markdown.sh` to check project documentation.
 
 CI also runs `pip-audit -r requirements-dev.txt` to check runtime and development dependencies against known vulnerability advisories. The Docker image installs only `requirements.txt`.
+
+CI runs on every pushed branch and on pull requests targeting `main`. Its
+Ruff baseline uses a 120-character line limit; the initial CQ0 scan used Ruff's
+default 88-character limit and a narrower directory scope, so their diagnostic
+totals are not directly comparable.
 
 ---
 

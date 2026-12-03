@@ -3,6 +3,7 @@
 import logging
 import threading
 import time
+from functools import lru_cache
 from typing import Optional
 
 logger = logging.getLogger("omniscrobble.loop_prevention")
@@ -11,7 +12,8 @@ logger = logging.getLogger("omniscrobble.loop_prevention")
 class LoopPreventionManager:
     """Tracks media items recently updated by Omniscrobble to suppress bounce-back webhooks."""
 
-    def __init__(self, default_ttl: float = 120.0):
+    def __init__(self, default_ttl: float = 120.0, clock=None):
+        self._clock = clock or (lambda: time.time())
         self.default_ttl = default_ttl
         self._lock = threading.Lock()
         self._ignored_keys: dict[str, float] = {}
@@ -31,7 +33,7 @@ class LoopPreventionManager:
             return
 
         ttl_seconds = ttl if ttl is not None else self.default_ttl
-        now = time.time()
+        now = self._clock()
         expiry = now + ttl_seconds
 
         with self._lock:
@@ -47,7 +49,7 @@ class LoopPreventionManager:
         if not str_key:
             return False
 
-        now = time.time()
+        now = self._clock()
         with self._lock:
             self._cleanup_expired(now)
             if str_key in self._ignored_keys:
@@ -62,10 +64,19 @@ class LoopPreventionManager:
 
     def get_active_count(self) -> int:
         """Return count of currently active suppressed keys."""
-        now = time.time()
+        now = self._clock()
         with self._lock:
             self._cleanup_expired(now)
             return len(self._ignored_keys)
 
 
-loop_prevention = LoopPreventionManager()
+@lru_cache(maxsize=1)
+def _legacy_default():
+    """Construct the compatibility default only when explicitly requested."""
+    return LoopPreventionManager()
+
+
+def __getattr__(name):
+    if name == "loop_prevention":
+        return _legacy_default()
+    raise AttributeError(name)

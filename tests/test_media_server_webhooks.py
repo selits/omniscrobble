@@ -1,14 +1,22 @@
 """Focused parser and webhook integration tests for Jellyfin and Emby."""
 
-from tests.helpers import *  # noqa: F403
-from tests.helpers import _ensure_servers_enabled_for_tests  # noqa: F401
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from tests.helpers import (
+    _ensure_servers_enabled_for_tests,  # noqa: F401
+    make_async_test_client,
+)
 
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_jellyfin_parser_and_webhook():
+
+@pytest.mark.asyncio
+async def test_jellyfin_parser_and_webhook(runtime):
     from app.jellyfin_parser import parse_jellyfin_webhook
-    client = make_async_test_client(app)
+
+    client = make_async_test_client(runtime.app)
 
     # Info GET endpoint
     info_res = await client.get("/webhook/jellyfin")
@@ -41,8 +49,10 @@ async def test_jellyfin_parser_and_webhook():
     assert abs(parsed.progress - 10.0) < 0.1
 
     # Post to /webhook/jellyfin
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_start", new_callable=AsyncMock) as mock_start:
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_start", new_callable=AsyncMock) as mock_start,
+    ):
         mock_start.return_value = {"action": "start"}
         res = await client.post("/webhook/jellyfin", json=jf_movie_payload)
         assert res.status_code == 200
@@ -74,9 +84,11 @@ async def test_jellyfin_parser_and_webhook():
     assert parsed_ep.episode == 3
     assert abs(parsed_ep.progress - 85.0) < 0.1
 
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop, \
-         patch.object(notifier, "dispatch", new_callable=AsyncMock):
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop,
+        patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock),
+    ):
         mock_stop.return_value = {"action": "scrobble"}
         res = await client.post("/webhook/jellyfin", json=jf_ep_payload)
         assert res.status_code == 200
@@ -102,10 +114,11 @@ async def test_jellyfin_parser_and_webhook():
     assert parsed_ignored is None
 
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_emby_parser_and_webhook():
+@pytest.mark.asyncio
+async def test_emby_parser_and_webhook(runtime):
     from app.emby_parser import parse_emby_webhook
-    client = make_async_test_client(app)
+
+    client = make_async_test_client(runtime.app)
 
     # Info GET endpoint
     info_res = await client.get("/webhook/emby")
@@ -147,8 +160,10 @@ async def test_emby_parser_and_webhook():
     }
     assert parse_emby_webhook(null_premiere).year is None
 
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_pause", new_callable=AsyncMock) as mock_pause:
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_pause", new_callable=AsyncMock) as mock_pause,
+    ):
         mock_pause.return_value = {"action": "pause"}
         res = await client.post("/webhook/emby", json=emby_payload)
         assert res.status_code == 200
@@ -182,9 +197,11 @@ async def test_emby_parser_and_webhook():
     assert parsed_ep.episode == 1
     assert parsed_ep.show_title == "Breaking Bad"
 
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop, \
-         patch.object(notifier, "dispatch", new_callable=AsyncMock):
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop,
+        patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock),
+    ):
         mock_stop.return_value = {"action": "scrobble"}
         res = await client.post("/webhook/emby", json=emby_ep_payload)
         assert res.status_code == 200
@@ -206,5 +223,3 @@ async def test_emby_parser_and_webhook():
     assert parsed_rate is not None
     assert parsed_rate.event == "media.rate"
     assert parsed_rate.rating == 9
-
-

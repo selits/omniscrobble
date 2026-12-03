@@ -1,6 +1,4 @@
 import threading
-import time
-from typing import Any, Optional
 
 
 class MetricsRegistry:
@@ -121,4 +119,8 @@ class MetricsRegistry:
         return "\n".join(lines) + "\n"
 
 
-metrics_registry = MetricsRegistry()
+def __getattr__(name):
+    if name == "metrics_registry":
+        from app.main import runtime
+        return runtime.metrics_registry
+    raise AttributeError(name)

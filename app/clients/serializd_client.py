@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Optional
+
 import httpx
+
+from app.transports import TransportFactory, create_http_client
 
 try:
     from app.config import Config
@@ -28,13 +31,15 @@ class SerializdClient:
         token: Optional[str] = None,
         username: Optional[str] = None,
         client: Optional[httpx.AsyncClient] = None,
-        transport: Optional[httpx.BaseTransport] = None,
+        transport: Optional[httpx.AsyncBaseTransport] = None,
+        *,
+        transport_factory: TransportFactory | None = None,
     ):
+        self._transport_factory = transport_factory
         self.config = config
         self.token = token or getattr(config, "SERIALIZD_TOKEN", "") or ""
         self.username = username or getattr(config, "SERIALIZD_USERNAME", "") or ""
-        if transport is not None and client is None:
-            client = httpx.AsyncClient(transport=transport, timeout=10.0)
+        self._transport = transport
         self._external_client = client
         self._internal_client: Optional[httpx.AsyncClient] = None
 
@@ -42,7 +47,9 @@ class SerializdClient:
         if self._external_client is not None:
             return self._external_client
         if self._internal_client is None or self._internal_client.is_closed:
-            self._internal_client = httpx.AsyncClient(timeout=10.0)
+            self._internal_client = create_http_client(
+                timeout=10.0, transport_factory=self._transport_factory, transport=self._transport
+            )
         return self._internal_client
 
     def is_configured(self) -> bool:

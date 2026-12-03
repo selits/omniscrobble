@@ -1,16 +1,25 @@
 """Focused tests migrated from the former test_scrobbler monolith."""
 
+import json
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
 
-from tests.helpers import *  # noqa: F403
-from tests.helpers import _ensure_servers_enabled_for_tests  # noqa: F401
+from app.plex_parser import ParsedMedia
+from app.services.cowatch_manager import CowatchManager
+from tests.helpers import (
+    _ensure_servers_enabled_for_tests,  # noqa: F401
+    dashboard_asset_text,
+    drain_runtime_tasks,
+    make_async_test_client,
+)
 
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 
 
-def test_cowatch_manager(tmp_path):
+def test_cowatch_manager(tmp_path, runtime):
     data_file = tmp_path / "cowatch_shows.json"
-    mgr = CowatchManager()
+    mgr = CowatchManager(config=runtime.Config)
     mgr.data_file = data_file
     mgr._shows = []
     mgr._save_shows()
@@ -30,7 +39,7 @@ def test_cowatch_manager(tmp_path):
     assert mgr.is_cowatch_show("Succession") is False
 
     # 3. Persistence reload
-    mgr2 = CowatchManager()
+    mgr2 = CowatchManager(config=runtime.Config)
     mgr2.data_file = data_file
     mgr2._load_shows()
     assert "The Bear" in mgr2.get_shows()
@@ -41,12 +50,13 @@ def test_cowatch_manager(tmp_path):
     assert "The Bear" not in mgr2.get_shows()
     assert mgr2.is_cowatch_show("The Bear") is False
 
-def test_cowatch_should_cowatch_rules():
-    mgr = CowatchManager()
+
+def test_cowatch_should_cowatch_rules(runtime):
+    mgr = CowatchManager(config=runtime.Config)
     mgr._shows = ["Severance"]
 
     # 1. No CO_WATCH_USER configured
-    with patch.object(Config, "CO_WATCH_USER", ""):
+    with patch.object(runtime.Config, "CO_WATCH_USER", ""):
         m = ParsedMedia(
             event="media.scrobble",
             username="selits",
@@ -56,10 +66,11 @@ def test_cowatch_should_cowatch_rules():
         )
         assert mgr.should_cowatch(m) is False
 
-    with patch.object(Config, "CO_WATCH_USER", "partner"), \
-         patch.object(Config, "CO_WATCH_MOVIES", False), \
-         patch.object(Config, "CO_WATCH_PLAYERS", []):
-
+    with (
+        patch.object(runtime.Config, "CO_WATCH_USER", "partner"),
+        patch.object(runtime.Config, "CO_WATCH_MOVIES", False),
+        patch.object(runtime.Config, "CO_WATCH_PLAYERS", []),
+    ):
         # 2. Event originated from partner user -> False (no self-sync loop)
         m_partner = ParsedMedia(
             event="media.scrobble",
@@ -101,15 +112,19 @@ def test_cowatch_should_cowatch_rules():
         assert mgr.should_cowatch(m_movie) is False
 
     # 6. Movie when CO_WATCH_MOVIES is True -> True
-    with patch.object(Config, "CO_WATCH_USER", "partner"), \
-         patch.object(Config, "CO_WATCH_MOVIES", True), \
-         patch.object(Config, "CO_WATCH_PLAYERS", []):
+    with (
+        patch.object(runtime.Config, "CO_WATCH_USER", "partner"),
+        patch.object(runtime.Config, "CO_WATCH_MOVIES", True),
+        patch.object(runtime.Config, "CO_WATCH_PLAYERS", []),
+    ):
         assert mgr.should_cowatch(m_movie) is True
 
     # 7. Player whitelist filtering
-    with patch.object(Config, "CO_WATCH_USER", "partner"), \
-         patch.object(Config, "CO_WATCH_MOVIES", True), \
-         patch.object(Config, "CO_WATCH_PLAYERS", ["Living Room TV"]):
+    with (
+        patch.object(runtime.Config, "CO_WATCH_USER", "partner"),
+        patch.object(runtime.Config, "CO_WATCH_MOVIES", True),
+        patch.object(runtime.Config, "CO_WATCH_PLAYERS", ["Living Room TV"]),
+    ):
         m_living_room = ParsedMedia(
             event="media.scrobble",
             username="selits",
@@ -127,15 +142,18 @@ def test_cowatch_should_cowatch_rules():
         assert mgr.should_cowatch(m_living_room) is True
         assert mgr.should_cowatch(m_phone) is False
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_cowatch_api_endpoints():
-    client = make_async_test_client(app)
+
+@pytest.mark.asyncio
+async def test_cowatch_api_endpoints(runtime):
+    client = make_async_test_client(runtime.app)
 
     # 1. GET /api/cowatch (public / masked vs admin)
-    with patch.object(Config, "WEBHOOK_SECRET", "testsecret"), \
-         patch.object(Config, "CO_WATCH_USER", "partner"), \
-         patch.object(Config, "CO_WATCH_PLAYERS", ["selits's Fire TV", "Shield TV"]):
-        cowatch_mgr._shows = ["Severance", "The Bear"]
+    with (
+        patch.object(runtime.Config, "WEBHOOK_SECRET", "testsecret"),
+        patch.object(runtime.Config, "CO_WATCH_USER", "partner"),
+        patch.object(runtime.Config, "CO_WATCH_PLAYERS", ["selits's Fire TV", "Shield TV"]),
+    ):
+        runtime.cowatch_mgr._shows = ["Severance", "The Bear"]
         res_pub = await client.get("/api/cowatch")
         assert res_pub.status_code == 200
         pub_data = res_pub.json()
@@ -154,7 +172,7 @@ async def test_cowatch_api_endpoints():
         client.cookies.clear()
 
     # 2. POST /api/cowatch/shows (auth check)
-    with patch.object(Config, "WEBHOOK_SECRET", "testsecret"):
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", "testsecret"):
         # Unauthorized without token
         res_unauth = await client.post("/api/cowatch/shows", json={"show": "The Bear"})
         assert res_unauth.status_code == 401
@@ -198,22 +216,24 @@ async def test_cowatch_api_endpoints():
         assert "Demo Shield" not in res_demo_del.json()["devices"]
 
         # Clean up test devices
-        if Config.CO_WATCH_DEVICES_DATA_FILE.exists():
-            Config.CO_WATCH_DEVICES_DATA_FILE.unlink()
-        cowatch_mgr._devices.clear()
+        if runtime.Config.CO_WATCH_DEVICES_DATA_FILE.exists():
+            runtime.Config.CO_WATCH_DEVICES_DATA_FILE.unlink()
+        runtime.cowatch_mgr._devices.clear()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_cowatch_manual_sync_endpoint():
-    client = make_async_test_client(app)
+
+@pytest.mark.asyncio
+async def test_cowatch_manual_sync_endpoint(runtime):
+    client = make_async_test_client(runtime.app)
 
     # Mock partner client
     mock_partner_client = MagicMock()
     mock_partner_client.is_authenticated.return_value = True
     mock_partner_client.sync_history = AsyncMock(return_value={"added": {"movies": 1}})
 
-    with patch.object(Config, "CO_WATCH_USER", "partner"), \
-         patch.object(user_mgr, "get_client", return_value=mock_partner_client):
-
+    with (
+        patch.object(runtime.Config, "CO_WATCH_USER", "partner"),
+        patch.object(runtime.user_mgr, "get_client", return_value=mock_partner_client),
+    ):
         payload = {
             "media_type": "movie",
             "title": "Dune: Part Two",
@@ -227,21 +247,24 @@ async def test_cowatch_manual_sync_endpoint():
         assert data["target_user"] == "partner"
         mock_partner_client.sync_history.assert_called_once()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_multi_user_auth_flow():
-    client = make_async_test_client(app)
+
+@pytest.mark.asyncio
+async def test_multi_user_auth_flow(runtime):
+    client = make_async_test_client(runtime.app)
 
     mock_alice_client = MagicMock()
-    mock_alice_client.generate_device_code = AsyncMock(return_value={
-        "device_code": "alice_dev",
-        "user_code": "ALICE123",
-        "verification_url": "https://trakt.tv/activate",
-        "expires_in": 600,
-        "interval": 5,
-    })
+    mock_alice_client.generate_device_code = AsyncMock(
+        return_value={
+            "device_code": "alice_dev",
+            "user_code": "ALICE123",
+            "verification_url": "https://trakt.tv/activate",
+            "expires_in": 600,
+            "interval": 5,
+        }
+    )
     mock_alice_client.poll_for_token = AsyncMock(return_value={"access_token": "alice_token"})
 
-    with patch.object(user_mgr, "get_client", return_value=mock_alice_client):
+    with patch.object(runtime.user_mgr, "get_client", return_value=mock_alice_client):
         # 1. Start auth for alice
         res_start = await client.post("/api/auth/start?user=alice")
         assert res_start.status_code == 200
@@ -258,9 +281,10 @@ async def test_multi_user_auth_flow():
         assert res_page.status_code == 200
         assert "@alice" in res_page.text
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_webhook_triggers_cowatch_sync():
-    client = make_async_test_client(app)
+
+@pytest.mark.asyncio
+async def test_webhook_triggers_cowatch_sync(runtime):
+    client = make_async_test_client(runtime.app)
 
     mock_partner_client = MagicMock()
     mock_partner_client.is_authenticated.return_value = True
@@ -287,15 +311,16 @@ async def test_webhook_triggers_cowatch_sync():
     def fake_get_client(uname):
         if uname == "partner":
             return mock_partner_client
-        return trakt
+        return runtime.trakt
 
-    with patch.object(Config, "CO_WATCH_USER", "partner"), \
-         patch.object(cowatch_mgr, "is_cowatch_show", return_value=True), \
-         patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop, \
-         patch.object(trakt, "sync_history", new_callable=AsyncMock) as mock_hist, \
-         patch.object(user_mgr, "get_client", side_effect=fake_get_client):
-
+    with (
+        patch.object(runtime.Config, "CO_WATCH_USER", "partner"),
+        patch.object(runtime.cowatch_mgr, "is_cowatch_show", return_value=True),
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop,
+        patch.object(runtime.trakt, "sync_history", new_callable=AsyncMock) as mock_hist,
+        patch.object(runtime.user_mgr, "get_client", side_effect=fake_get_client),
+    ):
         mock_stop.return_value = {"action": "scrobble"}
         mock_hist.return_value = {"added": {"episodes": 1}}
 
@@ -303,30 +328,32 @@ async def test_webhook_triggers_cowatch_sync():
         assert res.status_code == 200
 
         # Allow background create_task(execute_cowatch_sync) to execute
-        import asyncio
-        await asyncio.sleep(0.05)
+
+        await drain_runtime_tasks(runtime)
 
         mock_partner_client.sync_history.assert_called_once()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_cowatch_settings_and_movie_toggle():
+
+@pytest.mark.asyncio
+async def test_cowatch_settings_and_movie_toggle(runtime):
     """Test POST /api/cowatch/settings to dynamically toggle movie co-watching."""
-    client = make_async_test_client(app)
-    orig_movies = cowatch_mgr.config.CO_WATCH_MOVIES
+    client = make_async_test_client(runtime.app)
+    orig_movies = runtime.cowatch_mgr.config.CO_WATCH_MOVIES
     try:
         # Enable movies
         resp_enable = await client.post("/api/cowatch/settings", json={"co_watch_movies": True})
         assert resp_enable.status_code == 200
         assert resp_enable.json()["co_watch_movies"] is True
-        assert cowatch_mgr.config.CO_WATCH_MOVIES is True
+        assert runtime.cowatch_mgr.config.CO_WATCH_MOVIES is True
 
         # Disable movies
         resp_disable = await client.post("/api/cowatch/settings", json={"co_watch_movies": False})
         assert resp_disable.status_code == 200
         assert resp_disable.json()["co_watch_movies"] is False
-        assert cowatch_mgr.config.CO_WATCH_MOVIES is False
+        assert runtime.cowatch_mgr.config.CO_WATCH_MOVIES is False
     finally:
-        cowatch_mgr.set_cowatch_movies(orig_movies)
+        runtime.cowatch_mgr.set_cowatch_movies(orig_movies)
+
 
 def test_cowatch_env_merging(tmp_path):
     """Verify CowatchManager merges .env CO_WATCH_SHOWS into existing JSON file."""
@@ -346,6 +373,7 @@ def test_cowatch_env_merging(tmp_path):
     assert "Existing Show B" in shows
     assert "Env Show 1" in shows
     assert len(shows) == 3
+
 
 def test_cowatch_devices_env_merging_and_crud(tmp_path):
     """Verify CowatchManager manages devices dynamically and merges .env CO_WATCH_PLAYERS."""
@@ -379,6 +407,7 @@ def test_cowatch_devices_env_merging_and_crud(tmp_path):
     mgr2.remove_device("Shield TV")
     assert "Shield TV" not in mgr2.get_devices()
 
+
 def test_cowatch_eligibility_reasons():
     """Verify check_cowatch_eligibility returns accurate boolean and informative reason strings."""
     cfg = MagicMock()
@@ -391,8 +420,13 @@ def test_cowatch_eligibility_reasons():
 
     # 1. Partner self playback
     media_self = ParsedMedia(
-        event="media.scrobble", username="jane", media_type="episode",
-        title="Ep 1", show_title="Lanterns", progress=100.0, player="Apple TV"
+        event="media.scrobble",
+        username="jane",
+        media_type="episode",
+        title="Ep 1",
+        show_title="Lanterns",
+        progress=100.0,
+        player="Apple TV",
     )
     eligible, reason = mgr.check_cowatch_eligibility(media_self)
     assert not eligible
@@ -400,8 +434,13 @@ def test_cowatch_eligibility_reasons():
 
     # 2. Player not allowed
     media_wrong_player = ParsedMedia(
-        event="media.scrobble", username="selits", media_type="episode",
-        title="Ep 1", show_title="Lanterns", progress=100.0, player="Bedroom Phone"
+        event="media.scrobble",
+        username="selits",
+        media_type="episode",
+        title="Ep 1",
+        show_title="Lanterns",
+        progress=100.0,
+        player="Bedroom Phone",
     )
     eligible, reason = mgr.check_cowatch_eligibility(media_wrong_player)
     assert not eligible
@@ -409,8 +448,13 @@ def test_cowatch_eligibility_reasons():
 
     # 3. Eligible show
     media_ok_show = ParsedMedia(
-        event="media.scrobble", username="selits", media_type="episode",
-        title="Ep 1", show_title="Lanterns (2025)", progress=100.0, player="Apple TV"
+        event="media.scrobble",
+        username="selits",
+        media_type="episode",
+        title="Ep 1",
+        show_title="Lanterns (2025)",
+        progress=100.0,
+        player="Apple TV",
     )
     eligible, reason = mgr.check_cowatch_eligibility(media_ok_show)
     assert eligible
@@ -418,8 +462,13 @@ def test_cowatch_eligibility_reasons():
 
     # 4. Solo show not in list
     media_solo_show = ParsedMedia(
-        event="media.scrobble", username="selits", media_type="episode",
-        title="Ep 1", show_title="Breaking Bad", progress=100.0, player="Apple TV"
+        event="media.scrobble",
+        username="selits",
+        media_type="episode",
+        title="Ep 1",
+        show_title="Breaking Bad",
+        progress=100.0,
+        player="Apple TV",
     )
     eligible, reason = mgr.check_cowatch_eligibility(media_solo_show)
     assert not eligible
@@ -427,8 +476,12 @@ def test_cowatch_eligibility_reasons():
 
     # 5. Movie disabled vs enabled
     media_movie = ParsedMedia(
-        event="media.scrobble", username="selits", media_type="movie",
-        title="Inception", progress=100.0, player="Apple TV"
+        event="media.scrobble",
+        username="selits",
+        media_type="movie",
+        title="Inception",
+        progress=100.0,
+        player="Apple TV",
     )
     eligible, reason = mgr.check_cowatch_eligibility(media_movie)
     assert not eligible
@@ -439,13 +492,13 @@ def test_cowatch_eligibility_reasons():
     assert eligible
     assert "enabled" in reason.lower()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_webhook_records_cowatch_status_and_privacy():
-    """Verify live webhooks record cowatch_status in events and respect privacy masking."""
-    import asyncio
 
-    client = make_async_test_client(app)
-    recent_events.clear()
+@pytest.mark.asyncio
+async def test_webhook_records_cowatch_status_and_privacy(runtime):
+    """Verify live webhooks record cowatch_status in events and respect privacy masking."""
+
+    client = make_async_test_client(runtime.app)
+    runtime.recent_events.clear()
 
     payload = {
         "event": "media.scrobble",
@@ -463,20 +516,25 @@ async def test_webhook_records_cowatch_status_and_privacy():
         },
     }
 
-    with patch.object(Config, "CO_WATCH_USER", "partner"), \
-         patch.object(Config, "WEBHOOK_SECRET", "privacy_token"), \
-         patch.object(cowatch_mgr, "is_cowatch_show", return_value=True), \
-         patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop, \
-         patch("app.main.execute_cowatch_sync", new_callable=AsyncMock, return_value="success"):
-
+    with (
+        patch.object(runtime.Config, "CO_WATCH_USER", "partner"),
+        patch.object(runtime.Config, "WEBHOOK_SECRET", "privacy_token"),
+        patch.object(runtime.cowatch_mgr, "is_cowatch_show", return_value=True),
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop,
+        patch.object(runtime.trakt, "sync_history", new_callable=AsyncMock) as mock_history,
+        patch.object(runtime, "execute_cowatch_sync", new_callable=AsyncMock, return_value="success"),
+    ):
         mock_stop.return_value = {"action": "scrobble"}
+        mock_history.return_value = {"status": 200, "added": {"episodes": 1}}
 
         res = await client.post("/webhook?token=privacy_token", data={"payload": json.dumps(payload)})
         assert res.status_code == 200
-        await asyncio.sleep(0.01)
-        assert len(recent_events) >= 1
-        ev = recent_events[0]
+        await drain_runtime_tasks(runtime)
+        mock_stop.assert_awaited_once()
+        mock_history.assert_awaited_once()
+        assert len(runtime.recent_events) >= 1
+        ev = runtime.recent_events[0]
         assert ev.get("cowatch_status") is not None
         assert ev["cowatch_status"]["status"] == "success"
         assert ev["cowatch_status"]["synced"] is True
@@ -505,11 +563,12 @@ async def test_webhook_records_cowatch_status_and_privacy():
         assert isinstance(admin_ev["tracker_delivery_details"], dict)
         client.cookies.clear()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_cowatch_settings_unauthorized():
+
+@pytest.mark.asyncio
+async def test_cowatch_settings_unauthorized(runtime):
     """Verify POST /api/cowatch/settings enforces admin authorization when WEBHOOK_SECRET is active."""
-    client = make_async_test_client(app)
-    with patch.object(Config, "WEBHOOK_SECRET", "admin_secret"):
+    client = make_async_test_client(runtime.app)
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", "admin_secret"):
         # Without credentials -> 401
         res_denied = await client.post("/api/cowatch/settings", json={"co_watch_movies": True})
         assert res_denied.status_code == 401
@@ -519,10 +578,11 @@ async def test_cowatch_settings_unauthorized():
         assert res_ok.status_code == 200
         assert res_ok.json()["status"] == "ok"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_jellyfin_and_emby_cowatch_integration():
+
+@pytest.mark.asyncio
+async def test_jellyfin_and_emby_cowatch_integration(runtime):
     """Verify Watch Together co-watch dual-sync evaluates properly for Jellyfin & Emby events."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
     jf_cowatch_payload = {
         "NotificationType": "PlaybackStop",
         "NotificationUsername": "selits",
@@ -536,12 +596,14 @@ async def test_jellyfin_and_emby_cowatch_integration():
         "PlaybackPositionTicks": 34000000000,  # >80%
     }
 
-    with patch.object(Config, "CO_WATCH_USER", "partner_trakt_user"), \
-         patch.object(cowatch_mgr, "is_cowatch_show", return_value=True), \
-         patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop, \
-         patch("app.main.execute_cowatch_sync", new_callable=AsyncMock) as mock_cowatch_sync, \
-         patch.object(notifier, "dispatch", new_callable=AsyncMock):
+    with (
+        patch.object(runtime.Config, "CO_WATCH_USER", "partner_trakt_user"),
+        patch.object(runtime.cowatch_mgr, "is_cowatch_show", return_value=True),
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop,
+        patch.object(runtime, "execute_cowatch_sync", new_callable=AsyncMock) as mock_cowatch_sync,
+        patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock),
+    ):
         mock_stop.return_value = {"action": "scrobble"}
         mock_cowatch_sync.return_value = "success"
 
@@ -550,12 +612,13 @@ async def test_jellyfin_and_emby_cowatch_integration():
         assert res.json()["action"] == "scrobble_stop"
         mock_cowatch_sync.assert_called_once()
 
-def test_notifier_discord_payload_includes_cowatch_partner_and_trackers():
-    """Verify Discord payload includes unmasked co-watch partner username and tracker list."""
-    from app.services.notifier import Notifier
-    from app.plex_parser import ParsedMedia
 
-    notifier = Notifier()
+def test_notifier_discord_payload_includes_cowatch_partner_and_trackers(runtime):
+    """Verify Discord payload includes unmasked co-watch partner username and tracker list."""
+    from app.plex_parser import ParsedMedia
+    from app.services.notifier import Notifier
+
+    notifier = Notifier(config=runtime.Config, settings=runtime.settings_mgr)
     media = ParsedMedia(
         event="media.scrobble",
         username="selits",
@@ -563,14 +626,11 @@ def test_notifier_discord_payload_includes_cowatch_partner_and_trackers():
         show_title="Severance",
         media_type="episode",
         season=2,
-        episode=4
+        episode=4,
     )
 
     payload = notifier.build_discord_payload(
-        media,
-        "scrobble",
-        cowatch_partner="alice_partner",
-        trackers=["Trakt", "Simkl"]
+        media, "scrobble", cowatch_partner="alice_partner", trackers=["Trakt", "Simkl"]
     )
     fields = payload["embeds"][0]["fields"]
     field_names = [f["name"] for f in fields]
@@ -584,15 +644,14 @@ def test_notifier_discord_payload_includes_cowatch_partner_and_trackers():
     idx_trk = field_names.index("📡 Synced Trackers")
     assert "Trakt, Simkl" in field_vals[idx_trk]
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_activity_table_show_cowatch_alignment():
+
+@pytest.mark.asyncio
+async def test_activity_table_show_cowatch_alignment(runtime):
     """Verify that events with media_type=='show' resolve show_title, detect co-watching, and render aligned action buttons."""
-    from app.services.cowatch_manager import cowatch_mgr
-    from app.main import recent_events, log_event
     from app.plex_parser import ParsedMedia
 
     # Ensure Ted Lasso is in co-watch shows
-    cowatch_mgr.add_show("Ted Lasso")
+    runtime.cowatch_mgr.add_show("Ted Lasso")
 
     # 1. Log a show event
     parsed = ParsedMedia(
@@ -604,14 +663,14 @@ async def test_activity_table_show_cowatch_alignment():
         show_title="Ted Lasso (2020)",
         progress=100.0,
     )
-    log_event(parsed, "scrobble", {"status": "ok"})
+    runtime.log_event(parsed, "scrobble", {"status": "ok"})
 
     # 2. Check recent_events entry
-    latest = recent_events[0]
+    latest = runtime.recent_events[0]
     assert latest["type"] == "show"
     assert latest["show_title"] in ("Ted Lasso (2020)", "Ted Lasso")
 
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     # 3. Test /api/events endpoint calculates is_cowatch_show=True
     res = await client.get("/api/events")
@@ -630,14 +689,14 @@ async def test_activity_table_show_cowatch_alignment():
     assert 'data-show="Ted%20Lasso%20%282020%29"' not in html
     assert 'class="activity-row-actions"' in html
 
-def test_household_manager_crud_and_persistence(tmp_path):
+
+def test_household_manager_crud_and_persistence(tmp_path, runtime):
     """Verify HouseholdManager rule CRUD operations, toggle, and atomic JSON persistence."""
     from app.services.household_manager import HouseholdManager
-    from app.config import Config
 
     rules_file = tmp_path / "household_rules.json"
 
-    class CustomConfig(Config):
+    class CustomConfig(runtime.Config):
         HOUSEHOLD_RULES_DATA_FILE = rules_file
         CO_WATCH_DATA_FILE = tmp_path / "cowatch_shows.json"
         CO_WATCH_DEVICES_DATA_FILE = tmp_path / "cowatch_devices.json"
@@ -694,13 +753,13 @@ def test_household_manager_crud_and_persistence(tmp_path):
     assert len(mgr.get_rules()) == 1
     assert mgr.delete_rule("non_existent_id") is False
 
-def test_household_manager_resolve_targets(tmp_path):
-    """Verify HouseholdManager resolves multi-tenant targets based on device, type, and show filters."""
-    from app.services.household_manager import HouseholdManager
-    from app.config import Config
-    from app.plex_parser import ParsedMedia
 
-    class CustomConfig(Config):
+def test_household_manager_resolve_targets(tmp_path, runtime):
+    """Verify HouseholdManager resolves multi-tenant targets based on device, type, and show filters."""
+    from app.plex_parser import ParsedMedia
+    from app.services.household_manager import HouseholdManager
+
+    class CustomConfig(runtime.Config):
         CO_WATCH_USER = "partner_jane"
         CO_WATCH_SHOWS = ["Severance"]
         CO_WATCH_PLAYERS = []
@@ -774,12 +833,13 @@ def test_household_manager_resolve_targets(tmp_path):
     assert targets3 == ["alice"]
     assert "partner_jane" not in targets3
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_household_rules_api_endpoints():
-    """Verify REST API endpoints for household multi-tenant rules management."""
-    client = make_async_test_client(app)
 
-    with patch.object(Config, "WEBHOOK_SECRET", "admin_pass"):
+@pytest.mark.asyncio
+async def test_household_rules_api_endpoints(runtime):
+    """Verify REST API endpoints for household multi-tenant rules management."""
+    client = make_async_test_client(runtime.app)
+
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", "admin_pass"):
         # 1. GET /api/household/rules unauthenticated -> masks targets
         res_unauth = await client.get("/api/household/rules")
         assert res_unauth.status_code == 200
@@ -839,7 +899,9 @@ async def test_household_rules_api_endpoints():
         assert res_demo_get.status_code == 200
         assert len(res_demo_get.json()["rules"]) >= 1
 
-        res_demo_post = await client.post("/api/household/rules?demo=true", json={"name": "Demo Rule", "targets": ["demo_partner"]})
+        res_demo_post = await client.post(
+            "/api/household/rules?demo=true", json={"name": "Demo Rule", "targets": ["demo_partner"]}
+        )
         assert res_demo_post.status_code == 200
 
         res_demo_toggle = await client.post("/api/household/rules/rule_living_room/toggle?demo=true")
@@ -849,19 +911,15 @@ async def test_household_rules_api_endpoints():
         assert res_demo_del.status_code == 200
         assert res_demo_del.json()["deleted"] is True
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_household_multi_tenant_webhook_dual_sync():
-    """Verify live webhook dispatches dual-sync across multiple resolved household target profiles."""
-    import asyncio
-    from app.services.household_manager import household_mgr
-    from app.services.user_manager import user_mgr
-    from app.main import recent_events
-    from app.config import Config
 
-    client = make_async_test_client(app)
+@pytest.mark.asyncio
+async def test_household_multi_tenant_webhook_dual_sync(runtime):
+    """Verify live webhook dispatches dual-sync across multiple resolved household target profiles."""
+
+    client = make_async_test_client(runtime.app)
 
     # Add a household rule targeting 'kids_user' and 'partner_user' on Living Room TV
-    rule = household_mgr.add_rule(
+    rule = runtime.household_mgr.add_rule(
         name="Living Room Family Sync",
         targets=["kids_user", "partner_user"],
         devices=["Living Room Apple TV"],
@@ -906,15 +964,17 @@ async def test_household_multi_tenant_webhook_dual_sync():
                 "index": 1,
                 "viewOffset": 3600000,
                 "duration": 3600000,
-            }
+            },
         }
 
-        with patch.object(Config, "CO_WATCH_USER", "partner_user"), \
-             patch.object(user_mgr, "get_client", side_effect=mock_get_client), \
-             patch("app.main.trakt.is_authenticated", return_value=True), \
-             patch("app.main.trakt.scrobble_stop", new_callable=AsyncMock) as mock_trakt_stop, \
-             patch("app.main.trakt.sync_history", new_callable=AsyncMock) as mock_trakt_hist, \
-             patch("app.main.notifier.dispatch", new_callable=AsyncMock):
+        with (
+            patch.object(runtime.Config, "CO_WATCH_USER", "partner_user"),
+            patch.object(runtime.user_mgr, "get_client", side_effect=mock_get_client),
+            patch.object(runtime.trakt, "is_authenticated", return_value=True),
+            patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock) as mock_trakt_stop,
+            patch.object(runtime.trakt, "sync_history", new_callable=AsyncMock) as mock_trakt_hist,
+            patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock),
+        ):
             mock_trakt_stop.return_value = {"action": "scrobble"}
             mock_trakt_hist.return_value = {"added": {"episodes": 1}}
 
@@ -922,14 +982,14 @@ async def test_household_multi_tenant_webhook_dual_sync():
             assert res.status_code == 200
 
             # Yield control to event loop to allow asyncio.create_task(execute_cowatch_sync(...)) to complete
-            await asyncio.sleep(0.05)
+            await drain_runtime_tasks(runtime)
 
             # Both partner_user and kids_user should have had sync_history called!
             mock_partner.sync_history.assert_called_once()
             mock_kids.sync_history.assert_called_once()
 
             # Verify cowatch_status recorded in recent_events contains targets
-            ev = recent_events[0]
+            ev = runtime.recent_events[0]
             assert ev.get("cowatch_status") is not None
             assert ev["cowatch_status"]["status"] == "success"
             assert ev["cowatch_status"]["synced"] is True
@@ -937,5 +997,4 @@ async def test_household_multi_tenant_webhook_dual_sync():
             assert "kids_user" in ev["cowatch_status"]["targets"]
 
     finally:
-        household_mgr.delete_rule(rule["id"])
-
+        runtime.household_mgr.delete_rule(rule["id"])

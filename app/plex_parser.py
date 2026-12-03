@@ -1,7 +1,10 @@
-from datetime import datetime, timezone
 import logging
+from datetime import datetime, timezone
 from typing import Any, Optional
-from pydantic import BaseModel, Field, model_validator
+
+from pydantic import BaseModel, Field, PrivateAttr, model_validator
+
+from app.media_identity import split_release_year
 
 logger = logging.getLogger("plex_parser")
 
@@ -92,6 +95,8 @@ class ParsedMedia(BaseModel):
     backdrop_url: Optional[str] = None
     ids: dict[str, Any] = Field(default_factory=dict)
     raw_payload: dict[str, Any] = Field(default_factory=dict)
+    _requires_filter_evidence: bool = PrivateAttr(default=False)
+    _explicit_viewing: bool = PrivateAttr(default=False)
 
     @property
     def duration_seconds(self) -> float:
@@ -211,8 +216,9 @@ class ParsedMedia(BaseModel):
 
             ep_obj = {"number": self.episode if self.episode is not None else 1}
             ep_obj.update(meta)
+            show_title, show_year = split_release_year(self.show_title or self.title, self.show_year)
             show_obj: dict[str, Any] = {
-                "title": self.show_title or self.title,
+                "title": show_title,
                 "seasons": [
                     {
                         "number": self.season if self.season is not None else 1,
@@ -220,8 +226,8 @@ class ParsedMedia(BaseModel):
                     }
                 ],
             }
-            if self.show_year:
-                show_obj["year"] = self.show_year
+            if show_year:
+                show_obj["year"] = show_year
             return {"shows": [show_obj]}
         else:  # movie
             movie_obj: dict[str, Any] = {
@@ -238,11 +244,12 @@ class ParsedMedia(BaseModel):
     def to_trakt_scrobble_payload(self) -> dict[str, Any]:
         """Convert to Trakt /scrobble/{start,pause,stop} payload format."""
         if self.media_type == "episode":
+            show_title, show_year = split_release_year(self.show_title or self.title, self.show_year)
             show_obj: dict[str, Any] = {
-                "title": self.show_title or self.title
+                "title": show_title
             }
-            if self.show_year:
-                show_obj["year"] = self.show_year
+            if show_year:
+                show_obj["year"] = show_year
             episode_obj: dict[str, Any] = {
                 "season": self.season if self.season is not None else 1,
                 "number": self.episode if self.episode is not None else 1,
@@ -287,8 +294,9 @@ class ParsedMedia(BaseModel):
                     ]
                 }
             # Otherwise match via show structure
+            show_title, show_year = split_release_year(self.show_title or self.title, self.show_year)
             show_obj: dict[str, Any] = {
-                "title": self.show_title or self.title,
+                "title": show_title,
                 "seasons": [
                     {
                         "number": self.season if self.season is not None else 1,
@@ -301,8 +309,8 @@ class ParsedMedia(BaseModel):
                     }
                 ]
             }
-            if self.show_year:
-                show_obj["year"] = self.show_year
+            if show_year:
+                show_obj["year"] = show_year
             return {
                 "shows": [show_obj]
             }
@@ -333,8 +341,9 @@ class ParsedMedia(BaseModel):
                         }
                     ]
                 }
+            show_title, show_year = split_release_year(self.show_title or self.title, self.show_year)
             show_obj: dict[str, Any] = {
-                "title": self.show_title or self.title,
+                "title": show_title,
                 "seasons": [
                     {
                         "number": self.season if self.season is not None else 1,
@@ -347,8 +356,8 @@ class ParsedMedia(BaseModel):
                     }
                 ],
             }
-            if self.show_year:
-                show_obj["year"] = self.show_year
+            if show_year:
+                show_obj["year"] = show_year
             return {"shows": [show_obj]}
 
         elif self.media_type == "show":
@@ -465,7 +474,7 @@ def parse_plex_webhook(
 
     # Check user whitelist if configured
     if allowed_users and username not in allowed_users:
-        logger.info(f"Skipping event for user '{username}' (not in allowed users: {allowed_users})")
+        logger.info("Skipping Plex event from a user outside the allowed list.")
         return None
 
     metadata = payload.get("Metadata", {})
@@ -478,15 +487,15 @@ def parse_plex_webhook(
     if library_section_title:
         title_lower = library_section_title.strip().lower()
         if excluded_libraries and any(title_lower == ex.strip().lower() for ex in excluded_libraries):
-            logger.info(f"Skipping event from excluded library section '{library_section_title}'")
+            logger.info("Skipping Plex event from an excluded library section.")
             return None
         if allowed_libraries and not any(title_lower == al.strip().lower() for al in allowed_libraries):
-            logger.info(f"Skipping event from library section '{library_section_title}' (not in allowed: {allowed_libraries})")
+            logger.info("Skipping Plex event from a library section outside the allowed list.")
             return None
 
     media_type = metadata.get("type")  # "episode", "movie", or "show"
     if media_type not in ("episode", "movie", "show"):
-        logger.debug(f"Ignoring unsupported media type: {media_type}")
+        logger.debug("Ignoring unsupported Plex media type.")
         return None
 
     # Calculate progress %

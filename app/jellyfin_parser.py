@@ -119,7 +119,7 @@ def parse_jellyfin_webhook(
         else:
             event = "media.stop"
     else:
-        logger.debug(f"Ignoring unhandled Jellyfin event: {event_raw}")
+        logger.debug("Ignoring unhandled Jellyfin event.")
         return None
 
     # Resolve user
@@ -132,7 +132,7 @@ def parse_jellyfin_webhook(
     )
 
     if allowed_users and username.lower() not in [u.lower() for u in allowed_users]:
-        logger.info(f"Ignored Jellyfin event: user '{username}' not in allowed users list.")
+        logger.info("Ignoring Jellyfin event from a user outside the allowed list.")
         return None
 
     # Resolve item container (either nested 'Item' or top-level)
@@ -146,18 +146,18 @@ def parse_jellyfin_webhook(
     elif item_type in ("series", "tvshow"):
         media_type = "show"
     else:
-        logger.debug(f"Ignoring unsupported Jellyfin item type: {item_type}")
+        logger.debug("Ignoring unsupported Jellyfin item type.")
         return None
 
     # Resolve library filtering
     library_name = item.get("LibraryName") or payload.get("LibraryName") or ""
     if allowed_libraries and library_name:
         if library_name.lower() not in [lib.lower() for lib in allowed_libraries]:
-            logger.info(f"Ignored Jellyfin event: library '{library_name}' not in allowed libraries.")
+            logger.info("Ignoring Jellyfin event from a library outside the allowed list.")
             return None
     if excluded_libraries and library_name:
         if library_name.lower() in [lib.lower() for lib in excluded_libraries]:
-            logger.info(f"Ignored Jellyfin event: library '{library_name}' is in excluded libraries.")
+            logger.info("Ignoring Jellyfin event from an excluded library.")
             return None
 
     # Resolve Titles & metadata

@@ -14,19 +14,18 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from app.config import Config
 from app.main import (
     APP_VERSION,
-    REPO_URL,
     DASHBOARD_HTML,
     OMNISCROBBLE_ICON_SVG,
+    REPO_URL,
     format_action_label,
-    should_display_cowatch_badge,
     render_status_badge,
 )
-from app.services.demo_manager import demo_mgr
 from app.services.dashboard_renderer import dashboard_renderer, render_tracker_delivery_badges
-from scripts.build_dashboard_bundle import OUTPUT as DASHBOARD_BUNDLE_PATH, build_bundle
+from app.services.demo_manager import demo_mgr
+from scripts.build_dashboard_bundle import OUTPUT as DASHBOARD_BUNDLE_PATH
+from scripts.build_dashboard_bundle import build_bundle
 
 
 def generate_static_demo(output_dir: Path = None) -> Path:
@@ -47,7 +46,6 @@ def generate_static_demo(output_dir: Path = None) -> Path:
         if not show and ev.get("media_payload") and ev.get("media_payload", {}).get("media_type") == "show":
             show = ev["media_payload"].get("title")
         ev["is_cowatch_show"] = (show.lower() in demo_shows_lower) if show else False
-    demo_users = demo_mgr.get_demo_users()
     demo_logs = demo_mgr.get_demo_logs(lines=60)
     demo_stats = demo_mgr.get_demo_stats()
     demo_reconciliation = demo_mgr.get_demo_reconciliation()
@@ -703,7 +701,6 @@ def generate_static_demo(output_dir: Path = None) -> Path:
 
     rows = ""
     for ev in demo_events[:initial_page_size]:
-        color = "#10b981" if ev["result_status"] in ("ok", 200, 201) else "#f59e0b"
         show_title = ev.get("show_title") or (ev.get("title") if ev.get("type") == "show" else None)
         if not show_title and ev.get("media_payload") and ev.get("media_payload", {}).get("media_type") == "show":
             show_title = ev["media_payload"].get("title")

@@ -2,30 +2,186 @@
 
 import asyncio
 import sqlite3
-import time
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from app.clients.trakt_client import TraktClient
-from app.services.queue_manager import QueueManager, process_queue
+from app.plex_parser import ParsedMedia
 from app.services.activity_delivery import ActivityDeliveryManager
+from app.services.eligibility import EligibilityPolicy
+from app.services.queue_manager import QueueManager, process_queue
+
+
+@pytest.mark.asyncio
+async def test_queue_redacts_errors_before_storage_and_when_reading_legacy_rows(runtime, monkeypatch):
+    monkeypatch.setattr(runtime.config, "WEBHOOK_SECRET", "isolated-webhook-secret")
+    queue = runtime.queue_mgr
+    raw_error = "HTTP 503: /webhook?token=query-secret&source=plex, Bearer replay+secret/==, isolated-webhook-secret"
+    safe_error = "HTTP 503: /webhook?token=●●●●●●●●&source=plex, Bearer ●●●●●●●●, ●●●●●●●●"
+    payload = {"movies": [{"ids": {"trakt": 123}}]}
+    item_id = queue.enqueue("sync_ratings", payload, error=raw_error, event_id="redaction-event")
+    with sqlite3.connect(queue.db_path) as conn:
+        assert conn.execute("SELECT last_error FROM queued_events WHERE id = ?", (item_id,)).fetchone() == (safe_error,)
+        conn.execute("UPDATE queued_events SET last_error = ? WHERE id = ?", (raw_error, item_id))
+
+    assert queue.get_pending()[0]["last_error"] == safe_error
+    assert queue.get_item(item_id)["last_error"] == safe_error
+    assert queue.get_operation(item_id).to_record()["last_error"] == safe_error
+
+    tracker = MagicMock(spec=TraktClient)
+    tracker.sync_ratings = AsyncMock(return_value={"status": 503, "error": raw_error})
+    on_result = MagicMock()
+    assert (await process_queue(tracker, queue, on_result=on_result))["failed"] == 1
+    tracker.sync_ratings.assert_awaited_once_with(payload)
+    on_result.assert_called_once_with("redaction-event", "sync_ratings", item_id, "queued", safe_error, 2)
+    with sqlite3.connect(queue.db_path) as conn:
+        assert conn.execute("SELECT last_error FROM queued_events WHERE id = ?", (item_id,)).fetchone() == (safe_error,)
+
+
+@pytest.mark.parametrize(
+    "event_type",
+    [
+        "scrobble_start", "scrobble_pause", "scrobble_stop", "sync_history", "sync_ratings",
+        "sync_collection", "sync_watchlist", "simkl_sync_history",
+    ],
+)
+@pytest.mark.asyncio
+async def test_replay_uses_current_policy_then_sends_original_payload_to_selected_account(tmp_path, event_type):
+    queue = QueueManager(tmp_path / "contract.db")
+    item = ParsedMedia(event="media.scrobble", username="viewer", media_type="movie", title="Fixture")
+    watched_at = "2030-01-02T03:04:05+00:00"
+    is_simkl = event_type == "simkl_sync_history"
+    if is_simkl:
+        payload = {"media": item.model_dump(), "watched_at": watched_at}
+    elif event_type.startswith("scrobble_"):
+        payload = {"movie": {"ids": {"trakt": 42}}, "progress": 100}
+    else:
+        payload = {"movies": [{"ids": {"trakt": 42}, "watched_at": watched_at}]}
+    item_id = queue.enqueue(event_type, payload, username="partner", event_id="origin", eligibility_media=item)
+    profile, primary, simkl = MagicMock(spec=TraktClient), MagicMock(spec=TraktClient), MagicMock()
+    profile.is_authenticated.return_value = True
+    method = AsyncMock(return_value={"status": "success"})
+    setattr(simkl if is_simkl else profile, "sync_history" if is_simkl else event_type, method)
+    users = MagicMock()
+    users.get_client.return_value = profile
+    tracker_enabled, media_allowed = MagicMock(return_value=False), MagicMock(return_value=(False, "Filtered"))
+    policy = EligibilityPolicy(tracker_enabled=tracker_enabled, media_filter=media_allowed)
+    report = MagicMock()
+
+    async def drain():
+        return await process_queue(
+            primary, queue, user_mgr=users, simkl_client=simkl, eligibility_policy=policy, on_result=report,
+        )
+
+    assert await drain() == {"processed": 0, "succeeded": 0, "failed": 0}
+    tracker_enabled.assert_called_once_with("simkl" if is_simkl else "trakt")
+    media_allowed.assert_not_called()
+    tracker_enabled.return_value = True
+    assert await drain() == {"processed": 0, "succeeded": 0, "failed": 0}
+    assert queue.get_item(item_id)["status"] == "pending" and queue.get_item(item_id)["retry_count"] == 0
+    method.assert_not_awaited()
+    media_allowed.return_value = (True, "Eligible")
+    assert await drain() == {"processed": 1, "succeeded": 1, "failed": 0}
+    assert queue.get_item(item_id)["payload"] == payload
+    assert report.call_args.args[:4] == ("origin", event_type, item_id, "success")
+    assert not primary.mock_calls
+    if is_simkl:
+        users.get_client.assert_not_called()
+        method.assert_awaited_once_with(item, watched_at=watched_at)
+    else:
+        assert all(call.args == ("partner",) for call in users.get_client.call_args_list)
+        method.assert_awaited_once_with(payload)
+
+
+@pytest.mark.asyncio
+async def test_non_default_queue_work_waits_for_profile_resolver(tmp_path):
+    queue = QueueManager(tmp_path / "profile.db")
+    payload = {"movies": [{"ids": {"imdb": "tt1234567"}, "rating": 8}]}
+    item_id = queue.enqueue("sync_ratings", payload, username="partner")
+    default, partner = MagicMock(spec=TraktClient), MagicMock(spec=TraktClient)
+    partner.is_authenticated.return_value = True
+    partner.sync_ratings.return_value = {"status": "success"}
+    assert (await process_queue(default, queue))["processed"] == 0
+    assert queue.get_item(item_id)["status"] == "pending"
+    resolver = MagicMock()
+    resolver.get_client.return_value = partner
+    assert (await process_queue(default, queue, user_mgr=resolver))["succeeded"] == 1
+    resolver.get_client.assert_called_once_with("partner")
+    partner.sync_ratings.assert_awaited_once_with(payload)
+    default.sync_ratings.assert_not_awaited()
+
+
+@pytest.mark.parametrize("event_type", ["sync_history", "sync_ratings"])
+@pytest.mark.asyncio
+async def test_legacy_item_without_filter_metadata_requires_review(tmp_path, event_type):
+    queue = QueueManager(tmp_path / "legacy.db")
+    item_id = queue.enqueue(event_type, {"movies": []}, event_id="legacy")
+    tracker = MagicMock(spec=TraktClient)
+    media_filter = MagicMock(return_value=(True, "Eligible"))
+    policy = EligibilityPolicy(tracker_enabled=lambda _: True, media_filter=media_filter)
+    report = MagicMock()
+    result = await process_queue(tracker, queue, eligibility_policy=policy, on_result=report)
+    assert result == {"processed": 0, "succeeded": 0, "failed": 1}
+    assert queue.get_item(item_id)["status"] == "failed"
+    assert report.call_args.args[:4] == ("legacy", event_type, item_id, "failed")
+    assert "manual review required" in report.call_args.args[4]
+    media_filter.assert_not_called()
+    getattr(tracker, event_type).assert_not_awaited()
+
+
+@pytest.mark.parametrize("event_type,after_expiry", [("sync_history", "failed"), ("sync_ratings", "completed")])
+@pytest.mark.asyncio
+async def test_cancelled_replay_retains_lease_and_applies_operation_recovery(tmp_path, event_type, after_expiry):
+    now = [1000.0]
+    queue = QueueManager(tmp_path / "cancel.db", clock=lambda: now[0])
+    item_id = queue.enqueue(event_type, {"movies": []}, event_id="original")
+    arrived = asyncio.Event()
+
+    async def block(_payload):
+        arrived.set()
+        await asyncio.Event().wait()
+
+    tracker = MagicMock(spec=TraktClient)
+    write = AsyncMock(side_effect=block)
+    setattr(tracker, event_type, write)
+    task = asyncio.create_task(process_queue(tracker, queue))
+    await asyncio.wait_for(arrived.wait(), timeout=2)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert queue.get_item(item_id)["status"] == "processing"
+    assert (await process_queue(tracker, queue))["processed"] == 0
+    write.side_effect = None
+    write.return_value = {"status": "success"}
+    now[0] += 300
+    report = MagicMock()
+    await process_queue(tracker, queue, on_result=report)
+    assert queue.get_item(item_id)["status"] == after_expiry
+    if event_type == "sync_history":
+        write.assert_awaited_once()
+        assert queue.retry_failed_item(item_id, "original") == "confirmation_required"
+        assert report.call_args.args[:4] == ("original", event_type, item_id, "failed")
+    else:
+        assert write.await_count == 2
+        assert report.call_args.args[:4] == ("original", event_type, item_id, "success")
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("event_type", ["sync_history", "scrobble_stop", "simkl_sync_history"])
 async def test_expired_history_claim_updates_activity_for_manual_recovery(tmp_path, event_type):
-    queue = QueueManager(tmp_path / "expired-activity.db")
+    now = [1000.0]
+    queue = QueueManager(tmp_path / "expired-activity.db", clock=lambda: now[0])
     event = {"event_id": "expired-event"}
     log = MagicMock()
     log.sanitize_line.side_effect = lambda text: text
-    delivery = ActivityDeliveryManager(events=[event], save_events=MagicMock(), queue=queue,
-                                      log_manager=log, notifier=MagicMock())
+    delivery = ActivityDeliveryManager(
+        events=[event], save_events=MagicMock(), queue=queue, log_manager=log, notifier=MagicMock()
+    )
     item_id = queue.enqueue(event_type, {}, event_id="expired-event")
     delivery.record_queue_delivery("expired-event", event_type, item_id, "queued", "HTTP 429", 1)
     queue.claim_pending(limit=1)
-    with queue._get_connection() as conn:
-        conn.execute("UPDATE queued_events SET claimed_at = ? WHERE id = ?", (int(time.time()) - 301, item_id))
+    now[0] += 301
     callback = MagicMock(side_effect=delivery.record_queue_delivery)
     result = await process_queue(MagicMock(), queue, on_result=callback)
     assert result["processed"] == 0
@@ -153,16 +309,12 @@ async def test_manual_simkl_rate_limit_stays_queued_for_automatic_retry(tmp_path
 
 @pytest.mark.parametrize("event_type", ["sync_history", "scrobble_stop", "simkl_sync_history"])
 def test_stale_history_claim_is_failed_for_manual_recovery(tmp_path, event_type):
-    queue = QueueManager(tmp_path / "stale_history.db")
+    now = [1000.0]
+    queue = QueueManager(tmp_path / "stale_history.db", clock=lambda: now[0])
     item_id = queue.enqueue(event_type, {"movie": {"title": "Example"}}, event_id="event-3")
     assert queue.claim_pending()[0]["status"] == "processing"
 
-    with queue._get_connection() as connection:
-        connection.execute(
-            "UPDATE queued_events SET claimed_at = ? WHERE id = ?",
-            (int(time.time()) - 301, item_id),
-        )
-        connection.commit()
+    now[0] += 301
 
     # Claiming again expires the old lease but does not automatically replay history.
     assert queue.claim_pending() == []
@@ -177,7 +329,8 @@ async def test_disconnected_destination_does_not_starve_other_queued_work(tmp_pa
     queue = QueueManager(tmp_path / "disconnected.db")
     blocked_id = queue.enqueue(
         "sync_history" if blocked_tracker == "trakt" else "simkl_sync_history",
-        {}, username="disconnected",
+        {},
+        username="disconnected",
     )
     ready_id = queue.enqueue("sync_ratings", {"movies": []}, username="connected")
     disconnected = MagicMock()
@@ -197,7 +350,9 @@ async def test_disconnected_destination_does_not_starve_other_queued_work(tmp_pa
     assert queue.get_item(blocked_id)["retry_count"] == 0
 
 
-def test_schema_v1_queue_migrates_claim_timestamp_to_v2(tmp_path):
+@pytest.mark.parametrize("legacy_version", [1, 2])
+@pytest.mark.parametrize("restore", [False, True])
+def test_legacy_queue_migration_preserves_retry_state_without_guessing_provenance(tmp_path, legacy_version, restore):
     database = tmp_path / "legacy_queue.db"
     with sqlite3.connect(database) as connection:
         connection.execute(
@@ -214,12 +369,30 @@ def test_schema_v1_queue_migrates_claim_timestamp_to_v2(tmp_path):
                 event_id TEXT DEFAULT NULL
             )"""
         )
-        connection.execute("PRAGMA user_version = 1")
+        if legacy_version == 2:
+            connection.execute("ALTER TABLE queued_events ADD COLUMN claimed_at INTEGER DEFAULT NULL")
+        connection.execute(f"PRAGMA user_version = {legacy_version}")
+        connection.execute(
+            """INSERT INTO queued_events (username, event_type, payload, created_at, retry_count, status, event_id)
+               VALUES ('recipient', 'sync_history', '{"movies": []}', 123, 2, 'failed', 'previous-event')"""
+        )
 
-    queue = QueueManager(database)
-    with sqlite3.connect(database) as connection:
+    if restore:
+        queue = QueueManager(tmp_path / "active_queue.db")
+        queue.enqueue("sync_ratings", {"movies": []}, username="another-user")
+        queue.restore_snapshot(database.read_bytes())
+    else:
+        queue = QueueManager(database)
+    with sqlite3.connect(queue.db_path) as connection:
         schema_version = connection.execute("PRAGMA user_version").fetchone()[0]
         columns = {row[1] for row in connection.execute("PRAGMA table_info(queued_events)")}
-    assert schema_version == 2
-    assert "claimed_at" in columns
+    assert schema_version == 3
+    assert {"claimed_at", "source_context"} <= columns
     assert queue.get_pending_count() == 0
+    row = queue.get_item(1)
+    assert (row["retry_count"], row["status"], row["event_id"]) == (2, "failed", "previous-event")
+    operation = queue.get_operation(1)
+    assert operation.context.source.account is None
+    assert operation.context.source.service is None
+    assert operation.context.playback is None
+    assert operation.context.timing.occurred_at is None

@@ -10,10 +10,15 @@ import csv
 import io
 import json
 import logging
-import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
+
+from app.clocks import Clock, resolve_clock
+from app.plex_parser import ParsedMedia
+from app.services.atomic_writer import atomic_write_json
+from app.services.eligibility import EligibilityPolicy, media_file_path
+from app.services.operation_conversion import saved_observation_context, source_facts_from_media
 
 try:
     from app.config import Config
@@ -21,6 +26,23 @@ except ImportError:
     from config import Config
 
 logger = logging.getLogger("omniscrobble.letterboxd_client")
+_SOURCE_CONTEXT = "_source_context"
+
+
+def _visible_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in entry.items() if key != _SOURCE_CONTEXT}
+
+
+def _same_source(existing: dict[str, Any], source: dict[str, Any] | None, *, same_session: bool) -> bool:
+    saved = existing.get(_SOURCE_CONTEXT)
+    if not isinstance(saved, dict) or source is None:
+        return saved is None and source is None
+    ignored = {"original_event"}
+    if not same_session:
+        ignored.add("session_id")
+    return {key: value for key, value in saved.items() if key not in ignored} == {
+        key: value for key, value in source.items() if key not in ignored
+    }
 
 
 class LetterboxdClient:
@@ -32,8 +54,13 @@ class LetterboxdClient:
         username: Optional[str] = None,
         data_file: Optional[Path] = None,
         diary_file: Optional[Path] = None,
+        *,
+        clock: Clock | None = None,
+        eligibility_policy: EligibilityPolicy | None = None,
     ):
+        self._clock = resolve_clock(clock)
         self.config = config
+        self.eligibility_policy = eligibility_policy
         self.username = username or getattr(config, "LETTERBOXD_USERNAME", "") or ""
         base_dir = getattr(config, "DATA_DIR", getattr(config, "BASE_DIR", Path(".")) / "data")
         self.data_file = diary_file or data_file or (Path(base_dir) / "letterboxd_diary.json")
@@ -45,20 +72,16 @@ class LetterboxdClient:
             try:
                 with open(self.data_file, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                    self._entries = data if isinstance(data, list) else []
+                self._entries = [entry for entry in data if isinstance(entry, dict)] if isinstance(data, list) else []
             except Exception as e:
                 logger.error("Failed to load Letterboxd diary from %s: %s", self.data_file, e)
                 self._entries = []
         else:
             self._entries = []
 
-    def _save_entries(self) -> None:
-        try:
-            self.data_file.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.data_file, "w", encoding="utf-8") as f:
-                json.dump(self._entries, f, indent=2, ensure_ascii=False)
-        except Exception as e:
-            logger.error("Failed to save Letterboxd diary to %s: %s", self.data_file, e)
+    def _save_entries(self, entries: list[dict[str, Any]]) -> None:
+        atomic_write_json(self.data_file, entries)
+        self._entries = entries
 
     def is_enabled(self) -> bool:
         return True
@@ -93,12 +116,27 @@ class LetterboxdClient:
         tags: Optional[list[str] | str] = None,
         review: Optional[str] = None,
         rewatch: bool = False,
+        *,
+        eligibility_media: ParsedMedia | None = None,
+        source_service: str | None = None,
     ) -> dict[str, Any]:
         """Record a completed film in the Letterboxd Diary."""
         if not title:
             return {"status": "ignored", "reason": "Missing title"}
 
-        date_str = watched_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        source = None
+        if eligibility_media is not None:
+            media = eligibility_media
+            source = source_facts_from_media(media, service=source_service)
+            if not source_service and not media.raw_payload and "server_type" not in media.model_fields_set:
+                # Some normalized, standalone inputs carry only a profile label.
+                source["service"] = None
+            source.update(
+                duration_ms=media.duration_ms, library_section_title=media.library_section_title,
+                file_path=media_file_path(media) or None,
+            )
+
+        date_str = watched_date or datetime.fromtimestamp(self._clock(), timezone.utc).strftime("%Y-%m-%d")
         
         # Letterboxd ratings are 0.5 to 5.0 (mapped from 1-10)
         lb_rating = None
@@ -106,8 +144,9 @@ class LetterboxdClient:
             lb_rating = round(float(rating) / 2.0, 1)
 
         is_rewatch = bool(rewatch or any(
-            existing.get("Title", "").lower() == title.lower()
-            and str(existing.get("Year", "")) == str(year or "")
+            str(existing.get("Title") or existing.get("title") or "").lower() == title.lower()
+            and str(existing.get("Year") or existing.get("year") or "") == str(year or "")
+            and _same_source(existing, source, same_session=False)
             for existing in self._entries
         ))
 
@@ -129,17 +168,21 @@ class LetterboxdClient:
             "Review": review or "",
             "imdb_id": str(imdb_id) if imdb_id else "",
             "tmdb_id": str(tmdb_id) if tmdb_id else "",
-            "logged_at": datetime.now(timezone.utc).isoformat(),
+            "logged_at": datetime.fromtimestamp(self._clock(), timezone.utc).isoformat(),
         }
+        if source is not None:
+            entry[_SOURCE_CONTEXT] = source
 
         # Prevent duplicate entries on the same watched date unless explicitly logging a distinct rewatch
         if not rewatch:
-            for idx, existing in enumerate(self._entries):
+            for index, existing in enumerate(self._entries):
                 if (
-                    existing.get("Title", "").lower() == title.lower()
-                    and str(existing.get("Year", "")) == str(year or "")
-                    and existing.get("WatchedDate") == date_str
+                    str(existing.get("Title") or existing.get("title") or "").lower() == title.lower()
+                    and str(existing.get("Year") or existing.get("year") or "") == str(year or "")
+                    and (existing.get("WatchedDate") or existing.get("watched_date")) == date_str
+                    and _same_source(existing, source, same_session=True)
                 ):
+                    existing = existing.copy()
                     if lb_rating:
                         existing["Rating"] = lb_rating
                         existing["Rating10"] = rating
@@ -153,7 +196,9 @@ class LetterboxdClient:
                         existing["review"] = review
                     if is_rewatch:
                         existing["Rewatch"] = "Yes"
-                    self._save_entries()
+                    entries = self._entries.copy()
+                    entries[index] = existing
+                    self._save_entries(entries)
                     return {
                         "status": "updated",
                         "success": True,
@@ -163,11 +208,10 @@ class LetterboxdClient:
                         "stars": lb_rating,
                         "rating10": rating,
                         "tags": tags,
-                        "entry": existing,
+                        "entry": _visible_entry(existing),
                     }
 
-        self._entries.append(entry)
-        self._save_entries()
+        self._save_entries([*self._entries, entry])
         logger.info("Logged film to Letterboxd Diary: %s (%s)", title, year)
         return {
             "status": "logged",
@@ -178,8 +222,40 @@ class LetterboxdClient:
             "stars": lb_rating,
             "rating10": rating,
             "tags": tags,
-            "entry": entry,
+            "entry": _visible_entry(entry),
         }
+
+    def _admitted_entries(self) -> Iterator[dict[str, Any]]:
+        for entry in self._entries:
+            title = entry.get("Title") or entry.get("title")
+            if not isinstance(title, str) or not title.strip():
+                continue
+            if self.eligibility_policy is not None:
+                saved = entry.get(_SOURCE_CONTEXT)
+                source = saved if isinstance(saved, dict) else {}
+                duration = source.get("duration_ms")
+                library = source.get("library_section_title")
+                path = source.get("file_path")
+                profile = source.get("source_profile")
+                service = source.get("service")
+                media = ParsedMedia(
+                    event="letterboxd.export",
+                    username=profile if isinstance(profile, str) else "",
+                    server_type=service if isinstance(service, str) else "",
+                    media_type="movie",
+                    title=title,
+                    ids={key: entry[f"{key}_id"] for key in ("imdb", "tmdb") if entry.get(f"{key}_id")},
+                    duration_ms=duration if type(duration) is int else None,
+                    library_section_title=library if isinstance(library, str) else None,
+                    file_path=path if isinstance(path, str) else None,
+                )
+                if not self.eligibility_policy.destination("letterboxd", "history", "movie").eligible:
+                    continue
+                if not self.eligibility_policy.saved_viewing(
+                    media, context=saved_observation_context(media, source)
+                ).eligible:
+                    continue
+            yield entry
 
     def generate_csv(self) -> str:
         """Generate official Letterboxd import CSV string conforming to Letterboxd specification.
@@ -188,15 +264,17 @@ class LetterboxdClient:
         """
         output = io.StringIO()
         writer = csv.writer(output, lineterminator="\n")
-        writer.writerow(["Title", "Year", "WatchedDate", "Rating10", "Rating", "Rewatch", "Tags", "Review", "imdbID", "tmdbID"])
+        writer.writerow(
+            ["Title", "Year", "WatchedDate", "Rating10", "Rating", "Rewatch", "Tags", "Review", "imdbID", "tmdbID"]
+        )
 
-        for entry in self._entries:
+        for entry in self._admitted_entries():
             tags = entry.get("Tags", entry.get("tags", ""))
             tags_str = ",".join(tags) if isinstance(tags, list) else str(tags)
             writer.writerow([
-                entry.get("Title", ""),
-                entry.get("Year", ""),
-                entry.get("WatchedDate", ""),
+                entry.get("Title", entry.get("title", "")),
+                entry.get("Year", entry.get("year", "")),
+                entry.get("WatchedDate", entry.get("watched_date", "")),
                 entry.get("Rating10", ""),
                 entry.get("Rating", ""),
                 entry.get("Rewatch", ""),
@@ -213,7 +291,13 @@ class LetterboxdClient:
         return self.generate_csv()
 
     def get_entries(self, limit: int = 50) -> list[dict[str, Any]]:
-        return self._entries[:limit]
+        return [_visible_entry(entry) for entry in list(self._admitted_entries())[:limit]]
+
+    def restore_entries(self, entries: object) -> None:
+        """Install a validated stored diary before serving new exports."""
+        if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
+            raise ValueError("The Letterboxd diary must contain a list of entries.")
+        self._save_entries(entries)
 
     def get_diary_entries(self, limit: int = 50) -> list[dict[str, Any]]:
         """Alias for get_entries()."""
@@ -221,8 +305,7 @@ class LetterboxdClient:
 
     def clear_entries(self) -> int:
         count = len(self._entries)
-        self._entries = []
-        self._save_entries()
+        self._save_entries([])
         return count
 
     async def close(self) -> None:

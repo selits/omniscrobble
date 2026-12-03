@@ -1,22 +1,26 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 import re
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Optional
 
+from app.clocks import Clock, Sleep, resolve_clock, resolve_sleep
+from app.transports import TransportFactory
+
 try:
-    from app.config import Config
-    from app.clients.trakt_client import TraktClient
-    from app.clients.simkl_client import SimklClient
     from app.clients.anilist_client import AniListClient
     from app.clients.mal_client import MyAnimeListClient
+    from app.clients.simkl_client import SimklClient
+    from app.clients.trakt_client import TraktClient
+    from app.config import Config
 except ImportError:
-    from config import Config
-    from trakt_client import TraktClient
-    from simkl_client import SimklClient
     from anilist_client import AniListClient
+    from config import Config
     from mal_client import MyAnimeListClient
+    from simkl_client import SimklClient
+    from trakt_client import TraktClient
 
 logger = logging.getLogger("user_manager")
 
@@ -24,17 +28,43 @@ _SAFE_FILENAME_RE = re.compile(r"[^a-z0-9_-]")
 _ALPHA_NUMERIC_RE = re.compile(r"[^a-z0-9]")
 
 
+
 class UserClientManager:
     """Manages multi-user client instances across Trakt, Simkl, AniList, and MAL."""
 
-    def __init__(self, config: type[Config] = Config, default_client: Optional[TraktClient] = None, tokens_dir: Optional[Path] = None):
+    def __init__(
+        self,
+        config: type[Config] = Config,
+        default_client: Optional[TraktClient] = None,
+        tokens_dir: Optional[Path] = None,
+        *,
+        settings=None,
+        crypto=None,
+        clock: Clock | None = None,
+        transport_factory: TransportFactory | None = None,
+        sleep: Sleep | None = None,
+    ):
+
+        self._transport_factory = transport_factory
+        self._sleep = resolve_sleep(sleep)
+        self._clock = resolve_clock(clock)
         self.config = config
+
+        self.settings = settings
+
+        self.crypto = crypto
+
         self.tokens_dir = tokens_dir if tokens_dir is not None else (config.BASE_DIR / "data" / "tokens")
+
         self.tokens_dir.mkdir(parents=True, exist_ok=True)
+
         self._clients: dict[str, TraktClient] = {}
+
         self._tracker_clients: dict[tuple[str, str], Any] = {}
+
         if default_client:
             self._clients["default"] = default_client
+
             self._tracker_clients[("default", "trakt")] = default_client
 
     def set_default_client(self, client: TraktClient) -> None:
@@ -90,7 +120,15 @@ class UserClientManager:
             return self._clients[clean]
 
         token_file = self.get_tokens_file(clean, tracker="trakt")
-        client = TraktClient(config=self.config, tokens_file=token_file)
+        client = TraktClient(
+            config=self.config,
+            tokens_file=token_file,
+            settings=self.settings,
+            crypto=self.crypto,
+            clock=self._clock,
+            transport_factory=self._transport_factory,
+            sleep=self._sleep,
+        )
         self._clients[clean] = client
         self._tracker_clients[(clean, "trakt")] = client
         return client
@@ -113,11 +151,30 @@ class UserClientManager:
             self._tracker_clients[cache_key] = client
             return client
         elif t_id == "simkl":
-            client = SimklClient(config=self.config, tokens_file=token_file)
+            client = SimklClient(
+                config=self.config,
+                tokens_file=token_file,
+                settings=self.settings,
+                crypto=self.crypto,
+                clock=self._clock,
+                transport_factory=self._transport_factory,
+            )
         elif t_id == "anilist":
-            client = AniListClient(config=self.config, tokens_file=token_file)
+            client = AniListClient(
+                config=self.config,
+                tokens_file=token_file,
+                settings=self.settings,
+                crypto=self.crypto,
+                transport_factory=self._transport_factory,
+            )
         elif t_id == "mal":
-            client = MyAnimeListClient(config=self.config, tokens_file=token_file)
+            client = MyAnimeListClient(
+                config=self.config,
+                tokens_file=token_file,
+                settings=self.settings,
+                crypto=self.crypto,
+                transport_factory=self._transport_factory,
+            )
         else:
             raise ValueError(f"Unsupported multi-user tracker: {tracker}")
 
@@ -257,16 +314,35 @@ class UserClientManager:
 
         return users
 
-    async def close_all(self) -> None:
-        """Gracefully close all active client HTTP sessions."""
-        for client in list(self._tracker_clients.values()):
-            if hasattr(client, "close") and callable(client.close):
-                try:
-                    await client.close()
-                except Exception as e:
-                    logger.debug(f"Error closing tracker client: {e}")
-        self._tracker_clients.clear()
-        self._clients.clear()
+    async def close_all(self, *, exclude: tuple[object, ...] = ()) -> None:
+        """Close each cached client once, leaving graph-owned clients to its owner."""
+        seen = {id(client) for client in exclude}
+        failures = []
+        try:
+            for client in list(self._tracker_clients.values()):
+                if id(client) in seen:
+                    continue
+                seen.add(id(client))
+                if hasattr(client, "close") and callable(client.close):
+                    try:
+                        await client.close()
+                    except Exception as error:
+                        failures.append(error)
+        finally:
+            self._tracker_clients.clear()
+            self._clients.clear()
+        if failures:
+            raise failures[0]
 
 
-user_mgr = UserClientManager()
+@lru_cache(maxsize=1)
+def _legacy_default():
+    """Construct the compatibility default only when explicitly requested."""
+    Config.ensure_environment()
+    return UserClientManager()
+
+
+def __getattr__(name):
+    if name == "user_mgr":
+        return _legacy_default()
+    raise AttributeError(name)

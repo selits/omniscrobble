@@ -10,23 +10,23 @@ import collections
 import datetime
 import logging
 import threading
-import time
 import uuid
-from typing import Any, Optional
+from functools import lru_cache, partial
+from typing import Any, Optional, Protocol
+
+from app.clocks import Clock, resolve_clock
+from app.services.log_manager import is_sensitive_key, sanitize_credentials, sanitize_diagnostic_data
 
 logger = logging.getLogger("omniscrobble.webhook_debugger")
 
-def is_sensitive_key(key: Any) -> bool:
-    """Check if a header or payload key contains credential/secret patterns."""
-    norm = str(key).lower().replace("-", "").replace("_", "")
-    if any(p in norm for p in ("token", "secret", "password", "passwd", "apikey", "credential", "cookie", "authorization", "authenticate")):
-        return True
-    if "oauth" in norm or norm in ("auth", "authenticator"):
-        return True
-    return False
+
+class TextSanitizer(Protocol):
+    def __call__(self, line: str, *, redact_bare_bearer: bool = True) -> str: ...
 
 
-def sanitize_headers(headers: Optional[dict[str, str]]) -> dict[str, str]:
+def sanitize_headers(
+    headers: Optional[dict[str, str]], *, sanitize_text: TextSanitizer = sanitize_credentials
+) -> dict[str, str]:
     """Return a copy of request headers with sensitive credentials redacted."""
     if not headers:
         return {}
@@ -35,29 +35,28 @@ def sanitize_headers(headers: Optional[dict[str, str]]) -> dict[str, str]:
         if is_sensitive_key(k):
             sanitized[k] = "[REDACTED]"
         else:
-            sanitized[k] = str(v)
+            sanitized[k] = sanitize_text(str(v), redact_bare_bearer=False)
     return sanitized
 
 
-def sanitize_payload(payload: Any) -> Any:
+def sanitize_payload(payload: Any, *, sanitize_text: TextSanitizer = sanitize_credentials) -> Any:
     """Recursively scrub sensitive credential tokens from captured payloads."""
-    if isinstance(payload, dict):
-        clean_dict = {}
-        for k, v in payload.items():
-            if is_sensitive_key(k):
-                clean_dict[k] = "[REDACTED]"
-            else:
-                clean_dict[k] = sanitize_payload(v)
-        return clean_dict
-    elif isinstance(payload, list):
-        return [sanitize_payload(i) for i in payload]
-    return payload
+    return sanitize_diagnostic_data(payload, partial(sanitize_text, redact_bare_bearer=False))
+
 
 
 class WebhookDebugger:
     """Thread-safe ring buffer capturing raw incoming payloads for diagnostics and replay."""
 
-    def __init__(self, maxlen: int = 25):
+    def __init__(
+        self,
+        maxlen: int = 25,
+        *,
+        clock: Clock | None = None,
+        sanitize_text: TextSanitizer = sanitize_credentials,
+    ):
+        self._clock = resolve_clock(clock)
+        self._sanitize_text = sanitize_text
         self._maxlen = maxlen
         self._buffer: collections.deque[dict[str, Any]] = collections.deque(maxlen=maxlen)
         self._auth_rejections: collections.deque[dict[str, Any]] = collections.deque(maxlen=100)
@@ -65,7 +64,7 @@ class WebhookDebugger:
 
     def record_auth_rejection(self, source: str, endpoint: str) -> None:
         """Record an auth failure without retaining request headers, tokens, payloads, or IPs."""
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
         with self._lock:
             self._auth_rejections.append({
                 "source": str(source).lower(),
@@ -77,7 +76,7 @@ class WebhookDebugger:
     def get_auth_rejection_summary(self, window_seconds: int = 86400) -> dict[str, Any]:
         """Summarize recent authentication failures using endpoint counts only."""
         window_seconds = max(1, int(window_seconds))
-        cutoff = time.time() - window_seconds
+        cutoff = self._clock() - window_seconds
         with self._lock:
             recent = [item for item in self._auth_rejections if item["recorded_at"] >= cutoff]
         by_endpoint: dict[str, int] = {}
@@ -103,9 +102,9 @@ class WebhookDebugger:
         media_title: Optional[str] = None,
     ) -> dict[str, Any]:
         """Record an incoming raw webhook event into the ring buffer."""
-        now = datetime.datetime.now(datetime.timezone.utc)
-        clean_payload = sanitize_payload(payload)
-        clean_headers = sanitize_headers(headers)
+        now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
+        clean_payload = sanitize_payload(payload, sanitize_text=self._sanitize_text)
+        clean_headers = sanitize_headers(headers, sanitize_text=self._sanitize_text)
         entry_id = f"wh_{uuid.uuid4().hex[:8]}"
 
         # Infer event type if not explicitly supplied
@@ -122,14 +121,14 @@ class WebhookDebugger:
             "id": entry_id,
             "iso_timestamp": now.isoformat(),
             "timestamp": now.isoformat(),
-            "source": source.lower(),
-            "endpoint": endpoint,
+            "source": self._sanitize_text(source, redact_bare_bearer=False).lower(),
+            "endpoint": self._sanitize_text(endpoint, redact_bare_bearer=False),
             "headers": clean_headers,
             "payload": clean_payload,
-            "status": status,
-            "reason": reason or "",
-            "event": str(inferred_event),
-            "media_title": str(inferred_title or ""),
+            "status": self._sanitize_text(status),
+            "reason": self._sanitize_text(str(reason or "")),
+            "event": self._sanitize_text(str(inferred_event), redact_bare_bearer=False),
+            "media_title": self._sanitize_text(str(inferred_title or ""), redact_bare_bearer=False),
         }
 
         with self._lock:
@@ -156,9 +155,9 @@ class WebhookDebugger:
         with self._lock:
             for item in self._buffer:
                 if item["id"] == entry_id:
-                    item["status"] = status
+                    item["status"] = self._sanitize_text(status)
                     if reason:
-                        item["reason"] = reason
+                        item["reason"] = self._sanitize_text(str(reason))
                     return True
         return False
 
@@ -169,4 +168,13 @@ class WebhookDebugger:
             self._auth_rejections.clear()
 
 
-webhook_debugger = WebhookDebugger()
+@lru_cache(maxsize=1)
+def _legacy_default():
+    """Construct the compatibility default only when explicitly requested."""
+    return WebhookDebugger()
+
+
+def __getattr__(name):
+    if name == "webhook_debugger":
+        return _legacy_default()
+    raise AttributeError(name)

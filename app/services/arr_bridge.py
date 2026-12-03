@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
+from functools import lru_cache
 from typing import Any, Optional
 
 from app.clients.anilist_client import AniListClient
@@ -19,12 +19,14 @@ from app.clients.radarr_client import RadarrClient
 from app.clients.simkl_client import SimklClient
 from app.clients.sonarr_client import SonarrClient
 from app.clients.trakt_client import TraktClient
+from app.clocks import Clock, Sleep, resolve_clock, resolve_sleep
 from app.config import Config
 from app.plex_parser import ParsedMedia
-from app.services.notifier import Notifier, notifier
-from app.services.settings_manager import settings_mgr
+from app.services.notifier import Notifier
+from app.transports import TransportFactory
 
 logger = logging.getLogger("omniscrobble.arr_bridge")
+
 
 
 class ArrBridgeManager:
@@ -37,33 +39,60 @@ class ArrBridgeManager:
         overseerr_client: Optional[OverseerrClient] = None,
         trakt_client: Optional[TraktClient] = None,
         notifier_service: Optional[Notifier] = None,
+        *,
+        config: type[Config] = Config,
+        settings=None,
+        clock: Clock | None = None,
+        transport_factory: TransportFactory | None = None,
+        sleep: Sleep | None = None,
     ):
+        self._transport_factory = transport_factory
+        self._sleep = resolve_sleep(sleep)
+        self._clock = resolve_clock(clock)
+        self.config = config
+        self._settings = settings
         try:
-            arr_cfg = settings_mgr.get_arr_settings(mask=False)
-            s_url = arr_cfg.get("sonarr_url") or Config.SONARR_URL
-            s_key = arr_cfg.get("sonarr_api_key") or Config.SONARR_API_KEY
-            r_url = arr_cfg.get("radarr_url") or Config.RADARR_URL
-            r_key = arr_cfg.get("radarr_api_key") or Config.RADARR_API_KEY
-            o_url = arr_cfg.get("overseerr_url") or Config.OVERSEERR_URL
-            o_key = arr_cfg.get("overseerr_api_key") or Config.OVERSEERR_API_KEY
+            arr_cfg = self.settings.get_arr_settings(mask=False)
+            s_url = arr_cfg.get("sonarr_url") or self.config.SONARR_URL
+            s_key = arr_cfg.get("sonarr_api_key") or self.config.SONARR_API_KEY
+            r_url = arr_cfg.get("radarr_url") or self.config.RADARR_URL
+            r_key = arr_cfg.get("radarr_api_key") or self.config.RADARR_API_KEY
+            o_url = arr_cfg.get("overseerr_url") or self.config.OVERSEERR_URL
+            o_key = arr_cfg.get("overseerr_api_key") or self.config.OVERSEERR_API_KEY
         except Exception:
-            s_url = Config.SONARR_URL
-            s_key = Config.SONARR_API_KEY
-            r_url = Config.RADARR_URL
-            r_key = Config.RADARR_API_KEY
-            o_url = Config.OVERSEERR_URL
-            o_key = Config.OVERSEERR_API_KEY
+            s_url = self.config.SONARR_URL
+            s_key = self.config.SONARR_API_KEY
+            r_url = self.config.RADARR_URL
+            r_key = self.config.RADARR_API_KEY
+            o_url = self.config.OVERSEERR_URL
+            o_key = self.config.OVERSEERR_API_KEY
 
-        self.sonarr = sonarr_client or SonarrClient(base_url=s_url, api_key=s_key)
-        self.radarr = radarr_client or RadarrClient(base_url=r_url, api_key=r_key)
-        self.overseerr = overseerr_client or OverseerrClient(base_url=o_url, api_key=o_key)
+        self.sonarr = sonarr_client or SonarrClient(
+            base_url=s_url, api_key=s_key, config=config, clock=self._clock, transport_factory=self._transport_factory
+        )
+        self.radarr = radarr_client or RadarrClient(
+            base_url=r_url, api_key=r_key, config=config, clock=self._clock, transport_factory=self._transport_factory
+        )
+        self.overseerr = overseerr_client or OverseerrClient(
+            base_url=o_url, api_key=o_key, transport_factory=self._transport_factory
+        )
         self.trakt = trakt_client
-        self.notifier = notifier_service or notifier
+        if notifier_service is None:
+            from app.services.notifier import notifier
+            notifier_service = notifier
+        self.notifier = notifier_service
 
         self._lock = asyncio.Lock()
         self._is_syncing: bool = False
         self._last_sync_time: Optional[float] = None
         self._last_sync_result: Optional[dict[str, Any]] = None
+
+    @property
+    def settings(self):
+        if self._settings is not None:
+            return self._settings
+        from app.services.settings_manager import settings_mgr
+        return settings_mgr
 
     def update_config(
         self,
@@ -157,10 +186,10 @@ class ArrBridgeManager:
                 "overseerr_app_name": "Overseerr",
                 "overseerr_requests_count": 34,
                 "overseerr_enabled": True,
-                "auto_add_enabled": Config.AUTO_ADD_FROM_WATCHLIST or True,
-                "search_on_add": Config.SEARCH_ON_ADD,
-                "interval_seconds": Config.ARR_WATCHLIST_INTERVAL or 1800,
-                "last_sync_time": self._last_sync_time or (time.time() - 900),
+                "auto_add_enabled": self.config.AUTO_ADD_FROM_WATCHLIST or True,
+                "search_on_add": self.config.SEARCH_ON_ADD,
+                "interval_seconds": self.config.ARR_WATCHLIST_INTERVAL or 1800,
+                "last_sync_time": self._last_sync_time or (self._clock() - 900),
                 "is_syncing": False,
                 "last_result": self._last_sync_result or {
                     "added": {"movies": 1, "shows": 1},
@@ -225,10 +254,10 @@ class ArrBridgeManager:
             "overseerr_version": overseerr_ver,
             "overseerr_app_name": overseerr_app,
             "overseerr_requests_count": overseerr_requests,
-            "overseerr_enabled": settings_mgr.is_overseerr_enabled(),
-            "auto_add_enabled": Config.AUTO_ADD_FROM_WATCHLIST,
-            "search_on_add": Config.SEARCH_ON_ADD,
-            "interval_seconds": Config.ARR_WATCHLIST_INTERVAL,
+            "overseerr_enabled": self.settings.is_overseerr_enabled(),
+            "auto_add_enabled": self.config.AUTO_ADD_FROM_WATCHLIST,
+            "search_on_add": self.config.SEARCH_ON_ADD,
+            "interval_seconds": self.config.ARR_WATCHLIST_INTERVAL,
             "last_sync_time": self._last_sync_time,
             "is_syncing": self._is_syncing,
             "last_result": self._last_sync_result,
@@ -330,9 +359,15 @@ class ArrBridgeManager:
         servers = []
 
         # 1. Plex
-        plex = plex_client or PlexApiClient()
+        plex = plex_client or PlexApiClient(
+            base_url=self.config.PLEX_URL, token=self.config.PLEX_TOKEN, transport_factory=self._transport_factory
+        )
         if plex.is_configured():
-            p_conn = await plex.check_connection()
+            try:
+                p_conn = await plex.check_connection()
+            finally:
+                if plex_client is None:
+                    await plex.close()
             if p_conn.get("status") == "connected":
                 servers.append({
                     "id": "plex",
@@ -559,7 +594,7 @@ class ArrBridgeManager:
         for s in servers:
             sid = s.get("id", "")
             if sid in ("plex", "jellyfin", "emby"):
-                s["enabled"] = settings_mgr.is_server_enabled(sid)
+                s["enabled"] = self.settings.is_server_enabled(sid)
                 if not s["enabled"]:
                     s["status"] = "disabled"
                     s["badge"] = "Disabled"
@@ -572,12 +607,12 @@ class ArrBridgeManager:
                     s["badge"] = "Disabled"
             elif sid == "overseerr":
                 is_cfg = self.overseerr.is_configured
-                is_en = is_cfg and settings_mgr.is_overseerr_enabled()
+                is_en = is_cfg and self.settings.is_overseerr_enabled()
                 s["enabled"] = is_en
                 if not is_cfg:
                     s["status"] = "unconfigured"
                     s["badge"] = "Disabled"
-                elif not settings_mgr.is_overseerr_enabled():
+                elif not self.settings.is_overseerr_enabled():
                     s["status"] = "disabled"
                     s["badge"] = "Disabled"
                     s["details"] = "Request routing paused"
@@ -610,8 +645,8 @@ class ArrBridgeManager:
     async def sync_watchlist(self, demo: bool = False) -> dict[str, Any]:
         """Poll user's Trakt Watchlist and add missing items to Sonarr and Radarr."""
         if demo:
-            await asyncio.sleep(0.05)
-            self._last_sync_time = time.time()
+            await self._sleep(0.05)
+            self._last_sync_time = self._clock()
             self._last_sync_result = {
                 "timestamp": self._last_sync_time,
                 "added": {"movies": 1, "shows": 1},
@@ -671,7 +706,7 @@ class ArrBridgeManager:
             items_summary: list[dict[str, Any]] = []
 
             try:
-                overseerr_active = settings_mgr.is_overseerr_enabled() and self.overseerr.is_configured
+                overseerr_active = self.settings.is_overseerr_enabled() and self.overseerr.is_configured
 
                 if overseerr_active:
                     # ------------------- 1. Movies -> Overseerr -------------------
@@ -741,7 +776,7 @@ class ArrBridgeManager:
                                         "app": "Overseerr",
                                     })
                                     logger.info(f"Requested movie '{title}' ({year}) via Overseerr from Trakt Watchlist")
-                                    if Config.ARR_NOTIFY_ON_ADD:
+                                    if self.config.ARR_NOTIFY_ON_ADD:
                                         try:
                                             p_media = ParsedMedia(
                                                 event="overseerr.add",
@@ -836,7 +871,7 @@ class ArrBridgeManager:
                                         "app": "Overseerr",
                                     })
                                     logger.info(f"Requested show '{title}' ({year}) via Overseerr from Trakt Watchlist")
-                                    if Config.ARR_NOTIFY_ON_ADD:
+                                    if self.config.ARR_NOTIFY_ON_ADD:
                                         try:
                                             p_media = ParsedMedia(
                                                 event="overseerr.add",
@@ -926,7 +961,7 @@ class ArrBridgeManager:
                                 # Add to Radarr
                                 add_res = await self.radarr.add_movie(
                                     selected,
-                                    search_for_movie=Config.SEARCH_ON_ADD,
+                                    search_for_movie=self.config.SEARCH_ON_ADD,
                                 )
                                 if add_res.get("success"):
                                     added_movies.append({"title": title, "year": year})
@@ -936,12 +971,12 @@ class ArrBridgeManager:
                                         "type": "movie",
                                         "status": "added",
                                         "app": "Radarr",
-                                        "search_triggered": Config.SEARCH_ON_ADD,
+                                        "search_triggered": self.config.SEARCH_ON_ADD,
                                     })
                                     logger.info(f"Added movie '{title}' ({year}) to Radarr from Trakt Watchlist")
 
                                     # Send push alert if enabled
-                                    if Config.ARR_NOTIFY_ON_ADD:
+                                    if self.config.ARR_NOTIFY_ON_ADD:
                                         try:
                                             p_media = ParsedMedia(
                                                 event="radarr.add",
@@ -1028,7 +1063,7 @@ class ArrBridgeManager:
                                 # Add to Sonarr
                                 add_res = await self.sonarr.add_series(
                                     selected,
-                                    search_for_missing_episodes=Config.SEARCH_ON_ADD,
+                                    search_for_missing_episodes=self.config.SEARCH_ON_ADD,
                                 )
                                 if add_res.get("success"):
                                     added_shows.append({"title": title, "year": year})
@@ -1038,12 +1073,12 @@ class ArrBridgeManager:
                                         "type": "show",
                                         "status": "added",
                                         "app": "Sonarr",
-                                        "search_triggered": Config.SEARCH_ON_ADD,
+                                        "search_triggered": self.config.SEARCH_ON_ADD,
                                     })
                                     logger.info(f"Added TV show '{title}' ({year}) to Sonarr from Trakt Watchlist")
 
                                     # Send push alert if enabled
-                                    if Config.ARR_NOTIFY_ON_ADD:
+                                    if self.config.ARR_NOTIFY_ON_ADD:
                                         try:
                                             p_media = ParsedMedia(
                                                 event="sonarr.add",
@@ -1072,7 +1107,7 @@ class ArrBridgeManager:
                             logger.error(f"Error processing shows watchlist in Sonarr: {e}")
                             errors.append(f"Shows Watchlist sync error: {e}")
 
-                self._last_sync_time = time.time()
+                self._last_sync_time = self._clock()
                 self._last_sync_result = {
                     "timestamp": self._last_sync_time,
                     "added": {"movies": len(added_movies), "shows": len(added_shows)},
@@ -1085,4 +1120,14 @@ class ArrBridgeManager:
                 self._is_syncing = False
 
 
-arr_bridge = ArrBridgeManager()
+@lru_cache(maxsize=1)
+def _legacy_default():
+    """Construct the compatibility default only when explicitly requested."""
+    Config.ensure_environment()
+    return ArrBridgeManager()
+
+
+def __getattr__(name):
+    if name == "arr_bridge":
+        return _legacy_default()
+    raise AttributeError(name)

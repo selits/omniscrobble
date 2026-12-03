@@ -1,0 +1,5697 @@
+{
+  "baseline_sha": "24cdf680f1fd6d91462f2ca99a518020c99c4f4d",
+  "python": "3.14.10",
+  "scope": "app/**/*.py; excludes generated frontend assets, docs copies, tests, scripts, vendor files",
+  "physical_lines": 29028,
+  "nonblank_noncomment_lines": 25573,
+  "files": [
+    {
+      "path": "app/__init__.py",
+      "physical_lines": 1,
+      "nonblank_noncomment_lines": 1,
+      "functions": 0,
+      "classes": 0
+    },
+    {
+      "path": "app/clients/__init__.py",
+      "physical_lines": 39,
+      "nonblank_noncomment_lines": 37,
+      "functions": 0,
+      "classes": 0
+    },
+    {
+      "path": "app/clients/anilist_client.py",
+      "physical_lines": 452,
+      "nonblank_noncomment_lines": 403,
+      "functions": 16,
+      "classes": 1
+    },
+    {
+      "path": "app/clients/emby_api_client.py",
+      "physical_lines": 29,
+      "nonblank_noncomment_lines": 24,
+      "functions": 1,
+      "classes": 1
+    },
+    {
+      "path": "app/clients/jellyfin_api_client.py",
+      "physical_lines": 29,
+      "nonblank_noncomment_lines": 24,
+      "functions": 1,
+      "classes": 1
+    },
+    {
+      "path": "app/clients/kitsu_client.py",
+      "physical_lines": 315,
+      "nonblank_noncomment_lines": 279,
+      "functions": 14,
+      "classes": 1
+    },
+    {
+      "path": "app/clients/letterboxd_client.py",
+      "physical_lines": 229,
+      "nonblank_noncomment_lines": 199,
+      "functions": 13,
+      "classes": 1
+    },
+    {
+      "path": "app/clients/mal_client.py",
+      "physical_lines": 364,
+      "nonblank_noncomment_lines": 326,
+      "functions": 16,
+      "classes": 1
+    },
+    {
+      "path": "app/clients/mdblist_client.py",
+      "physical_lines": 201,
+      "nonblank_noncomment_lines": 177,
+      "functions": 10,
+      "classes": 1
+    },
+    {
+      "path": "app/clients/mediabrowser_api_client.py",
+      "physical_lines": 576,
+      "nonblank_noncomment_lines": 508,
+      "functions": 15,
+      "classes": 1
+    },
+    {
+      "path": "app/clients/overseerr_client.py",
+      "physical_lines": 191,
+      "nonblank_noncomment_lines": 165,
+      "functions": 11,
+      "classes": 1
+    },
+    {
+      "path": "app/clients/plex_api_client.py",
+      "physical_lines": 406,
+      "nonblank_noncomment_lines": 356,
+      "functions": 15,
+      "classes": 1
+    },
+    {
+      "path": "app/clients/radarr_client.py",
+      "physical_lines": 262,
+      "nonblank_noncomment_lines": 226,
+      "functions": 14,
+      "classes": 1
+    },
+    {
+      "path": "app/clients/serializd_client.py",
+      "physical_lines": 191,
+      "nonblank_noncomment_lines": 168,
+      "functions": 10,
+      "classes": 1
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "physical_lines": 740,
+      "nonblank_noncomment_lines": 664,
+      "functions": 30,
+      "classes": 1
+    },
+    {
+      "path": "app/clients/sonarr_client.py",
+      "physical_lines": 459,
+      "nonblank_noncomment_lines": 388,
+      "functions": 18,
+      "classes": 1
+    },
+    {
+      "path": "app/clients/tmdb_client.py",
+      "physical_lines": 260,
+      "nonblank_noncomment_lines": 229,
+      "functions": 11,
+      "classes": 1
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "physical_lines": 547,
+      "nonblank_noncomment_lines": 477,
+      "functions": 37,
+      "classes": 1
+    },
+    {
+      "path": "app/config.py",
+      "physical_lines": 289,
+      "nonblank_noncomment_lines": 214,
+      "functions": 2,
+      "classes": 1
+    },
+    {
+      "path": "app/emby_parser.py",
+      "physical_lines": 207,
+      "nonblank_noncomment_lines": 172,
+      "functions": 1,
+      "classes": 0
+    },
+    {
+      "path": "app/jellyfin_parser.py",
+      "physical_lines": 294,
+      "nonblank_noncomment_lines": 249,
+      "functions": 2,
+      "classes": 0
+    },
+    {
+      "path": "app/main.py",
+      "physical_lines": 6293,
+      "nonblank_noncomment_lines": 5459,
+      "functions": 213,
+      "classes": 27
+    },
+    {
+      "path": "app/metrics.py",
+      "physical_lines": 124,
+      "nonblank_noncomment_lines": 101,
+      "functions": 7,
+      "classes": 1
+    },
+    {
+      "path": "app/plex_parser.py",
+      "physical_lines": 639,
+      "nonblank_noncomment_lines": 567,
+      "functions": 23,
+      "classes": 1
+    },
+    {
+      "path": "app/routes/__init__.py",
+      "physical_lines": 1,
+      "nonblank_noncomment_lines": 1,
+      "functions": 0,
+      "classes": 0
+    },
+    {
+      "path": "app/routes/accounts.py",
+      "physical_lines": 147,
+      "nonblank_noncomment_lines": 124,
+      "functions": 10,
+      "classes": 4
+    },
+    {
+      "path": "app/routes/acquisition.py",
+      "physical_lines": 218,
+      "nonblank_noncomment_lines": 194,
+      "functions": 11,
+      "classes": 3
+    },
+    {
+      "path": "app/routes/integrations.py",
+      "physical_lines": 472,
+      "nonblank_noncomment_lines": 419,
+      "functions": 35,
+      "classes": 5
+    },
+    {
+      "path": "app/routes/reconciliation.py",
+      "physical_lines": 412,
+      "nonblank_noncomment_lines": 364,
+      "functions": 20,
+      "classes": 9
+    },
+    {
+      "path": "app/routes/recovery.py",
+      "physical_lines": 29,
+      "nonblank_noncomment_lines": 20,
+      "functions": 2,
+      "classes": 1
+    },
+    {
+      "path": "app/routes/watch_lists.py",
+      "physical_lines": 39,
+      "nonblank_noncomment_lines": 32,
+      "functions": 1,
+      "classes": 0
+    },
+    {
+      "path": "app/services/__init__.py",
+      "physical_lines": 1,
+      "nonblank_noncomment_lines": 1,
+      "functions": 0,
+      "classes": 0
+    },
+    {
+      "path": "app/services/activity_delivery.py",
+      "physical_lines": 296,
+      "nonblank_noncomment_lines": 276,
+      "functions": 13,
+      "classes": 1
+    },
+    {
+      "path": "app/services/analytics_manager.py",
+      "physical_lines": 564,
+      "nonblank_noncomment_lines": 488,
+      "functions": 11,
+      "classes": 1
+    },
+    {
+      "path": "app/services/anime_resolver.py",
+      "physical_lines": 195,
+      "nonblank_noncomment_lines": 162,
+      "functions": 6,
+      "classes": 1
+    },
+    {
+      "path": "app/services/arr_bridge.py",
+      "physical_lines": 1088,
+      "nonblank_noncomment_lines": 999,
+      "functions": 10,
+      "classes": 1
+    },
+    {
+      "path": "app/services/atomic_writer.py",
+      "physical_lines": 51,
+      "nonblank_noncomment_lines": 39,
+      "functions": 2,
+      "classes": 0
+    },
+    {
+      "path": "app/services/automation_rules.py",
+      "physical_lines": 265,
+      "nonblank_noncomment_lines": 243,
+      "functions": 12,
+      "classes": 2
+    },
+    {
+      "path": "app/services/cloud_sync_manager.py",
+      "physical_lines": 252,
+      "nonblank_noncomment_lines": 218,
+      "functions": 5,
+      "classes": 1
+    },
+    {
+      "path": "app/services/compatibility_manager.py",
+      "physical_lines": 147,
+      "nonblank_noncomment_lines": 138,
+      "functions": 5,
+      "classes": 1
+    },
+    {
+      "path": "app/services/cowatch_manager.py",
+      "physical_lines": 239,
+      "nonblank_noncomment_lines": 199,
+      "functions": 18,
+      "classes": 1
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "physical_lines": 1175,
+      "nonblank_noncomment_lines": 1021,
+      "functions": 22,
+      "classes": 1
+    },
+    {
+      "path": "app/services/crypto_manager.py",
+      "physical_lines": 153,
+      "nonblank_noncomment_lines": 116,
+      "functions": 11,
+      "classes": 1
+    },
+    {
+      "path": "app/services/dashboard_auth_manager.py",
+      "physical_lines": 260,
+      "nonblank_noncomment_lines": 228,
+      "functions": 20,
+      "classes": 3
+    },
+    {
+      "path": "app/services/dashboard_renderer.py",
+      "physical_lines": 1311,
+      "nonblank_noncomment_lines": 1203,
+      "functions": 15,
+      "classes": 1
+    },
+    {
+      "path": "app/services/demo_manager.py",
+      "physical_lines": 1073,
+      "nonblank_noncomment_lines": 1034,
+      "functions": 30,
+      "classes": 1
+    },
+    {
+      "path": "app/services/digest_manager.py",
+      "physical_lines": 401,
+      "nonblank_noncomment_lines": 346,
+      "functions": 6,
+      "classes": 1
+    },
+    {
+      "path": "app/services/household_manager.py",
+      "physical_lines": 235,
+      "nonblank_noncomment_lines": 200,
+      "functions": 11,
+      "classes": 1
+    },
+    {
+      "path": "app/services/log_manager.py",
+      "physical_lines": 268,
+      "nonblank_noncomment_lines": 232,
+      "functions": 13,
+      "classes": 4
+    },
+    {
+      "path": "app/services/loop_prevention.py",
+      "physical_lines": 71,
+      "nonblank_noncomment_lines": 56,
+      "functions": 6,
+      "classes": 1
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "physical_lines": 1218,
+      "nonblank_noncomment_lines": 1100,
+      "functions": 9,
+      "classes": 1
+    },
+    {
+      "path": "app/services/notifier.py",
+      "physical_lines": 1197,
+      "nonblank_noncomment_lines": 1081,
+      "functions": 41,
+      "classes": 1
+    },
+    {
+      "path": "app/services/persistence_guard.py",
+      "physical_lines": 27,
+      "nonblank_noncomment_lines": 24,
+      "functions": 3,
+      "classes": 0
+    },
+    {
+      "path": "app/services/playback_manager.py",
+      "physical_lines": 252,
+      "nonblank_noncomment_lines": 210,
+      "functions": 14,
+      "classes": 1
+    },
+    {
+      "path": "app/services/queue_manager.py",
+      "physical_lines": 575,
+      "nonblank_noncomment_lines": 529,
+      "functions": 21,
+      "classes": 1
+    },
+    {
+      "path": "app/services/result_normalizer.py",
+      "physical_lines": 100,
+      "nonblank_noncomment_lines": 89,
+      "functions": 2,
+      "classes": 1
+    },
+    {
+      "path": "app/services/reverse_sync_manager.py",
+      "physical_lines": 968,
+      "nonblank_noncomment_lines": 845,
+      "functions": 15,
+      "classes": 1
+    },
+    {
+      "path": "app/services/settings_manager.py",
+      "physical_lines": 991,
+      "nonblank_noncomment_lines": 878,
+      "functions": 38,
+      "classes": 1
+    },
+    {
+      "path": "app/services/token_health_monitor.py",
+      "physical_lines": 269,
+      "nonblank_noncomment_lines": 227,
+      "functions": 7,
+      "classes": 1
+    },
+    {
+      "path": "app/services/user_manager.py",
+      "physical_lines": 272,
+      "nonblank_noncomment_lines": 230,
+      "functions": 13,
+      "classes": 1
+    },
+    {
+      "path": "app/services/watch_list_manager.py",
+      "physical_lines": 487,
+      "nonblank_noncomment_lines": 447,
+      "functions": 29,
+      "classes": 2
+    },
+    {
+      "path": "app/services/webhook_debugger.py",
+      "physical_lines": 172,
+      "nonblank_noncomment_lines": 147,
+      "functions": 11,
+      "classes": 1
+    }
+  ],
+  "top_complexity": [
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "name": "scan_discrepancies",
+      "lineno": 161,
+      "endline": 550,
+      "complexity": 137,
+      "rank": "F"
+    },
+    {
+      "path": "app/main.py",
+      "name": "render_dashboard_response",
+      "lineno": 5643,
+      "endline": 6099,
+      "complexity": 129,
+      "rank": "F"
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "name": "dispatch_scrobble",
+      "lineno": 221,
+      "endline": 524,
+      "complexity": 107,
+      "rank": "F"
+    },
+    {
+      "path": "app/services/reverse_sync_manager.py",
+      "name": "scan_discrepancies",
+      "lineno": 285,
+      "endline": 635,
+      "complexity": 105,
+      "rank": "F"
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "name": "dispatch_manual_scrobble",
+      "lineno": 526,
+      "endline": 779,
+      "complexity": 105,
+      "rank": "F"
+    },
+    {
+      "path": "app/services/analytics_manager.py",
+      "name": "get_summary",
+      "lineno": 213,
+      "endline": 488,
+      "complexity": 103,
+      "rank": "F"
+    },
+    {
+      "path": "app/jellyfin_parser.py",
+      "name": "parse_jellyfin_webhook",
+      "lineno": 78,
+      "endline": 293,
+      "complexity": 102,
+      "rank": "F"
+    },
+    {
+      "path": "app/emby_parser.py",
+      "name": "parse_emby_webhook",
+      "lineno": 9,
+      "endline": 206,
+      "complexity": 81,
+      "rank": "F"
+    },
+    {
+      "path": "app/main.py",
+      "name": "process_media_event",
+      "lineno": 1460,
+      "endline": 1746,
+      "complexity": 77,
+      "rank": "F"
+    },
+    {
+      "path": "app/main.py",
+      "name": "execute_automation_route",
+      "lineno": 1301,
+      "endline": 1457,
+      "complexity": 74,
+      "rank": "F"
+    },
+    {
+      "path": "app/services/arr_bridge.py",
+      "name": "sync_watchlist",
+      "lineno": 610,
+      "endline": 1085,
+      "complexity": 63,
+      "rank": "F"
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "name": "_run_sync_worker",
+      "lineno": 809,
+      "endline": 930,
+      "complexity": 61,
+      "rank": "F"
+    },
+    {
+      "path": "app/services/dashboard_renderer.py",
+      "name": "render_cowatch_card",
+      "lineno": 367,
+      "endline": 683,
+      "complexity": 61,
+      "rank": "F"
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "name": "dispatch_rating",
+      "lineno": 781,
+      "endline": 970,
+      "complexity": 60,
+      "rank": "F"
+    },
+    {
+      "path": "app/main.py",
+      "name": "lifespan",
+      "lineno": 632,
+      "endline": 772,
+      "complexity": 58,
+      "rank": "F"
+    },
+    {
+      "path": "app/services/notifier.py",
+      "name": "send_test_notification",
+      "lineno": 912,
+      "endline": 1073,
+      "complexity": 58,
+      "rank": "F"
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "name": "dispatch_unscrobble",
+      "lineno": 972,
+      "endline": 1097,
+      "complexity": 57,
+      "rank": "F"
+    },
+    {
+      "path": "app/plex_parser.py",
+      "name": "parse_plex_webhook",
+      "lineno": 451,
+      "endline": 638,
+      "complexity": 49,
+      "rank": "F"
+    },
+    {
+      "path": "app/main.py",
+      "name": "manual_scrobble",
+      "lineno": 3811,
+      "endline": 4025,
+      "complexity": 49,
+      "rank": "F"
+    },
+    {
+      "path": "app/main.py",
+      "name": "execute_multi_tracker_dispatch",
+      "lineno": 845,
+      "endline": 913,
+      "complexity": 47,
+      "rank": "F"
+    },
+    {
+      "path": "app/main.py",
+      "name": "_build_configuration_diagnostics",
+      "lineno": 2244,
+      "endline": 2358,
+      "complexity": 47,
+      "rank": "F"
+    },
+    {
+      "path": "app/main.py",
+      "name": "refresh_watch_list_availability",
+      "lineno": 4349,
+      "endline": 4460,
+      "complexity": 43,
+      "rank": "F"
+    },
+    {
+      "path": "app/main.py",
+      "name": "_get_recovery_health",
+      "lineno": 2362,
+      "endline": 2514,
+      "complexity": 42,
+      "rank": "F"
+    },
+    {
+      "path": "app/services/result_normalizer.py",
+      "name": "normalize_result",
+      "lineno": 26,
+      "endline": 100,
+      "complexity": 41,
+      "rank": "F"
+    },
+    {
+      "path": "app/services/notifier.py",
+      "name": "dispatch",
+      "lineno": 822,
+      "endline": 910,
+      "complexity": 40,
+      "rank": "E"
+    },
+    {
+      "path": "app/main.py",
+      "name": "_decode_backup_archive",
+      "lineno": 2824,
+      "endline": 2895,
+      "complexity": 39,
+      "rank": "E"
+    },
+    {
+      "path": "app/main.py",
+      "name": "export_analytics",
+      "lineno": 5464,
+      "endline": 5576,
+      "complexity": 39,
+      "rank": "E"
+    },
+    {
+      "path": "app/services/arr_bridge.py",
+      "name": "get_ecosystem_status",
+      "lineno": 237,
+      "endline": 607,
+      "complexity": 38,
+      "rank": "E"
+    },
+    {
+      "path": "app/services/automation_rules.py",
+      "name": "validate_rule",
+      "lineno": 54,
+      "endline": 131,
+      "complexity": 38,
+      "rank": "E"
+    },
+    {
+      "path": "app/services/reverse_sync_manager.py",
+      "name": "execute_reconciliation",
+      "lineno": 654,
+      "endline": 816,
+      "complexity": 38,
+      "rank": "E"
+    }
+  ],
+  "complexity_functions": 978,
+  "complexity_ranks": {
+    "C": 97,
+    "A": 618,
+    "F": 24,
+    "D": 38,
+    "B": 176,
+    "E": 25
+  },
+  "ruff_scope": "app tests; E,F,I; no fixes",
+  "ruff_violations": 5908,
+  "ruff_by_code": {
+    "E401": 1,
+    "E402": 46,
+    "E501": 3848,
+    "E701": 4,
+    "E741": 4,
+    "F401": 95,
+    "F405": 1745,
+    "F541": 13,
+    "F601": 1,
+    "F811": 1,
+    "F821": 4,
+    "F841": 5,
+    "I001": 141
+  },
+  "exact_body_clones": [],
+  "module_assignments": [
+    {
+      "path": "app/clients/__init__.py",
+      "line": 20,
+      "assignment": "__all__ = ['AniListClient', 'BaseMediaBrowserClient', 'EmbyApiClient', 'JellyfinApiClient', 'KitsuClient', 'LetterboxdClient', 'MediaBrowserApiClient', 'MDBListClient', 'MyAnimeListClient', 'PlexApiClient', 'RadarrClient",
+      "creates_object": false
+    },
+    {
+      "path": "app/clients/anilist_client.py",
+      "line": 19,
+      "assignment": "logger = logging.getLogger('omniscrobble.anilist')",
+      "creates_object": true
+    },
+    {
+      "path": "app/clients/kitsu_client.py",
+      "line": 17,
+      "assignment": "logger = logging.getLogger('omniscrobble.kitsu_client')",
+      "creates_object": true
+    },
+    {
+      "path": "app/clients/letterboxd_client.py",
+      "line": 23,
+      "assignment": "logger = logging.getLogger('omniscrobble.letterboxd_client')",
+      "creates_object": true
+    },
+    {
+      "path": "app/clients/mal_client.py",
+      "line": 19,
+      "assignment": "logger = logging.getLogger('omniscrobble.mal')",
+      "creates_object": true
+    },
+    {
+      "path": "app/clients/mdblist_client.py",
+      "line": 17,
+      "assignment": "logger = logging.getLogger('omniscrobble.mdblist_client')",
+      "creates_object": true
+    },
+    {
+      "path": "app/clients/mediabrowser_api_client.py",
+      "line": 9,
+      "assignment": "logger = logging.getLogger('omniscrobble.mediabrowser_api')",
+      "creates_object": true
+    },
+    {
+      "path": "app/clients/overseerr_client.py",
+      "line": 13,
+      "assignment": "logger = logging.getLogger('overseerr_client')",
+      "creates_object": true
+    },
+    {
+      "path": "app/clients/plex_api_client.py",
+      "line": 10,
+      "assignment": "logger = logging.getLogger('omniscrobble.plex_api')",
+      "creates_object": true
+    },
+    {
+      "path": "app/clients/radarr_client.py",
+      "line": 14,
+      "assignment": "logger = logging.getLogger('radarr_client')",
+      "creates_object": true
+    },
+    {
+      "path": "app/clients/serializd_client.py",
+      "line": 17,
+      "assignment": "logger = logging.getLogger('omniscrobble.serializd_client')",
+      "creates_object": true
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 21,
+      "assignment": "logger = logging.getLogger('omniscrobble.simkl')",
+      "creates_object": true
+    },
+    {
+      "path": "app/clients/sonarr_client.py",
+      "line": 16,
+      "assignment": "logger = logging.getLogger('sonarr_client')",
+      "creates_object": true
+    },
+    {
+      "path": "app/clients/tmdb_client.py",
+      "line": 18,
+      "assignment": "logger = logging.getLogger('omniscrobble.tmdb_client')",
+      "creates_object": true
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 19,
+      "assignment": "logger = logging.getLogger('trakt_client')",
+      "creates_object": true
+    },
+    {
+      "path": "app/config.py",
+      "line": 7,
+      "assignment": "BASE_DIR = Path(__file__).resolve().parent.parent",
+      "creates_object": false
+    },
+    {
+      "path": "app/emby_parser.py",
+      "line": 6,
+      "assignment": "logger = logging.getLogger('emby_parser')",
+      "creates_object": true
+    },
+    {
+      "path": "app/jellyfin_parser.py",
+      "line": 5,
+      "assignment": "logger = logging.getLogger('jellyfin_parser')",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 38,
+      "assignment": "household_mgr = cowatch_mgr",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 108,
+      "assignment": "TEMPLATES_DIR = Path(__file__).resolve().parent / 'templates'",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 109,
+      "assignment": "COMPONENTS_DIR = TEMPLATES_DIR / 'dashboard'",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 110,
+      "assignment": "AUTH_LOCKED_HTML = (TEMPLATES_DIR / 'auth_locked.html').read_text(encoding='utf-8')",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 111,
+      "assignment": "AUTH_HTML = (TEMPLATES_DIR / 'auth.html').read_text(encoding='utf-8')",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 112,
+      "assignment": "AUTH_SIMKL_HTML = (TEMPLATES_DIR / 'auth_simkl.html').read_text(encoding='utf-8')",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 113,
+      "assignment": "AUTH_ANILIST_HTML = (TEMPLATES_DIR / 'auth_anilist.html').read_text(encoding='utf-8')",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 114,
+      "assignment": "AUTH_MAL_HTML = (TEMPLATES_DIR / 'auth_mal.html').read_text(encoding='utf-8')",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 130,
+      "assignment": "DASHBOARD_HTML = load_dashboard_template()",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 131,
+      "assignment": "STYLESHEET_PATH = Path(__file__).resolve().parent / 'static' / 'dashboard.css'",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 132,
+      "assignment": "THEME_STYLESHEET_PATH = Path(__file__).resolve().parent / 'static' / 'dashboard-theme.css'",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 133,
+      "assignment": "SCRIPT_PATH = Path(__file__).resolve().parent / 'static' / 'dashboard.js'",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 138,
+      "assignment": "logger = logging.getLogger('plex_trakt_scrobbler')",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 140,
+      "assignment": "trakt = TraktClient(Config)",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 141,
+      "assignment": "sonarr = SonarrClient()",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 142,
+      "assignment": "radarr = RadarrClient()",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 143,
+      "assignment": "simkl = SimklClient(Config)",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 144,
+      "assignment": "anilist = AniListClient(Config)",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 145,
+      "assignment": "mal = MyAnimeListClient(Config)",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 146,
+      "assignment": "kitsu = KitsuClient(Config)",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 147,
+      "assignment": "tmdb = TMDbClient(Config)",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 148,
+      "assignment": "letterboxd = LetterboxdClient(Config)",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 149,
+      "assignment": "serializd = SerializdClient(Config)",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 150,
+      "assignment": "mdblist = MDBListClient(Config)",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 152,
+      "assignment": "anime_resolver = AnimeResolver(Config, anilist_client=anilist, mal_client=mal, kitsu_client=kitsu)",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 158,
+      "assignment": "watch_list_mgr = WatchListManager(Config.BASE_DIR / 'data' / 'watch_lists.json')",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 159,
+      "assignment": "multi_tracker = MultiTrackerManager(Config, simkl_client=simkl, anilist_client=anilist, mal_client=mal, kitsu_client=kitsu, tmdb_client=tmdb, letterboxd_client=letterboxd, serializd_client=serializd, mdblist_client=mdbli",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 171,
+      "assignment": "cross_tracker_sync = CrossTrackerSyncManager(trakt_client=trakt, simkl_client=simkl, tmdb_client=tmdb, provenance_file=Config.BASE_DIR / 'data' / 'cross_sync_provenance.json')",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 180,
+      "assignment": "queue_mgr = QueueManager(Config.QUEUE_DB_FILE)",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 181,
+      "assignment": "dashboard_auth_mgr = DashboardAuthManager()",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 182,
+      "assignment": "automation_rules_mgr = AutomationRulesManager(Config.BASE_DIR / 'data' / 'automation_rules.json')",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 183,
+      "assignment": "compatibility_mgr = CompatibilityManager()",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 185,
+      "assignment": "SERVER_START_TIME = time.time()",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 187,
+      "assignment": "STATS_FILE = Config.BASE_DIR / 'data' / 'stats.json'",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 188,
+      "assignment": "EVENTS_FILE = Config.BASE_DIR / 'data' / 'events.json'",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 218,
+      "assignment": "scrobble_stats: dict[str, int] = {'total': 0, 'movies': 0, 'episodes': 0, 'ratings': 0, 'collections': 0, 'watch_minutes': 0}",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 370,
+      "assignment": "queue_worker_task: Optional[asyncio.Task] = None",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 371,
+      "assignment": "reverse_sync_worker_task: Optional[asyncio.Task] = None",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 372,
+      "assignment": "scrobble_heartbeat_worker_task: Optional[asyncio.Task] = None",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 373,
+      "assignment": "weekly_digest_worker_task: Optional[asyncio.Task] = None",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 400,
+      "assignment": "reverse_sync_config_updated: asyncio.Event = asyncio.Event()",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 441,
+      "assignment": "arr_watchlist_worker_task: Optional[asyncio.Task] = None",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 442,
+      "assignment": "partner_refresh_worker_task: Optional[asyncio.Task] = None",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 443,
+      "assignment": "background_cloud_sync_task: Optional[asyncio.Task] = None",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 444,
+      "assignment": "token_monitor_task: Optional[asyncio.Task] = None",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 775,
+      "assignment": "APP_VERSION = '3.5.0'",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 776,
+      "assignment": "REPO_URL = 'https://github.com/selits/omniscrobble'",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 778,
+      "assignment": "app = FastAPI(title='Omniscrobble', version=APP_VERSION, lifespan=lifespan)",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 917,
+      "assignment": "MAX_HISTORY = max(10, getattr(Config, 'MAX_EVENT_HISTORY', 100))",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 920,
+      "assignment": "recent_events: deque[dict[str, Any]] = deque(maxlen=MAX_HISTORY)",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 948,
+      "assignment": "activity_delivery_mgr = ActivityDeliveryManager(events=recent_events, save_events=save_recent_events, queue=queue_mgr, log_manager=log_mgr, notifier=notifier)",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 955,
+      "assignment": "_tracker_result_state = activity_delivery_mgr._tracker_result_state",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 956,
+      "assignment": "_tracker_delivery_from_result = activity_delivery_mgr._tracker_delivery_from_result",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 957,
+      "assignment": "update_event_tracker_delivery = activity_delivery_mgr.update_event_tracker_delivery",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 958,
+      "assignment": "_aggregate_delivery_status = activity_delivery_mgr._aggregate_delivery_status",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 959,
+      "assignment": "_delivery_reason = activity_delivery_mgr._delivery_reason",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 960,
+      "assignment": "_delivery_category = activity_delivery_mgr._delivery_category",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 961,
+      "assignment": "_initial_delivery_details = activity_delivery_mgr._initial_delivery_details",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 962,
+      "assignment": "record_queue_delivery = activity_delivery_mgr.record_queue_delivery",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 963,
+      "assignment": "update_event_cowatch_status = activity_delivery_mgr.update_event_cowatch_status",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 964,
+      "assignment": "record_mirror_delivery = activity_delivery_mgr.record_mirror_delivery",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 2173,
+      "assignment": "trakt_user_profile: Optional[dict[str, Any]] = None",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 2586,
+      "assignment": "OMNISCROBBLE_ICON_SVG = '<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\" width=\"100%\" height=\"100%\">\\n  <defs>\\n    <linearGradient id=\"bgGrad\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"100%\">\\n      <stop offset=\"0%\" ",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 2797,
+      "assignment": "BACKUP_FORMAT_VERSION = 1",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 2798,
+      "assignment": "MAX_BACKUP_ENTRIES = 500",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 2799,
+      "assignment": "MAX_BACKUP_ARCHIVE_BYTES = 300 * 1024 * 1024",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 2800,
+      "assignment": "MAX_BACKUP_UNCOMPRESSED_BYTES = 256 * 1024 * 1024",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 2801,
+      "assignment": "BACKUP_CATEGORIES = {'tracker credentials': lambda name: name == 'trakt_tokens.json' or name.startswith('data/tokens/'), 'settings': lambda name: name == 'data/settings.json', 'activity history': lambda name: name in {'d",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 5060,
+      "assignment": "_failed_unlock_attempts: dict[str, list[float]] = {}",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 5061,
+      "assignment": "MAX_FAILED_UNLOCK_ATTEMPTS = 5",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 5062,
+      "assignment": "UNLOCK_LOCKOUT_SECONDS = 60",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 6104,
+      "assignment": "app.state.recovery_health_handler = _get_recovery_health",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 6105,
+      "assignment": "app.state.recovery_connection_test_handler = _test_recovery_connection",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 6125,
+      "assignment": "dashboard_account_handlers = DashboardAccountHandlers(config=Config, get_auth_manager=lambda: dashboard_auth_mgr, is_admin_request=is_admin_request, is_https_request=is_https_request, require_dashboard_permission=require",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 6145,
+      "assignment": "acquisition_handlers = AcquisitionHandlers(config=Config, arr_bridge=arr_bridge, settings_mgr=settings_mgr, cowatch_mgr=cowatch_mgr, is_admin_request=is_admin_request, watch_list_actor=_watch_list_actor, sonarr_client=So",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 6165,
+      "assignment": "_arr_acquisition_config_cache = acquisition_handlers._config_cache",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 6166,
+      "assignment": "reconciliation_settings_handlers = ReconciliationSettingsHandlers(settings_mgr=settings_mgr, reverse_sync_mgr=reverse_sync_mgr, config_updated=reverse_sync_config_updated, is_admin_request=is_admin_request)",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 6172,
+      "assignment": "reconciliation_workflow_handlers = ReconciliationWorkflowHandlers(reverse_sync_mgr=reverse_sync_mgr, cloud_sync_mgr=cloud_sync_mgr, demo_mgr=demo_mgr, is_admin_request=is_admin_request, letterboxd_client=letterboxd, cros",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 6181,
+      "assignment": "cross_tracker_sync_handlers = CrossTrackerSyncHandlers(cross_tracker_sync=cross_tracker_sync, demo_mgr=demo_mgr, is_admin_request=is_admin_request, sync_mutex=cloud_sync_mgr.sync_mutex)",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 6187,
+      "assignment": "media_server_webhook_handlers = MediaServerWebhookHandlers(reverse_sync_mgr=reverse_sync_mgr, is_admin_request=is_admin_request)",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 6191,
+      "assignment": "_reconciliation_previews = reconciliation_workflow_handlers.previews",
+      "creates_object": false
+    },
+    {
+      "path": "app/main.py",
+      "line": 6211,
+      "assignment": "tracker_account_handlers = TrackerAccountHandlers(config=Config, demo_mgr=demo_mgr, user_mgr=user_mgr, simkl=simkl, anilist=anilist, mal=mal, profile_for_request=profile_for_request, require_dashboard_permission=require_",
+      "creates_object": true
+    },
+    {
+      "path": "app/main.py",
+      "line": 6230,
+      "assignment": "tracker_diagnostics_handlers = TrackerDiagnosticsHandlers(demo_mgr=demo_mgr, multi_tracker=multi_tracker, settings_mgr=settings_mgr, is_admin_request=is_admin_request, mask_username=mask_username, anime_resolver=anime_re",
+      "creates_object": true
+    },
+    {
+      "path": "app/metrics.py",
+      "line": 124,
+      "assignment": "metrics_registry = MetricsRegistry()",
+      "creates_object": true
+    },
+    {
+      "path": "app/plex_parser.py",
+      "line": 6,
+      "assignment": "logger = logging.getLogger('plex_parser')",
+      "creates_object": true
+    },
+    {
+      "path": "app/routes/accounts.py",
+      "line": 129,
+      "assignment": "_ROUTES = (('/api/account/login', 'dashboard_account_login', ['POST']), ('/api/account/logout', 'dashboard_account_logout', ['POST']), ('/api/account/me', 'dashboard_account_me', ['GET']), ('/api/admin/accounts', 'list_d",
+      "creates_object": false
+    },
+    {
+      "path": "app/routes/acquisition.py",
+      "line": 201,
+      "assignment": "_ROUTES = (('/api/arr/lookup', 'lookup_arr_media', ['GET']), ('/api/arr/config', 'get_arr_acquisition_config', ['GET']), ('/api/arr/add', 'add_arr_media', ['POST']), ('/api/arr/test-connection', 'test_arr_connection', ['",
+      "creates_object": false
+    },
+    {
+      "path": "app/routes/integrations.py",
+      "line": 431,
+      "assignment": "_ROUTES = (('/api/auth/start', 'auth_start', ['POST']), ('/api/auth/poll', 'auth_poll', ['POST']), ('/api/trakt/status', 'get_trakt_status', ['GET']), ('/api/trakt/disconnect', 'disconnect_trakt', ['POST']), ('/api/simkl",
+      "creates_object": false
+    },
+    {
+      "path": "app/routes/reconciliation.py",
+      "line": 59,
+      "assignment": "PlexTestConnectionRequest = MediaServerTestConnectionRequest",
+      "creates_object": false
+    },
+    {
+      "path": "app/routes/reconciliation.py",
+      "line": 382,
+      "assignment": "_ROUTES = (('/api/sync/settings', 'get_sync_settings', ['GET']), ('/api/sync/settings', 'save_sync_settings', ['POST']), ('/api/sync/test-connection', 'test_sync_connection', ['POST']), ('/api/sync/status', 'get_sync_sta",
+      "creates_object": false
+    },
+    {
+      "path": "app/routes/recovery.py",
+      "line": 7,
+      "assignment": "router = APIRouter(tags=['Recovery'])",
+      "creates_object": true
+    },
+    {
+      "path": "app/routes/watch_lists.py",
+      "line": 9,
+      "assignment": "_ROUTES = (('/api/watch-lists', 'get_watch_lists', ['GET']), ('/api/watch-lists/anime-search', 'search_watch_list_anime', ['GET']), ('/api/watch-lists', 'create_watch_list', ['POST']), ('/api/watch-lists/{list_id}', 'ren",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/analytics_manager.py",
+      "line": 19,
+      "assignment": "logger = logging.getLogger('omniscrobble.analytics_manager')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/analytics_manager.py",
+      "line": 564,
+      "assignment": "analytics_mgr = AnalyticsManager()",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/anime_resolver.py",
+      "line": 23,
+      "assignment": "logger = logging.getLogger('omniscrobble.anime_resolver')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/anime_resolver.py",
+      "line": 25,
+      "assignment": "_BRACKET_TAGS_RE = re.compile('\\\\[.*?\\\\]')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/anime_resolver.py",
+      "line": 26,
+      "assignment": "_PAREN_TAGS_RE = re.compile('\\\\(.*?\\\\)')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/anime_resolver.py",
+      "line": 27,
+      "assignment": "_WHITESPACE_RE = re.compile('\\\\s+')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/arr_bridge.py",
+      "line": 27,
+      "assignment": "logger = logging.getLogger('omniscrobble.arr_bridge')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/arr_bridge.py",
+      "line": 1088,
+      "assignment": "arr_bridge = ArrBridgeManager()",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/atomic_writer.py",
+      "line": 16,
+      "assignment": "logger = logging.getLogger('omniscrobble.atomic_writer')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/automation_rules.py",
+      "line": 16,
+      "assignment": "_ACTIONS = {'allow', 'suppress', 'route', 'review'}",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/automation_rules.py",
+      "line": 17,
+      "assignment": "_TRACKERS = {'trakt', 'simkl', 'anilist', 'mal', 'tmdb', 'kitsu', 'letterboxd', 'serializd', 'mdblist'}",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/automation_rules.py",
+      "line": 18,
+      "assignment": "_MEDIA_TYPES = {'movie', 'episode', 'show'}",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/automation_rules.py",
+      "line": 19,
+      "assignment": "_DAYS = {'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'}",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/cloud_sync_manager.py",
+      "line": 30,
+      "assignment": "logger = logging.getLogger('omniscrobble.cloud_sync')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/cloud_sync_manager.py",
+      "line": 252,
+      "assignment": "cloud_sync_mgr = CloudSyncManager()",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/cowatch_manager.py",
+      "line": 16,
+      "assignment": "logger = logging.getLogger('cowatch_manager')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/cowatch_manager.py",
+      "line": 18,
+      "assignment": "_YEAR_PARENS_RE = re.compile('\\\\s*[\\\\(\\\\[]\\\\d{4}[\\\\)\\\\]]')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/cowatch_manager.py",
+      "line": 19,
+      "assignment": "_PUNCTUATION_RE = re.compile('[^\\\\w\\\\s]')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "line": 23,
+      "assignment": "logger = logging.getLogger('omniscrobble.cross_sync')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/crypto_manager.py",
+      "line": 20,
+      "assignment": "logger = logging.getLogger('omniscrobble.crypto')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/crypto_manager.py",
+      "line": 23,
+      "assignment": "PBKDF2_ITERATIONS = 100000",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/crypto_manager.py",
+      "line": 153,
+      "assignment": "crypto_mgr = CryptoManager()",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/dashboard_auth_manager.py",
+      "line": 20,
+      "assignment": "_USERNAME_RE = re.compile('^[a-zA-Z0-9][a-zA-Z0-9._-]{2,31}$')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/dashboard_auth_manager.py",
+      "line": 21,
+      "assignment": "_PBKDF2_ITERATIONS = 310000",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/dashboard_auth_manager.py",
+      "line": 22,
+      "assignment": "_SESSION_LIFETIME_SECONDS = 12 * 60 * 60",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/dashboard_auth_manager.py",
+      "line": 24,
+      "assignment": "ROLE_PERMISSIONS: dict[str, frozenset[str]] = {'admin': frozenset({'*'}), 'member': frozenset({'view_activity', 'view_own_analytics', 'manage_personal_trackers', 'view_shared_watch_lists', 'manage_shared_watch_lists'})}",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/dashboard_renderer.py",
+      "line": 1311,
+      "assignment": "dashboard_renderer = DashboardRenderer()",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/demo_manager.py",
+      "line": 1073,
+      "assignment": "demo_mgr = DemoManager()",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/digest_manager.py",
+      "line": 23,
+      "assignment": "logger = logging.getLogger('omniscrobble.digest_manager')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/digest_manager.py",
+      "line": 401,
+      "assignment": "digest_mgr = DigestManager()",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/household_manager.py",
+      "line": 19,
+      "assignment": "logger = logging.getLogger('household_manager')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/household_manager.py",
+      "line": 235,
+      "assignment": "household_mgr = HouseholdManager()",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/log_manager.py",
+      "line": 17,
+      "assignment": "_QUERY_TOKEN_RE = re.compile('([?&]token=)[^&\\\\s]+')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/log_manager.py",
+      "line": 18,
+      "assignment": "_WEBHOOK_HEADER_RE = re.compile('(x-webhook-secret:\\\\s*)[^\\\\s,;]+', flags=re.IGNORECASE)",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/log_manager.py",
+      "line": 19,
+      "assignment": "_BEARER_TOKEN_RE = re.compile('(Bearer\\\\s+)[a-zA-Z0-9_\\\\-\\\\.]+', flags=re.IGNORECASE)",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/log_manager.py",
+      "line": 20,
+      "assignment": "_JOURNAL_LEVELS = {'0': 'EMERGENCY', '1': 'ALERT', '2': 'CRITICAL', '3': 'ERROR', '4': 'WARNING', '5': 'NOTICE', '6': 'INFO', '7': 'DEBUG'}",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/log_manager.py",
+      "line": 268,
+      "assignment": "log_mgr = LogManager()",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/loop_prevention.py",
+      "line": 8,
+      "assignment": "logger = logging.getLogger('omniscrobble.loop_prevention')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/loop_prevention.py",
+      "line": 71,
+      "assignment": "loop_prevention = LoopPreventionManager()",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 37,
+      "assignment": "logger = logging.getLogger('omniscrobble.multi_tracker')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 39,
+      "assignment": "TRACKER_REGISTRY: dict[str, dict[str, Any]] = {'trakt': {'id': 'trakt', 'name': 'Trakt.tv', 'category': 'universal', 'media_types': ['movie', 'episode', 'show'], 'supports_realtime_scrobble': True, 'supports_ratings': Tr",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 27,
+      "assignment": "logger = logging.getLogger('notifier')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 29,
+      "assignment": "DISCORD_COLOR_SCROBBLE = 15539236",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 30,
+      "assignment": "DISCORD_COLOR_RATE = 16098851",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 31,
+      "assignment": "DISCORD_COLOR_COLLECTION = 43240",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 32,
+      "assignment": "DISCORD_COLOR_ARR = 3066993",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 33,
+      "assignment": "DISCORD_COLOR_COWATCH = 6514417",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 34,
+      "assignment": "DISCORD_COLOR_FAILURE = 15158332",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 1197,
+      "assignment": "notifier = Notifier()",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/playback_manager.py",
+      "line": 252,
+      "assignment": "playback_mgr = PlaybackManager()",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/queue_manager.py",
+      "line": 19,
+      "assignment": "logger = logging.getLogger('queue_manager')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/queue_manager.py",
+      "line": 20,
+      "assignment": "QUEUE_SCHEMA_VERSION = 2",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/queue_manager.py",
+      "line": 21,
+      "assignment": "QUEUE_CLAIM_LEASE_SECONDS = 300",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/queue_manager.py",
+      "line": 22,
+      "assignment": "DUPLICATE_SENSITIVE_EVENT_TYPES = {'sync_history', 'scrobble_stop', 'simkl_sync_history'}",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/result_normalizer.py",
+      "line": 18,
+      "assignment": "_TRANSIENT_WORDS = ('connect', 'timeout', 'network', 'service unavailable', 'rate limit', 'slow_down', 'temporarily unavailable', 'temporarily blocked')",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/result_normalizer.py",
+      "line": 22,
+      "assignment": "_SUCCESS_STATES = {'success', 'ok', '200', '201', '202', '204', 'deleted'}",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/result_normalizer.py",
+      "line": 23,
+      "assignment": "_SKIPPED_STATES = {'skipped', 'ignored', 'disabled', 'not_configured', 'unsupported'}",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/reverse_sync_manager.py",
+      "line": 22,
+      "assignment": "logger = logging.getLogger('omniscrobble.reverse_sync')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/reverse_sync_manager.py",
+      "line": 967,
+      "assignment": "reverse_sync_mgr = ReverseSyncManager()",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/settings_manager.py",
+      "line": 15,
+      "assignment": "logger = logging.getLogger('settings_manager')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/settings_manager.py",
+      "line": 17,
+      "assignment": "NOTIFICATION_CHANNELS = {'discord', 'telegram', 'ntfy', 'pushover', 'gotify', 'matrix'}",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/settings_manager.py",
+      "line": 18,
+      "assignment": "NOTIFICATION_ROUTE_EVENTS = {'scrobble', 'rate', 'collection', 'arr_add', 'playback_start', 'queue_recovery', 'token_expiry', 'digest', 'failure'}",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/settings_manager.py",
+      "line": 991,
+      "assignment": "settings_mgr = SettingsManager()",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/token_health_monitor.py",
+      "line": 20,
+      "assignment": "logger = logging.getLogger('omniscrobble.token_monitor')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/token_health_monitor.py",
+      "line": 22,
+      "assignment": "EXPIRATION_ALERT_THRESHOLD_SECONDS = 86400",
+      "creates_object": false
+    },
+    {
+      "path": "app/services/token_health_monitor.py",
+      "line": 269,
+      "assignment": "token_health_mgr = TokenHealthMonitor()",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/user_manager.py",
+      "line": 21,
+      "assignment": "logger = logging.getLogger('user_manager')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/user_manager.py",
+      "line": 23,
+      "assignment": "_SAFE_FILENAME_RE = re.compile('[^a-z0-9_-]')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/user_manager.py",
+      "line": 24,
+      "assignment": "_ALPHA_NUMERIC_RE = re.compile('[^a-z0-9]')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/user_manager.py",
+      "line": 272,
+      "assignment": "user_mgr = UserClientManager()",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/watch_list_manager.py",
+      "line": 21,
+      "assignment": "logger = logging.getLogger('omniscrobble.watch_list_manager')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/webhook_debugger.py",
+      "line": 17,
+      "assignment": "logger = logging.getLogger('omniscrobble.webhook_debugger')",
+      "creates_object": true
+    },
+    {
+      "path": "app/services/webhook_debugger.py",
+      "line": 172,
+      "assignment": "webhook_debugger = WebhookDebugger()",
+      "creates_object": true
+    }
+  ],
+  "task_creation_sites": [
+    {
+      "path": "app/main.py",
+      "line": 636,
+      "owner": "lifespan",
+      "call": "asyncio.create_task",
+      "argument": "queue_worker_loop()"
+    },
+    {
+      "path": "app/main.py",
+      "line": 637,
+      "owner": "lifespan",
+      "call": "asyncio.create_task",
+      "argument": "reverse_sync_worker_loop()"
+    },
+    {
+      "path": "app/main.py",
+      "line": 638,
+      "owner": "lifespan",
+      "call": "asyncio.create_task",
+      "argument": "scrobble_heartbeat_worker_loop()"
+    },
+    {
+      "path": "app/main.py",
+      "line": 639,
+      "owner": "lifespan",
+      "call": "asyncio.create_task",
+      "argument": "weekly_digest_worker_loop()"
+    },
+    {
+      "path": "app/main.py",
+      "line": 641,
+      "owner": "lifespan",
+      "call": "asyncio.create_task",
+      "argument": "arr_watchlist_worker_loop()"
+    },
+    {
+      "path": "app/main.py",
+      "line": 642,
+      "owner": "lifespan",
+      "call": "asyncio.create_task",
+      "argument": "partner_token_refresh_loop()"
+    },
+    {
+      "path": "app/main.py",
+      "line": 643,
+      "owner": "lifespan",
+      "call": "asyncio.create_task",
+      "argument": "token_monitor_worker_loop()"
+    },
+    {
+      "path": "app/main.py",
+      "line": 645,
+      "owner": "lifespan",
+      "call": "asyncio.create_task",
+      "argument": "background_cloud_sync_worker_loop()"
+    },
+    {
+      "path": "app/main.py",
+      "line": 676,
+      "owner": "lifespan",
+      "call": "asyncio.create_task",
+      "argument": "reverse_sync_mgr.run_startup_sync()"
+    },
+    {
+      "path": "app/main.py",
+      "line": 827,
+      "owner": "execute_simkl_scrobble",
+      "call": "asyncio.create_task",
+      "argument": "notifier.send_failure_alert(parsed, 'Simkl', str(res.get('error', 'Error')), user=parsed.username)"
+    },
+    {
+      "path": "app/main.py",
+      "line": 841,
+      "owner": "execute_simkl_scrobble",
+      "call": "asyncio.create_task",
+      "argument": "notifier.send_failure_alert(parsed, 'Simkl', str(e), user=parsed.username)"
+    },
+    {
+      "path": "app/main.py",
+      "line": 881,
+      "owner": "execute_multi_tracker_dispatch",
+      "call": "asyncio.create_task",
+      "argument": "notifier.send_failure_alert(parsed, 'AniList', str(ani_res.get('errors', 'Error')), user=parsed.username)"
+    },
+    {
+      "path": "app/main.py",
+      "line": 887,
+      "owner": "execute_multi_tracker_dispatch",
+      "call": "asyncio.create_task",
+      "argument": "notifier.send_failure_alert(parsed, 'MyAnimeList', str(mal_res.get('error', 'Error')), user=parsed.username)"
+    },
+    {
+      "path": "app/main.py",
+      "line": 897,
+      "owner": "execute_multi_tracker_dispatch",
+      "call": "asyncio.create_task",
+      "argument": "notifier.send_failure_alert(parsed, 'AniList', str(ani_res.get('errors', 'Error')), user=parsed.username)"
+    },
+    {
+      "path": "app/main.py",
+      "line": 903,
+      "owner": "execute_multi_tracker_dispatch",
+      "call": "asyncio.create_task",
+      "argument": "notifier.send_failure_alert(parsed, 'MyAnimeList', str(mal_res.get('error', 'Error')), user=parsed.username)"
+    },
+    {
+      "path": "app/main.py",
+      "line": 1440,
+      "owner": "execute_automation_route",
+      "call": "asyncio.create_task",
+      "argument": "execute_cowatch_sync_for_event(parsed, action_taken, profiles, event_id, selected_trackers=profile_trackers)"
+    },
+    {
+      "path": "app/main.py",
+      "line": 1449,
+      "owner": "execute_automation_route",
+      "call": "asyncio.create_task",
+      "argument": "notifier.dispatch(parsed, action_taken)"
+    },
+    {
+      "path": "app/main.py",
+      "line": 1452,
+      "owner": "execute_automation_route",
+      "call": "asyncio.create_task",
+      "argument": "record_mirror_delivery(event_id, reverse_sync_mgr.mirror_watched_status(parsed, source_server=source_server))"
+    },
+    {
+      "path": "app/main.py",
+      "line": 1563,
+      "owner": "process_media_event",
+      "call": "asyncio.create_task",
+      "argument": "notifier.dispatch(parsed, 'collection')"
+    },
+    {
+      "path": "app/main.py",
+      "line": 1705,
+      "owner": "process_media_event",
+      "call": "asyncio.create_task",
+      "argument": "execute_cowatch_sync_for_event(parsed, action_taken, cowatch_targets_to_sync, event_id)"
+    },
+    {
+      "path": "app/main.py",
+      "line": 1709,
+      "owner": "process_media_event",
+      "call": "asyncio.create_task",
+      "argument": "notifier.dispatch(parsed, action_taken, cowatch_partner=partner_target)"
+    },
+    {
+      "path": "app/main.py",
+      "line": 1714,
+      "owner": "process_media_event",
+      "call": "asyncio.create_task",
+      "argument": "record_mirror_delivery(event_id, reverse_sync_mgr.mirror_watched_status(parsed, source_server=src_server))"
+    },
+    {
+      "path": "app/main.py",
+      "line": 1719,
+      "owner": "process_media_event",
+      "call": "asyncio.create_task",
+      "argument": "record_mirror_delivery(event_id, reverse_sync_mgr.mirror_rating(parsed, float(parsed.rating), source_server=src_server))"
+    },
+    {
+      "path": "app/main.py",
+      "line": 1723,
+      "owner": "process_media_event",
+      "call": "asyncio.create_task",
+      "argument": "execute_multi_tracker_dispatch(parsed, action_taken, event, parsed.progress, event_id=event_id)"
+    },
+    {
+      "path": "app/main.py",
+      "line": 2079,
+      "owner": "sonarr_webhook",
+      "call": "asyncio.create_task",
+      "argument": "notifier.dispatch(parsed, 'collection')"
+    },
+    {
+      "path": "app/main.py",
+      "line": 2158,
+      "owner": "radarr_webhook",
+      "call": "asyncio.create_task",
+      "argument": "notifier.dispatch(parsed, 'collection')"
+    },
+    {
+      "path": "app/main.py",
+      "line": 3898,
+      "owner": "manual_scrobble",
+      "call": "asyncio.create_task",
+      "argument": "notifier.dispatch(media_obj, 'playback_start', cowatch_partner=partner_user if cowatch_synced else None, trackers=synced_list)"
+    },
+    {
+      "path": "app/main.py",
+      "line": 4012,
+      "owner": "manual_scrobble",
+      "call": "asyncio.create_task",
+      "argument": "notifier.dispatch(media_obj, 'mark_watched', cowatch_partner=partner_user if cowatch_synced else None, trackers=synced_list)"
+    },
+    {
+      "path": "app/services/activity_delivery.py",
+      "line": 219,
+      "owner": "record_queue_delivery",
+      "call": "asyncio.create_task",
+      "argument": "self.notifier.send_operational_notification('queue_recovery', 'Queued sync recovered', f\"A queued {event_type.replace('_', ' ')} update was delivered successfully.\")"
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "line": 800,
+      "owner": "execute_sync",
+      "call": "asyncio.create_task",
+      "argument": "self._run_sync_worker(candidates)"
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 309,
+      "owner": "dispatch_scrobble",
+      "call": "asyncio.create_task",
+      "argument": "notifier.send_failure_alert(media, 'Trakt', err_msg, user=media.username, is_retryable=False)"
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 317,
+      "owner": "dispatch_scrobble",
+      "call": "asyncio.create_task",
+      "argument": "notifier.send_failure_alert(media, 'Trakt', str(e), user=media.username, is_retryable=False)"
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 344,
+      "owner": "dispatch_scrobble",
+      "call": "asyncio.create_task",
+      "argument": "notifier.send_failure_alert(media, 'Simkl', err_msg, user=media.username, is_retryable=False)"
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 352,
+      "owner": "dispatch_scrobble",
+      "call": "asyncio.create_task",
+      "argument": "notifier.send_failure_alert(media, 'Simkl', str(e), user=media.username, is_retryable=False)"
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 467,
+      "owner": "dispatch_scrobble",
+      "call": "asyncio.create_task",
+      "argument": "notifier.send_failure_alert(media, 'AniList', err_msg, user=media.username, is_retryable=False)"
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 494,
+      "owner": "dispatch_scrobble",
+      "call": "asyncio.create_task",
+      "argument": "notifier.send_failure_alert(media, 'MyAnimeList', err_msg, user=media.username, is_retryable=False)"
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 601,
+      "owner": "dispatch_manual_scrobble",
+      "call": "asyncio.create_task",
+      "argument": "notifier.send_failure_alert(media, 'Trakt', str(e), user=media.username)"
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 624,
+      "owner": "dispatch_manual_scrobble",
+      "call": "asyncio.create_task",
+      "argument": "notifier.send_failure_alert(media, 'Simkl', str(e), user=media.username)"
+    }
+  ],
+  "client_and_write_candidates": [
+    {
+      "path": "app/clients/anilist_client.py",
+      "line": 43,
+      "owner": "__init__",
+      "call": "self.load_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/anilist_client.py",
+      "line": 140,
+      "owner": "execute_query",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/anilist_client.py",
+      "line": 187,
+      "owner": "check_connection",
+      "call": "self.execute_query",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/anilist_client.py",
+      "line": 218,
+      "owner": "check_connection",
+      "call": "self.save_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/anilist_client.py",
+      "line": 269,
+      "owner": "search_anime",
+      "call": "self.execute_query",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/anilist_client.py",
+      "line": 317,
+      "owner": "get_media_by_id",
+      "call": "self.execute_query",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/anilist_client.py",
+      "line": 370,
+      "owner": "update_progress",
+      "call": "self.execute_query",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/anilist_client.py",
+      "line": 410,
+      "owner": "update_rating",
+      "call": "self.execute_query",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/anilist_client.py",
+      "line": 431,
+      "owner": "delete_progress",
+      "call": "self.execute_query",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/anilist_client.py",
+      "line": 444,
+      "owner": "delete_progress",
+      "call": "self.execute_query",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/kitsu_client.py",
+      "line": 213,
+      "owner": "update_progress",
+      "call": "client.patch",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/kitsu_client.py",
+      "line": 232,
+      "owner": "update_progress",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/kitsu_client.py",
+      "line": 268,
+      "owner": "update_rating",
+      "call": "client.patch",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/kitsu_client.py",
+      "line": 286,
+      "owner": "update_rating",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/kitsu_client.py",
+      "line": 304,
+      "owner": "delete_progress",
+      "call": "client.delete",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/letterboxd_client.py",
+      "line": 213,
+      "owner": "generate_csv_export",
+      "call": "self.generate_csv",
+      "matching_client_definitions": [
+        "app/clients/letterboxd_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/mal_client.py",
+      "line": 53,
+      "owner": "__init__",
+      "call": "self.load_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/mal_client.py",
+      "line": 202,
+      "owner": "check_connection",
+      "call": "self.save_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/mal_client.py",
+      "line": 286,
+      "owner": "update_progress",
+      "call": "client.patch",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/mal_client.py",
+      "line": 323,
+      "owner": "update_rating",
+      "call": "client.patch",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/mal_client.py",
+      "line": 347,
+      "owner": "delete_progress",
+      "call": "client.delete",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/mdblist_client.py",
+      "line": 167,
+      "owner": "get_item_ratings",
+      "call": "self.get_ratings",
+      "matching_client_definitions": [
+        "app/clients/mdblist_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/mdblist_client.py",
+      "line": 190,
+      "owner": "add_to_watchlist",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/mediabrowser_api_client.py",
+      "line": 280,
+      "owner": "mark_as_watched",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/mediabrowser_api_client.py",
+      "line": 299,
+      "owner": "mark_as_unwatched",
+      "call": "client.delete",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/mediabrowser_api_client.py",
+      "line": 319,
+      "owner": "set_user_rating",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/mediabrowser_api_client.py",
+      "line": 324,
+      "owner": "set_user_rating",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/mediabrowser_api_client.py",
+      "line": 481,
+      "owner": "register_webhook",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/mediabrowser_api_client.py",
+      "line": 557,
+      "owner": "register_webhook",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/overseerr_client.py",
+      "line": 175,
+      "owner": "request_media",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/plex_api_client.py",
+      "line": 369,
+      "owner": "register_webhook",
+      "call": "self.get_webhooks",
+      "matching_client_definitions": [
+        "app/clients/plex_api_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/plex_api_client.py",
+      "line": 381,
+      "owner": "register_webhook",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/radarr_client.py",
+      "line": 247,
+      "owner": "add_movie",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/serializd_client.py",
+      "line": 159,
+      "owner": "log_episode",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/serializd_client.py",
+      "line": 180,
+      "owner": "sync_rating",
+      "call": "self.log_episode",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 53,
+      "owner": "__init__",
+      "call": "self.load_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 186,
+      "owner": "get_device_pin",
+      "call": "self._client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 267,
+      "owner": "poll_device_pin",
+      "call": "self._client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 285,
+      "owner": "poll_device_pin",
+      "call": "self.save_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 342,
+      "owner": "poll_device_pin",
+      "call": "self.save_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 387,
+      "owner": "refresh_access_token",
+      "call": "self._client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 400,
+      "owner": "refresh_access_token",
+      "call": "self.save_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 533,
+      "owner": "scrobble_start",
+      "call": "self._post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 540,
+      "owner": "scrobble_pause",
+      "call": "self._post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 547,
+      "owner": "scrobble_stop",
+      "call": "self._post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 589,
+      "owner": "sync_history",
+      "call": "self._post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 622,
+      "owner": "sync_ratings",
+      "call": "self._post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 655,
+      "owner": "bulk_sync_history",
+      "call": "self._post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 661,
+      "owner": "remove_history",
+      "call": "self._post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 667,
+      "owner": "bulk_sync_ratings",
+      "call": "self._post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 683,
+      "owner": "_get",
+      "call": "self.refresh_access_token",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 708,
+      "owner": "_post",
+      "call": "self._client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 717,
+      "owner": "_post",
+      "call": "self.refresh_access_token",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "line": 720,
+      "owner": "_post",
+      "call": "self._client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/sonarr_client.py",
+      "line": 294,
+      "owner": "add_series",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/tmdb_client.py",
+      "line": 170,
+      "owner": "sync_rating",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/tmdb_client.py",
+      "line": 239,
+      "owner": "sync_watchlist",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 129,
+      "owner": "_get_headers",
+      "call": "self.get_valid_token",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 155,
+      "owner": "is_authenticated",
+      "call": "self.load_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 162,
+      "owner": "get_token_info",
+      "call": "self.load_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 196,
+      "owner": "get_valid_token",
+      "call": "self.load_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 208,
+      "owner": "get_valid_token",
+      "call": "self.refresh_token",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 225,
+      "owner": "generate_device_code",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 247,
+      "owner": "poll_for_token",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 253,
+      "owner": "poll_for_token",
+      "call": "self.save_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 275,
+      "owner": "refresh_token",
+      "call": "self.load_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 296,
+      "owner": "refresh_token",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 301,
+      "owner": "refresh_token",
+      "call": "self.save_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 333,
+      "owner": "scrobble_start",
+      "call": "self._prepare_scrobble_payload",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 339,
+      "owner": "scrobble_pause",
+      "call": "self._prepare_scrobble_payload",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 352,
+      "owner": "scrobble_stop",
+      "call": "self._prepare_scrobble_payload",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 419,
+      "owner": "get_user_settings",
+      "call": "self.refresh_token",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 482,
+      "owner": "_post_authenticated",
+      "call": "client.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 495,
+      "owner": "_post_authenticated",
+      "call": "self.refresh_token",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "line": 531,
+      "owner": "_get_authenticated",
+      "call": "self.refresh_token",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 480,
+      "owner": "arr_watchlist_worker_loop",
+      "call": "arr_bridge.sync_watchlist",
+      "matching_client_definitions": [
+        "app/clients/tmdb_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 505,
+      "owner": "partner_token_refresh_loop",
+      "call": "trakt_client.get_token_info",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 508,
+      "owner": "partner_token_refresh_loop",
+      "call": "trakt_client.refresh_token",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 515,
+      "owner": "partner_token_refresh_loop",
+      "call": "mal_client.refresh_token",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 576,
+      "owner": "scrobble_heartbeat_worker_loop",
+      "call": "user_client.scrobble_start",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 580,
+      "owner": "scrobble_heartbeat_worker_loop",
+      "call": "simkl.scrobble_start",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 650,
+      "owner": "lifespan",
+      "call": "trakt.get_token_info",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 818,
+      "owner": "execute_simkl_scrobble",
+      "call": "simkl.scrobble_start",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 820,
+      "owner": "execute_simkl_scrobble",
+      "call": "simkl.scrobble_pause",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 822,
+      "owner": "execute_simkl_scrobble",
+      "call": "simkl.scrobble_stop",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 825,
+      "owner": "execute_simkl_scrobble",
+      "call": "simkl.sync_history",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 829,
+      "owner": "execute_simkl_scrobble",
+      "call": "simkl.sync_ratings",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 877,
+      "owner": "execute_multi_tracker_dispatch",
+      "call": "anilist.update_rating",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 883,
+      "owner": "execute_multi_tracker_dispatch",
+      "call": "mal.update_rating",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 893,
+      "owner": "execute_multi_tracker_dispatch",
+      "call": "anilist.update_progress",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 899,
+      "owner": "execute_multi_tracker_dispatch",
+      "call": "mal.update_progress",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1083,
+      "owner": "execute_cowatch_sync._sync_trakt",
+      "call": "client.sync_history",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1090,
+      "owner": "execute_cowatch_sync._sync_trakt",
+      "call": "client.sync_history",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1137,
+      "owner": "execute_cowatch_sync._sync_simkl",
+      "call": "client.sync_ratings",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1139,
+      "owner": "execute_cowatch_sync._sync_simkl",
+      "call": "client.scrobble_stop",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1140,
+      "owner": "execute_cowatch_sync._sync_simkl",
+      "call": "client.sync_history",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1166,
+      "owner": "execute_cowatch_sync._sync_anime",
+      "call": "c_ani.update_rating",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1168,
+      "owner": "execute_cowatch_sync._sync_anime",
+      "call": "c_mal.update_rating",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1171,
+      "owner": "execute_cowatch_sync._sync_anime",
+      "call": "c_ani.update_progress",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1177,
+      "owner": "execute_cowatch_sync._sync_anime",
+      "call": "c_mal.update_progress",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1365,
+      "owner": "execute_automation_route",
+      "call": "active_client.sync_history",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1384,
+      "owner": "execute_automation_route",
+      "call": "active_client.sync_collection",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1551,
+      "owner": "process_media_event",
+      "call": "active_client.sync_collection",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1576,
+      "owner": "process_media_event",
+      "call": "active_client.scrobble_stop",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1578,
+      "owner": "process_media_event",
+      "call": "active_client.sync_history",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1599,
+      "owner": "process_media_event",
+      "call": "active_client.sync_ratings",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1613,
+      "owner": "process_media_event",
+      "call": "active_client.scrobble_start",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1622,
+      "owner": "process_media_event",
+      "call": "active_client.scrobble_stop",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1634,
+      "owner": "process_media_event",
+      "call": "active_client.scrobble_pause",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1652,
+      "owner": "process_media_event",
+      "call": "active_client.scrobble_stop",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1665,
+      "owner": "process_media_event",
+      "call": "active_client.scrobble_stop",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 1749,
+      "owner": "plex_webhook",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 1803,
+      "owner": "jellyfin_webhook",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 1804,
+      "owner": "jellyfin_webhook",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 1858,
+      "owner": "emby_webhook",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 1859,
+      "owner": "emby_webhook",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 1945,
+      "owner": "standalone_scrobble_endpoint",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 2026,
+      "owner": "sonarr_webhook",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 2068,
+      "owner": "sonarr_webhook",
+      "call": "active_client.sync_collection",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 2105,
+      "owner": "radarr_webhook",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 2147,
+      "owner": "radarr_webhook",
+      "call": "active_client.sync_collection",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 2195,
+      "owner": "health_check",
+      "call": "trakt.get_token_info",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 3061,
+      "owner": "create_backup_snapshot",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3094,
+      "owner": "preview_backup_restore",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3111,
+      "owner": "import_backup",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3169,
+      "owner": "import_backup",
+      "call": "trakt.load_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 3271,
+      "owner": "clear_events",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3282,
+      "owner": "retry_event_delivery",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3319,
+      "owner": "reset_stats_endpoint",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3332,
+      "owner": "trigger_queue_retry",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3342,
+      "owner": "trigger_queue_clear",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3356,
+      "owner": "trigger_queue_prune",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3499,
+      "owner": "update_settings_endpoint",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3500,
+      "owner": "update_settings_endpoint",
+      "call": "app.put",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3564,
+      "owner": "test_notification_endpoint",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3597,
+      "owner": "preview_notification_route_endpoint",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3621,
+      "owner": "trigger_weekly_digest_endpoint",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3652,
+      "owner": "replace_automation_rules",
+      "call": "app.put",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3663,
+      "owner": "evaluate_automation_rules",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3670,
+      "owner": "preview_automation_rules",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3709,
+      "owner": "decide_automation_review",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3748,
+      "owner": "save_all_settings_alias",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3763,
+      "owner": "update_rules_endpoint",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3774,
+      "owner": "toggle_setting_endpoint",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 3810,
+      "owner": "manual_scrobble",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 4029,
+      "owner": "remove_history_endpoint",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 4294,
+      "owner": "_run_watch_list_auto_action",
+      "call": "arr_bridge.overseerr.request_media",
+      "matching_client_definitions": [
+        "app/clients/overseerr_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 4487,
+      "owner": "request_watch_list_item",
+      "call": "arr_bridge.overseerr.request_media",
+      "matching_client_definitions": [
+        "app/clients/overseerr_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 4520,
+      "owner": "add_to_watchlist",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 4540,
+      "owner": "add_to_watchlist",
+      "call": "trakt.sync_watchlist",
+      "matching_client_definitions": [
+        "app/clients/tmdb_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 4582,
+      "owner": "add_cowatch_show",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 4597,
+      "owner": "delete_cowatch_show",
+      "call": "app.delete",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 4612,
+      "owner": "add_cowatch_device",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 4625,
+      "owner": "delete_cowatch_device",
+      "call": "app.delete",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 4652,
+      "owner": "cowatch_manual_sync",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 4693,
+      "owner": "cowatch_manual_sync",
+      "call": "cw_client.sync_history",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 4703,
+      "owner": "update_cowatch_settings",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 4764,
+      "owner": "save_household_rule",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 4794,
+      "owner": "delete_household_rule",
+      "call": "app.delete",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 4808,
+      "owner": "toggle_household_rule",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 4980,
+      "owner": "trigger_test_webhook",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 5027,
+      "owner": "trigger_test_webhook",
+      "call": "trakt.sync_history",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "line": 5284,
+      "owner": "clear_debug_webhooks",
+      "call": "app.delete",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 5293,
+      "owner": "replay_debug_webhook",
+      "call": "app.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/main.py",
+      "line": 5716,
+      "owner": "render_dashboard_response",
+      "call": "dashboard_trakt.get_token_info",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/routes/acquisition.py",
+      "line": 191,
+      "owner": "trigger_sync",
+      "call": "self.arr_bridge.sync_watchlist",
+      "matching_client_definitions": [
+        "app/clients/tmdb_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/routes/integrations.py",
+      "line": 73,
+      "owner": "auth_start",
+      "call": "self.user_mgr.get_client(query_user).generate_device_code",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/routes/integrations.py",
+      "line": 84,
+      "owner": "auth_poll",
+      "call": "self.user_mgr.get_client(target_user).poll_for_token",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/routes/integrations.py",
+      "line": 113,
+      "owner": "get_trakt_status",
+      "call": "client.get_token_info",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/routes/integrations.py",
+      "line": 118,
+      "owner": "disconnect_trakt",
+      "call": "self.user_mgr.get_client(query_user).delete_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/routes/integrations.py",
+      "line": 171,
+      "owner": "disconnect_simkl",
+      "call": "self.simkl.delete_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/routes/integrations.py",
+      "line": 207,
+      "owner": "_save_token",
+      "call": "client.save_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/routes/integrations.py",
+      "line": 210,
+      "owner": "_save_token",
+      "call": "client.load_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/routes/integrations.py",
+      "line": 220,
+      "owner": "disconnect_anilist",
+      "call": "self.anilist.delete_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/routes/integrations.py",
+      "line": 260,
+      "owner": "disconnect_mal",
+      "call": "self.mal.delete_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/routes/integrations.py",
+      "line": 397,
+      "owner": "export_letterboxd_csv",
+      "call": "self.letterboxd.generate_csv_export",
+      "matching_client_definitions": [
+        "app/clients/letterboxd_client.py"
+      ]
+    },
+    {
+      "path": "app/routes/integrations.py",
+      "line": 409,
+      "owner": "get_letterboxd_diary",
+      "call": "self.letterboxd.get_diary_entries",
+      "matching_client_definitions": [
+        "app/clients/letterboxd_client.py"
+      ]
+    },
+    {
+      "path": "app/routes/integrations.py",
+      "line": 423,
+      "owner": "get_mdblist_ratings",
+      "call": "self.mdblist.get_item_ratings",
+      "matching_client_definitions": [
+        "app/clients/mdblist_client.py"
+      ]
+    },
+    {
+      "path": "app/routes/reconciliation.py",
+      "line": 376,
+      "owner": "register",
+      "call": "self.reverse_sync_mgr.register_webhook",
+      "matching_client_definitions": [
+        "app/clients/mediabrowser_api_client.py",
+        "app/clients/plex_api_client.py"
+      ]
+    },
+    {
+      "path": "app/routes/recovery.py",
+      "line": 23,
+      "owner": "test_recovery_connection",
+      "call": "router.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/arr_bridge.py",
+      "line": 117,
+      "owner": "acquire_media",
+      "call": "self.sonarr.add_series",
+      "matching_client_definitions": [
+        "app/clients/sonarr_client.py"
+      ]
+    },
+    {
+      "path": "app/services/arr_bridge.py",
+      "line": 126,
+      "owner": "acquire_media",
+      "call": "self.radarr.add_movie",
+      "matching_client_definitions": [
+        "app/clients/radarr_client.py"
+      ]
+    },
+    {
+      "path": "app/services/arr_bridge.py",
+      "line": 210,
+      "owner": "get_status",
+      "call": "self.overseerr.get_request_counts",
+      "matching_client_definitions": [
+        "app/clients/overseerr_client.py"
+      ]
+    },
+    {
+      "path": "app/services/arr_bridge.py",
+      "line": 524,
+      "owner": "get_ecosystem_status",
+      "call": "self.overseerr.get_request_counts",
+      "matching_client_definitions": [
+        "app/clients/overseerr_client.py"
+      ]
+    },
+    {
+      "path": "app/services/arr_bridge.py",
+      "line": 722,
+      "owner": "sync_watchlist",
+      "call": "self.overseerr.request_media",
+      "matching_client_definitions": [
+        "app/clients/overseerr_client.py"
+      ]
+    },
+    {
+      "path": "app/services/arr_bridge.py",
+      "line": 817,
+      "owner": "sync_watchlist",
+      "call": "self.overseerr.request_media",
+      "matching_client_definitions": [
+        "app/clients/overseerr_client.py"
+      ]
+    },
+    {
+      "path": "app/services/arr_bridge.py",
+      "line": 927,
+      "owner": "sync_watchlist",
+      "call": "self.radarr.add_movie",
+      "matching_client_definitions": [
+        "app/clients/radarr_client.py"
+      ]
+    },
+    {
+      "path": "app/services/arr_bridge.py",
+      "line": 1029,
+      "owner": "sync_watchlist",
+      "call": "self.sonarr.add_series",
+      "matching_client_definitions": [
+        "app/clients/sonarr_client.py"
+      ]
+    },
+    {
+      "path": "app/services/cloud_sync_manager.py",
+      "line": 117,
+      "owner": "run_sync_cycle",
+      "call": "lb_client.generate_csv",
+      "matching_client_definitions": [
+        "app/clients/letterboxd_client.py"
+      ]
+    },
+    {
+      "path": "app/services/cloud_sync_manager.py",
+      "line": 214,
+      "owner": "run_sync_cycle",
+      "call": "a_bridge.sync_watchlist",
+      "matching_client_definitions": [
+        "app/clients/tmdb_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "line": 205,
+      "owner": "scan_discrepancies",
+      "call": "self.trakt.get_watched_movies",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "line": 206,
+      "owner": "scan_discrepancies",
+      "call": "self.trakt.get_watched_shows",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "line": 209,
+      "owner": "scan_discrepancies",
+      "call": "self.trakt.get_ratings",
+      "matching_client_definitions": [
+        "app/clients/mdblist_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "line": 210,
+      "owner": "scan_discrepancies",
+      "call": "self.trakt.get_ratings",
+      "matching_client_definitions": [
+        "app/clients/mdblist_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "line": 556,
+      "owner": "_scan_trakt_tmdb_ratings",
+      "call": "self.trakt.get_ratings",
+      "matching_client_definitions": [
+        "app/clients/mdblist_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "line": 556,
+      "owner": "_scan_trakt_tmdb_ratings",
+      "call": "self.trakt.get_ratings",
+      "matching_client_definitions": [
+        "app/clients/mdblist_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "line": 557,
+      "owner": "_scan_trakt_tmdb_ratings",
+      "call": "self.tmdb.get_rated_items",
+      "matching_client_definitions": [
+        "app/clients/tmdb_client.py"
+      ]
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "line": 558,
+      "owner": "_scan_trakt_tmdb_ratings",
+      "call": "self.tmdb.get_rated_items",
+      "matching_client_definitions": [
+        "app/clients/tmdb_client.py"
+      ]
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "line": 830,
+      "owner": "_run_sync_worker",
+      "call": "self.tmdb.sync_rating",
+      "matching_client_definitions": [
+        "app/clients/serializd_client.py",
+        "app/clients/tmdb_client.py"
+      ]
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "line": 843,
+      "owner": "_run_sync_worker",
+      "call": "self.trakt.sync_ratings",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "line": 853,
+      "owner": "_run_sync_worker",
+      "call": "self.simkl.bulk_sync_history",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py"
+      ]
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "line": 864,
+      "owner": "_run_sync_worker",
+      "call": "self.simkl.bulk_sync_ratings",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py"
+      ]
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "line": 875,
+      "owner": "_run_sync_worker",
+      "call": "self.trakt.sync_history",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "line": 889,
+      "owner": "_run_sync_worker",
+      "call": "self.trakt.sync_ratings",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/digest_manager.py",
+      "line": 291,
+      "owner": "send_digest",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/digest_manager.py",
+      "line": 305,
+      "owner": "send_digest",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/digest_manager.py",
+      "line": 320,
+      "owner": "send_digest",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/digest_manager.py",
+      "line": 335,
+      "owner": "send_digest",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/digest_manager.py",
+      "line": 350,
+      "owner": "send_digest",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/digest_manager.py",
+      "line": 370,
+      "owner": "send_digest",
+      "call": "http.put",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 300,
+      "owner": "dispatch_scrobble",
+      "call": "trakt_client.scrobble_start",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 302,
+      "owner": "dispatch_scrobble",
+      "call": "trakt_client.scrobble_pause",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 304,
+      "owner": "dispatch_scrobble",
+      "call": "trakt_client.scrobble_stop",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 335,
+      "owner": "dispatch_scrobble",
+      "call": "self.simkl_client.scrobble_start",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 337,
+      "owner": "dispatch_scrobble",
+      "call": "self.simkl_client.scrobble_pause",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 339,
+      "owner": "dispatch_scrobble",
+      "call": "self.simkl_client.scrobble_stop",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 370,
+      "owner": "dispatch_scrobble",
+      "call": "self.letterboxd_client.log_movie_entry",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 391,
+      "owner": "dispatch_scrobble",
+      "call": "self.serializd_client.log_episode",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 412,
+      "owner": "dispatch_scrobble",
+      "call": "self.tmdb_client.sync_watchlist",
+      "matching_client_definitions": [
+        "app/clients/tmdb_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 431,
+      "owner": "dispatch_scrobble",
+      "call": "self.mdblist_client.add_to_watchlist",
+      "matching_client_definitions": [
+        "app/clients/mdblist_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 459,
+      "owner": "dispatch_scrobble",
+      "call": "self.anilist_client.update_progress",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 486,
+      "owner": "dispatch_scrobble",
+      "call": "self.mal_client.update_progress",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 512,
+      "owner": "dispatch_scrobble",
+      "call": "self.kitsu_client.update_progress",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 586,
+      "owner": "dispatch_manual_scrobble",
+      "call": "trakt_client.sync_history",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 611,
+      "owner": "dispatch_manual_scrobble",
+      "call": "self.simkl_client.sync_history",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 634,
+      "owner": "dispatch_manual_scrobble",
+      "call": "self.tmdb_client.sync_watchlist",
+      "matching_client_definitions": [
+        "app/clients/tmdb_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 653,
+      "owner": "dispatch_manual_scrobble",
+      "call": "self.letterboxd_client.log_movie_entry",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 675,
+      "owner": "dispatch_manual_scrobble",
+      "call": "self.serializd_client.log_episode",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 697,
+      "owner": "dispatch_manual_scrobble",
+      "call": "self.mdblist_client.add_to_watchlist",
+      "matching_client_definitions": [
+        "app/clients/mdblist_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 721,
+      "owner": "dispatch_manual_scrobble",
+      "call": "self.anilist_client.update_progress",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 742,
+      "owner": "dispatch_manual_scrobble",
+      "call": "self.mal_client.update_progress",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 762,
+      "owner": "dispatch_manual_scrobble",
+      "call": "self.kitsu_client.update_progress",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 825,
+      "owner": "dispatch_rating",
+      "call": "trakt_client.sync_ratings",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 840,
+      "owner": "dispatch_rating",
+      "call": "self.simkl_client.sync_ratings",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 855,
+      "owner": "dispatch_rating",
+      "call": "self.tmdb_client.sync_rating",
+      "matching_client_definitions": [
+        "app/clients/serializd_client.py",
+        "app/clients/tmdb_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 873,
+      "owner": "dispatch_rating",
+      "call": "self.letterboxd_client.log_movie_entry",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 894,
+      "owner": "dispatch_rating",
+      "call": "self.serializd_client.sync_rating",
+      "matching_client_definitions": [
+        "app/clients/serializd_client.py",
+        "app/clients/tmdb_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 922,
+      "owner": "dispatch_rating",
+      "call": "self.anilist_client.update_rating",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 941,
+      "owner": "dispatch_rating",
+      "call": "self.mal_client.update_rating",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 959,
+      "owner": "dispatch_rating",
+      "call": "self.kitsu_client.update_rating",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 997,
+      "owner": "dispatch_unscrobble",
+      "call": "trakt_client.remove_history",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 1037,
+      "owner": "dispatch_unscrobble",
+      "call": "self.simkl_client.remove_history",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 1056,
+      "owner": "dispatch_unscrobble",
+      "call": "self.anilist_client.delete_progress",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 1072,
+      "owner": "dispatch_unscrobble",
+      "call": "self.mal_client.delete_progress",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "line": 1087,
+      "owner": "dispatch_unscrobble",
+      "call": "self.kitsu_client.delete_progress",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/kitsu_client.py",
+        "app/clients/mal_client.py"
+      ]
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 174,
+      "owner": "send_operational_notification",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 177,
+      "owner": "send_operational_notification",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 181,
+      "owner": "send_operational_notification",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 183,
+      "owner": "send_operational_notification",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 185,
+      "owner": "send_operational_notification",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 189,
+      "owner": "send_operational_notification",
+      "call": "http.put",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 475,
+      "owner": "send_discord",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 512,
+      "owner": "send_telegram",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 567,
+      "owner": "send_ntfy",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 615,
+      "owner": "send_pushover",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 693,
+      "owner": "send_gotify",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 777,
+      "owner": "send_matrix",
+      "call": "http.put",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 955,
+      "owner": "send_test_notification",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 979,
+      "owner": "send_test_notification",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 1000,
+      "owner": "send_test_notification",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 1021,
+      "owner": "send_test_notification",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 1042,
+      "owner": "send_test_notification",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 1066,
+      "owner": "send_test_notification",
+      "call": "http.put",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 1113,
+      "owner": "send_token_expiry_alert",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 1130,
+      "owner": "send_token_expiry_alert",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 1149,
+      "owner": "send_token_expiry_alert",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 1169,
+      "owner": "send_token_expiry_alert",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 1177,
+      "owner": "send_token_expiry_alert",
+      "call": "http.post",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/notifier.py",
+      "line": 1186,
+      "owner": "send_token_expiry_alert",
+      "call": "http.put",
+      "matching_client_definitions": []
+    },
+    {
+      "path": "app/services/queue_manager.py",
+      "line": 496,
+      "owner": "process_queue",
+      "call": "simkl_client.sync_history",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/queue_manager.py",
+      "line": 498,
+      "owner": "process_queue",
+      "call": "client.scrobble_stop",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/queue_manager.py",
+      "line": 500,
+      "owner": "process_queue",
+      "call": "client.sync_history",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/queue_manager.py",
+      "line": 502,
+      "owner": "process_queue",
+      "call": "client.sync_ratings",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/queue_manager.py",
+      "line": 504,
+      "owner": "process_queue",
+      "call": "client.sync_collection",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/queue_manager.py",
+      "line": 506,
+      "owner": "process_queue",
+      "call": "client.sync_watchlist",
+      "matching_client_definitions": [
+        "app/clients/tmdb_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/queue_manager.py",
+      "line": 508,
+      "owner": "process_queue",
+      "call": "client.scrobble_start",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/queue_manager.py",
+      "line": 510,
+      "owner": "process_queue",
+      "call": "client.scrobble_pause",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/reverse_sync_manager.py",
+      "line": 321,
+      "owner": "scan_discrepancies",
+      "call": "trakt_client.get_watched_movies",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/reverse_sync_manager.py",
+      "line": 342,
+      "owner": "scan_discrepancies",
+      "call": "trakt_client.get_watched_shows",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/reverse_sync_manager.py",
+      "line": 379,
+      "owner": "scan_discrepancies",
+      "call": "trakt_client.get_ratings",
+      "matching_client_definitions": [
+        "app/clients/mdblist_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/reverse_sync_manager.py",
+      "line": 395,
+      "owner": "scan_discrepancies",
+      "call": "trakt_client.get_ratings",
+      "matching_client_definitions": [
+        "app/clients/mdblist_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/reverse_sync_manager.py",
+      "line": 748,
+      "owner": "execute_reconciliation",
+      "call": "client.mark_as_watched",
+      "matching_client_definitions": [
+        "app/clients/mediabrowser_api_client.py",
+        "app/clients/plex_api_client.py"
+      ]
+    },
+    {
+      "path": "app/services/reverse_sync_manager.py",
+      "line": 752,
+      "owner": "execute_reconciliation",
+      "call": "client.set_user_rating",
+      "matching_client_definitions": [
+        "app/clients/mediabrowser_api_client.py",
+        "app/clients/plex_api_client.py"
+      ]
+    },
+    {
+      "path": "app/services/reverse_sync_manager.py",
+      "line": 772,
+      "owner": "execute_reconciliation",
+      "call": "trakt_client.sync_history",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/reverse_sync_manager.py",
+      "line": 783,
+      "owner": "execute_reconciliation",
+      "call": "trakt_client.sync_ratings",
+      "matching_client_definitions": [
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/reverse_sync_manager.py",
+      "line": 858,
+      "owner": "mirror_watched_status",
+      "call": "client.mark_as_watched",
+      "matching_client_definitions": [
+        "app/clients/mediabrowser_api_client.py",
+        "app/clients/plex_api_client.py"
+      ]
+    },
+    {
+      "path": "app/services/reverse_sync_manager.py",
+      "line": 913,
+      "owner": "mirror_rating",
+      "call": "client.set_user_rating",
+      "matching_client_definitions": [
+        "app/clients/mediabrowser_api_client.py",
+        "app/clients/plex_api_client.py"
+      ]
+    },
+    {
+      "path": "app/services/reverse_sync_manager.py",
+      "line": 964,
+      "owner": "register_webhook",
+      "call": "client.register_webhook",
+      "matching_client_definitions": [
+        "app/clients/mediabrowser_api_client.py",
+        "app/clients/plex_api_client.py"
+      ]
+    },
+    {
+      "path": "app/services/token_health_monitor.py",
+      "line": 56,
+      "owner": "evaluate_trakt",
+      "call": "trakt_client.load_tokens",
+      "matching_client_definitions": [
+        "app/clients/anilist_client.py",
+        "app/clients/mal_client.py",
+        "app/clients/simkl_client.py",
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/token_health_monitor.py",
+      "line": 79,
+      "owner": "evaluate_trakt",
+      "call": "trakt_client.refresh_token",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    },
+    {
+      "path": "app/services/token_health_monitor.py",
+      "line": 152,
+      "owner": "evaluate_simkl",
+      "call": "simkl_client.refresh_token",
+      "matching_client_definitions": [
+        "app/clients/trakt_client.py"
+      ]
+    }
+  ],
+  "candidate_limitations": "Syntactic inventory, includes reads/token writes; dynamic calls and policy coverage require manual tracing. Clones ignore function name and docstring, retain local identifiers, require >=10 lines and >=5 AST statements.",
+  "tool_versions": {
+    "fastapi": "0.141.1",
+    "starlette": "1.7.0",
+    "httpx": "0.28.1",
+    "pydantic": "2.13.5",
+    "pytest": "9.1.1",
+    "pytest-asyncio": "1.4.0",
+    "playwright": "1.63.0"
+  },
+  "measurement_tool_versions": {
+    "coverage": "7.18.0",
+    "radon": "6.0.1",
+    "ruff": "0.17.6",
+    "vulture": "2.16"
+  },
+  "frontend_sources": [
+    {
+      "path": "app/static/dashboard_modules/accounts.js",
+      "physical_lines": 156
+    },
+    {
+      "path": "app/static/dashboard_modules/activity.js",
+      "physical_lines": 439
+    },
+    {
+      "path": "app/static/dashboard_modules/analytics_export.js",
+      "physical_lines": 44
+    },
+    {
+      "path": "app/static/dashboard_modules/api.js",
+      "physical_lines": 31
+    },
+    {
+      "path": "app/static/dashboard_modules/arr.js",
+      "physical_lines": 183
+    },
+    {
+      "path": "app/static/dashboard_modules/automation_rules.js",
+      "physical_lines": 242
+    },
+    {
+      "path": "app/static/dashboard_modules/command_palette.js",
+      "physical_lines": 537
+    },
+    {
+      "path": "app/static/dashboard_modules/core.js",
+      "physical_lines": 647
+    },
+    {
+      "path": "app/static/dashboard_modules/cowatch.js",
+      "physical_lines": 525
+    },
+    {
+      "path": "app/static/dashboard_modules/diagnostics.js",
+      "physical_lines": 234
+    },
+    {
+      "path": "app/static/dashboard_modules/playback.js",
+      "physical_lines": 94
+    },
+    {
+      "path": "app/static/dashboard_modules/reconciliation.js",
+      "physical_lines": 214
+    },
+    {
+      "path": "app/static/dashboard_modules/settings.js",
+      "physical_lines": 1525
+    },
+    {
+      "path": "app/static/dashboard_modules/tracker_auth.js",
+      "physical_lines": 970
+    },
+    {
+      "path": "app/static/dashboard_modules/watch_lists.js",
+      "physical_lines": 342
+    },
+    {
+      "path": "app/static/dashboard_modules/webhook_inspector.js",
+      "physical_lines": 173
+    },
+    {
+      "path": "app/static/dashboard_modules/webhook_tests.js",
+      "physical_lines": 1018
+    },
+    {
+      "path": "app/static/dashboard_modules/wrapped.js",
+      "physical_lines": 73
+    }
+  ],
+  "dependency_review": {
+    "runtime_requirements": [
+      "fastapi>=0.110.0",
+      "uvicorn>=0.28.0",
+      "python-multipart>=0.0.9",
+      "python-dotenv>=1.0.1",
+      "pydantic>=2.6.0",
+      "httpx>=0.27.0",
+      "cryptography>=42.0.0"
+    ],
+    "development_requirements": [
+      "-r requirements.txt",
+      "",
+      "pytest>=8.0.0",
+      "pytest-asyncio>=0.24.0",
+      "playwright>=1.50.0,<2.0.0"
+    ],
+    "notes": [
+      "Seven runtime requirements remain; no dependency removal justified by import counting alone.",
+      "cryptography supports encryption; python-multipart handles forms; uvicorn is startup-only; pytest/Playwright are development dependencies.",
+      "vulture reports Form and PlexTestConnectionRequest imports in app/main.py; the latter is an intentional compatibility alias candidate, not proven dead code."
+    ]
+  },
+  "coverage": {
+    "measurement": "statement coverage; no branch measurement; includes failed test and browser skips",
+    "totals": {
+      "covered_lines": 12155,
+      "num_statements": 15923,
+      "percent_covered": 76.33611756578534,
+      "percent_covered_display": "76",
+      "missing_lines": 3768,
+      "excluded_lines": 0,
+      "percent_statements_covered": 76.33611756578534,
+      "percent_statements_covered_display": "76"
+    },
+    "files": {
+      "app/__init__.py": {
+        "covered_lines": 0,
+        "num_statements": 0,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100"
+      },
+      "app/clients/__init__.py": {
+        "covered_lines": 17,
+        "num_statements": 17,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100"
+      },
+      "app/clients/anilist_client.py": {
+        "covered_lines": 132,
+        "num_statements": 180,
+        "percent_covered": 73.33333333333333,
+        "percent_covered_display": "73",
+        "missing_lines": 48,
+        "excluded_lines": 0,
+        "percent_statements_covered": 73.33333333333333,
+        "percent_statements_covered_display": "73"
+      },
+      "app/clients/emby_api_client.py": {
+        "covered_lines": 10,
+        "num_statements": 10,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100"
+      },
+      "app/clients/jellyfin_api_client.py": {
+        "covered_lines": 10,
+        "num_statements": 10,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100"
+      },
+      "app/clients/kitsu_client.py": {
+        "covered_lines": 131,
+        "num_statements": 162,
+        "percent_covered": 80.8641975308642,
+        "percent_covered_display": "81",
+        "missing_lines": 31,
+        "excluded_lines": 0,
+        "percent_statements_covered": 80.8641975308642,
+        "percent_statements_covered_display": "81"
+      },
+      "app/clients/letterboxd_client.py": {
+        "covered_lines": 83,
+        "num_statements": 100,
+        "percent_covered": 83.0,
+        "percent_covered_display": "83",
+        "missing_lines": 17,
+        "excluded_lines": 0,
+        "percent_statements_covered": 83.0,
+        "percent_statements_covered_display": "83"
+      },
+      "app/clients/mal_client.py": {
+        "covered_lines": 151,
+        "num_statements": 200,
+        "percent_covered": 75.5,
+        "percent_covered_display": "76",
+        "missing_lines": 49,
+        "excluded_lines": 0,
+        "percent_statements_covered": 75.5,
+        "percent_statements_covered_display": "76"
+      },
+      "app/clients/mdblist_client.py": {
+        "covered_lines": 78,
+        "num_statements": 102,
+        "percent_covered": 76.47058823529412,
+        "percent_covered_display": "76",
+        "missing_lines": 24,
+        "excluded_lines": 0,
+        "percent_statements_covered": 76.47058823529412,
+        "percent_statements_covered_display": "76"
+      },
+      "app/clients/mediabrowser_api_client.py": {
+        "covered_lines": 235,
+        "num_statements": 324,
+        "percent_covered": 72.53086419753086,
+        "percent_covered_display": "73",
+        "missing_lines": 89,
+        "excluded_lines": 0,
+        "percent_statements_covered": 72.53086419753086,
+        "percent_statements_covered_display": "73"
+      },
+      "app/clients/overseerr_client.py": {
+        "covered_lines": 93,
+        "num_statements": 126,
+        "percent_covered": 73.80952380952381,
+        "percent_covered_display": "74",
+        "missing_lines": 33,
+        "excluded_lines": 0,
+        "percent_statements_covered": 73.80952380952381,
+        "percent_statements_covered_display": "74"
+      },
+      "app/clients/plex_api_client.py": {
+        "covered_lines": 178,
+        "num_statements": 241,
+        "percent_covered": 73.85892116182572,
+        "percent_covered_display": "74",
+        "missing_lines": 63,
+        "excluded_lines": 0,
+        "percent_statements_covered": 73.85892116182572,
+        "percent_statements_covered_display": "74"
+      },
+      "app/clients/radarr_client.py": {
+        "covered_lines": 127,
+        "num_statements": 166,
+        "percent_covered": 76.50602409638554,
+        "percent_covered_display": "77",
+        "missing_lines": 39,
+        "excluded_lines": 0,
+        "percent_statements_covered": 76.50602409638554,
+        "percent_statements_covered_display": "77"
+      },
+      "app/clients/serializd_client.py": {
+        "covered_lines": 66,
+        "num_statements": 87,
+        "percent_covered": 75.86206896551724,
+        "percent_covered_display": "76",
+        "missing_lines": 21,
+        "excluded_lines": 0,
+        "percent_statements_covered": 75.86206896551724,
+        "percent_statements_covered_display": "76"
+      },
+      "app/clients/simkl_client.py": {
+        "covered_lines": 347,
+        "num_statements": 494,
+        "percent_covered": 70.24291497975709,
+        "percent_covered_display": "70",
+        "missing_lines": 147,
+        "excluded_lines": 0,
+        "percent_statements_covered": 70.24291497975709,
+        "percent_statements_covered_display": "70"
+      },
+      "app/clients/sonarr_client.py": {
+        "covered_lines": 232,
+        "num_statements": 277,
+        "percent_covered": 83.75451263537906,
+        "percent_covered_display": "84",
+        "missing_lines": 45,
+        "excluded_lines": 0,
+        "percent_statements_covered": 83.75451263537906,
+        "percent_statements_covered_display": "84"
+      },
+      "app/clients/tmdb_client.py": {
+        "covered_lines": 103,
+        "num_statements": 133,
+        "percent_covered": 77.44360902255639,
+        "percent_covered_display": "77",
+        "missing_lines": 30,
+        "excluded_lines": 0,
+        "percent_statements_covered": 77.44360902255639,
+        "percent_statements_covered_display": "77"
+      },
+      "app/clients/trakt_client.py": {
+        "covered_lines": 248,
+        "num_statements": 397,
+        "percent_covered": 62.468513853904284,
+        "percent_covered_display": "62",
+        "missing_lines": 149,
+        "excluded_lines": 0,
+        "percent_statements_covered": 62.468513853904284,
+        "percent_statements_covered_display": "62"
+      },
+      "app/config.py": {
+        "covered_lines": 168,
+        "num_statements": 168,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100"
+      },
+      "app/emby_parser.py": {
+        "covered_lines": 97,
+        "num_statements": 116,
+        "percent_covered": 83.62068965517241,
+        "percent_covered_display": "84",
+        "missing_lines": 19,
+        "excluded_lines": 0,
+        "percent_statements_covered": 83.62068965517241,
+        "percent_statements_covered_display": "84"
+      },
+      "app/jellyfin_parser.py": {
+        "covered_lines": 121,
+        "num_statements": 177,
+        "percent_covered": 68.36158192090396,
+        "percent_covered_display": "68",
+        "missing_lines": 56,
+        "excluded_lines": 0,
+        "percent_statements_covered": 68.36158192090396,
+        "percent_statements_covered_display": "68"
+      },
+      "app/main.py": {
+        "covered_lines": 2664,
+        "num_statements": 3629,
+        "percent_covered": 73.40865252135575,
+        "percent_covered_display": "73",
+        "missing_lines": 965,
+        "excluded_lines": 0,
+        "percent_statements_covered": 73.40865252135575,
+        "percent_statements_covered_display": "73"
+      },
+      "app/metrics.py": {
+        "covered_lines": 67,
+        "num_statements": 76,
+        "percent_covered": 88.15789473684211,
+        "percent_covered_display": "88",
+        "missing_lines": 9,
+        "excluded_lines": 0,
+        "percent_statements_covered": 88.15789473684211,
+        "percent_statements_covered_display": "88"
+      },
+      "app/plex_parser.py": {
+        "covered_lines": 281,
+        "num_statements": 391,
+        "percent_covered": 71.86700767263427,
+        "percent_covered_display": "72",
+        "missing_lines": 110,
+        "excluded_lines": 0,
+        "percent_statements_covered": 71.86700767263427,
+        "percent_statements_covered_display": "72"
+      },
+      "app/routes/__init__.py": {
+        "covered_lines": 0,
+        "num_statements": 0,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100"
+      },
+      "app/routes/accounts.py": {
+        "covered_lines": 68,
+        "num_statements": 97,
+        "percent_covered": 70.10309278350516,
+        "percent_covered_display": "70",
+        "missing_lines": 29,
+        "excluded_lines": 0,
+        "percent_statements_covered": 70.10309278350516,
+        "percent_statements_covered_display": "70"
+      },
+      "app/routes/acquisition.py": {
+        "covered_lines": 140,
+        "num_statements": 152,
+        "percent_covered": 92.10526315789474,
+        "percent_covered_display": "92",
+        "missing_lines": 12,
+        "excluded_lines": 0,
+        "percent_statements_covered": 92.10526315789474,
+        "percent_statements_covered_display": "92"
+      },
+      "app/routes/integrations.py": {
+        "covered_lines": 284,
+        "num_statements": 344,
+        "percent_covered": 82.55813953488372,
+        "percent_covered_display": "83",
+        "missing_lines": 60,
+        "excluded_lines": 0,
+        "percent_statements_covered": 82.55813953488372,
+        "percent_statements_covered_display": "83"
+      },
+      "app/routes/reconciliation.py": {
+        "covered_lines": 221,
+        "num_statements": 252,
+        "percent_covered": 87.6984126984127,
+        "percent_covered_display": "88",
+        "missing_lines": 31,
+        "excluded_lines": 0,
+        "percent_statements_covered": 87.6984126984127,
+        "percent_statements_covered_display": "88"
+      },
+      "app/routes/recovery.py": {
+        "covered_lines": 14,
+        "num_statements": 16,
+        "percent_covered": 87.5,
+        "percent_covered_display": "88",
+        "missing_lines": 2,
+        "excluded_lines": 0,
+        "percent_statements_covered": 87.5,
+        "percent_statements_covered_display": "88"
+      },
+      "app/routes/watch_lists.py": {
+        "covered_lines": 13,
+        "num_statements": 13,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100"
+      },
+      "app/services/__init__.py": {
+        "covered_lines": 0,
+        "num_statements": 0,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100"
+      },
+      "app/services/activity_delivery.py": {
+        "covered_lines": 193,
+        "num_statements": 206,
+        "percent_covered": 93.68932038834951,
+        "percent_covered_display": "94",
+        "missing_lines": 13,
+        "excluded_lines": 0,
+        "percent_statements_covered": 93.68932038834951,
+        "percent_statements_covered_display": "94"
+      },
+      "app/services/analytics_manager.py": {
+        "covered_lines": 278,
+        "num_statements": 343,
+        "percent_covered": 81.04956268221575,
+        "percent_covered_display": "81",
+        "missing_lines": 65,
+        "excluded_lines": 0,
+        "percent_statements_covered": 81.04956268221575,
+        "percent_statements_covered_display": "81"
+      },
+      "app/services/anime_resolver.py": {
+        "covered_lines": 81,
+        "num_statements": 90,
+        "percent_covered": 90.0,
+        "percent_covered_display": "90",
+        "missing_lines": 9,
+        "excluded_lines": 0,
+        "percent_statements_covered": 90.0,
+        "percent_statements_covered_display": "90"
+      },
+      "app/services/arr_bridge.py": {
+        "covered_lines": 292,
+        "num_statements": 411,
+        "percent_covered": 71.04622871046229,
+        "percent_covered_display": "71",
+        "missing_lines": 119,
+        "excluded_lines": 0,
+        "percent_statements_covered": 71.04622871046229,
+        "percent_statements_covered_display": "71"
+      },
+      "app/services/atomic_writer.py": {
+        "covered_lines": 24,
+        "num_statements": 33,
+        "percent_covered": 72.72727272727273,
+        "percent_covered_display": "73",
+        "missing_lines": 9,
+        "excluded_lines": 0,
+        "percent_statements_covered": 72.72727272727273,
+        "percent_statements_covered_display": "73"
+      },
+      "app/services/automation_rules.py": {
+        "covered_lines": 177,
+        "num_statements": 205,
+        "percent_covered": 86.34146341463415,
+        "percent_covered_display": "86",
+        "missing_lines": 28,
+        "excluded_lines": 0,
+        "percent_statements_covered": 86.34146341463415,
+        "percent_statements_covered_display": "86"
+      },
+      "app/services/cloud_sync_manager.py": {
+        "covered_lines": 94,
+        "num_statements": 137,
+        "percent_covered": 68.61313868613139,
+        "percent_covered_display": "69",
+        "missing_lines": 43,
+        "excluded_lines": 0,
+        "percent_statements_covered": 68.61313868613139,
+        "percent_statements_covered_display": "69"
+      },
+      "app/services/compatibility_manager.py": {
+        "covered_lines": 72,
+        "num_statements": 84,
+        "percent_covered": 85.71428571428571,
+        "percent_covered_display": "86",
+        "missing_lines": 12,
+        "excluded_lines": 0,
+        "percent_statements_covered": 85.71428571428571,
+        "percent_statements_covered_display": "86"
+      },
+      "app/services/cowatch_manager.py": {
+        "covered_lines": 147,
+        "num_statements": 169,
+        "percent_covered": 86.98224852071006,
+        "percent_covered_display": "87",
+        "missing_lines": 22,
+        "excluded_lines": 0,
+        "percent_statements_covered": 86.98224852071006,
+        "percent_statements_covered_display": "87"
+      },
+      "app/services/cross_tracker_sync.py": {
+        "covered_lines": 488,
+        "num_statements": 677,
+        "percent_covered": 72.08271787296898,
+        "percent_covered_display": "72",
+        "missing_lines": 189,
+        "excluded_lines": 0,
+        "percent_statements_covered": 72.08271787296898,
+        "percent_statements_covered_display": "72"
+      },
+      "app/services/crypto_manager.py": {
+        "covered_lines": 71,
+        "num_statements": 74,
+        "percent_covered": 95.94594594594595,
+        "percent_covered_display": "96",
+        "missing_lines": 3,
+        "excluded_lines": 0,
+        "percent_statements_covered": 95.94594594594595,
+        "percent_statements_covered_display": "96"
+      },
+      "app/services/dashboard_auth_manager.py": {
+        "covered_lines": 170,
+        "num_statements": 203,
+        "percent_covered": 83.74384236453201,
+        "percent_covered_display": "84",
+        "missing_lines": 33,
+        "excluded_lines": 0,
+        "percent_statements_covered": 83.74384236453201,
+        "percent_statements_covered_display": "84"
+      },
+      "app/services/dashboard_renderer.py": {
+        "covered_lines": 446,
+        "num_statements": 477,
+        "percent_covered": 93.50104821802935,
+        "percent_covered_display": "94",
+        "missing_lines": 31,
+        "excluded_lines": 0,
+        "percent_statements_covered": 93.50104821802935,
+        "percent_statements_covered_display": "94"
+      },
+      "app/services/demo_manager.py": {
+        "covered_lines": 108,
+        "num_statements": 114,
+        "percent_covered": 94.73684210526316,
+        "percent_covered_display": "95",
+        "missing_lines": 6,
+        "excluded_lines": 0,
+        "percent_statements_covered": 94.73684210526316,
+        "percent_statements_covered_display": "95"
+      },
+      "app/services/digest_manager.py": {
+        "covered_lines": 133,
+        "num_statements": 211,
+        "percent_covered": 63.03317535545024,
+        "percent_covered_display": "63",
+        "missing_lines": 78,
+        "excluded_lines": 0,
+        "percent_statements_covered": 63.03317535545024,
+        "percent_statements_covered_display": "63"
+      },
+      "app/services/household_manager.py": {
+        "covered_lines": 124,
+        "num_statements": 151,
+        "percent_covered": 82.11920529801324,
+        "percent_covered_display": "82",
+        "missing_lines": 27,
+        "excluded_lines": 0,
+        "percent_statements_covered": 82.11920529801324,
+        "percent_statements_covered_display": "82"
+      },
+      "app/services/log_manager.py": {
+        "covered_lines": 140,
+        "num_statements": 165,
+        "percent_covered": 84.84848484848484,
+        "percent_covered_display": "85",
+        "missing_lines": 25,
+        "excluded_lines": 0,
+        "percent_statements_covered": 84.84848484848484,
+        "percent_statements_covered_display": "85"
+      },
+      "app/services/loop_prevention.py": {
+        "covered_lines": 46,
+        "num_statements": 49,
+        "percent_covered": 93.87755102040816,
+        "percent_covered_display": "94",
+        "missing_lines": 3,
+        "excluded_lines": 0,
+        "percent_statements_covered": 93.87755102040816,
+        "percent_statements_covered_display": "94"
+      },
+      "app/services/multi_tracker.py": {
+        "covered_lines": 265,
+        "num_statements": 503,
+        "percent_covered": 52.68389662027833,
+        "percent_covered_display": "53",
+        "missing_lines": 238,
+        "excluded_lines": 0,
+        "percent_statements_covered": 52.68389662027833,
+        "percent_statements_covered_display": "53"
+      },
+      "app/services/notifier.py": {
+        "covered_lines": 430,
+        "num_statements": 652,
+        "percent_covered": 65.95092024539878,
+        "percent_covered_display": "66",
+        "missing_lines": 222,
+        "excluded_lines": 0,
+        "percent_statements_covered": 65.95092024539878,
+        "percent_statements_covered_display": "66"
+      },
+      "app/services/persistence_guard.py": {
+        "covered_lines": 21,
+        "num_statements": 21,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100"
+      },
+      "app/services/playback_manager.py": {
+        "covered_lines": 136,
+        "num_statements": 150,
+        "percent_covered": 90.66666666666667,
+        "percent_covered_display": "91",
+        "missing_lines": 14,
+        "excluded_lines": 0,
+        "percent_statements_covered": 90.66666666666667,
+        "percent_statements_covered_display": "91"
+      },
+      "app/services/queue_manager.py": {
+        "covered_lines": 284,
+        "num_statements": 348,
+        "percent_covered": 81.60919540229885,
+        "percent_covered_display": "82",
+        "missing_lines": 64,
+        "excluded_lines": 0,
+        "percent_statements_covered": 81.60919540229885,
+        "percent_statements_covered_display": "82"
+      },
+      "app/services/result_normalizer.py": {
+        "covered_lines": 79,
+        "num_statements": 84,
+        "percent_covered": 94.04761904761905,
+        "percent_covered_display": "94",
+        "missing_lines": 5,
+        "excluded_lines": 0,
+        "percent_statements_covered": 94.04761904761905,
+        "percent_statements_covered_display": "94"
+      },
+      "app/services/reverse_sync_manager.py": {
+        "covered_lines": 278,
+        "num_statements": 507,
+        "percent_covered": 54.832347140039445,
+        "percent_covered_display": "55",
+        "missing_lines": 229,
+        "excluded_lines": 0,
+        "percent_statements_covered": 54.832347140039445,
+        "percent_statements_covered_display": "55"
+      },
+      "app/services/settings_manager.py": {
+        "covered_lines": 516,
+        "num_statements": 590,
+        "percent_covered": 87.45762711864407,
+        "percent_covered_display": "87",
+        "missing_lines": 74,
+        "excluded_lines": 0,
+        "percent_statements_covered": 87.45762711864407,
+        "percent_statements_covered_display": "87"
+      },
+      "app/services/token_health_monitor.py": {
+        "covered_lines": 71,
+        "num_statements": 108,
+        "percent_covered": 65.74074074074075,
+        "percent_covered_display": "66",
+        "missing_lines": 37,
+        "excluded_lines": 0,
+        "percent_statements_covered": 65.74074074074075,
+        "percent_statements_covered_display": "66"
+      },
+      "app/services/user_manager.py": {
+        "covered_lines": 160,
+        "num_statements": 192,
+        "percent_covered": 83.33333333333333,
+        "percent_covered_display": "83",
+        "missing_lines": 32,
+        "excluded_lines": 0,
+        "percent_statements_covered": 83.33333333333333,
+        "percent_statements_covered_display": "83"
+      },
+      "app/services/watch_list_manager.py": {
+        "covered_lines": 359,
+        "num_statements": 416,
+        "percent_covered": 86.29807692307692,
+        "percent_covered_display": "86",
+        "missing_lines": 57,
+        "excluded_lines": 0,
+        "percent_statements_covered": 86.29807692307692,
+        "percent_statements_covered_display": "86"
+      },
+      "app/services/webhook_debugger.py": {
+        "covered_lines": 93,
+        "num_statements": 96,
+        "percent_covered": 96.875,
+        "percent_covered_display": "97",
+        "missing_lines": 3,
+        "excluded_lines": 0,
+        "percent_statements_covered": 96.875,
+        "percent_statements_covered_display": "97"
+      }
+    }
+  },
+  "test_baseline": {
+    "command": ".venv/bin/python -m coverage run --source=app .venv/bin/pytest -q -ra --durations=15 --junitxml=<temporary-output>/pytest.xml",
+    "passed": 435,
+    "failed": 1,
+    "skipped": 32,
+    "pytest_seconds": 94.95,
+    "browser_passed": 61,
+    "browser_skipped": 32,
+    "failure": "tests/test_cowatch_household.py::test_webhook_records_cowatch_status_and_privacy",
+    "failure_isolated_reproduction": "1 failed in 0.54s; same external sync_history call unmocked",
+    "skip_reasons": {
+      "Playwright webkit host dependencies are unavailable": 31,
+      "mobile emulation is covered with Chromium": 1
+    },
+    "slowest_cases": [
+      {
+        "test": "tests.test_dashboard_playwright::test_watch_list_create_edit_and_import_flow[firefox]",
+        "seconds": 2.558
+      },
+      {
+        "test": "tests.test_dashboard_playwright::test_trakt_auth_page_sends_csrf_header_for_start_and_poll[firefox]",
+        "seconds": 2.37
+      },
+      {
+        "test": "tests.test_dashboard_playwright::test_appearance_text_scale_and_card_visibility_persist_in_browser[firefox]",
+        "seconds": 2.285
+      },
+      {
+        "test": "tests.test_dashboard_playwright::test_dashboard_layout_at_common_viewports[firefox-390-844-True]",
+        "seconds": 2.131
+      },
+      {
+        "test": "tests.test_dashboard_playwright::test_dashboard_layout_at_common_viewports[firefox-320-740-True]",
+        "seconds": 2.126
+      },
+      {
+        "test": "tests.test_dashboard_playwright::test_dashboard_accessibility_scan_has_no_serious_violations[firefox]",
+        "seconds": 2.047
+      },
+      {
+        "test": "tests.test_dashboard_playwright::test_automation_workspace_saves_rules_and_previews_sample_events[firefox]",
+        "seconds": 2.046
+      },
+      {
+        "test": "tests.test_dashboard_playwright::test_dashboard_layout_at_common_viewports[firefox-1440-1000-False]",
+        "seconds": 2.019
+      },
+      {
+        "test": "tests.test_dashboard_playwright::test_guided_diagnostics_renders_checks_and_connection_test[firefox]",
+        "seconds": 1.936
+      },
+      {
+        "test": "tests.test_dashboard_playwright::test_reconciliation_preview_confirmation_applies_preview_id[firefox]",
+        "seconds": 1.931
+      },
+      {
+        "test": "tests.test_dashboard_playwright::test_mobile_activity_fields_do_not_overlap_and_controls_have_consistent_height[firefox-768]",
+        "seconds": 1.91
+      },
+      {
+        "test": "tests.test_dashboard_playwright::test_dashboard_layout_at_common_viewports[firefox-768-1024-False]",
+        "seconds": 1.893
+      },
+      {
+        "test": "tests.test_dashboard_playwright::test_activity_filters_search_and_setup_checklist[firefox]",
+        "seconds": 1.868
+      },
+      {
+        "test": "tests.test_dashboard_playwright::test_logs_copy_uses_legacy_fallback_when_clipboard_api_is_unavailable[firefox]",
+        "seconds": 1.859
+      },
+      {
+        "test": "tests.test_dashboard_playwright::test_sync_detail_shows_destination_reason_and_attempt_history[firefox]",
+        "seconds": 1.842
+      }
+    ]
+  },
+  "snapshot_date": "2026-11-30",
+  "status": "Baseline collected; Gate A pending review; failures and skipped platform coverage remain explicit.",
+  "tracked_source_sha256": [
+    {
+      "sha256": "bd4877db6d7e20884874bc7ddb3ec0e8884003b64147751b270d1bdeeff3bc7b",
+      "path": "app/__init__.py"
+    },
+    {
+      "sha256": "a7d280f576b31b9618507dd490fbaa2c06a3afed2a18d383022636912c8fc572",
+      "path": "app/clients/__init__.py"
+    },
+    {
+      "sha256": "220e49ff73ffed15c6da0e7f1c49184fa4c0eea1686fbb9dd8acb0d43100732c",
+      "path": "app/clients/anilist_client.py"
+    },
+    {
+      "sha256": "ba6ab6ddf3b299aa5ed98e7b6a4f76bef6d9b9fc9a67c37df38828053820748e",
+      "path": "app/clients/emby_api_client.py"
+    },
+    {
+      "sha256": "1a793bd429618bb1450c72e94c08931aee9dff7c749051f2551db54754cd55d1",
+      "path": "app/clients/jellyfin_api_client.py"
+    },
+    {
+      "sha256": "3c5459f04a530af353be6eb687bb6a75e95b050d59f5f8a0963fee907ade8174",
+      "path": "app/clients/kitsu_client.py"
+    },
+    {
+      "sha256": "1ed6f2c433b0590f33254e727584a96cf1c7440d3d9463544f6a0f37f7edaced",
+      "path": "app/clients/letterboxd_client.py"
+    },
+    {
+      "sha256": "882b86abc4ec17a619a981b107fe79dd4afe8fe098a65bb77e0bf2170f6351f8",
+      "path": "app/clients/mal_client.py"
+    },
+    {
+      "sha256": "a1f23c913d6bc01fe5a84a4633d8e357ce6689f290cea977b9a31202e7866e5f",
+      "path": "app/clients/mdblist_client.py"
+    },
+    {
+      "sha256": "fefe4b90b9843813ba06af6ddc4a94de4258e048c86bff652b5670cdc16dc9b0",
+      "path": "app/clients/mediabrowser_api_client.py"
+    },
+    {
+      "sha256": "17899bcc829dc531925aba94b819942fea7bcb13658339c893522f047d6eb01b",
+      "path": "app/clients/overseerr_client.py"
+    },
+    {
+      "sha256": "7b5e032a4ffd65a0ceae19c003700042bfca2310d10111232e2dd9fbe470ddf7",
+      "path": "app/clients/plex_api_client.py"
+    },
+    {
+      "sha256": "278fdfbfb4d40fd43f8753b84376c9c9c3dc497f5cf92cac0e8ab163101cc1f0",
+      "path": "app/clients/radarr_client.py"
+    },
+    {
+      "sha256": "2578b1ffcd7ff9071954c78aef9454e8140bd7e7e16675c40be68f22c6b5ca24",
+      "path": "app/clients/serializd_client.py"
+    },
+    {
+      "sha256": "d271461f8e25e000a691517c7fbcfa2c51ca149f88448de77332b409f2ccc1d5",
+      "path": "app/clients/simkl_client.py"
+    },
+    {
+      "sha256": "fbadb839a6c279564f5ad638a6f0a27c6ff4f5d7ffe2f9a2b8897c80e767670c",
+      "path": "app/clients/sonarr_client.py"
+    },
+    {
+      "sha256": "af2691bf21066406b5f7b366c8ab3500f81708a96fcbcc4289b99ad5573b35ab",
+      "path": "app/clients/tmdb_client.py"
+    },
+    {
+      "sha256": "eb28430684cb2432e3a62789cb12b8fde0bb5d7b1e6d2b03028bb1e832ede062",
+      "path": "app/clients/trakt_client.py"
+    },
+    {
+      "sha256": "7b4c8640231c7eb6e107956ca118d5fd61d8146e962ce59b3310b08b978f44f9",
+      "path": "app/config.py"
+    },
+    {
+      "sha256": "0f8e6e4cb0534fc52370601788541161d4d87c7a9bfde567a030194b5579341a",
+      "path": "app/emby_parser.py"
+    },
+    {
+      "sha256": "73e64e25202cd640d7850d615b5cb3503c014a29e2cd4143082ef17030b3e9e2",
+      "path": "app/jellyfin_parser.py"
+    },
+    {
+      "sha256": "616f28fef05777eb277f7c63352a3d6d181ea3034f3ec64779d9fe56d29e1019",
+      "path": "app/main.py"
+    },
+    {
+      "sha256": "437a9cc1dd0f0e5b46347034b3f1278d8d8c5a9eda152c3c689abddfb8e2292d",
+      "path": "app/metrics.py"
+    },
+    {
+      "sha256": "229f4fffbdd72c56c5dab3e6c8de09e85ea21631542af61fb248c67a700ebe20",
+      "path": "app/plex_parser.py"
+    },
+    {
+      "sha256": "8f736f277a5ce6cbdf2664dfea6a03dfd201b5ac753fb34e8447bd6d376b52e4",
+      "path": "app/routes/__init__.py"
+    },
+    {
+      "sha256": "a46266effe74a9aa60b06d2acfc21bec2888ef3e2fd56244ef70289ea1962999",
+      "path": "app/routes/accounts.py"
+    },
+    {
+      "sha256": "dcb71c123e3ec1922a8821aa14de8917e9a2ac246918669f19f37c3e03b55761",
+      "path": "app/routes/acquisition.py"
+    },
+    {
+      "sha256": "a158791918634766389af585055898c29845937dc8660a5cab207aa3e2904ee2",
+      "path": "app/routes/integrations.py"
+    },
+    {
+      "sha256": "24dcf2791c06f2c9157e24a99a4fc4bbf752b143d615db028f5447eaf6ac2bf7",
+      "path": "app/routes/reconciliation.py"
+    },
+    {
+      "sha256": "d073f10ab7613b858e9e3beda6b54eba80f919617750ef4ac996e1dc5ea6610a",
+      "path": "app/routes/recovery.py"
+    },
+    {
+      "sha256": "ecf7dc9075fd9acc01872fb643dff2b1cf99dcfbb9e88cde25e1ad2fee696b32",
+      "path": "app/routes/watch_lists.py"
+    },
+    {
+      "sha256": "e4e24a84c267a65f8956dcbf4bedcc6943e0c5a98c32cd46e03f050b5f401306",
+      "path": "app/services/__init__.py"
+    },
+    {
+      "sha256": "b01e6949cda8c4fb34f7615826af4b3bd408691362898dbfe0e5ea4a7c11b11a",
+      "path": "app/services/activity_delivery.py"
+    },
+    {
+      "sha256": "2b33afcdf64bfb12c63ad9d6fb14832163b3f1f7db180f7675df3f2d7188e82c",
+      "path": "app/services/analytics_manager.py"
+    },
+    {
+      "sha256": "618efcade56fa9ab3951d5d2e9e247b8d6402d37b119ee0a86bce3a97c7a7f25",
+      "path": "app/services/anime_resolver.py"
+    },
+    {
+      "sha256": "11fc2a2f62683108b432863ba475e9d2d8155067c2db766e5140a0a3ff7de431",
+      "path": "app/services/arr_bridge.py"
+    },
+    {
+      "sha256": "d00827c53773fea335219211383d7b5ad2f568eaffee46fb1033f7c4887d638d",
+      "path": "app/services/atomic_writer.py"
+    },
+    {
+      "sha256": "86ac4d382b9f7800af7a4bb88dccb1fb8f21873693b950a8556758cabb67120c",
+      "path": "app/services/automation_rules.py"
+    },
+    {
+      "sha256": "de9423f55d3b334036677e0b24d33716f4a5ae06f3151c744b676d105427c01e",
+      "path": "app/services/cloud_sync_manager.py"
+    },
+    {
+      "sha256": "2a93a2c0ef3ca6c5970242f305c364d03e7e10440ba3d855475328378cce548f",
+      "path": "app/services/compatibility_manager.py"
+    },
+    {
+      "sha256": "53d0800e0946c709fe84f5bd27339e7eb596d44bb0ee10cc897cfe9d8535873c",
+      "path": "app/services/cowatch_manager.py"
+    },
+    {
+      "sha256": "cdac4754b2d057950c3a7247e809f46b7385ef829b65584fc8e937337adb22f8",
+      "path": "app/services/cross_tracker_sync.py"
+    },
+    {
+      "sha256": "7870bbbbc9290080b77e1f6ec82131209d530104ef8e26cc214605725a687b6c",
+      "path": "app/services/crypto_manager.py"
+    },
+    {
+      "sha256": "4f62661a777c113564fe1c8cfdae6c68060b8db280383352f9aaaea353a2429d",
+      "path": "app/services/dashboard_auth_manager.py"
+    },
+    {
+      "sha256": "55787315d6efea567de92fb3c3dcbc9a8f697abf384e011670447a432bbdf0a1",
+      "path": "app/services/dashboard_renderer.py"
+    },
+    {
+      "sha256": "b6ad18a22b90eaaa34a6ccc0f835ed9e996e75bd5d5440594f591b34fc5b34a7",
+      "path": "app/services/demo_manager.py"
+    },
+    {
+      "sha256": "6036add592e7706054d987bc3d78549a7e37572c7981dcab0ea50299d35be4b6",
+      "path": "app/services/digest_manager.py"
+    },
+    {
+      "sha256": "ccec3bac70eb65fc6f8e07023516f41b1b90f78e7dee9cfb1b87d89a487153dc",
+      "path": "app/services/household_manager.py"
+    },
+    {
+      "sha256": "cb80a40d85d8aeeab22def4520ff60c4467a940449035c659bafe6bbb9226fd0",
+      "path": "app/services/log_manager.py"
+    },
+    {
+      "sha256": "1208f651eab9e875ae27aa540f8276f7056a74ac04d7c2b6c0e45a583dbf1ff4",
+      "path": "app/services/loop_prevention.py"
+    },
+    {
+      "sha256": "3673f20be65360ffa90301ddec3b18acd6d8ce8bcbb075989ac73c727851d0cd",
+      "path": "app/services/multi_tracker.py"
+    },
+    {
+      "sha256": "7b1f3d801f8e683894f1782a71b5363478a27f1f1dde047ff05531d3cc90b9b8",
+      "path": "app/services/notifier.py"
+    },
+    {
+      "sha256": "89daa28a956b88e4f9bd46310ba7a1456516fe691a47a8b3f7d3d1ad3c7b308b",
+      "path": "app/services/persistence_guard.py"
+    },
+    {
+      "sha256": "9153427aa26c1ef64c390a771666a01f38fe24b39c8b189a862a066e668d3782",
+      "path": "app/services/playback_manager.py"
+    },
+    {
+      "sha256": "52dcb7a8a1787833fbccbab02ce1d1b573d1d6f19aa01d5e94827f5481009cf8",
+      "path": "app/services/queue_manager.py"
+    },
+    {
+      "sha256": "f21b0b594b7b778fac464c36876de4938fa45d2f89ccc3c55305516740e1fa3d",
+      "path": "app/services/result_normalizer.py"
+    },
+    {
+      "sha256": "8ac910b506f9fcec65a440ccc55a3419790e4ace0391cf346a24113bbc7b6571",
+      "path": "app/services/reverse_sync_manager.py"
+    },
+    {
+      "sha256": "7603472783da6030db3df7a859cad9782640b859b18b5b0038a562d5b1c70bd3",
+      "path": "app/services/settings_manager.py"
+    },
+    {
+      "sha256": "b04229728dbd9c206844ae9034ff601cec105dee4aa136fb6a30a79cdd3a8b66",
+      "path": "app/services/token_health_monitor.py"
+    },
+    {
+      "sha256": "703d01a33813441bef9f8256fc0cd9d9abc91ede2fc3f3580e907dbc48ac5ddc",
+      "path": "app/services/user_manager.py"
+    },
+    {
+      "sha256": "8a9fa20ac1c63c41f4c1097a8e600f014351bc7a58d33d514775c5bc23dcd3d4",
+      "path": "app/services/watch_list_manager.py"
+    },
+    {
+      "sha256": "b36a3d9eee9be75e2bcba0eaf8e3e0312a0d435ece98da0367ef1afddff61f86",
+      "path": "app/services/webhook_debugger.py"
+    }
+  ]
+}

@@ -1,0 +1,653 @@
+{
+  "date": "2026-11-30",
+  "branch": "chore/code-quality-baseline",
+  "base_commit": "24cdf680f1fd6d91462f2ca99a518020c99c4f4d",
+  "status": "CQ-013 implemented and In review; CQ3 In progress; CQ-014 Ready next",
+  "python312": {
+    "version": "3.12.3",
+    "tests": {
+      "total": 600,
+      "passed": 598,
+      "failed": 0,
+      "skipped": 2
+    },
+    "seconds": 218.74,
+    "test_order_seed": 20261130,
+    "network": "none",
+    "browsers": [
+      "chromium",
+      "firefox",
+      "webkit"
+    ],
+    "container": "mcr.microsoft.com/playwright/python:v1.63.0-noble",
+    "skips": "Two intentional non-Chromium mobile-emulation cases, covered by Chromium",
+    "coverage": {
+      "covered_lines": 13250,
+      "num_statements": 16898,
+      "percent_covered": 78.41164634868032,
+      "percent_covered_display": "78.41",
+      "missing_lines": 3648,
+      "excluded_lines": 53,
+      "percent_statements_covered": 78.41164634868032,
+      "percent_statements_covered_display": "78.41"
+    },
+    "normalizer_coverage": {
+      "covered_lines": 80,
+      "num_statements": 87,
+      "percent_covered": 91.95402298850574,
+      "percent_covered_display": "91.95",
+      "missing_lines": 7,
+      "excluded_lines": 0,
+      "percent_statements_covered": 91.95402298850574,
+      "percent_statements_covered_display": "91.95"
+    },
+    "lifecycle_coverage": {
+      "covered_lines": 133,
+      "num_statements": 151,
+      "percent_covered": 88.0794701986755,
+      "percent_covered_display": "88.08",
+      "missing_lines": 18,
+      "excluded_lines": 4,
+      "percent_statements_covered": 88.0794701986755,
+      "percent_statements_covered_display": "88.08"
+    },
+    "warnings": [
+      "Existing Starlette TestClient/httpx deprecation warning"
+    ]
+  },
+  "python314": {
+    "tests": {
+      "total": 507,
+      "passed": 507,
+      "failed": 0,
+      "skipped": 0
+    },
+    "exit_code": 0,
+    "source_state_metadata_unchanged": true,
+    "seconds": 32.91,
+    "python": "3.14.10",
+    "test_order_seed": 0
+  },
+  "focused_lifecycle_and_existing_contracts": {
+    "tests": {
+      "total": 65,
+      "passed": 65,
+      "failed": 0,
+      "skipped": 0
+    },
+    "new_lifecycle_cases": 18
+  },
+  "assertion_statements": {
+    "preexisting": 3610,
+    "retained": 3610,
+    "new_lifecycle": 40
+  },
+  "openapi": {
+    "default_and_two_independent_apps_equal_entire_cq0_schema": true,
+    "operations": 163,
+    "paths": 140,
+    "schemas": 43
+  },
+  "quality": {
+    "strict_mypy_files": 11,
+    "formatted_files": 24,
+    "ruff_legacy_diagnostics": 783,
+    "ruff_new_diagnostics": 0,
+    "workflow_actionlint_passed": true,
+    "shell_syntax_passed": true,
+    "bundle_current": true,
+    "markdown_passed": true,
+    "changed_file_secret_scan_passed": true
+  },
+  "lifecycle_contracts": {
+    "workers_and_schedules_preserved": true,
+    "startup_reconciliation_owned_and_settings_respected": true,
+    "duplicate_entry_preserves_running_owner": true,
+    "shutdown_drains_dispatch_and_workers_before_clients": true,
+    "startup_body_error_preserved_after_cleanup_errors": true,
+    "worker_and_close_failure_propagates_after_cleanup": true,
+    "concurrent_close_shared_and_cancelled_waiter_does_not_cancel_cleanup": true,
+    "closed_owner_rejects_new_tasks_and_lifespan": true,
+    "task_creation_failures_close_coroutines": true,
+    "service_graph_sole_client_shutdown_inventory": true,
+    "shared_primary_excluded_from_user_manager_close": true,
+    "partner_cache_aliases_closed_once_and_remaining_closes_attempted": true,
+    "borrowed_http_sessions_remain_caller_owned": true,
+    "archive_failure_does_not_mask_client_failure": true,
+    "configured_kitsu_diagnostics_use_user_name": true
+  },
+  "limitations": [
+    "CQ3 overall is In progress; CQ-014 through CQ-018 remain unimplemented",
+    "GitHub Python matrix has not run; local Python 3.10, 3.11 and 3.13 not exercised",
+    "No individual-process rerun of every non-browser case for this extraction; prior CQ2 evidence remains historical",
+    "Worker loop bodies remain in ProductionRuntime; later supervision and health work is CQ-023",
+    "Incognito implementation not started; Gate C remains closed",
+    "No commits, pushes or releases authorized or performed"
+  ],
+  "source_hashes": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "sha256": "8a45ac223fd7c4cada43b0d726f3bfe7a7bf347e4d63c4701a79d6f0cde47971"
+    },
+    {
+      "path": "app/__init__.py",
+      "sha256": "bd4877db6d7e20884874bc7ddb3ec0e8884003b64147751b270d1bdeeff3bc7b"
+    },
+    {
+      "path": "app/application.py",
+      "sha256": "f9e6dfcc59151bcfc5978af2d68d2b2cddf6ad410232b3ee2fdb70010a39ac60"
+    },
+    {
+      "path": "app/clients/__init__.py",
+      "sha256": "a7d280f576b31b9618507dd490fbaa2c06a3afed2a18d383022636912c8fc572"
+    },
+    {
+      "path": "app/clients/anilist_client.py",
+      "sha256": "652de27bb8e9dfe337bcd160c43b7e2761564ac7e91ef3e33ec08975c14bc705"
+    },
+    {
+      "path": "app/clients/emby_api_client.py",
+      "sha256": "ebc429daff4b27b99c499ed8e02e1ac6042d1b56bd1713bd669e67bad0ec1f4d"
+    },
+    {
+      "path": "app/clients/jellyfin_api_client.py",
+      "sha256": "c3f723b863d0decd9da7684c00ebca66ba91c851d1d2da342e0d489ccfb7f766"
+    },
+    {
+      "path": "app/clients/kitsu_client.py",
+      "sha256": "102e4090e15350cbe384f6ae23a751685dd8c814b091c5b5007d232502180868"
+    },
+    {
+      "path": "app/clients/letterboxd_client.py",
+      "sha256": "3a68ba31b6d90dda9d2783238fcd6465eb72f30eacbdb74362a1b02c40369601"
+    },
+    {
+      "path": "app/clients/mal_client.py",
+      "sha256": "7d2e77436db80e1c1d0b6c6b92112fde36a0eb2b59207be9a7bf719007ab9233"
+    },
+    {
+      "path": "app/clients/mdblist_client.py",
+      "sha256": "30d7e268cb3811abb289125f833659029bec7134327d9c4c7cac93088f79049b"
+    },
+    {
+      "path": "app/clients/mediabrowser_api_client.py",
+      "sha256": "0d9d5489af6e9c4a2bf1c1bf9a839da02899994bf5a80ddda26fef8ceac22379"
+    },
+    {
+      "path": "app/clients/overseerr_client.py",
+      "sha256": "52c8a1204b32ac995c6f66a42242bc8a7a4b64707235ea9b47ed4b0b827fc4fa"
+    },
+    {
+      "path": "app/clients/plex_api_client.py",
+      "sha256": "3c4be169a8355fed0a53c0358d6f393d471d790615195b0db0c9031d349e3805"
+    },
+    {
+      "path": "app/clients/radarr_client.py",
+      "sha256": "172195471276ab550b331ed89cde95b451846590c801fd7677b0310184a60e60"
+    },
+    {
+      "path": "app/clients/serializd_client.py",
+      "sha256": "5fdc97155c4cf51f1ae0e09956733c5955d1f7986c6fd9e2e20df1da6db62094"
+    },
+    {
+      "path": "app/clients/simkl_client.py",
+      "sha256": "4294b2348948f680276b589a4454328bb05322eca07e1873324243f1777a8f78"
+    },
+    {
+      "path": "app/clients/sonarr_client.py",
+      "sha256": "3093a38deed48bb48d7a10e424f8fc42dfad2737ce04c2b66fa697f71f4aa97c"
+    },
+    {
+      "path": "app/clients/tmdb_client.py",
+      "sha256": "2647d697e0bea3ee7d89b9d760fa389b7af0e15203c01327430d76e827a00eed"
+    },
+    {
+      "path": "app/clients/trakt_client.py",
+      "sha256": "71f08a84f7dc211619a5ddcf631468abc16a44eaa581fdf5854b72f391618be6"
+    },
+    {
+      "path": "app/clocks.py",
+      "sha256": "241300597c69cc4021037a3aa6301c9b5a4bb7a74aca0799240f9c829ceb805d"
+    },
+    {
+      "path": "app/composition.py",
+      "sha256": "5b562a5cf899a1cba83e442bfb488457e1180e6cffd5c3a053081bfb540f1ad6"
+    },
+    {
+      "path": "app/config.py",
+      "sha256": "18e4472ae2bb28aed2eb7c3e3941935c6fb9b1089277c8d936b5360d682bfe28"
+    },
+    {
+      "path": "app/dependencies.py",
+      "sha256": "9820941237267812228dedc8b1eddc4fc6e8c5212dc68cec70264d6a9fbfd742"
+    },
+    {
+      "path": "app/emby_parser.py",
+      "sha256": "0f8e6e4cb0534fc52370601788541161d4d87c7a9bfde567a030194b5579341a"
+    },
+    {
+      "path": "app/jellyfin_parser.py",
+      "sha256": "73e64e25202cd640d7850d615b5cb3503c014a29e2cd4143082ef17030b3e9e2"
+    },
+    {
+      "path": "app/lifecycle.py",
+      "sha256": "d483dfa3b53832860aee8205e41e037df1e1cea44cc0975935997bc8d5d05f36"
+    },
+    {
+      "path": "app/main.py",
+      "sha256": "7ec009f30dd4f2851a786cb2a05caddebfd516264d7e409919aac3d2ba2ae2dc"
+    },
+    {
+      "path": "app/metrics.py",
+      "sha256": "2197838205a32825b4d3624d1738f2e3cc48ac88c190b6cfd8bff3763480c93e"
+    },
+    {
+      "path": "app/plex_parser.py",
+      "sha256": "229f4fffbdd72c56c5dab3e6c8de09e85ea21631542af61fb248c67a700ebe20"
+    },
+    {
+      "path": "app/resources.py",
+      "sha256": "1fae0e8b2a7b2e23861e64b349eb20b2c6f242a86ace4ec37e6972738c09b6fe"
+    },
+    {
+      "path": "app/routes/__init__.py",
+      "sha256": "8f736f277a5ce6cbdf2664dfea6a03dfd201b5ac753fb34e8447bd6d376b52e4"
+    },
+    {
+      "path": "app/routes/accounts.py",
+      "sha256": "a46266effe74a9aa60b06d2acfc21bec2888ef3e2fd56244ef70289ea1962999"
+    },
+    {
+      "path": "app/routes/acquisition.py",
+      "sha256": "f1f39cc518d25e9f3b7811e5ac119c13d985f8cca73734ba98ba8a6d185048f5"
+    },
+    {
+      "path": "app/routes/integrations.py",
+      "sha256": "a158791918634766389af585055898c29845937dc8660a5cab207aa3e2904ee2"
+    },
+    {
+      "path": "app/routes/reconciliation.py",
+      "sha256": "24dcf2791c06f2c9157e24a99a4fc4bbf752b143d615db028f5447eaf6ac2bf7"
+    },
+    {
+      "path": "app/routes/recovery.py",
+      "sha256": "d073f10ab7613b858e9e3beda6b54eba80f919617750ef4ac996e1dc5ea6610a"
+    },
+    {
+      "path": "app/routes/watch_lists.py",
+      "sha256": "ecf7dc9075fd9acc01872fb643dff2b1cf99dcfbb9e88cde25e1ad2fee696b32"
+    },
+    {
+      "path": "app/runtime.py",
+      "sha256": "e8e98f4f4ac052061aa1051ee66be3f7e2c35b1df115c693bfbf27d796e6fbc7"
+    },
+    {
+      "path": "app/services/__init__.py",
+      "sha256": "e4e24a84c267a65f8956dcbf4bedcc6943e0c5a98c32cd46e03f050b5f401306"
+    },
+    {
+      "path": "app/services/activity_delivery.py",
+      "sha256": "8f8b867e9d7fa05c69eeb8f63e6d11dc6b8b41a3ed7e539cdb38c7d6deebf5f7"
+    },
+    {
+      "path": "app/services/analytics_manager.py",
+      "sha256": "9b982916a78d5371c4cc0a3e1ede17102dfc4b5eb6f3c35ea1d9548e98b4b891"
+    },
+    {
+      "path": "app/services/anime_resolver.py",
+      "sha256": "3f914219ba7a050b0dd4355acfc68083581f85745dcad62b50ef713bd0cf4574"
+    },
+    {
+      "path": "app/services/arr_bridge.py",
+      "sha256": "3a93cc80926dfb615d7e2806fc692bd2cbc9c04ee2764c132ad71f44546fbd28"
+    },
+    {
+      "path": "app/services/atomic_writer.py",
+      "sha256": "d00827c53773fea335219211383d7b5ad2f568eaffee46fb1033f7c4887d638d"
+    },
+    {
+      "path": "app/services/automation_rules.py",
+      "sha256": "892be168316b7d203bd8d6a26b107e92045233177ed726d4cda2f9cb98ea261b"
+    },
+    {
+      "path": "app/services/cloud_sync_manager.py",
+      "sha256": "e695b17ce66e9cc497b6c1f35c08d639510df2d6b13e2f68d71be1dbd3b27695"
+    },
+    {
+      "path": "app/services/compatibility_manager.py",
+      "sha256": "e0ecc83d838a8752d9dae992faeb212d2ea1b7760d29be0b8853dd4d0644397e"
+    },
+    {
+      "path": "app/services/cowatch_manager.py",
+      "sha256": "d24d73ac7004a687b447522320271b058dfb4f7c2e882ec11a5cd3b043771064"
+    },
+    {
+      "path": "app/services/cross_tracker_sync.py",
+      "sha256": "a26d89220bb96d86024e20b93a8fa9fa4dcecb2dce2955574327cef7eab295de"
+    },
+    {
+      "path": "app/services/crypto_manager.py",
+      "sha256": "3be0cad5a9080f53ce1717a5a41f1cc6fe083b7aac9bfb887ea9540580758504"
+    },
+    {
+      "path": "app/services/dashboard_auth_manager.py",
+      "sha256": "b4e388f785e81ddb2eec246d312c3dde67039465850fd7d2f102393254ffec3c"
+    },
+    {
+      "path": "app/services/dashboard_renderer.py",
+      "sha256": "1a1aa38dbeab10169cedcda69e0106d0f778978ede1c112928d369b2832db357"
+    },
+    {
+      "path": "app/services/demo_manager.py",
+      "sha256": "aec6762af33c110a69c14dc0b8552a120165e5b8cba23b5ad582e1b01f95130a"
+    },
+    {
+      "path": "app/services/digest_manager.py",
+      "sha256": "a734558ad640797cacb83841a3c6bca984dea52bcffc54c3fb984a4691e53d08"
+    },
+    {
+      "path": "app/services/household_manager.py",
+      "sha256": "183c6fdd5f89b9a5cacb10fa73da41722c364a690d5073749ac5d167d9cb80f1"
+    },
+    {
+      "path": "app/services/log_context.py",
+      "sha256": "5b19ffb97d1d75ce88a9e2c0cd29a8689425a829b5b2755551f271f4fd6ce68a"
+    },
+    {
+      "path": "app/services/log_manager.py",
+      "sha256": "c95d8ecbad288dd5b98836f2667466d991e4faa8144eaa5248c49e87860f470b"
+    },
+    {
+      "path": "app/services/loop_prevention.py",
+      "sha256": "a65a3f8a940443e78716cf9e34b0dc6173e2199d0fc9543e64289ddacb153c25"
+    },
+    {
+      "path": "app/services/multi_tracker.py",
+      "sha256": "387b5406fd2951f8894a04b25a59fb4dfc95b811878a507195156710142d2cce"
+    },
+    {
+      "path": "app/services/notifier.py",
+      "sha256": "a58c264953e97561b317caf588699126a0eaca1949c4975e3326b06106da8982"
+    },
+    {
+      "path": "app/services/persistence_guard.py",
+      "sha256": "89daa28a956b88e4f9bd46310ba7a1456516fe691a47a8b3f7d3d1ad3c7b308b"
+    },
+    {
+      "path": "app/services/playback_manager.py",
+      "sha256": "ab7a1225e7a48373419c14918d28167356e7381529afaba6f481aa1c667dfb26"
+    },
+    {
+      "path": "app/services/queue_manager.py",
+      "sha256": "21f0408d8c860e5375065e0451a5badc6cc23343d12f99a4f5787d21c8b1928e"
+    },
+    {
+      "path": "app/services/result_normalizer.py",
+      "sha256": "d597fa24bebcba68f0124e5908b68db96797c27e1008ba04a913359a94a185e6"
+    },
+    {
+      "path": "app/services/reverse_sync_manager.py",
+      "sha256": "bf5b3923dfcf5aba8ab277648681da73eb85ca8b38306294f89b672282be38bd"
+    },
+    {
+      "path": "app/services/settings_manager.py",
+      "sha256": "b9959ed6fb28b6761932cca5f30bd8e8b5b527c6fbdbe2a46f8f67442e689667"
+    },
+    {
+      "path": "app/services/token_health_monitor.py",
+      "sha256": "a180c9be08cdf81720568f735602581984be451f31b77851b993fe6204238dd4"
+    },
+    {
+      "path": "app/services/user_manager.py",
+      "sha256": "c66f99a31048d0c837b418704804a67017dc5425b91727847f2270eb4c200bea"
+    },
+    {
+      "path": "app/services/watch_list_manager.py",
+      "sha256": "9b9ff8f4d274b70a178e27998a494c8c3276c371c66cb9b602e2dbf8539081c7"
+    },
+    {
+      "path": "app/services/webhook_debugger.py",
+      "sha256": "0f43f429ebf838f417f603b3a5ad3750394bd13fc3ace24b7e99d58168147a07"
+    },
+    {
+      "path": "app/transports.py",
+      "sha256": "8dae33ddd72e71217b26ba2719bc4ebe7a6bb1b9cd917fa3dc1c9ac03880d61e"
+    },
+    {
+      "path": "auth.py",
+      "sha256": "f84d7bb5fa5b058c2d753bbd4a1733bdc727661e0e7f05a3ec6d39eadef07158"
+    },
+    {
+      "path": "main.py",
+      "sha256": "e72a8929a3f72348ea8ddce578fb03252f56e816bc26b5b0a85d5968035b5645"
+    },
+    {
+      "path": "pyproject.toml",
+      "sha256": "5170b3ccdbcaa52da9068f2910b711aad00ba551d93c00e39c94a3dbd9517aab"
+    },
+    {
+      "path": "requirements-dev.txt",
+      "sha256": "c8e9d0f03c5edf3ec323d60b801b5a719dda0039163ec492789a16f21a89961d"
+    },
+    {
+      "path": "scripts/build_dashboard_bundle.py",
+      "sha256": "0a73abaf7f52225739e31fd67810966a90539e7333e781aa1dd37fa77acea29c"
+    },
+    {
+      "path": "scripts/check_quality.py",
+      "sha256": "7a9262cf504ea3bffd4b6682e4e31896accab7d55b69f92b4bf03ea9dd19961a"
+    },
+    {
+      "path": "scripts/generate_logo_assets.py",
+      "sha256": "36cddbc265c8dec29af047121b12bec20d8c2420d22b5005af9fa50dfe99af24"
+    },
+    {
+      "path": "scripts/generate_static_demo.py",
+      "sha256": "fc10987ba9688184f8938929137d35f941fb7d8f08fee67eff876a81a2d84802"
+    },
+    {
+      "path": "scripts/ruff_baseline.json",
+      "sha256": "79e5c2efb711c242d343b725530c0bb9bc0f91735b5efd84a9b806d828a25373"
+    },
+    {
+      "path": "scripts/simulate_webhook.py",
+      "sha256": "0742104ccdf32cd69b64d9a1fa8baecab9147ef46428a380a410f308b3c4a2f5"
+    },
+    {
+      "path": "scripts/test_local.sh",
+      "sha256": "246f9caaabcfb90fe83bacb75124a33c3148e4d18e27ee12f98735f01fbacce8"
+    },
+    {
+      "path": "tests/__init__.py",
+      "sha256": "44d9d11f39e08afe395baf7347ab21970c6c048c768fe652fbf176114ea1e09e"
+    },
+    {
+      "path": "tests/conftest.py",
+      "sha256": "ae1bb5b7585588552de1aa26e36657d6ecc468e3a9456688ad468b6f6a331418"
+    },
+    {
+      "path": "tests/helpers.py",
+      "sha256": "7260b0465e955e3b10fff87e0469eed4d0575c28eb7593827ffd2637b2bc0a95"
+    },
+    {
+      "path": "tests/test_activity_delivery_service.py",
+      "sha256": "71631ec59fb0a6dc8d42ad4f9aee0c7ba2e0cb5b92bb39ae5c012426695d8225"
+    },
+    {
+      "path": "tests/test_analytics_debugger.py",
+      "sha256": "9b041112fc14c8b1a0c6c8ac922d479fdaa56f552ae8a3eb484fa14b3feaf6c5"
+    },
+    {
+      "path": "tests/test_analytics_export.py",
+      "sha256": "55d0dc9c22464e3ad577067a014b2a16d6a2f54baba880ae4a8e1e0f9bddd73e"
+    },
+    {
+      "path": "tests/test_anime.py",
+      "sha256": "18093e2398059f69a4d89a5337d3ce92319cb4b368ec71843fbfc9af046043a7"
+    },
+    {
+      "path": "tests/test_application.py",
+      "sha256": "81c18d34589fcd85e382202e1c7700c8b368e9198a0388aa57175971c830bb84"
+    },
+    {
+      "path": "tests/test_arr_acquisition.py",
+      "sha256": "280190580334b5912fd429dd37b9bd5b3fb283e30e561d7f3751ae7b6f61559f"
+    },
+    {
+      "path": "tests/test_automation_rules.py",
+      "sha256": "e839a2a1ad209fcb5b20ddd10176b010ccccfbe6575557c0629842230740e8eb"
+    },
+    {
+      "path": "tests/test_cloud_trackers.py",
+      "sha256": "4bc8ab27888d64d0be0c3542f3af341972d5ba573e8c5b0665f2fdd7469bf7de"
+    },
+    {
+      "path": "tests/test_compatibility_manager.py",
+      "sha256": "57d4c16efba666a5c9731e2011cbb7157c150bfc19c5f25f5893713c3041e670"
+    },
+    {
+      "path": "tests/test_composition.py",
+      "sha256": "b52ab96167082ad9f80f55b5fae47758b010996b0fc83a6f38cf89ffd2cd42bd"
+    },
+    {
+      "path": "tests/test_construction_failures.py",
+      "sha256": "778d73641ecb2a5e73efddafe66ad0cd956efa82e3bb2410cf7c22ee7345544c"
+    },
+    {
+      "path": "tests/test_core_integrations.py",
+      "sha256": "729aa9a414a64bcd1cbd0e9d00a913c7e4924a1a620164383c135e25161f21e6"
+    },
+    {
+      "path": "tests/test_cowatch_household.py",
+      "sha256": "f6799b7d919ece6f5bf9b2dd2b568409e7a85b3ee18e06ce73c7661da1363e27"
+    },
+    {
+      "path": "tests/test_cowatch_sync.py",
+      "sha256": "272f14edb9d98a8c82248cbd716c242a9d5c58c525877dee6e6f0b7f8bced11d"
+    },
+    {
+      "path": "tests/test_cross_tracker_tmdb.py",
+      "sha256": "a4d4a466ab2f70a12c0568079aed8b254fd0a9887c4f2c8c94fe2b8e216955b3"
+    },
+    {
+      "path": "tests/test_dashboard_auth_manager.py",
+      "sha256": "653154b737c547265f3527d9321ba5925d18ed6a086fe79929ac22939a3ef502"
+    },
+    {
+      "path": "tests/test_dashboard_demo.py",
+      "sha256": "eb873651c22ac17721f740360ff20484e8aba5fcc7d1229e332ef1d15de0b8bd"
+    },
+    {
+      "path": "tests/test_dashboard_playwright.py",
+      "sha256": "faf211accd9a2f4599ec7ecf38e958aa9c08ac1a31a0cd2bdbfa4129fc6328c3"
+    },
+    {
+      "path": "tests/test_import_safety.py",
+      "sha256": "0720eafddeaf01e830ed69d0cf427711edef454d514cc132bd9101f8b98341ba"
+    },
+    {
+      "path": "tests/test_lifecycle.py",
+      "sha256": "1d2b1286e688d1dcf26d33db6bab56adc558c11ede6b3118d3d8d8652505530b"
+    },
+    {
+      "path": "tests/test_log_manager.py",
+      "sha256": "e28b9581728581967828fe830cd6dae667a1dff442fcdcc0e9e9af7a78b4dd0c"
+    },
+    {
+      "path": "tests/test_manual_scrobble.py",
+      "sha256": "ed1da51c91a52bb314c914c941b02636ae5b3d4e998db93f07fc626744a146e8"
+    },
+    {
+      "path": "tests/test_manual_scrobble_recovery.py",
+      "sha256": "d1229ec2aae2be572d80c4c8ae62156902db650a5ff404fd855b72a4774cf0ca"
+    },
+    {
+      "path": "tests/test_media_server_webhooks.py",
+      "sha256": "6125270ed3ecac7cfb97fbcf5e37f0c2ac1705233f7d635897484c508677c14c"
+    },
+    {
+      "path": "tests/test_notification_preferences.py",
+      "sha256": "71c4e316190aa92aaee7b5d6dbafa0850e11c710910eb6f34ef0eb01435bde85"
+    },
+    {
+      "path": "tests/test_notifications.py",
+      "sha256": "6451630f9d834a41371a35336ece3140e77588bc8251adad6fca43f7e16ee7c9"
+    },
+    {
+      "path": "tests/test_playback.py",
+      "sha256": "8f2049170c43d6a0d6fdd9389003130cd83216cae5684eb6fcecc8476cc2c92d"
+    },
+    {
+      "path": "tests/test_playback_sessions.py",
+      "sha256": "28166afa08c46ec1af1a742fb6edba743a0c279f2a126d21b3ca9169cc2bb35e"
+    },
+    {
+      "path": "tests/test_quality_gate.py",
+      "sha256": "2d6c53c4a845b6726654d6ae753cdd01fb580e0c84990058c51a3cfb6ab23926"
+    },
+    {
+      "path": "tests/test_queue_delivery.py",
+      "sha256": "b04a0051751f1bd7b7819dd6e66ac1467d26b21da832b39f535dec52359d0acf"
+    },
+    {
+      "path": "tests/test_queue_recovery.py",
+      "sha256": "a688a8ec39d3234a21bd47c3345dc5cb76759f9636cd2baeed3efcc82014c8bf"
+    },
+    {
+      "path": "tests/test_recovery_routes.py",
+      "sha256": "2eaedc2a45f63cab8e7d70febb318e762c11575a6e68f677def20a554365e4bd"
+    },
+    {
+      "path": "tests/test_result_normalizer.py",
+      "sha256": "d3936ee2598cdd5d44510b6e25bf0f30448935f7cb00c67253dbfff50d796a0a"
+    },
+    {
+      "path": "tests/test_reverse_sync.py",
+      "sha256": "621d3072c574cbce41b57dfd2872c646c21bd6e70217bac1cc83268152393da4"
+    },
+    {
+      "path": "tests/test_route_modules.py",
+      "sha256": "937ec3fb35bde072602c99fdafae2c23a7621c0803fe5fde28fe6f6247e66699"
+    },
+    {
+      "path": "tests/test_runtime_isolation.py",
+      "sha256": "6d5d1d0eadb15ae836aad5503f98220e8ad059be09dba554706c93b7f5851116"
+    },
+    {
+      "path": "tests/test_service_clocks.py",
+      "sha256": "840a6340f82cac088cc3f10f01ce6ec55a981e5e7cadb21861d61cafc2b739a0"
+    },
+    {
+      "path": "tests/test_settings_security.py",
+      "sha256": "ed0388cd02c7cfd827913e6dd876b23ad74e7a60771ac34d5d8bd34457f9eb37"
+    },
+    {
+      "path": "tests/test_simkl.py",
+      "sha256": "4d69ff7c5b5675de74fc009595c7bafe10eab34bcabcb01e9168eae99ce56946"
+    },
+    {
+      "path": "tests/test_test_isolation.py",
+      "sha256": "a225e2f37f2e8e6055aa33a145e62c1d8898065461b6ffffa101ac6fb360c9c3"
+    },
+    {
+      "path": "tests/test_trakt.py",
+      "sha256": "4e5469863b35c8c68eb2828b8b43619e2f42656e715554fc4dacab687ed31f8e"
+    },
+    {
+      "path": "tests/test_transport_injection.py",
+      "sha256": "4df6b780b9da32aa35e4159339b969f5d1d439a7fb4226ed5f4e98e877d23bd6"
+    },
+    {
+      "path": "tests/test_watch_list_manager.py",
+      "sha256": "047ce4c0ddf4bc0f1dc90ea0aa5026cd8959a2ab6766a01ba414a756b2fbe60b"
+    },
+    {
+      "path": "tests/test_watch_lists.py",
+      "sha256": "27b9aef7d566b9bd9a2b88a4aae5ab81212480291eb99a2ae150e1238c68a0c8"
+    },
+    {
+      "path": "tests/test_webhook_media.py",
+      "sha256": "0d49c20c2adc355ebd703878f7494beddd9494672649ad830fc2ce865955e35f"
+    }
+  ]
+}

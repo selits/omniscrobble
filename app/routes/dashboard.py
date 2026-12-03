@@ -1,0 +1,79 @@
+"""Dashboard request scope, HTML response and cookie handling."""
+
+from __future__ import annotations
+
+import secrets
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal, cast
+
+from fastapi import Request, Response
+from fastapi.responses import HTMLResponse
+
+from app.application import is_https_request
+from app.services.dashboard_view import DashboardScope, DashboardViewBuilder
+
+if TYPE_CHECKING:
+    from app.services.dashboard_auth_manager import DashboardPrincipal
+
+
+@dataclass(kw_only=True)
+class DashboardHandlers:
+    builder: DashboardViewBuilder
+    template: str
+    get_dashboard_principal: Callable[[Request], DashboardPrincipal | None]
+    is_admin_request: Callable[[Request], bool]
+
+    async def render_dashboard_response(
+        self, request: Request, response: Response, is_demo: bool = False
+    ) -> HTMLResponse:
+        principal = None if is_demo else self.get_dashboard_principal(request)
+        is_admin = True if is_demo else self.is_admin_request(request)
+        scope = DashboardScope(
+            is_demo=is_demo,
+            is_admin=is_admin,
+            principal=principal,
+            base_url=str(request.base_url),
+            scheme=request.base_url.scheme or "http",
+            port=request.base_url.port,
+            is_https=is_https_request(request),
+        )
+        view = await self.builder.gather(scope)
+        rendered = self.builder.dashboard_renderer.render_template(self.template, view.replacements)
+        result = HTMLResponse(
+            content=rendered,
+            headers={
+                "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "Expires": "0",
+            },
+        )
+        config = self.builder.config
+        query_token = request.query_params.get("token")
+        if (
+            not is_demo
+            and query_token
+            and config.WEBHOOK_SECRET
+            and secrets.compare_digest(query_token, config.WEBHOOK_SECRET)
+        ):
+            # Set the cookie on the response that is actually returned.
+            result.set_cookie(
+                key="admin_token",
+                value=config.WEBHOOK_SECRET,
+                httponly=True,
+                secure=scope.is_https,
+                samesite="lax",
+                path="/",
+                max_age=86400 * 30,
+            )
+        if view.is_admin and not request.cookies.get("csrf_token") and config.WEBHOOK_SECRET:
+            result.set_cookie(
+                key="csrf_token",
+                value=secrets.token_hex(16),
+                httponly=False,
+                secure=scope.is_https,
+                samesite=cast(Literal["lax", "strict", "none"], config.COOKIE_SAMESITE or "lax"),
+                path="/",
+                max_age=86400 * 30,
+            )
+        return result

@@ -1,0 +1,20 @@
+"""CQ0 subprocess guard: allow local test IPC, reject external sockets."""
+import ipaddress
+import sys
+
+def guard(event, args):
+    if event == 'socket.connect':
+        address = args[1]
+        if not isinstance(address, tuple):
+            return
+        host = address[0]
+        if host == 'localhost':
+            return
+        try:
+            if ipaddress.ip_address(host).is_loopback:
+                return
+        except ValueError:
+            pass
+        raise RuntimeError('CQ0 blocked an external socket connection')
+
+sys.addaudithook(guard)

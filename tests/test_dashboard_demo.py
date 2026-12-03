@@ -1,67 +1,75 @@
 """Focused tests migrated from the former test_scrobbler monolith."""
 
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from tests.helpers import *  # noqa: F403
-from tests.helpers import _ensure_servers_enabled_for_tests  # noqa: F401
-from app.services.settings_manager import settings_mgr
+from app.plex_parser import ParsedMedia
+from app.services.dashboard_renderer import (
+    format_action_label,
+    render_status_badge,
+    render_tracker_delivery_badges,
+    should_display_cowatch_badge,
+)
+from tests.helpers import (
+    _ensure_servers_enabled_for_tests,  # noqa: F401
+    dashboard_asset_text,
+    make_async_test_client,
+)
 
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 
 
 def test_modular_package_structure():
     """Verify clean modular app package structure, template loading, and base directory resolution."""
-    import main as root_main
-    import app.main as app_main
-    import app.config as app_config
-    import app.services.cowatch_manager as app_cw
-    import app.services.user_manager as app_um
-    import app.services.notifier as app_notif
-    import app.services.playback_manager as app_pm
-    import app.services.queue_manager as app_qm
-    import app.clients.trakt_client as app_tc
-    import app.clients.sonarr_client as app_sc
-    import app.plex_parser as app_pp
-    import app.metrics as app_m
+    import asyncio
     import os
 
-    # 1. Main entrypoint re-exports app
-    assert root_main.app is app_main.app
+    import app.config as app_config
+    import app.main as app_main
+    import main as root_main
 
-    # 2. Template verification
-    templates_dir = app_main.TEMPLATES_DIR
-    assert templates_dir.is_dir()
-    assert (templates_dir / "dashboard.html").is_file()
-    assert (templates_dir / "auth.html").is_file()
-    assert (templates_dir / "auth_locked.html").is_file()
+    try:
+        # 1. Main entrypoint re-exports app
+        assert root_main.app is app_main.app
 
-    # 3. Base directory is project root
-    assert (app_config.Config.BASE_DIR / "requirements.txt").is_file()
-    assert (app_config.Config.BASE_DIR / "main.py").is_file()
-    assert (app_config.Config.BASE_DIR / "auth.py").is_file()
+        # 2. Template verification
+        templates_dir = app_main.TEMPLATES_DIR
+        assert templates_dir.is_dir()
+        assert (templates_dir / "dashboard.html").is_file()
+        assert (templates_dir / "auth.html").is_file()
+        assert (templates_dir / "auth_locked.html").is_file()
 
-    # 4. Verify no old root shim files exist in base folder
-    root_files = set(os.listdir(app_config.Config.BASE_DIR))
-    for deprecated in [
-        "config.py",
-        "cowatch_manager.py",
-        "metrics.py",
-        "notifier.py",
-        "playback_manager.py",
-        "plex_parser.py",
-        "queue_manager.py",
-        "sonarr_client.py",
-        "trakt_client.py",
-        "user_manager.py",
-    ]:
-        assert deprecated not in root_files, f"{deprecated} should no longer exist in root directory"
+        # 3. Source root remains stable while pytest redirects runtime state.
+        assert (app_config.BASE_DIR / "requirements.txt").is_file()
+        assert (app_config.BASE_DIR / "main.py").is_file()
+        assert (app_config.BASE_DIR / "auth.py").is_file()
+        assert app_config.Config.BASE_DIR != app_config.BASE_DIR
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_dashboard_footer_and_repo_link():
+        # 4. Verify no old root shim files exist in base folder
+        root_files = set(os.listdir(app_config.BASE_DIR))
+        for deprecated in [
+            "config.py",
+            "cowatch_manager.py",
+            "metrics.py",
+            "notifier.py",
+            "playback_manager.py",
+            "plex_parser.py",
+            "queue_manager.py",
+            "sonarr_client.py",
+            "trakt_client.py",
+            "user_manager.py",
+        ]:
+            assert deprecated not in root_files, f"{deprecated} should no longer exist in root directory"
+    finally:
+        asyncio.run(app_main.runtime.aclose())
+
+
+@pytest.mark.asyncio
+async def test_dashboard_footer_and_repo_link(runtime):
     """Verify that the dashboard renders the version badge and GitHub repository links."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
     resp = await client.get("/")
     assert resp.status_code == 200
     html = resp.text
@@ -72,27 +80,31 @@ async def test_dashboard_footer_and_repo_link():
     assert "Auto-refresh (30s)" in html
     assert '<input type="checkbox" id="auto-refresh-toggle" onchange="toggleAutoRefresh(this)">' in html
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_connected_trakt_manage_badge_opens_tracker_settings():
+
+@pytest.mark.asyncio
+async def test_connected_trakt_manage_badge_opens_tracker_settings(runtime):
     """The connected account badge opens its management panel rather than OAuth linking."""
-    client = make_async_test_client(app)
-    with patch("app.main.is_admin_request", return_value=True), \
-            patch.object(trakt, "is_authenticated", return_value=True), \
-            patch("app.main.get_cached_trakt_profile", new=AsyncMock(return_value={"username": "selits"})), \
-            patch.object(settings_mgr, "is_tracker_enabled", return_value=True):
+    client = make_async_test_client(runtime.app)
+    with (
+        patch.object(runtime, "is_admin_request", return_value=True),
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime, "get_cached_trakt_profile", new=AsyncMock(return_value={"username": "selits"})),
+        patch.object(runtime.settings_mgr, "is_tracker_enabled", return_value=True),
+    ):
         response = await client.get("/")
 
     assert response.status_code == 200
     manage_link = (
         'href="#settings-section-trakt" '
-        'onclick="openSettingsModal(\'trackers\', \'trakt\'); return false;" '
+        "onclick=\"openSettingsModal('trackers', 'trakt'); return false;\" "
         'class="header-status-badge is-connected">Connected as @selits &bull; Manage</a>'
     )
     assert manage_link in response.text
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_demo_dashboard_page():
-    client = make_async_test_client(app)
+
+@pytest.mark.asyncio
+async def test_demo_dashboard_page(runtime):
+    client = make_async_test_client(runtime.app)
     res = await client.get("/demo")
     assert res.status_code == 200
     html = res.text
@@ -105,9 +117,10 @@ async def test_demo_dashboard_page():
     assert "✕ Exit Demo" in html
     assert "1,428" in html or "1428" in html
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_demo_query_param_on_root():
-    client = make_async_test_client(app)
+
+@pytest.mark.asyncio
+async def test_demo_query_param_on_root(runtime):
+    client = make_async_test_client(runtime.app)
     res_demo = await client.get("/?demo=true")
     assert res_demo.status_code == 200
     assert "Demo Mode Active" in res_demo.text
@@ -120,9 +133,10 @@ async def test_demo_query_param_on_root():
     assert "🎭 Demo" in res_normal.text
     assert "Try Demo Mode" in res_normal.text
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_demo_api_endpoints():
-    client = make_async_test_client(app)
+
+@pytest.mark.asyncio
+async def test_demo_api_endpoints(runtime):
+    client = make_async_test_client(runtime.app)
 
     # 1. Playback
     res = await client.get("/api/playback?demo=true")
@@ -188,10 +202,11 @@ async def test_demo_api_endpoints():
     assert res.status_code == 200
     assert res.json()["status"] == "success"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_dashboard_mobile_responsiveness():
+
+@pytest.mark.asyncio
+async def test_dashboard_mobile_responsiveness(runtime):
     """Verify that the dashboard and demo pages contain mobile responsive viewport and CSS structures."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     for path in ["/", "/demo"]:
         resp = await client.get(path)
@@ -232,21 +247,22 @@ async def test_dashboard_mobile_responsiveness():
         assert 'class="modal-dialog' in html
         assert 'class="logs-toolbar"' in html
         assert 'class="footer"' in html
-        assert '.cowatch-account-row' in css
-        assert '.cowatch-grid > div + div' in css
-        assert 'Universal Media Scrobbler &amp; Multi-Tracker Hub' in html
-        assert 'Media Server Webhook Endpoints' in html
-        assert 'Tracker Only &bull; Mark' in html
-        assert 'omniscrobble_auto_refresh' in html
-        assert 'grid-template-columns: 1fr !important' in css
-        assert 'word-break: break-word' in css
-        assert 'settings-trk-cat-btn' in html
-        assert 'scrobble-trk-kitsu' in html
+        assert ".cowatch-account-row" in css
+        assert ".cowatch-grid > div + div" in css
+        assert "Universal Media Scrobbler &amp; Multi-Tracker Hub" in html
+        assert "Media Server Webhook Endpoints" in html
+        assert "Tracker Only &bull; Mark" in html
+        assert "omniscrobble_auto_refresh" in html
+        assert "grid-template-columns: 1fr !important" in css
+        assert "word-break: break-word" in css
+        assert "settings-trk-cat-btn" in html
+        assert "scrobble-trk-kitsu" in html
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_dashboard_workspace_and_accessibility_contracts():
+
+@pytest.mark.asyncio
+async def test_dashboard_workspace_and_accessibility_contracts(runtime):
     """Guard workspace navigation, activity card labels, and modal keyboard support."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
     response = await client.get("/")
     assert response.status_code == 200
     html = response.text + await dashboard_asset_text(client)
@@ -285,11 +301,12 @@ async def test_dashboard_workspace_and_accessibility_contracts():
     assert "event.shiftKey && (document.activeElement === first" in html
     assert "opener.focus({ preventScroll: true })" in html
 
-def test_static_github_pages_demo_generation(tmp_path):
+
+def test_static_github_pages_demo_generation(tmp_path, runtime):
     """Verify scripts/generate_static_demo.py generates a valid standalone GitHub Pages demo."""
     import re
     from pathlib import Path
-    from app.main import APP_VERSION
+
     from scripts.build_dashboard_bundle import MODULES, OUTPUT, build_bundle
     from scripts.generate_static_demo import generate_static_demo
 
@@ -308,7 +325,7 @@ def test_static_github_pages_demo_generation(tmp_path):
 
     content = demo_file.read_text(encoding="utf-8")
     assert "Live Interactive Demo" in content
-    assert APP_VERSION in content
+    assert runtime.APP_VERSION in content
     assert "👑 Demo Admin" in content
     assert "● Connected as @demo_viewer" in content
     assert "window.fetch = async function" in content
@@ -344,14 +361,16 @@ def test_static_github_pages_demo_generation(tmp_path):
     for idx, s in enumerate(scripts):
         open_count = s.count("{")
         close_count = s.count("}")
-        assert open_count == close_count, f"Script {idx} in static demo has unbalanced braces: open={open_count}, close={close_count}"
+        assert open_count == close_count, (
+            f"Script {idx} in static demo has unbalanced braces: open={open_count}, close={close_count}"
+        )
 
     # 2. Verify docs/index.html in repo exists and is valid
     repo_docs_index = Path(__file__).resolve().parent.parent / "docs" / "index.html"
     assert repo_docs_index.is_file(), "docs/index.html does not exist in repository"
     repo_content = repo_docs_index.read_text(encoding="utf-8")
     assert "Live Interactive Demo" in repo_content
-    assert APP_VERSION in repo_content
+    assert runtime.APP_VERSION in repo_content
     assert not re.findall(r"\{\{[A-Z_]+\}\}", repo_content)
     assert 'href="/static/icons/icon-192.svg"' not in repo_content
 
@@ -363,9 +382,10 @@ def test_static_github_pages_demo_generation(tmp_path):
         pages_asset = repo_root / "docs" / "assets" / asset_name
         assert pages_asset.read_bytes() == app_asset.read_bytes(), f"docs/assets/{asset_name} is out of sync"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_pwa_and_static_assets():
-    client = make_async_test_client(app)
+
+@pytest.mark.asyncio
+async def test_pwa_and_static_assets(runtime):
+    client = make_async_test_client(runtime.app)
 
     # Manifest
     res_manifest = await client.get("/manifest.json")
@@ -394,9 +414,10 @@ async def test_pwa_and_static_assets():
     assert "image/svg+xml" in res_icon512.headers.get("content-type", "")
     assert "<svg" in res_icon512.text
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_dashboard_multi_server_tabs_and_oled_theme():
-    client = make_async_test_client(app)
+
+@pytest.mark.asyncio
+async def test_dashboard_multi_server_tabs_and_oled_theme(runtime):
+    client = make_async_test_client(runtime.app)
     res = await client.get("/")
     assert res.status_code == 200
     html = res.text + await dashboard_asset_text(client)
@@ -413,17 +434,21 @@ async def test_dashboard_multi_server_tabs_and_oled_theme():
     assert "theme-toggle" in html
     assert "theme-oled" in html or "omniscrobble_theme" in html
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_opengraph_and_social_metadata():
+
+@pytest.mark.asyncio
+async def test_opengraph_and_social_metadata(runtime):
     """Verify that the dashboard serves complete OpenGraph and Twitter card social preview meta tags."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
     resp = await client.get("/")
     assert resp.status_code == 200
     html = resp.text
     assert '<meta property="og:title" content="Omniscrobble' in html
     assert '<meta property="og:description" content="Watch anywhere. Track everywhere.' in html
-    assert '<meta property="og:image" content="https://selits.github.io/omniscrobble/assets/social-preview.png">' in html
+    assert (
+        '<meta property="og:image" content="https://selits.github.io/omniscrobble/assets/social-preview.png">' in html
+    )
     assert '<meta property="twitter:card" content="summary_large_image">' in html
+
 
 def test_brand_assets_integrity():
     """Verify that all generated brand assets exist, are non-empty, and contain valid image headers."""
@@ -454,10 +479,11 @@ def test_brand_assets_integrity():
         header = (assets_dir / png_name).read_bytes()[:8]
         assert header.startswith(b"\x89PNG"), f"{png_name} does not have valid PNG header"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_dashboard_renders_cross_sync_modal():
+
+@pytest.mark.asyncio
+async def test_dashboard_renders_cross_sync_modal(runtime):
     """Verify that the dashboard renders the Cross-Tracker Reconciliation modal and trigger buttons."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
     resp = await client.get("/")
     assert resp.status_code == 200
     html = resp.text + await dashboard_asset_text(client)
@@ -468,8 +494,9 @@ async def test_dashboard_renders_cross_sync_modal():
     assert "closeCrossSyncModal" in html
     assert "Cross-Tracker Reconciliation" in html
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_all_dashboard_modals_have_overlay_styling_and_hidden_by_default():
+
+@pytest.mark.asyncio
+async def test_all_dashboard_modals_have_overlay_styling_and_hidden_by_default(runtime):
     """Every element wrapping a .modal-dialog must be class="modal" with a unique "*-modal" id,
     and the stylesheet must hide it by default as a fixed overlay.
 
@@ -500,7 +527,7 @@ async def test_all_dashboard_modals_have_overlay_styling_and_hidden_by_default()
             if tag not in self.VOID and self.stack:
                 self.stack.pop()
 
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
     for path in ("/", "/demo"):
         res = await client.get(path)
         assert res.status_code == 200
@@ -513,7 +540,7 @@ async def test_all_dashboard_modals_have_overlay_styling_and_hidden_by_default()
 
         modal_ids = []
         for attrs in collector.parents:
-            assert "modal" in (attrs.get("class") or "").split(), f"Modal container {attrs} missing class=\"modal\""
+            assert "modal" in (attrs.get("class") or "").split(), f'Modal container {attrs} missing class="modal"'
             mid = attrs.get("id")
             assert mid and mid.endswith("-modal"), f"Modal container {attrs} needs an id ending in '-modal'"
             modal_ids.append(mid)
@@ -524,18 +551,18 @@ async def test_all_dashboard_modals_have_overlay_styling_and_hidden_by_default()
             assert required in modal_ids
 
         # Universal CSS rule hides every modal by default as a fixed overlay
-        css_match = re.search(r'(\.modal,\s*\.modal-overlay,[^{]*\{[^}]*\})', css_content)
+        css_match = re.search(r"(\.modal,\s*\.modal-overlay,[^{]*\{[^}]*\})", css_content)
         assert css_match, "Universal .modal CSS rule missing from stylesheet!"
         modal_css = css_match.group(0)
         assert "display: none;" in modal_css
         assert "position: fixed;" in modal_css
         assert "z-index: 9999;" in modal_css
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_cache_control_headers_and_sw_invalidation():
+
+@pytest.mark.asyncio
+async def test_cache_control_headers_and_sw_invalidation(runtime):
     """Verify that dashboard, API endpoints, and sw.js have no-cache headers and sw.js is dynamically versioned."""
-    from app.main import APP_VERSION
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     # 1. Root dashboard returns no-cache headers
     dash_res = await client.get("/")
@@ -549,7 +576,7 @@ async def test_cache_control_headers_and_sw_invalidation():
     assert sw_res.status_code == 200
     sw_cache = sw_res.headers.get("cache-control", "")
     assert "no-cache" in sw_cache
-    assert f"omniscrobble-v{APP_VERSION}" in sw_res.text
+    assert f"omniscrobble-v{runtime.APP_VERSION}" in sw_res.text
     # Verify '/' is not cached in STATIC_ASSETS
     static_assets_block = sw_res.text.split("STATIC_ASSETS = [")[1].split("]")[0]
     assert "'/'" not in static_assets_block and '"/"' not in static_assets_block
@@ -559,21 +586,22 @@ async def test_cache_control_headers_and_sw_invalidation():
     assert api_res.status_code == 200
     assert "no-cache" in api_res.headers.get("cache-control", "")
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_http_security_headers():
+
+@pytest.mark.asyncio
+async def test_http_security_headers(runtime):
     """Verify security headers are present on dashboard and API responses."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
     for path in ["/", "/api/events", "/sw.js"]:
         res = await client.get(path)
         assert res.headers.get("x-frame-options") == "SAMEORIGIN"
         assert res.headers.get("x-content-type-options") == "nosniff"
         assert res.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_ssr_html_escaping():
+
+@pytest.mark.asyncio
+async def test_ssr_html_escaping(runtime):
     """Verify stored strings in SSR events table are safely HTML-escaped to prevent Stored XSS."""
-    from app.main import log_event, ParsedMedia
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     malicious_title = "<script>alert('xss_title')</script>"
     malicious_user = "<img src=x onerror=alert('xss_user')>"
@@ -586,7 +614,7 @@ async def test_ssr_html_escaping():
         username=malicious_user,
         progress=100.0,
     )
-    log_event(
+    runtime.log_event(
         media=parsed,
         action="scrobble",
         result={"status": "ok"},
@@ -596,30 +624,36 @@ async def test_ssr_html_escaping():
     assert res.status_code == 200
     assert "<script>alert('xss_title')</script>" not in res.text
     assert "<img src=x onerror=alert('xss_user')>" not in res.text
-    assert "&lt;script&gt;alert(&#x27;xss_title&#x27;)&lt;/script&gt;" in res.text or "&lt;script&gt;alert('xss_title')&lt;/script&gt;" in res.text
+    assert (
+        "&lt;script&gt;alert(&#x27;xss_title&#x27;)&lt;/script&gt;" in res.text
+        or "&lt;script&gt;alert('xss_title')&lt;/script&gt;" in res.text
+    )
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_api_events_pagination_and_dashboard_controls():
-    client = make_async_test_client(app)
-    recent_events.clear()
+
+@pytest.mark.asyncio
+async def test_api_events_pagination_and_dashboard_controls(runtime):
+    client = make_async_test_client(runtime.app)
+    runtime.recent_events.clear()
 
     # Seed 25 test events
     for i in range(25):
-        recent_events.appendleft({
-            "timestamp": f"2026-10-02 12:{i:02d}:00",
-            "user": "selits",
-            "server": "plex",
-            "event": "media.scrobble",
-            "action": "scrobble",
-            "title": f"Show S01E{i+1:02d}",
-            "type": "episode",
-            "show_title": "Show",
-            "media_payload": {"media_type": "episode", "title": f"Episode {i+1}", "season": 1, "episode": i + 1},
-            "progress": "100.0%",
-            "result_status": "ok",
-            "raw_result": {"status": "ok"},
-            "cowatch_status": None,
-        })
+        runtime.recent_events.appendleft(
+            {
+                "timestamp": f"2026-10-02 12:{i:02d}:00",
+                "user": "selits",
+                "server": "plex",
+                "event": "media.scrobble",
+                "action": "scrobble",
+                "title": f"Show S01E{i + 1:02d}",
+                "type": "episode",
+                "show_title": "Show",
+                "media_payload": {"media_type": "episode", "title": f"Episode {i + 1}", "season": 1, "episode": i + 1},
+                "progress": "100.0%",
+                "result_status": "ok",
+                "raw_result": {"status": "ok"},
+                "cowatch_status": None,
+            }
+        )
 
     try:
         # 1. /api/events returns all 25 items and total
@@ -666,24 +700,15 @@ async def test_api_events_pagination_and_dashboard_controls():
         assert "Page 1 of 3" in dash_res.text
 
         # 5. Config default verification
-        assert Config.MAX_EVENT_HISTORY >= 10
+        assert runtime.Config.MAX_EVENT_HISTORY >= 10
     finally:
-        recent_events.clear()
+        runtime.recent_events.clear()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_activity_table_ui_polish():
+
+@pytest.mark.asyncio
+async def test_activity_table_ui_polish(runtime):
     """Verify action label formatting, co-watch badge filtering, unhandled webhook skipping, and SSR styling."""
-    from app.main import (
-        format_action_label,
-        should_display_cowatch_badge,
-        render_status_badge,
-        render_tracker_delivery_badges,
-        recent_events,
-        log_event,
-        process_media_event,
-    )
     from app.plex_parser import ParsedMedia
-    from app.config import Config
 
     # 1. Action label formatting
     assert format_action_label("scrobble_start") == "play"
@@ -739,16 +764,16 @@ async def test_activity_table_ui_polish():
         title="Unknown Deck Item",
         progress=0.0,
     )
-    recent_events.clear()
-    with patch.object(trakt, "is_authenticated", return_value=True):
-        res = await process_media_event(parsed_unhandled, endpoint_name="webhook")
+    runtime.recent_events.clear()
+    with patch.object(runtime.trakt, "is_authenticated", return_value=True):
+        res = await runtime.process_media_event(parsed_unhandled, endpoint_name="webhook")
     assert res["status"] == "ignored"
     assert "library.on.deck" in res["reason"]
     # Verify nothing was added to recent_events with action "none"
-    assert len([e for e in recent_events if e.get("action") == "none"]) == 0
+    assert len([e for e in runtime.recent_events if e.get("action") == "none"]) == 0
 
     # 5. SSR Dashboard Table Verification
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
     client.cookies.set("admin_token", "unlocked")
 
     # Log a 0% stopped event (should have clean ✓ OK badge, NOT Solo or raw ok)
@@ -759,7 +784,7 @@ async def test_activity_table_ui_polish():
         title="Quick Sample Test Movie",
         progress=0.0,
     )
-    log_event(
+    runtime.log_event(
         parsed_zero,
         "playback_stopped",
         {"status": "ok"},
@@ -774,7 +799,7 @@ async def test_activity_table_ui_polish():
         title="Finished Blockbuster Movie",
         progress=100.0,
     )
-    log_event(
+    runtime.log_event(
         parsed_completed,
         "mark_watched",
         {"status": "ok"},
@@ -789,7 +814,7 @@ async def test_activity_table_ui_polish():
         title="Solo Watched Indie Movie",
         progress=100.0,
     )
-    log_event(
+    runtime.log_event(
         parsed_unsynced,
         "mark_watched",
         {"status": "ok"},
@@ -805,22 +830,23 @@ async def test_activity_table_ui_polish():
     assert '<th class="activity-actions-header">Actions</th>' in html_text
 
     # Verify Co-Watched badge uses the shared status style and has no awkward 'ok' prepended
-    assert '👥 Co-Watched</span>' in html_text
+    assert "👥 Co-Watched</span>" in html_text
     assert 'activity-status-badge activity-status-cowatch" title="Synced to @partner' in html_text
 
     # Verify 0% stop gets clean ✓ OK badge and does NOT have Solo badge
-    assert '✓ OK</span>' in html_text
+    assert "✓ OK</span>" in html_text
     assert 'title="Co-watch skipped: Not in shared co-watch list"' not in html_text
 
     # Action buttons: inert ✓ Co-Watching is omitted completely
-    assert '✓ Co-Watching' not in html_text
+    assert "✓ Co-Watching" not in html_text
 
     # Action buttons: unsynced completed event gets + Sync Partner and Unscrobble
-    assert '+ Sync Partner' in html_text
-    assert '🗑️ Unscrobble' in html_text
+    assert "+ Sync Partner" in html_text
+    assert "🗑️ Unscrobble" in html_text
 
     # Action buttons flex styling
-    assert 'activity-row-actions' in html_text
+    assert "activity-row-actions" in html_text
+
 
 def test_dashboard_search_escapes_metadata_and_inline_arguments():
     """Untrusted tracker metadata cannot become HTML or break inline handlers."""
@@ -839,8 +865,9 @@ def test_dashboard_search_escapes_metadata_and_inline_arguments():
     assert "${escapeHtml(s.status)}" in cowatch
     assert "const titleStr = escapeHtml(item.type === 'episode'" in webhook_tests
     assert "escapeHtml(item.type)" in webhook_tests
-    assert 'data-id="${escapeHtml(String(item.id ?? \'\'))}"' in webhook_tests
+    assert "data-id=\"${escapeHtml(String(item.id ?? ''))}\"" in webhook_tests
     assert "escapeHtml(err.detail || 'Error')" in webhook_tests
+
 
 def test_command_palette_shortcut_toggles_open_state():
     modules = Path(__file__).resolve().parents[1] / "app" / "static" / "dashboard_modules"
@@ -851,12 +878,12 @@ def test_command_palette_shortcut_toggles_open_state():
     assert "if (modal.style.display === 'flex') closeCommandPalette();" in palette
     assert "else openCommandPalette();" in palette
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_multi_theme_palette_engine_and_accents():
-    """Verify that all 8 theme palettes, 9 accent highlights, modals, and keyboard shortcuts render on the dashboard."""
-    from app.main import app
 
-    client = make_async_test_client(app)
+@pytest.mark.asyncio
+async def test_multi_theme_palette_engine_and_accents(runtime):
+    """Verify that all 8 theme palettes, 9 accent highlights, modals, and keyboard shortcuts render on the dashboard."""
+
+    client = make_async_test_client(runtime.app)
     res = await client.get("/")
     assert res.status_code == 200
     html = res.text + await dashboard_asset_text(client)
@@ -933,12 +960,13 @@ async def test_multi_theme_palette_engine_and_accents():
     assert "--accent-color: #0284c7;" in css
     assert "root.classList.add('accent-' + accentId);" in html
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_ambient_visuals_compact_mode_and_card_visibility():
+
+@pytest.mark.asyncio
+async def test_ambient_visuals_compact_mode_and_card_visibility(runtime):
     """Verify ambient stream poster & backdrop blur, compact density mode, and card visibility controls."""
-    from app.plex_parser import parse_plex_webhook
-    from app.jellyfin_parser import parse_jellyfin_webhook
     from app.emby_parser import parse_emby_webhook
+    from app.jellyfin_parser import parse_jellyfin_webhook
+    from app.plex_parser import parse_plex_webhook
     from app.services.dashboard_renderer import DashboardRenderer
 
     # 1. Artwork extraction in Media Server Parsers
@@ -1056,7 +1084,7 @@ async def test_ambient_visuals_compact_mode_and_card_visibility():
     assert "radial-gradient" in fallback_html
 
     # 3. Client Dashboard HTML & UI Components
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
     res = await client.get("/")
     assert res.status_code == 200
     html = res.text + await dashboard_asset_text(client)
@@ -1103,4 +1131,3 @@ async def test_ambient_visuals_compact_mode_and_card_visibility():
     assert "function applyCardVisibility()" in html
     assert "function renderCardVisibilityPickers()" in html
     assert "function initAppearance()" in html
-

@@ -1,9 +1,17 @@
 """Focused tests migrated from the former test_scrobbler monolith."""
 
+import json
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import httpx
 import pytest
 
-from tests.helpers import *  # noqa: F403
-from tests.helpers import _ensure_servers_enabled_for_tests  # noqa: F401
+from app.plex_parser import ParsedMedia
+from app.services.notifier import Notifier, format_media_title, get_trakt_url
+from tests.helpers import (
+    _ensure_servers_enabled_for_tests,  # noqa: F401
+    make_async_test_client,
+)
 
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 
@@ -68,7 +76,8 @@ def test_notifier_title_formatting_and_trakt_url():
     )
     assert get_trakt_url(empty) == "https://trakt.tv"
 
-def test_notifier_build_payloads():
+
+def test_notifier_build_payloads(runtime):
     media_scrobble = ParsedMedia(
         event="media.scrobble",
         username="selits",
@@ -81,7 +90,7 @@ def test_notifier_build_payloads():
         ids={"imdb": "tt2301451"},
     )
 
-    notifier_inst = Notifier(Config)
+    notifier_inst = Notifier(runtime.Config, settings=runtime.settings_mgr)
 
     # 1. Discord Scrobble payload
     discord_scrobble = notifier_inst.build_discord_payload(media_scrobble, "mark_watched")
@@ -109,7 +118,7 @@ def test_notifier_build_payloads():
     assert any(f["name"] == "Rating" and "10/10" in f["value"] for f in embed_rate["fields"])
 
     # 3. Telegram Scrobble payload
-    with patch.object(Config, "TELEGRAM_CHAT_ID", "123456"):
+    with patch.object(runtime.Config, "TELEGRAM_CHAT_ID", "123456"):
         tg_scrobble = notifier_inst.build_telegram_payload(media_scrobble, "mark_watched")
         assert tg_scrobble["chat_id"] == "123456"
         assert tg_scrobble["parse_mode"] == "HTML"
@@ -117,14 +126,15 @@ def test_notifier_build_payloads():
         assert "Scrobbled to Trakt" in tg_scrobble["text"]
 
     # 4. Telegram Rating payload
-    with patch.object(Config, "TELEGRAM_CHAT_ID", "123456"):
+    with patch.object(runtime.Config, "TELEGRAM_CHAT_ID", "123456"):
         tg_rate = notifier_inst.build_telegram_payload(media_rate, "rate")
         assert tg_rate["chat_id"] == "123456"
         assert "Dune: Part Two (2024)" in tg_rate["text"]
         assert "10/10" in tg_rate["text"]
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_notifier_send_discord_and_telegram():
+
+@pytest.mark.asyncio
+async def test_notifier_send_discord_and_telegram(runtime):
     media = ParsedMedia(
         event="media.scrobble",
         username="selits",
@@ -134,54 +144,64 @@ async def test_notifier_send_discord_and_telegram():
         progress=100.0,
     )
 
-    notifier_inst = Notifier(Config)
+    notifier_inst = Notifier(runtime.Config, settings=runtime.settings_mgr)
 
     # 1. Discord unconfigured
-    with patch.object(Config, "DISCORD_WEBHOOK_URL", ""):
+    with patch.object(runtime.Config, "DISCORD_WEBHOOK_URL", ""):
         assert await notifier_inst.send_discord(media, "mark_watched") is False
 
     # 2. Discord configured & success (204 No Content)
     mock_discord_client = AsyncMock()
     mock_discord_client.post.return_value = httpx.Response(204)
-    with patch.object(Config, "DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/test"):
+    with patch.object(runtime.Config, "DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/test"):
         success = await notifier_inst.send_discord(media, "mark_watched", client=mock_discord_client)
         assert success is True
         mock_discord_client.post.assert_called_once()
 
     # 3. Discord failure response (500)
     mock_discord_client.post.return_value = httpx.Response(500, text="Internal Server Error")
-    with patch.object(Config, "DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/test"):
+    with patch.object(runtime.Config, "DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/test"):
         assert await notifier_inst.send_discord(media, "mark_watched", client=mock_discord_client) is False
 
     # 4. Discord network exception handled gracefully
     mock_discord_client.post.side_effect = httpx.ConnectTimeout("Discord timed out")
-    with patch.object(Config, "DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/test"):
+    with patch.object(runtime.Config, "DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/test"):
         assert await notifier_inst.send_discord(media, "mark_watched", client=mock_discord_client) is False
 
     # 5. Telegram unconfigured
-    with patch.object(Config, "TELEGRAM_BOT_TOKEN", ""), patch.object(Config, "TELEGRAM_CHAT_ID", ""):
+    with patch.object(runtime.Config, "TELEGRAM_BOT_TOKEN", ""), patch.object(runtime.Config, "TELEGRAM_CHAT_ID", ""):
         assert await notifier_inst.send_telegram(media, "mark_watched") is False
 
     # 6. Telegram configured & success
     mock_tg_client = AsyncMock()
     mock_tg_client.post.return_value = httpx.Response(200, json={"ok": True})
-    with patch.object(Config, "TELEGRAM_BOT_TOKEN", "fake_bot_token"), patch.object(Config, "TELEGRAM_CHAT_ID", "12345"):
+    with (
+        patch.object(runtime.Config, "TELEGRAM_BOT_TOKEN", "fake_bot_token"),
+        patch.object(runtime.Config, "TELEGRAM_CHAT_ID", "12345"),
+    ):
         success = await notifier_inst.send_telegram(media, "mark_watched", client=mock_tg_client)
         assert success is True
         mock_tg_client.post.assert_called_once()
 
     # 7. Telegram error response (400)
     mock_tg_client.post.return_value = httpx.Response(400, text="Bad Request")
-    with patch.object(Config, "TELEGRAM_BOT_TOKEN", "fake_bot_token"), patch.object(Config, "TELEGRAM_CHAT_ID", "12345"):
+    with (
+        patch.object(runtime.Config, "TELEGRAM_BOT_TOKEN", "fake_bot_token"),
+        patch.object(runtime.Config, "TELEGRAM_CHAT_ID", "12345"),
+    ):
         assert await notifier_inst.send_telegram(media, "mark_watched", client=mock_tg_client) is False
 
     # 8. Telegram network exception handled gracefully
     mock_tg_client.post.side_effect = httpx.ConnectError("Network is down")
-    with patch.object(Config, "TELEGRAM_BOT_TOKEN", "fake_bot_token"), patch.object(Config, "TELEGRAM_CHAT_ID", "12345"):
+    with (
+        patch.object(runtime.Config, "TELEGRAM_BOT_TOKEN", "fake_bot_token"),
+        patch.object(runtime.Config, "TELEGRAM_CHAT_ID", "12345"),
+    ):
         assert await notifier_inst.send_telegram(media, "mark_watched", client=mock_tg_client) is False
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_notifier_dispatch_toggles():
+
+@pytest.mark.asyncio
+async def test_notifier_dispatch_toggles(runtime):
     media_scrobble = ParsedMedia(
         event="media.scrobble",
         username="selits",
@@ -197,40 +217,48 @@ async def test_notifier_dispatch_toggles():
         rating=9,
     )
 
-    notifier_inst = Notifier(Config)
+    notifier_inst = Notifier(runtime.Config, settings=runtime.settings_mgr)
 
-    with patch.object(Config, "DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/test"), \
-         patch.object(Config, "TELEGRAM_BOT_TOKEN", "bot123"), \
-         patch.object(Config, "TELEGRAM_CHAT_ID", "chat123"):
-
+    with (
+        patch.object(runtime.Config, "DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/test"),
+        patch.object(runtime.Config, "TELEGRAM_BOT_TOKEN", "bot123"),
+        patch.object(runtime.Config, "TELEGRAM_CHAT_ID", "chat123"),
+    ):
         # 1. When NOTIFY_ON_SCROBBLE is disabled
-        with patch.object(Config, "NOTIFY_ON_SCROBBLE", False), \
-             patch.object(notifier_inst, "send_discord", new_callable=AsyncMock) as mock_d, \
-             patch.object(notifier_inst, "send_telegram", new_callable=AsyncMock) as mock_t:
+        with (
+            patch.object(runtime.Config, "NOTIFY_ON_SCROBBLE", False),
+            patch.object(notifier_inst, "send_discord", new_callable=AsyncMock) as mock_d,
+            patch.object(notifier_inst, "send_telegram", new_callable=AsyncMock) as mock_t,
+        ):
             await notifier_inst.dispatch(media_scrobble, "mark_watched")
             mock_d.assert_not_called()
             mock_t.assert_not_called()
 
         # 2. When NOTIFY_ON_RATE is disabled
-        with patch.object(Config, "NOTIFY_ON_RATE", False), \
-             patch.object(notifier_inst, "send_discord", new_callable=AsyncMock) as mock_d, \
-             patch.object(notifier_inst, "send_telegram", new_callable=AsyncMock) as mock_t:
+        with (
+            patch.object(runtime.Config, "NOTIFY_ON_RATE", False),
+            patch.object(notifier_inst, "send_discord", new_callable=AsyncMock) as mock_d,
+            patch.object(notifier_inst, "send_telegram", new_callable=AsyncMock) as mock_t,
+        ):
             await notifier_inst.dispatch(media_rate, "rate")
             mock_d.assert_not_called()
             mock_t.assert_not_called()
 
         # 3. When both enabled
-        with patch.object(Config, "NOTIFY_ON_SCROBBLE", True), \
-             patch.object(Config, "NOTIFY_ON_RATE", True), \
-             patch.object(notifier_inst, "send_discord", new_callable=AsyncMock) as mock_d, \
-             patch.object(notifier_inst, "send_telegram", new_callable=AsyncMock) as mock_t:
+        with (
+            patch.object(runtime.Config, "NOTIFY_ON_SCROBBLE", True),
+            patch.object(runtime.Config, "NOTIFY_ON_RATE", True),
+            patch.object(notifier_inst, "send_discord", new_callable=AsyncMock) as mock_d,
+            patch.object(notifier_inst, "send_telegram", new_callable=AsyncMock) as mock_t,
+        ):
             await notifier_inst.dispatch(media_scrobble, "mark_watched")
             mock_d.assert_called_once()
             mock_t.assert_called_once()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_webhook_triggers_notification_dispatch():
-    client = make_async_test_client(app)
+
+@pytest.mark.asyncio
+async def test_webhook_triggers_notification_dispatch(runtime):
+    client = make_async_test_client(runtime.app)
 
     plex_sample = {
         "event": "media.scrobble",
@@ -247,11 +275,12 @@ async def test_webhook_triggers_notification_dispatch():
         },
     }
 
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop, \
-         patch.object(trakt, "sync_history", new_callable=AsyncMock) as mock_sync, \
-         patch.object(notifier, "dispatch", new_callable=AsyncMock) as mock_dispatch:
-
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop,
+        patch.object(runtime.trakt, "sync_history", new_callable=AsyncMock) as mock_sync,
+        patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock) as mock_dispatch,
+    ):
         mock_stop.return_value = {"action": "scrobble"}
         mock_sync.return_value = {"added": {"movies": 1}}
 
@@ -263,14 +292,16 @@ async def test_webhook_triggers_notification_dispatch():
         assert args[0].title == "Interstellar"
         assert args[1] == "mark_watched"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_health_and_dashboard_notification_status():
-    client = make_async_test_client(app)
 
-    with patch.object(Config, "DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/test"), \
-         patch.object(Config, "TELEGRAM_BOT_TOKEN", ""), \
-         patch.object(Config, "TELEGRAM_CHAT_ID", ""):
+@pytest.mark.asyncio
+async def test_health_and_dashboard_notification_status(runtime):
+    client = make_async_test_client(runtime.app)
 
+    with (
+        patch.object(runtime.Config, "DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/test"),
+        patch.object(runtime.Config, "TELEGRAM_BOT_TOKEN", ""),
+        patch.object(runtime.Config, "TELEGRAM_CHAT_ID", ""),
+    ):
         # 1. Check /health
         res_health = await client.get("/health")
         assert res_health.status_code == 200
@@ -284,8 +315,9 @@ async def test_health_and_dashboard_notification_status():
         assert res_dash.status_code == 200
         assert "Alerts: Discord" in res_dash.text
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_ntfy_and_pushover_notifications():
+
+@pytest.mark.asyncio
+async def test_ntfy_and_pushover_notifications(runtime):
     """Verify Ntfy and Pushover notification builders and dispatch."""
     media = ParsedMedia(
         event="library.new",
@@ -303,9 +335,11 @@ async def test_ntfy_and_pushover_notifications():
     mock_http.post = AsyncMock(return_value=mock_resp)
 
     # 1. Ntfy delivery
-    with patch.object(Config, "NTFY_URL", "https://ntfy.sh/my_test_topic"), \
-         patch.object(Config, "NTFY_AUTH_TOKEN", "tk_test"):
-        res_ntfy = await notifier.send_ntfy(media, "collection", client=mock_http)
+    with (
+        patch.object(runtime.Config, "NTFY_URL", "https://ntfy.sh/my_test_topic"),
+        patch.object(runtime.Config, "NTFY_AUTH_TOKEN", "tk_test"),
+    ):
+        res_ntfy = await runtime.notifier.send_ntfy(media, "collection", client=mock_http)
         assert res_ntfy is True
         assert mock_http.post.called
         call_headers = mock_http.post.call_args[1]["headers"]
@@ -314,17 +348,20 @@ async def test_ntfy_and_pushover_notifications():
 
     # 2. Pushover delivery
     mock_http.post.reset_mock()
-    with patch.object(Config, "PUSHOVER_USER_KEY", "u_key"), \
-         patch.object(Config, "PUSHOVER_API_TOKEN", "t_tok"):
-        res_push = await notifier.send_pushover(media, "collection", client=mock_http)
+    with (
+        patch.object(runtime.Config, "PUSHOVER_USER_KEY", "u_key"),
+        patch.object(runtime.Config, "PUSHOVER_API_TOKEN", "t_tok"),
+    ):
+        res_push = await runtime.notifier.send_pushover(media, "collection", client=mock_http)
         assert res_push is True
         assert mock_http.post.called
         post_data = mock_http.post.call_args[1]["data"]
         assert post_data["user"] == "u_key"
         assert "Dune: Part Two" in post_data["title"]
 
-def test_notifier_zero_and_custom_progress():
-    notifier_inst = Notifier(Config)
+
+def test_notifier_zero_and_custom_progress(runtime):
+    notifier_inst = Notifier(runtime.Config, settings=runtime.settings_mgr)
     media_zero = ParsedMedia(
         event="media.scrobble",
         username="selits",
@@ -355,12 +392,13 @@ def test_notifier_zero_and_custom_progress():
     assert any(f["name"] == "Progress" and f["value"] == "85.5%" for f in embed_partial["fields"])
     assert "85.5% watched" in embed_partial["description"]
 
-def test_notifier_arr_add_action():
-    """Verify Notifier formats and handles arr_add action."""
-    from app.services.notifier import Notifier
-    from app.plex_parser import ParsedMedia
 
-    notifier_inst = Notifier(Config)
+def test_notifier_arr_add_action(runtime):
+    """Verify Notifier formats and handles arr_add action."""
+    from app.plex_parser import ParsedMedia
+    from app.services.notifier import Notifier
+
+    notifier_inst = Notifier(runtime.Config, settings=runtime.settings_mgr)
 
     media = ParsedMedia(
         raw_payload={},
@@ -390,15 +428,17 @@ def test_notifier_arr_add_action():
     show_payload = notifier_inst.build_discord_payload(show_media, "arr_add")
     assert "Added to **Sonarr** from Trakt Watchlist" in show_payload["embeds"][0]["description"]
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_notifier_failure_alert_deduplication():
-    """Verify Notifier sends failure alert and deduplicates subsequent identical alerts within TTL."""
-    from app.services.notifier import Notifier
-    from app.plex_parser import ParsedMedia
 
-    notifier = Notifier()
-    notifier.config.DISCORD_WEBHOOK_URL = "https://discord.com/api/webhooks/test"
-    notifier._failure_cache.clear()
+@pytest.mark.asyncio
+async def test_notifier_failure_alert_deduplication(runtime):
+    """Verify Notifier sends failure alert and deduplicates subsequent identical alerts within TTL."""
+    from app.plex_parser import ParsedMedia
+    from app.services.notifier import Notifier
+
+    class AlertConfig(runtime.Config):
+        DISCORD_WEBHOOK_URL = "https://discord.com/api/webhooks/test"
+
+    notifier = Notifier(AlertConfig, settings=runtime.settings_mgr)
 
     media = ParsedMedia(
         event="media.scrobble",
@@ -407,7 +447,7 @@ async def test_notifier_failure_alert_deduplication():
         show_title="Severance",
         media_type="episode",
         season=2,
-        episode=1
+        episode=1,
     )
 
     mock_resp = MagicMock(status_code=204)
@@ -429,13 +469,13 @@ async def test_notifier_failure_alert_deduplication():
     assert sent3 is True
     assert mock_http.post.call_count == 2
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_settings_api_notifications():
-    """Verify GET and POST /api/settings handles notifications configuration and masking."""
-    from app.services.settings_manager import settings_mgr
-    client = make_async_test_client(app)
 
-    with patch.object(Config, "WEBHOOK_SECRET", "supersecret"):
+@pytest.mark.asyncio
+async def test_settings_api_notifications(runtime):
+    """Verify GET and POST /api/settings handles notifications configuration and masking."""
+    client = make_async_test_client(runtime.app)
+
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", "supersecret"):
         headers = {"x-webhook-secret": "supersecret"}
 
         # 1. GET settings includes notifications
@@ -483,7 +523,7 @@ async def test_settings_api_notifications():
         assert saved["notify_on_collection"] is False
 
         # Raw values should be retained in settings_mgr
-        raw = settings_mgr.get_notifications(mask=False)
+        raw = runtime.settings_mgr.get_notifications(mask=False)
         assert raw["discord_webhook_url"] == "https://discord.com/api/webhooks/12345/secret_token"
         assert raw["telegram_bot_token"] == "123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
         assert raw["ntfy_auth_token"] == "secret_ntfy_tk_9999"
@@ -492,28 +532,34 @@ async def test_settings_api_notifications():
         res_masked = await client.post(
             "/api/settings",
             headers=headers,
-            json={"notifications": {"discord_webhook_url": saved["discord_webhook_url"]}}
+            json={"notifications": {"discord_webhook_url": saved["discord_webhook_url"]}},
         )
         assert res_masked.status_code == 200
-        assert settings_mgr.get_notifications(mask=False)["discord_webhook_url"] == "https://discord.com/api/webhooks/12345/secret_token"
+        assert (
+            runtime.settings_mgr.get_notifications(mask=False)["discord_webhook_url"]
+            == "https://discord.com/api/webhooks/12345/secret_token"
+        )
 
         # Cleanup settings for subsequent tests
-        settings_mgr.update_notifications({
-            "discord_webhook_url": "",
-            "telegram_bot_token": "",
-            "telegram_chat_id": "",
-            "ntfy_url": "",
-            "ntfy_auth_token": "",
-            "pushover_user_key": "",
-            "pushover_api_token": "",
-        })
+        runtime.settings_mgr.update_notifications(
+            {
+                "discord_webhook_url": "",
+                "telegram_bot_token": "",
+                "telegram_chat_id": "",
+                "ntfy_url": "",
+                "ntfy_auth_token": "",
+                "pushover_user_key": "",
+                "pushover_api_token": "",
+            }
+        )
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_notifications_test_endpoint_auth():
+
+@pytest.mark.asyncio
+async def test_notifications_test_endpoint_auth(runtime):
     """Verify authentication and validation on POST /api/notifications/test."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
-    with patch.object(Config, "WEBHOOK_SECRET", "supersecret"):
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", "supersecret"):
         # 1. Unauthorized request
         res_unauth = await client.post("/api/notifications/test", json={"channel": "discord"})
         assert res_unauth.status_code == 401
@@ -521,35 +567,37 @@ async def test_notifications_test_endpoint_auth():
         # 2. Authorized but invalid channel
         headers = {"x-webhook-secret": "supersecret"}
         res_invalid = await client.post(
-            "/api/notifications/test",
-            headers=headers,
-            json={"channel": "unsupported_channel"}
+            "/api/notifications/test", headers=headers, json={"channel": "unsupported_channel"}
         )
         assert res_invalid.status_code == 400
         assert "Unknown notification channel" in res_invalid.json()["message"]
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_notifications_test_endpoint_channels():
+
+@pytest.mark.asyncio
+async def test_notifications_test_endpoint_channels(runtime):
     """Verify test notification dispatch across all supported channels."""
-    from app.services.settings_manager import settings_mgr
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
-    settings_mgr.update_notifications({
-        "discord_webhook_url": "",
-        "telegram_bot_token": "",
-        "telegram_chat_id": "",
-        "ntfy_url": "",
-        "pushover_user_key": "",
-        "pushover_api_token": "",
-    })
+    runtime.settings_mgr.update_notifications(
+        {
+            "discord_webhook_url": "",
+            "telegram_bot_token": "",
+            "telegram_chat_id": "",
+            "ntfy_url": "",
+            "pushover_user_key": "",
+            "pushover_api_token": "",
+        }
+    )
 
-    with patch.object(Config, "WEBHOOK_SECRET", "supersecret"), \
-         patch.object(Config, "DISCORD_WEBHOOK_URL", ""), \
-         patch.object(Config, "TELEGRAM_BOT_TOKEN", ""), \
-         patch.object(Config, "TELEGRAM_CHAT_ID", ""), \
-         patch.object(Config, "NTFY_URL", ""), \
-         patch.object(Config, "PUSHOVER_USER_KEY", ""), \
-         patch.object(Config, "PUSHOVER_API_TOKEN", ""):
+    with (
+        patch.object(runtime.Config, "WEBHOOK_SECRET", "supersecret"),
+        patch.object(runtime.Config, "DISCORD_WEBHOOK_URL", ""),
+        patch.object(runtime.Config, "TELEGRAM_BOT_TOKEN", ""),
+        patch.object(runtime.Config, "TELEGRAM_CHAT_ID", ""),
+        patch.object(runtime.Config, "NTFY_URL", ""),
+        patch.object(runtime.Config, "PUSHOVER_USER_KEY", ""),
+        patch.object(runtime.Config, "PUSHOVER_API_TOKEN", ""),
+    ):
         headers = {"x-webhook-secret": "supersecret"}
 
         # 1. Discord unconfigured
@@ -564,7 +612,7 @@ async def test_notifications_test_endpoint_channels():
             res_disc = await client.post(
                 "/api/notifications/test",
                 headers=headers,
-                json={"channel": "discord", "discord_webhook_url": "https://discord.com/api/webhooks/test/123"}
+                json={"channel": "discord", "discord_webhook_url": "https://discord.com/api/webhooks/test/123"},
             )
             assert res_disc.status_code == 200
             assert res_disc.json()["status"] == "success"
@@ -575,7 +623,7 @@ async def test_notifications_test_endpoint_channels():
             res_disc_fail = await client.post(
                 "/api/notifications/test",
                 headers=headers,
-                json={"channel": "discord", "discord_webhook_url": "https://discord.com/api/webhooks/test/123"}
+                json={"channel": "discord", "discord_webhook_url": "https://discord.com/api/webhooks/test/123"},
             )
             assert res_disc_fail.status_code == 400
             assert res_disc_fail.json()["status"] == "error"
@@ -592,7 +640,7 @@ async def test_notifications_test_endpoint_channels():
             res_tg = await client.post(
                 "/api/notifications/test",
                 headers=headers,
-                json={"channel": "telegram", "telegram_bot_token": "bot123", "telegram_chat_id": "chat123"}
+                json={"channel": "telegram", "telegram_bot_token": "bot123", "telegram_chat_id": "chat123"},
             )
             assert res_tg.status_code == 200
             assert res_tg.json()["status"] == "success"
@@ -603,7 +651,7 @@ async def test_notifications_test_endpoint_channels():
             res_ntfy = await client.post(
                 "/api/notifications/test",
                 headers=headers,
-                json={"channel": "ntfy", "ntfy_url": "https://ntfy.sh/my-topic"}
+                json={"channel": "ntfy", "ntfy_url": "https://ntfy.sh/my-topic"},
             )
             assert res_ntfy.status_code == 200
             assert res_ntfy.json()["status"] == "success"
@@ -614,7 +662,7 @@ async def test_notifications_test_endpoint_channels():
             res_ntfy_auth = await client.post(
                 "/api/notifications/test",
                 headers=headers,
-                json={"channel": "ntfy", "ntfy_url": "https://ntfy.sh/my-topic", "ntfy_auth_token": "secret_token_123"}
+                json={"channel": "ntfy", "ntfy_url": "https://ntfy.sh/my-topic", "ntfy_auth_token": "secret_token_123"},
             )
             assert res_ntfy_auth.status_code == 200
             assert res_ntfy_auth.json()["status"] == "success"
@@ -626,23 +674,25 @@ async def test_notifications_test_endpoint_channels():
             res_push = await client.post(
                 "/api/notifications/test",
                 headers=headers,
-                json={"channel": "pushover", "pushover_user_key": "ukey", "pushover_api_token": "atoken"}
+                json={"channel": "pushover", "pushover_user_key": "ukey", "pushover_api_token": "atoken"},
             )
             assert res_push.status_code == 200
             assert res_push.json()["status"] == "success"
 
         # 5. Masked credentials fallback to saved settings
-        settings_mgr.update_notifications({
-            "discord_webhook_url": "https://discord.com/api/webhooks/saved/real_token",
-            "telegram_bot_token": "bot_saved_real_token",
-            "telegram_chat_id": "chat_12345",
-        })
+        runtime.settings_mgr.update_notifications(
+            {
+                "discord_webhook_url": "https://discord.com/api/webhooks/saved/real_token",
+                "telegram_bot_token": "bot_saved_real_token",
+                "telegram_chat_id": "chat_12345",
+            }
+        )
         with patch.object(httpx.AsyncClient, "post") as mock_post:
             mock_post.return_value = MagicMock(status_code=204, text="")
             res_masked = await client.post(
                 "/api/notifications/test",
                 headers=headers,
-                json={"channel": "discord", "discord_webhook_url": "••••••••dcrd"}
+                json={"channel": "discord", "discord_webhook_url": "••••••••dcrd"},
             )
             assert res_masked.status_code == 200
             assert res_masked.json()["status"] == "success"
@@ -653,50 +703,52 @@ async def test_notifications_test_endpoint_channels():
             res_masked_tg = await client.post(
                 "/api/notifications/test",
                 headers=headers,
-                json={"channel": "telegram", "telegram_bot_token": "••••••••tele", "telegram_chat_id": "chat_12345"}
+                json={"channel": "telegram", "telegram_bot_token": "••••••••tele", "telegram_chat_id": "chat_12345"},
             )
             assert res_masked_tg.status_code == 200
             assert res_masked_tg.json()["status"] == "success"
             assert "bot_saved_real_token" in mock_post.call_args[0][0]
 
         # Reset cleanup
-        settings_mgr.update_notifications({
-            "discord_webhook_url": "",
-            "telegram_bot_token": "",
-            "telegram_chat_id": "",
-        })
+        runtime.settings_mgr.update_notifications(
+            {
+                "discord_webhook_url": "",
+                "telegram_bot_token": "",
+                "telegram_chat_id": "",
+            }
+        )
 
-def test_notifier_dynamic_settings_resolution():
+
+def test_notifier_dynamic_settings_resolution(runtime):
     """Verify Notifier respects SettingsManager overrides with Config fallback."""
-    from app.services.settings_manager import settings_mgr
-    test_notif = Notifier(Config)
+    test_notif = Notifier(runtime.Config, settings=runtime.settings_mgr)
 
     # When no custom override exists, falls back to Config
-    with patch.object(Config, "NOTIFY_ON_RATE", True):
+    with patch.object(runtime.Config, "NOTIFY_ON_RATE", True):
         assert test_notif._is_event_enabled("notify_on_rate", "NOTIFY_ON_RATE") is True
-    with patch.object(Config, "NOTIFY_ON_RATE", False):
+    with patch.object(runtime.Config, "NOTIFY_ON_RATE", False):
         assert test_notif._is_event_enabled("notify_on_rate", "NOTIFY_ON_RATE") is False
 
     # When custom override is set in settings_mgr, override takes precedence
-    settings_mgr.update_notifications({"notify_on_rate": False})
-    with patch.object(Config, "NOTIFY_ON_RATE", True):
+    runtime.settings_mgr.update_notifications({"notify_on_rate": False})
+    with patch.object(runtime.Config, "NOTIFY_ON_RATE", True):
         assert test_notif._is_event_enabled("notify_on_rate", "NOTIFY_ON_RATE") is False
 
     # Check _get_ntfy_auth_token resolution
-    with patch.object(Config, "NTFY_AUTH_TOKEN", "config_token"):
-        settings_mgr.update_notifications({"ntfy_auth_token": ""})
+    with patch.object(runtime.Config, "NTFY_AUTH_TOKEN", "config_token"):
+        runtime.settings_mgr.update_notifications({"ntfy_auth_token": ""})
         assert test_notif._get_ntfy_auth_token() == "config_token"
 
-        settings_mgr.update_notifications({"ntfy_auth_token": "custom_token"})
+        runtime.settings_mgr.update_notifications({"ntfy_auth_token": "custom_token"})
         assert test_notif._get_ntfy_auth_token() == "custom_token"
 
     # Cleanup
-    settings_mgr.update_notifications({"notify_on_rate": True, "ntfy_auth_token": ""})
+    runtime.settings_mgr.update_notifications({"notify_on_rate": True, "ntfy_auth_token": ""})
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_notification_channels_gotify_and_matrix():
+
+@pytest.mark.asyncio
+async def test_notification_channels_gotify_and_matrix(runtime):
     """Verify Discord action buttons, Gotify dispatch, and Matrix dispatch."""
-    from app.services.notifier import notifier
     from app.plex_parser import ParsedMedia
 
     media = ParsedMedia(
@@ -710,7 +762,7 @@ async def test_notification_channels_gotify_and_matrix():
     )
 
     # 1. Discord payload includes action buttons
-    discord_payload = notifier.build_discord_payload(media, action="scrobble")
+    discord_payload = runtime.notifier.build_discord_payload(media, action="scrobble")
     assert "components" in discord_payload
     components = discord_payload["components"]
     assert len(components) == 1
@@ -723,30 +775,30 @@ async def test_notification_channels_gotify_and_matrix():
     assert any("IMDb" in l for l in labels)
 
     # 2. Gotify payload and send_gotify
-    gotify_payload = notifier.build_gotify_payload(media, action="scrobble")
+    gotify_payload = runtime.notifier.build_gotify_payload(media, action="scrobble")
     assert "Spirited Away (2001)" in gotify_payload["title"]
     assert "Scrobbled" in gotify_payload["message"]
     assert gotify_payload["priority"] == 5
 
     with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
         mock_post.return_value = httpx.Response(200, json={"id": 1})
-        ok = await notifier.send_gotify(gotify_payload, "http://mock-gotify:8080", "app_token", priority=6)
+        ok = await runtime.notifier.send_gotify(gotify_payload, "http://mock-gotify:8080", "app_token", priority=6)
         assert ok is True
         mock_post.assert_awaited_with(
             "http://mock-gotify:8080/message",
             json={**gotify_payload, "priority": 6},
-            headers={"X-Gotify-Key": "app_token"}
+            headers={"X-Gotify-Key": "app_token"},
         )
 
     # 3. Matrix payload and send_matrix
-    matrix_payload = notifier.build_matrix_payload(media, action="scrobble")
+    matrix_payload = runtime.notifier.build_matrix_payload(media, action="scrobble")
     assert matrix_payload["msgtype"] == "m.text"
     assert matrix_payload["format"] == "org.matrix.custom.html"
     assert "Spirited Away" in matrix_payload["formatted_body"]
 
     with patch("httpx.AsyncClient.put", new_callable=AsyncMock) as mock_put:
         mock_put.return_value = httpx.Response(200, json={"event_id": "$mock_event_123"})
-        ok = await notifier.send_matrix(matrix_payload, "https://matrix.org", "access_tok", "!room:matrix.org")
+        ok = await runtime.notifier.send_matrix(matrix_payload, "https://matrix.org", "access_tok", "!room:matrix.org")
         assert ok is True
         assert mock_put.await_count == 1
         put_url = mock_put.call_args[0][0]
@@ -754,16 +806,17 @@ async def test_notification_channels_gotify_and_matrix():
         assert "/send/m.room.message/" in put_url
 
     # 4. Status includes Gotify and Matrix
-    status = notifier.get_status()
+    status = runtime.notifier.get_status()
     assert "gotify" in status
     assert "matrix" in status
     assert "weekly_digest_enabled" in status
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_api_notification_test_endpoint_gotify_and_matrix():
+
+@pytest.mark.asyncio
+async def test_api_notification_test_endpoint_gotify_and_matrix(runtime):
     """Verify POST /api/notifications/test with Gotify and Matrix channels."""
-    client = make_async_test_client(app)
-    with patch.object(Config, "WEBHOOK_SECRET", "super_secret"):
+    client = make_async_test_client(runtime.app)
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", "super_secret"):
         client.cookies.set("admin_token", "super_secret")
 
         # Demo Gotify
@@ -777,25 +830,27 @@ async def test_api_notification_test_endpoint_gotify_and_matrix():
         assert res_demo_matrix.json()["success"] is True
 
         # Live Gotify mock
-        with patch("app.services.notifier.notifier.send_test_notification", new_callable=AsyncMock) as mock_send:
+        with patch.object(runtime.notifier, "send_test_notification", new_callable=AsyncMock) as mock_send:
             mock_send.return_value = (True, "Test alert sent to Gotify")
             res_live = await client.post(
                 "/api/notifications/test",
-                json={"channel": "gotify", "gotify_url": "http://127.0.0.1:8080", "gotify_token": "tok"}
+                json={"channel": "gotify", "gotify_url": "http://127.0.0.1:8080", "gotify_token": "tok"},
             )
             assert res_live.status_code == 200
             assert res_live.json()["success"] is True
             assert res_live.json()["message"] == "Test alert sent to Gotify"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_weekly_activity_digest_full(tmp_path):
+
+@pytest.mark.asyncio
+async def test_weekly_activity_digest_full(tmp_path, runtime):
     """Verify DigestManager statistics, formatting, and dispatch."""
     import datetime
+
     from app.services.digest_manager import DigestManager
 
     # 1. Demo statistics
     mock_events_file = tmp_path / "events.json"
-    digest = DigestManager(events_file=mock_events_file)
+    digest = DigestManager(events_file=mock_events_file, config=runtime.Config, notifier_service=runtime.notifier)
     demo_stats = digest.generate_digest_stats(days=7, demo=True)
     assert demo_stats["window_days"] == 7
     assert demo_stats["total_scrobbles"] == 18
@@ -883,11 +938,12 @@ async def test_weekly_activity_digest_full(tmp_path):
     assert res_demo["success"] is True
     assert "Weekly activity digest dispatched successfully" in res_demo["message"]
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_api_weekly_digest_endpoint():
+
+@pytest.mark.asyncio
+async def test_api_weekly_digest_endpoint(runtime):
     """Verify POST /api/notifications/digest endpoint security and demo handling."""
-    client = make_async_test_client(app)
-    with patch.object(Config, "WEBHOOK_SECRET", "super_secret"):
+    client = make_async_test_client(runtime.app)
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", "super_secret"):
         # 1. Unauthenticated -> 401
         res_unauth = await client.post("/api/notifications/digest")
         assert res_unauth.status_code == 401
@@ -899,10 +955,9 @@ async def test_api_weekly_digest_endpoint():
 
         # 3. Admin authorized live trigger
         client.cookies.set("admin_token", "super_secret")
-        with patch("app.services.digest_manager.digest_mgr.send_digest", new_callable=AsyncMock) as mock_send:
+        with patch.object(runtime.digest_mgr, "send_digest", new_callable=AsyncMock) as mock_send:
             mock_send.return_value = {"status": "success", "success": True, "message": "Digest sent"}
             res_live = await client.post("/api/notifications/digest")
             assert res_live.status_code == 200
             assert res_live.json()["success"] is True
             assert res_live.json()["message"] == "Digest sent"
-

@@ -82,8 +82,25 @@ flowchart TD
 
 - **On Clean Installation**: Omniscrobble reads initial defaults from `.env`. All media server listeners remain disabled (`false`) by default for privacy and safety.
 - **When Saving via Settings Hub**: Modified settings are committed to `data/settings.json`.
-- **Precedence**: Values in `data/settings.json` **supersede** `.env` defaults on subsequent startups.
+- **Precedence**: Valid stored values in `data/settings.json` supersede `.env` defaults on startup and backup restore. Missing or invalid fields use startup defaults. An unsupported newer settings schema blocks saves to protect the file. [Settings persistence contract](./docs/SETTINGS_DOMAINS.md).
 - **State Isolation**: `data/settings.json` is stored in the persistent `data/` volume and is never tracked by git.
+
+### Programmatic Configuration
+
+Normal service startup and `auth.py` explicitly load `.env` before constructing
+clients and stores. Importing `app.config.Config` alone resolves process environment
+values; it does not read `.env`. Python callers that need dotenv values should
+call `Config.load_environment()` before constructing their own configuration and
+passing it to `app.application.create_production_app`. Existing environment values
+retain precedence over dotenv entries. Give independent applications separate
+storage paths. Explicit legacy service singleton access initializes its default
+configuration lazily; normal production construction injects dependencies directly.
+
+Programmatic factories also accept an epoch-seconds `clock` callable for
+deterministic embedding and tests; its default is system time. See the
+[developer guide](DEVELOPMENT.md#application-construction-and-isolated-fixtures)
+for service ownership, clock propagation, lazy `transport_factory` injection and
+controllable async `sleep` dependencies.
 
 ### Security, At-Rest Encryption & Session Hardening
 
@@ -96,6 +113,13 @@ Omniscrobble incorporates defense-in-depth security mechanisms to safeguard OAut
 - **Double-Submit Cookie CSRF Protection**: State-mutating administrative endpoints (`POST`, `DELETE`, `PUT`, `PATCH`) authenticated via ambient browser cookies (`admin_token`) require a cryptographically matching `X-CSRF-Token` header. Omniscrobble automatically issues and rotates the `csrf_token` cookie upon admin unlock and dashboard access.
 - **Cookie SameSite Enforcement (`COOKIE_SAMESITE`)**: Configurable policy (default: `lax`) applied to session and CSRF cookies, blocking cross-origin browser credential leakage.
 - **Sliding-Window Unlock Rate Limiting**: The `/api/admin/unlock` endpoint limits failed login attempts to a maximum of 5 attempts within a rolling 60-second window. Exceeding this threshold triggers an immediate `HTTP 429 Too Many Requests` response with a `Retry-After` header and sanitized security event logging.
+
+Treat older backup snapshots as recovery material. They reflect the export
+rules in effect when they were created and age out under the configured backup
+retention count. Generate a fresh export to apply current disclosure rules.
+Identify and manage copies outside the application, including downloaded
+archives and separately retained system journals, under your own retention
+policy.
 
 ---
 
@@ -473,6 +497,12 @@ Kitsu provides automated anime episode progress scrobbling and rating synchroniz
 > 🧪 **Community Beta** — Implemented to Letterboxd CSV import spec; unit-tested; awaiting live user import validation.
 
 Because Letterboxd does not provide an open public write API for free tiers, Omniscrobble automatically builds and updates a local Letterboxd-compatible diary (`data/letterboxd_diary.json`). You can export this diary as a standard CSV file directly from the dashboard or API (`/api/letterboxd/export`) and import it into Letterboxd.
+
+The cloud sync worker writes `data/exports/letterboxd_diary.csv`. Omniscrobble
+refreshes an existing snapshot at startup, after a backup restore, and when
+an admin saves rules or tracker settings through the dashboard. Each download
+evaluates the current rules. Previously downloaded or imported copies retain
+the contents they had at export time.
 
 1. Configure in `.env`:
 

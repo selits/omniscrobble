@@ -2,13 +2,16 @@ name: CI
 
 on:
   push:
-    branches: [ main, "feature/**" ]
   pull_request:
     branches: [ main ]
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     permissions:
       contents: read
       pull-requests: read
@@ -27,17 +30,19 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
           cache: "pip"
           cache-dependency-path: requirements-dev.txt
 
       - name: Set up Node.js for axe-core accessibility scans
+        if: matrix.python-version == '3.12'
         uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: "npm"
 
       - name: Install JavaScript test dependencies
+        if: matrix.python-version == '3.12'
         run: npm ci
 
       - name: Install dependencies
@@ -49,12 +54,37 @@ jobs:
       - name: Audit Python dependencies
         run: pip-audit -r requirements-dev.txt
 
+      - name: Check gradual Python quality gate
+        run: |
+          python scripts/check_quality.py
+          python -m ruff format --check \
+            scripts/check_quality.py tests/test_quality_gate.py \
+            app/services/settings_manager.py app/services/settings_defaults.py app/services/settings_domains.py app/services/settings_migration.py tests/test_settings_domains.py \
+            app/services/notifier.py app/services/notification_preferences.py app/services/notification_delivery.py tests/test_notification_delivery.py \
+            app/services/server_reconciliation.py app/services/tracker_reconciliation.py tests/test_reconciliation_stages.py \
+            app/media_identity.py tests/test_media_identity.py \
+            app/operations.py app/services/operation_conversion.py app/application.py app/lifecycle.py app/services/media_events.py app/routes/ingestion.py app/services/manual_scrobble.py app/routes/manual.py app/services/recovery_diagnostics.py app/routes/recovery.py app/services/dashboard_view.py app/routes/dashboard.py app/routes/activity.py app/routes/queue.py app/routes/settings.py app/routes/automation.py app/routes/webhooks.py app/dependencies.py app/composition.py app/runtime.py app/main.py \
+            app/services/log_context.py app/config.py app/resources.py app/clocks.py app/transports.py auth.py tests/conftest.py \
+            tests/test_application.py tests/test_lifecycle.py tests/test_media_events.py tests/test_ingestion.py tests/test_manual_workflows.py tests/test_recovery_diagnostics.py tests/test_dashboard_view.py tests/test_http_handler_extraction.py tests/test_operations.py tests/test_test_isolation.py tests/test_composition.py tests/test_runtime_isolation.py tests/test_import_safety.py tests/test_construction_failures.py tests/test_service_clocks.py tests/test_transport_injection.py
+          python -m mypy
+
+      - name: Check Markdown documentation
+        if: matrix.python-version == '3.12'
+        run: ./scripts/lint_markdown.sh
+
       - name: Install Playwright browsers
+        if: matrix.python-version == '3.12'
         run: python -m playwright install --with-deps chromium firefox webkit
 
       - name: Check dashboard source bundle
         run: python scripts/build_dashboard_bundle.py --check
 
-      - name: Run test suite
+      - name: Run unit and integration tests
+        if: matrix.python-version != '3.12'
+        run: pytest -v --ignore=tests/test_dashboard_playwright.py --test-order-seed=20261130
+
+      - name: Run complete suite and coverage gates
+        if: matrix.python-version == '3.12'
         run: |
-          pytest -v
+          pytest -v --test-order-seed=20261130 --cov=app --cov-report=term-missing --cov-report=xml
+          python -m coverage report --include=app/services/result_normalizer.py --fail-under=90

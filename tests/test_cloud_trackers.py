@@ -1,23 +1,33 @@
 """Focused tests migrated from the former test_scrobbler monolith."""
 
+import asyncio
+import csv
+import io
+import json
+import zipfile
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import httpx
 import pytest
 
-from tests.helpers import *  # noqa: F403
-from tests.helpers import _ensure_servers_enabled_for_tests  # noqa: F401
+from app.plex_parser import ParsedMedia
+from tests.helpers import (
+    _ensure_servers_enabled_for_tests,  # noqa: F401
+    make_async_test_client,
+)
 
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_tmdb_client_operations(monkeypatch):
+@pytest.mark.asyncio
+async def test_tmdb_client_operations(monkeypatch, runtime):
     """Verify TMDbClient watchlist sync, ratings, and connection check."""
     from app.clients.tmdb_client import TMDbClient
-    from app.config import Config
 
-    monkeypatch.setattr(Config, "TMDB_API_KEY", "test_tmdb_key")
-    monkeypatch.setattr(Config, "TMDB_READ_ACCESS_TOKEN", "test_token")
-    monkeypatch.setattr(Config, "TMDB_ACCOUNT_ID", "12345")
-    monkeypatch.setattr(Config, "TMDB_SESSION_ID", "test_session")
+    monkeypatch.setattr(runtime.Config, "TMDB_API_KEY", "test_tmdb_key")
+    monkeypatch.setattr(runtime.Config, "TMDB_READ_ACCESS_TOKEN", "test_token")
+    monkeypatch.setattr(runtime.Config, "TMDB_ACCOUNT_ID", "12345")
+    monkeypatch.setattr(runtime.Config, "TMDB_SESSION_ID", "test_session")
 
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
@@ -32,7 +42,7 @@ async def test_tmdb_client_operations(monkeypatch):
         return httpx.Response(404, json={"status_message": "Not found"})
 
     transport = httpx.MockTransport(handler)
-    client = TMDbClient(Config, transport=transport)
+    client = TMDbClient(runtime.Config, transport=transport)
 
     assert client.is_configured() is True
     conn = await client.check_connection()
@@ -56,31 +66,38 @@ async def test_tmdb_client_operations(monkeypatch):
 
     await client.close()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_kitsu_client_operations(monkeypatch):
+
+@pytest.mark.asyncio
+async def test_kitsu_client_operations(monkeypatch, runtime):
     """Verify KitsuClient anime search, progress updates, ratings, and delete progress."""
     from app.clients.kitsu_client import KitsuClient
-    from app.config import Config
 
-    monkeypatch.setattr(Config, "KITSU_API_KEY", "test_kitsu_token")
-    monkeypatch.setattr(Config, "KITSU_USER_ID", "999")
+    monkeypatch.setattr(runtime.Config, "KITSU_API_KEY", "test_kitsu_token")
+    monkeypatch.setattr(runtime.Config, "KITSU_USER_ID", "999")
 
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
         if "/anime" in url and "filter%5Btext%5D=Attack" in url:
-            return httpx.Response(200, json={
-                "data": [{
-                    "id": "7442",
-                    "type": "anime",
-                    "attributes": {
-                        "canonicalTitle": "Attack on Titan",
-                        "startDate": "2013-04-07",
-                        "episodeCount": 25,
-                    }
-                }]
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "id": "7442",
+                            "type": "anime",
+                            "attributes": {
+                                "canonicalTitle": "Attack on Titan",
+                                "startDate": "2013-04-07",
+                                "episodeCount": 25,
+                            },
+                        }
+                    ]
+                },
+            )
         elif "/library-entries" in url and request.method == "GET":
-            return httpx.Response(200, json={"data": [{"id": "entry_1", "attributes": {"progress": 4, "ratingTwenty": 18}}]})
+            return httpx.Response(
+                200, json={"data": [{"id": "entry_1", "attributes": {"progress": 4, "ratingTwenty": 18}}]}
+            )
         elif "/library-entries" in url and request.method == "PATCH":
             return httpx.Response(200, json={"data": {"id": "entry_1", "attributes": {"progress": 5}}})
         elif "/library-entries/entry_1" in url and request.method == "DELETE":
@@ -90,7 +107,7 @@ async def test_kitsu_client_operations(monkeypatch):
         return httpx.Response(200, json={"data": []})
 
     transport = httpx.MockTransport(handler)
-    client = KitsuClient(Config, transport=transport)
+    client = KitsuClient(runtime.Config, transport=transport)
 
     assert client.is_configured() is True
     conn = await client.check_connection()
@@ -120,16 +137,16 @@ async def test_kitsu_client_operations(monkeypatch):
 
     await client.close()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_letterboxd_client_diary_and_csv(tmp_path, monkeypatch):
+
+@pytest.mark.asyncio
+async def test_letterboxd_client_diary_and_csv(tmp_path, monkeypatch, runtime):
     """Verify LetterboxdClient persistent diary store and RFC-4180 CSV export."""
     from app.clients.letterboxd_client import LetterboxdClient
-    from app.config import Config
 
     diary_file = tmp_path / "test_diary.json"
-    monkeypatch.setattr(Config, "LETTERBOXD_USERNAME", "cinephile_test")
+    monkeypatch.setattr(runtime.Config, "LETTERBOXD_USERNAME", "cinephile_test")
 
-    client = LetterboxdClient(Config, diary_file=diary_file)
+    client = LetterboxdClient(runtime.Config, diary_file=diary_file)
     assert client.is_configured() is True
     conn = await client.check_connection()
     assert conn["status"] == "connected"
@@ -174,14 +191,14 @@ async def test_letterboxd_client_diary_and_csv(tmp_path, monkeypatch):
 
     await client.close()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_serializd_client_operations(monkeypatch):
+
+@pytest.mark.asyncio
+async def test_serializd_client_operations(monkeypatch, runtime):
     """Verify SerializdClient TV episode diary logging and ratings."""
     from app.clients.serializd_client import SerializdClient
-    from app.config import Config
 
-    monkeypatch.setattr(Config, "SERIALIZD_USERNAME", "binger_test")
-    monkeypatch.setattr(Config, "SERIALIZD_TOKEN", "serializd_jwt_token")
+    monkeypatch.setattr(runtime.Config, "SERIALIZD_USERNAME", "binger_test")
+    monkeypatch.setattr(runtime.Config, "SERIALIZD_TOKEN", "serializd_jwt_token")
 
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
@@ -194,7 +211,7 @@ async def test_serializd_client_operations(monkeypatch):
         return httpx.Response(200, json={"success": True})
 
     transport = httpx.MockTransport(handler)
-    client = SerializdClient(Config, transport=transport)
+    client = SerializdClient(runtime.Config, transport=transport)
 
     assert client.is_configured() is True
     conn = await client.check_connection()
@@ -220,13 +237,13 @@ async def test_serializd_client_operations(monkeypatch):
 
     await client.close()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_mdblist_client_operations(monkeypatch):
+
+@pytest.mark.asyncio
+async def test_mdblist_client_operations(monkeypatch, runtime):
     """Verify MDBListClient external score enrichment and watchlist ingestion."""
     from app.clients.mdblist_client import MDBListClient
-    from app.config import Config
 
-    monkeypatch.setattr(Config, "MDBLIST_API_KEY", "test_mdblist_key")
+    monkeypatch.setattr(runtime.Config, "MDBLIST_API_KEY", "test_mdblist_key")
 
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
@@ -235,21 +252,24 @@ async def test_mdblist_client_operations(monkeypatch):
         elif "/watchlist" in url:
             return httpx.Response(200, json={"status": "added", "title": "Inception"})
         else:
-            return httpx.Response(200, json={
-                "id": 27205,
-                "title": "Inception",
-                "year": 2010,
-                "score": 87,
-                "ratings": [
-                    {"source": "imdb", "value": 8.8, "score": 88},
-                    {"source": "tomatoes", "value": 87, "score": 87},
-                    {"source": "metacritic", "value": 74, "score": 74},
-                    {"source": "letterboxd", "value": 4.2, "score": 84},
-                ]
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "id": 27205,
+                    "title": "Inception",
+                    "year": 2010,
+                    "score": 87,
+                    "ratings": [
+                        {"source": "imdb", "value": 8.8, "score": 88},
+                        {"source": "tomatoes", "value": 87, "score": 87},
+                        {"source": "metacritic", "value": 74, "score": 74},
+                        {"source": "letterboxd", "value": 4.2, "score": 84},
+                    ],
+                },
+            )
 
     transport = httpx.MockTransport(handler)
-    client = MDBListClient(Config, transport=transport)
+    client = MDBListClient(runtime.Config, transport=transport)
 
     assert client.is_configured() is True
     conn = await client.check_connection()
@@ -269,23 +289,42 @@ async def test_mdblist_client_operations(monkeypatch):
 
     await client.close()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_multi_tracker_categorized_status_and_capabilities(tmp_path):
+
+@pytest.mark.asyncio
+async def test_multi_tracker_categorized_status_and_capabilities(tmp_path, monkeypatch, runtime):
     """Verify MultiTrackerManager 4-category taxonomy and registry."""
+    from unittest.mock import AsyncMock
+
+    from app.clients import (
+        AniListClient,
+        KitsuClient,
+        LetterboxdClient,
+        MDBListClient,
+        MyAnimeListClient,
+        SerializdClient,
+        SimklClient,
+        TMDbClient,
+    )
     from app.services.multi_tracker import MultiTrackerManager
-    from app.clients import SimklClient, AniListClient, MyAnimeListClient, KitsuClient, TMDbClient, LetterboxdClient, SerializdClient, MDBListClient
-    from app.config import Config
 
     mt = MultiTrackerManager(
-        Config,
-        simkl_client=SimklClient(Config),
-        anilist_client=AniListClient(Config),
-        mal_client=MyAnimeListClient(Config),
-        kitsu_client=KitsuClient(Config),
-        tmdb_client=TMDbClient(Config),
-        letterboxd_client=LetterboxdClient(Config, diary_file=tmp_path / "diary.json"),
-        serializd_client=SerializdClient(Config),
-        mdblist_client=MDBListClient(Config),
+        runtime.Config,
+        simkl_client=SimklClient(
+            runtime.Config, settings=runtime.settings_mgr, crypto=runtime.application_services.settings.crypto
+        ),
+        anilist_client=AniListClient(
+            runtime.Config, settings=runtime.settings_mgr, crypto=runtime.application_services.settings.crypto
+        ),
+        mal_client=MyAnimeListClient(
+            runtime.Config, settings=runtime.settings_mgr, crypto=runtime.application_services.settings.crypto
+        ),
+        kitsu_client=KitsuClient(runtime.Config),
+        tmdb_client=TMDbClient(runtime.Config),
+        letterboxd_client=LetterboxdClient(runtime.Config, diary_file=tmp_path / "diary.json"),
+        serializd_client=SerializdClient(runtime.Config),
+        mdblist_client=MDBListClient(runtime.Config),
+        settings=runtime.settings_mgr,
+        notifier_service=runtime.notifier,
     )
 
     reg = mt.get_registered_trackers()
@@ -299,13 +338,34 @@ async def test_multi_tracker_categorized_status_and_capabilities(tmp_path):
     assert reg["letterboxd"]["category"] == "social_diary"
     assert reg["serializd"]["category"] == "social_diary"
     assert reg["mdblist"]["category"] == "lists_ratings"
-    assert reg["trakt"]["capabilities"] == ["realtime_playback", "history", "progress", "ratings", "watchlist", "collection", "search"]
+    assert reg["trakt"]["capabilities"] == [
+        "realtime_playback",
+        "history",
+        "progress",
+        "ratings",
+        "watchlist",
+        "collection",
+        "search",
+    ]
     assert reg["simkl"]["supports_watchlist"] is False
     assert reg["mdblist"]["supports_ratings"] is False
     assert reg["anilist"]["supports_progress"] is True
     reg["trakt"]["capabilities"].clear()
     assert "history" in mt.get_registered_trackers()["trakt"]["capabilities"]
 
+    for client in (
+        mt.simkl_client,
+        mt.anilist_client,
+        mt.mal_client,
+        mt.kitsu_client,
+        mt.tmdb_client,
+        mt.letterboxd_client,
+        mt.serializd_client,
+        mt.mdblist_client,
+    ):
+        monkeypatch.setattr(
+            client, "check_connection", AsyncMock(return_value={"authenticated": False, "enabled": False})
+        )
     status = await mt.get_status()
     assert "categories" in status
     assert status["categories"]["universal"] == ["trakt", "simkl", "tmdb"]
@@ -320,28 +380,35 @@ async def test_multi_tracker_categorized_status_and_capabilities(tmp_path):
 
     await mt.close()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_tracker_capability_skip_reason_is_recorded_in_delivery_details():
-    from app.main import _delivery_category, _initial_delivery_details, _tracker_delivery_from_result
+
+@pytest.mark.asyncio
+async def test_tracker_capability_skip_reason_is_recorded_in_delivery_details(runtime):
     from app.services.multi_tracker import MultiTrackerManager
-    manager = MultiTrackerManager()
+
+    manager = MultiTrackerManager(
+        config=runtime.Config, settings=runtime.settings_mgr, notifier_service=runtime.notifier
+    )
     media = ParsedMedia(event="media.play", media_type="movie", title="Capability Test", username="tester", progress=1)
     result = await manager.dispatch_scrobble(
-        action="start", media=media, trakt_client=MagicMock(), progress=1,
+        action="start",
+        media=media,
+        trakt_client=MagicMock(),
+        progress=1,
         selected_trackers=["letterboxd"],
     )
     assert result["skipped"]["letterboxd"]["reason"] == "This tracker does not support live playback updates."
-    delivery = _tracker_delivery_from_result(result, "manual_start")
+    delivery = runtime._tracker_delivery_from_result(result, "manual_start")
     assert delivery["letterboxd"] == "skipped"
-    details = _initial_delivery_details(result, delivery)
+    details = runtime._initial_delivery_details(result, delivery)
     assert details["letterboxd"]["reason"] == result["skipped"]["letterboxd"]["reason"]
-    assert _delivery_category("skipped", result["skipped"]["letterboxd"]) == "unsupported"
+    assert runtime._delivery_category("skipped", result["skipped"]["letterboxd"]) == "unsupported"
     await manager.close()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_cloud_tracker_api_endpoints():
+
+@pytest.mark.asyncio
+async def test_cloud_tracker_api_endpoints(runtime):
     """Verify HTTP API endpoints for all cloud trackers, Letterboxd CSV export, and relay."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     # 1. Structured Multi-Tracker status
     res = await client.get("/api/trackers/status")
@@ -396,17 +463,98 @@ async def test_cloud_tracker_api_endpoints():
     assert "SeriesGuide" in relay_data.get("supported_apps", [])
     assert "Showly" in relay_data.get("supported_apps", [])
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_cloud_tracker_security_and_privacy(monkeypatch, tmp_path):
-    """Verify admin authorization, privacy masking, and backup inclusion for cloud trackers."""
-    from app.main import app
-    from app.config import Config
-    import app.main as main_mod
 
-    client = make_async_test_client(app)
+@pytest.mark.asyncio
+async def test_letterboxd_download_feed_and_snapshot_use_current_row_eligibility(runtime, offline_anime_resolution):
+    runtime.settings_mgr.set_tracker_enabled("letterboxd", True)
+    film = ParsedMedia(
+        event="media.scrobble", media_type="movie", title="Example Film", year=2024, username="viewer",
+        duration_ms=5_400_000, library_section_title="Shared", file_path="/media/shared/example.mkv",
+        server_type="jellyfin",
+        raw_payload={"ServerId": "server-id", "UserId": "source-id", "PlaySessionId": "session-id"},
+    )
+    selections = {"selected_trackers": ["letterboxd"]}
+    await runtime.multi_tracker.dispatch_scrobble("scrobble", film, runtime.trakt, 100.0, **selections)
+    private = film.model_copy(update={
+        "library_section_title": "Private", "rating": 10, "username": "other-viewer",
+        "raw_payload": {"ServerId": "server-id", "UserId": "other-id", "PlaySessionId": "other-session"},
+    })
+    await runtime.multi_tracker.dispatch_manual_scrobble(private, runtime.trakt, **selections)
+    path_filtered = film.model_copy(update={"title": "Path filtered", "file_path": "/media/restricted/example.mkv"})
+    result = await runtime.multi_tracker.dispatch_rating(path_filtered, runtime.trakt, 8, **selections)
+    assert "_source_context" not in result["letterboxd"]["entry"]
+    await runtime.letterboxd.log_movie_entry(title="Legacy Film", year=2018)
+    stored = json.loads(runtime.letterboxd.data_file.read_text())
+    assert stored[0]["_source_context"]["session_id"] == "session-id"
+    assert stored[1]["_source_context"]["account"] == "other-id"
+    assert "_source_context" not in stored[3]
+
+    runtime.settings_mgr.update_rules_settings({
+        "ignore_libraries": ["Private"], "ignore_path_patterns": ["restricted"],
+    })
+    async with make_async_test_client(runtime.app) as client:
+        for enabled in (True, False):
+            runtime.settings_mgr.set_tracker_enabled("letterboxd", enabled)
+            downloaded = await client.get("/api/letterboxd/export")
+            assert downloaded.status_code == 200
+            assert "no-store" in downloaded.headers["Cache-Control"]
+            rows = list(csv.DictReader(io.StringIO(downloaded.text)))
+            assert [row["Title"] for row in rows] == (["Example Film"] if enabled else [])
+            if enabled:
+                assert rows[0]["Rating10"] == "" and rows[0]["Rewatch"] == "No"
+            feed = await client.get("/api/letterboxd/diary")
+            assert [row["title"] for row in feed.json()] == [row["Title"] for row in rows]
+            assert "source-id" not in feed.text
+            report = await client.post("/api/sync/background/run")
+            assert report.status_code == 200
+            snapshot = runtime.cloud_sync_mgr.exports_dir / "letterboxd_diary.csv"
+            assert snapshot.read_text() == downloaded.text
+    assert json.loads(runtime.letterboxd.data_file.read_text()) == stored
+
+
+@pytest.mark.asyncio
+async def test_restored_letterboxd_provenance_applies_to_open_client(runtime, tmp_path):
+    runtime.settings_mgr.set_tracker_enabled("letterboxd", True)
+    runtime.settings_mgr.update_rules_settings({"ignore_libraries": ["Private"]})
+    runtime.letterboxd.data_file = tmp_path / "owned-diary.json"
+    await runtime.letterboxd.log_movie_entry(title="Replaced Film")
+    records = [
+        {"Title": "Old Film", "Year": 2018},
+        {"Title": "Filtered Film", "_source_context": {"library_section_title": "Private"}},
+        {"Title": "Verified Film", "_source_context": {"library_section_title": "Shared", "duration_ms": 5_400_000}},
+    ]
+    snapshot = runtime.cloud_sync_mgr.exports_dir / "letterboxd_diary.csv"
+    snapshot.write_text("Old Film\nFiltered Film\n", encoding="utf-8")
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as backup:
+        backup.writestr("data/letterboxd_diary.json", json.dumps(records))
+    files = {"backup_file": ("diary.zip", archive.getvalue(), "application/zip")}
+    async with make_async_test_client(runtime.app) as client:
+        demo_response = await client.post("/api/settings/rules?demo=true", json={"ignore_libraries": ["Shared"]})
+        assert demo_response.status_code == 200
+        assert snapshot.read_text(encoding="utf-8") == "Old Film\nFiltered Film\n"
+        preview = await client.post("/api/restore/preview", files=files)
+        assert preview.status_code == 200
+        assert (await client.post("/api/restore", files=files)).status_code == 200
+        exported = await client.get("/api/letterboxd/export")
+        saved = await client.get("/api/backup")
+        with zipfile.ZipFile(io.BytesIO(saved.content)) as backup:
+            assert json.loads(backup.read("data/letterboxd_diary.json")) == records
+    assert "Old Film" not in exported.text
+    assert "Verified Film" in exported.text
+    assert snapshot.read_text(encoding="utf-8") == exported.text
+    assert "Filtered Film" not in exported.text and "Replaced Film" not in exported.text
+    assert json.loads(runtime.letterboxd.data_file.read_text()) == records
+
+
+@pytest.mark.asyncio
+async def test_cloud_tracker_security_and_privacy(monkeypatch, tmp_path, runtime):
+    """Verify admin authorization, privacy masking, and backup inclusion for cloud trackers."""
+
+    client = make_async_test_client(runtime.app)
 
     # 1. When WEBHOOK_SECRET is set, non-admin requests to /api/letterboxd/export and /api/letterboxd/diary return 401
-    monkeypatch.setattr(Config, "WEBHOOK_SECRET", "super_secret_webhook_key_123")
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "super_secret_webhook_key_123")
 
     # Unauthenticated export & diary
     res_export_unauth = await client.get("/api/letterboxd/export")
@@ -429,9 +577,9 @@ async def test_cloud_tracker_security_and_privacy(monkeypatch, tmp_path):
     assert len(res_diary_demo.json()) >= 1
 
     # 2. Non-admin privacy masking for usernames across tracker status endpoints
-    main_mod.kitsu.user_name = "kitsu_otaku_master"
-    main_mod.letterboxd.username = "letterboxd_cinephile"
-    main_mod.serializd.username = "serializd_binger"
+    runtime.kitsu.user_name = "kitsu_otaku_master"
+    runtime.letterboxd.username = "letterboxd_cinephile"
+    runtime.serializd.username = "serializd_binger"
 
     async def mock_kitsu_check():
         return {
@@ -444,7 +592,8 @@ async def test_cloud_tracker_security_and_privacy(monkeypatch, tmp_path):
             "username": "kitsu_otaku_master",
             "message": "Connected as @kitsu_otaku_master",
         }
-    monkeypatch.setattr(main_mod.kitsu, "check_connection", mock_kitsu_check)
+
+    monkeypatch.setattr(runtime.kitsu, "check_connection", mock_kitsu_check)
 
     # Non-admin status view masks usernames
     res_kitsu_masked = await client.get("/api/kitsu/status")
@@ -460,12 +609,14 @@ async def test_cloud_tracker_security_and_privacy(monkeypatch, tmp_path):
     assert res_ser_masked.json().get("user") != "serializd_binger"
 
     # Admin view with header x-webhook-secret reveals full username
-    res_kitsu_admin = await client.get("/api/kitsu/status", headers={"x-webhook-secret": "super_secret_webhook_key_123"})
+    res_kitsu_admin = await client.get(
+        "/api/kitsu/status", headers={"x-webhook-secret": "super_secret_webhook_key_123"}
+    )
     assert res_kitsu_admin.status_code == 200
     assert res_kitsu_admin.json().get("user") == "kitsu_otaku_master"
 
     # 3. Parameter validation on /api/mdblist/ratings: 400 when missing both ids
-    monkeypatch.setattr(main_mod.mdblist, "is_configured", lambda: True)
+    monkeypatch.setattr(runtime.mdblist, "is_configured", lambda: True)
     res_mdb_bad = await client.get("/api/mdblist/ratings?token=super_secret_webhook_key_123")
     assert res_mdb_bad.status_code == 400
     assert "Either imdb_id or tmdb_id" in res_mdb_bad.json().get("detail", "")
@@ -473,8 +624,7 @@ async def test_cloud_tracker_security_and_privacy(monkeypatch, tmp_path):
     # 4. Backup zip includes letterboxd_diary.json when present
     diary_file = tmp_path / "letterboxd_diary.json"
     diary_file.write_text('[{"title": "Inception", "year": 2010}]', encoding="utf-8")
-    monkeypatch.setattr(Config, "LETTERBOXD_DIARY_FILE", diary_file)
-    monkeypatch.setattr(Config, "LETTERBOXD_DATA_FILE", diary_file)
+    monkeypatch.setattr(runtime.letterboxd, "data_file", diary_file)
 
     backup_data_dir = tmp_path / "backup-data"
     backup_data_dir.mkdir()
@@ -482,44 +632,46 @@ async def test_cloud_tracker_security_and_privacy(monkeypatch, tmp_path):
     rules_file.write_text('[{"id":"rule-1","name":"Pause anime","action":"suppress"}]', encoding="utf-8")
     provenance_file = backup_data_dir / "cross_sync_provenance.json"
     provenance_file.write_text('{"version":1,"records":[]}', encoding="utf-8")
-    monkeypatch.setattr(Config, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(runtime.Config, "BASE_DIR", tmp_path)
     (tmp_path / "data").mkdir(exist_ok=True)
     rules_file.rename(tmp_path / "data" / "automation_rules.json")
     provenance_file.rename(tmp_path / "data" / "cross_sync_provenance.json")
 
     res_backup = await client.get("/api/backup?token=super_secret_webhook_key_123")
     assert res_backup.status_code == 200
-    import io, zipfile
+    import io
+    import zipfile
+
     with zipfile.ZipFile(io.BytesIO(res_backup.content), "r") as zf:
         names = zf.namelist()
         assert "data/letterboxd_diary.json" in names
         assert "data/automation_rules.json" in names
         assert "data/cross_sync_provenance.json" in names
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_cloud_tracker_resilience_and_errors(monkeypatch):
+
+@pytest.mark.asyncio
+async def test_cloud_tracker_resilience_and_errors(monkeypatch, runtime):
     """Verify error handling, HTTP error tolerances, and non-blocking resilience across trackers."""
-    from app.clients.tmdb_client import TMDbClient
     from app.clients.kitsu_client import KitsuClient
-    from app.clients.serializd_client import SerializdClient
     from app.clients.mdblist_client import MDBListClient
-    from app.config import Config
+    from app.clients.serializd_client import SerializdClient
+    from app.clients.tmdb_client import TMDbClient
 
     def error_handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(500, json={"error": "Internal upstream error"})
 
     transport = httpx.MockTransport(error_handler)
 
-    monkeypatch.setattr(Config, "TMDB_API_KEY", "key")
-    monkeypatch.setattr(Config, "KITSU_API_KEY", "token")
-    monkeypatch.setattr(Config, "SERIALIZD_USERNAME", "user")
-    monkeypatch.setattr(Config, "SERIALIZD_TOKEN", "token")
-    monkeypatch.setattr(Config, "MDBLIST_API_KEY", "key")
+    monkeypatch.setattr(runtime.Config, "TMDB_API_KEY", "key")
+    monkeypatch.setattr(runtime.Config, "KITSU_API_KEY", "token")
+    monkeypatch.setattr(runtime.Config, "SERIALIZD_USERNAME", "user")
+    monkeypatch.setattr(runtime.Config, "SERIALIZD_TOKEN", "token")
+    monkeypatch.setattr(runtime.Config, "MDBLIST_API_KEY", "key")
 
-    tmdb_c = TMDbClient(Config, transport=transport)
-    kitsu_c = KitsuClient(Config, transport=transport)
-    ser_c = SerializdClient(Config, transport=transport)
-    mdb_c = MDBListClient(Config, transport=transport)
+    tmdb_c = TMDbClient(runtime.Config, transport=transport)
+    kitsu_c = KitsuClient(runtime.Config, transport=transport)
+    ser_c = SerializdClient(runtime.Config, transport=transport)
+    mdb_c = MDBListClient(runtime.Config, transport=transport)
 
     res_t_rate = await tmdb_c.sync_rating(media_type="movie", tmdb_id=123, rating=8)
     assert res_t_rate["status"] == "error"
@@ -553,8 +705,10 @@ async def test_cloud_tracker_resilience_and_errors(monkeypatch):
     await ser_c.close()
     await mdb_c.close()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_cloud_sync_manager_run_cycle_and_letterboxd_export(tmp_path):
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cross_outcome", ["success", "write_failure", "scan_failure", "cancelled"])
+async def test_cloud_sync_manager_run_cycle_and_letterboxd_export(tmp_path, runtime, monkeypatch, cross_outcome):
     """Verify CloudSyncManager executes full sync cycle, exports Letterboxd CSV, and records telemetry."""
     from app.services.cloud_sync_manager import CloudSyncManager
 
@@ -563,23 +717,54 @@ async def test_cloud_sync_manager_run_cycle_and_letterboxd_export(tmp_path):
         BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS = 12
         AUTO_ADD_FROM_WATCHLIST = True
 
-    mgr = CloudSyncManager(config=DummyConfig)
+    mgr = CloudSyncManager(config=DummyConfig, settings=runtime.settings_mgr)
 
     # Mock clients
     mock_lb = MagicMock()
-    mock_lb.generate_csv.return_value = "Date,Name,Year,Letterboxd URI,Rating,Rewatch\n2025-01-01,Dune: Part Two,2024,,5,\n"
+    mock_lb.generate_csv.return_value = (
+        "Date,Name,Year,Letterboxd URI,Rating,Rewatch\n2025-01-01,Dune: Part Two,2024,,5,\n"
+    )
 
-    mock_reverse = MagicMock()
-    mock_reverse.plex = MagicMock()
-    mock_reverse.plex.is_configured.return_value = True
-    mock_reverse.scan_discrepancies = AsyncMock(return_value={"discrepancies": [{"id": "1", "title": "Dune"}]})
-    mock_reverse.execute_reconciliation = AsyncMock(return_value={"reconciled_count": 1})
+    reverse = runtime.reverse_sync_mgr
+    cross = runtime.cross_tracker_sync
+    plex = reverse.plex
+    movie = {"title": "Dune", "year": 2021, "ids": {"tmdb": 438631}}
+    server_only = {"title": "Plex Only", "year": 2020, "ids": {"tmdb": 100}}
+    simkl_only = {"title": "Simkl Only", "year": 2021, "ids": {"tmdb": 101}}
+    monkeypatch.setattr(plex, "is_configured", lambda: True)
+    monkeypatch.setattr(plex, "get_library_sections", AsyncMock(return_value=[{"key": "1", "type": "movie"}]))
+    monkeypatch.setattr(plex, "get_movies", AsyncMock(return_value=[
+        {**movie, "rating_key": "1", "is_watched": False},
+        {**server_only, "rating_key": "3", "is_watched": True},
+    ]))
+    mark_watched = AsyncMock(return_value=True)
+    monkeypatch.setattr(plex, "mark_as_watched", mark_watched)
+    monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
+    monkeypatch.setattr(runtime.trakt, "get_watched_movies", AsyncMock(return_value=[{"movie": movie, "plays": 1}]))
+    monkeypatch.setattr(runtime.trakt, "get_watched_shows", AsyncMock(return_value=[]))
+    monkeypatch.setattr(runtime.trakt, "get_ratings", AsyncMock(return_value=[]))
+    trakt_write = AsyncMock(return_value={"status": 200})
+    monkeypatch.setattr(runtime.trakt, "sync_history", trakt_write)
+    monkeypatch.setattr(runtime.simkl, "is_authenticated", lambda: True)
+    monkeypatch.setattr(runtime.simkl, "get_all_items", AsyncMock(return_value={
+        "movies": [{"movie": simkl_only, "status": "completed"}],
+    }))
+    monkeypatch.setattr(cross, "_tmdb_ratings_ready", lambda: False)
+    monkeypatch.setattr(cross, "task_factory", MagicMock(side_effect=AssertionError("Unexpected detached worker")))
+    runtime.settings_mgr.update_rules_settings({"min_duration_seconds": 0})
+    started = asyncio.Event()
+    finish = asyncio.Event()
 
-    mock_cross = MagicMock()
-    mock_cross.simkl = MagicMock()
-    mock_cross.simkl.is_authenticated.return_value = True
-    mock_cross.scan_discrepancies = AsyncMock(return_value={"discrepancies": [{"id": "2", "title": "Severance"}]})
-    mock_cross.execute_sync = AsyncMock(return_value={"synced_count": 1})
+    async def write_to_simkl(_payload):
+        started.set()
+        await finish.wait()
+        return {"status": "error" if cross_outcome == "write_failure" else "success"}
+
+    simkl_write = AsyncMock(side_effect=write_to_simkl)
+    monkeypatch.setattr(runtime.simkl, "bulk_sync_history", simkl_write)
+    if cross_outcome == "scan_failure":
+        assert await cross.scan_discrepancies()
+        runtime.simkl.get_all_items.side_effect = RuntimeError("Failed to read Simkl")
 
     mock_arr = MagicMock()
     mock_arr.sonarr = MagicMock()
@@ -588,16 +773,41 @@ async def test_cloud_sync_manager_run_cycle_and_letterboxd_export(tmp_path):
     mock_arr.radarr.is_configured = False
     mock_arr.sync_watchlist = AsyncMock(return_value={"added": 1, "checked": 5})
 
-    with patch("app.services.settings_manager.settings_mgr.get_reconciliation_settings", return_value={"server_type": "plex"}), \
-         patch("app.services.settings_manager.settings_mgr.is_tracker_enabled", return_value=True):
-
-        res = await mgr.run_sync_cycle(
+    with (
+        patch.object(
+            runtime.settings_mgr,
+            "get_reconciliation_settings",
+            return_value={"server_type": "plex", "direction_default": "trakt_to_server"},
+        ),
+        patch.object(runtime.settings_mgr, "is_tracker_enabled", return_value=True),
+    ):
+        cycle = asyncio.create_task(mgr.run_sync_cycle(
             trigger="test_runner",
             letterboxd_client=mock_lb,
-            reverse_sync_mgr=mock_reverse,
-            cross_tracker_sync=mock_cross,
+            reverse_sync_mgr=reverse,
+            cross_tracker_sync=cross,
             arr_bridge=mock_arr,
-        )
+        ))
+        if cross_outcome != "scan_failure":
+            try:
+                await asyncio.wait_for(started.wait(), timeout=2)
+                assert not cycle.done()
+                assert mgr.get_status()["is_running"]
+                assert (await mgr.run_sync_cycle())["status"] == "conflict"
+                if cross_outcome == "cancelled":
+                    cycle.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await cycle
+                    assert not mgr.get_status()["is_running"]
+                    assert cross._sync_progress["status"] == "cancelled"
+                    assert not cross._sync_progress["in_progress"]
+                    assert not cross._is_syncing
+                    assert not mgr.state_file.exists()
+                    return
+            finally:
+                finish.set()
+                await asyncio.gather(cycle, return_exceptions=True)
+        res = await cycle
 
         # Verify export file was written
         export_file = tmp_path / "data" / "exports" / "letterboxd_diary.csv"
@@ -606,28 +816,40 @@ async def test_cloud_sync_manager_run_cycle_and_letterboxd_export(tmp_path):
         assert "Dune: Part Two" in content
 
         # Verify state
-        assert res["last_run_status"] == "success"
-        assert res["items_reconciled"] == 2
+        expected_status = "success" if cross_outcome == "success" else "partial_error"
+        assert res["last_run_status"] == expected_status
+        assert res["items_reconciled"] == {"success": 3, "write_failure": 2, "scan_failure": 1}[cross_outcome]
         assert res["trigger"] == "test_runner"
         assert "next_scheduled_run" in res
         assert mgr.state_file.exists()
 
         status = mgr.get_status()
-        assert status["last_run_status"] == "success"
+        assert status["last_run_status"] == expected_status
         assert status["is_running"] is False
+        mark_watched.assert_awaited_once_with("1")
+        assert res["tasks"]["server_reconciliation"]["items_skipped"] == 0
+        if cross_outcome == "scan_failure":
+            simkl_write.assert_not_awaited()
+            trakt_write.assert_not_awaited()
+            assert res["tasks"]["cross_tracker_sync"]["status"] == "error"
+        else:
+            simkl_write.assert_awaited_once()
+            trakt_write.assert_awaited_once()
+            assert trakt_write.await_args.args[0]["movies"][0]["ids"] == simkl_only["ids"]
+            assert res["tasks"]["cross_tracker_sync"]["items_failed"] == int(cross_outcome == "write_failure")
+            assert mgr.get_public_status()["tasks"]["cross_tracker_sync"]["status"] == expected_status
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_cloud_sync_mutex_lock_protection():
+
+@pytest.mark.asyncio
+async def test_cloud_sync_mutex_lock_protection(runtime):
     """Verify concurrency mutex lock returns HTTP 409 Conflict when a sync is active."""
-    from app.main import app
-    from app.services.cloud_sync_manager import cloud_sync_mgr
 
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     # Acquire the mutex manually to simulate an active sync
-    await cloud_sync_mgr.sync_mutex.acquire()
+    await runtime.cloud_sync_mgr.sync_mutex.acquire()
     try:
-        assert cloud_sync_mgr.sync_mutex.locked() is True
+        assert runtime.cloud_sync_mgr.sync_mutex.locked() is True
 
         # 1. Trigger background sync returns 409
         res_bg = await client.post("/api/sync/background/run")
@@ -642,18 +864,17 @@ async def test_cloud_sync_mutex_lock_protection():
         assert res_cross.status_code == 409
 
         # 4. Direct run_sync_cycle returns conflict
-        direct_res = await cloud_sync_mgr.run_sync_cycle()
+        direct_res = await runtime.cloud_sync_mgr.run_sync_cycle()
         assert direct_res["status"] == "conflict"
     finally:
-        cloud_sync_mgr.sync_mutex.release()
+        runtime.cloud_sync_mgr.sync_mutex.release()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_background_sync_endpoints():
+
+@pytest.mark.asyncio
+async def test_background_sync_endpoints(runtime):
     """Verify /api/sync/background/status and /api/sync/background/run endpoints."""
-    from app.main import app
-    from app.services.cloud_sync_manager import cloud_sync_mgr
 
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     # Demo status
     res_demo = await client.get("/api/sync/background/status?demo=true")
@@ -672,3 +893,58 @@ async def test_background_sync_endpoints():
     assert res_real.status_code == 200
     assert "is_running" in res_real.json()
 
+
+@pytest.mark.asyncio
+async def test_background_sync_limits_public_details_and_redacts_saved_diagnostics(runtime, monkeypatch):
+    secret = "fixture-cloud-admin"
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", secret)
+    monkeypatch.setattr(runtime.Config, "AUTO_ADD_FROM_WATCHLIST", True)
+    monkeypatch.setattr(runtime.settings_mgr, "is_tracker_enabled", lambda _: False)
+    manager = runtime.cloud_sync_mgr
+    raw_error = (
+        "GET http://media.example.test:44000/library?token=fixture-query "
+        f"failed with Bearer private+/= {secret}"
+    )
+    error = "GET http://media.example.test:44000/library?token=●●●●●●●● failed with Bearer ●●●●●●●● ●●●●●●●●"
+    letterboxd = MagicMock()
+    letterboxd.generate_csv.side_effect = RuntimeError(raw_error)
+    reverse = MagicMock()
+    reverse.plex.is_configured.return_value = False
+    arr = MagicMock()
+    arr.sonarr.is_configured = True
+    arr.sync_watchlist = AsyncMock(return_value={
+        "items": [{"title": "Private watchlist title", "reason": raw_error, "api_key": "fixture-key"}],
+    })
+    await manager.run_sync_cycle(
+        letterboxd_client=letterboxd, reverse_sync_mgr=reverse, cross_tracker_sync=MagicMock(), arr_bridge=arr,
+    )
+    state = json.loads(manager.state_file.read_text(encoding="utf-8"))
+    assert state["tasks"]["letterboxd_export"]["error"] == error
+    arr_item = state["tasks"]["arr_watchlist"]["result"]["items"][0]
+    assert arr_item == {"title": "Private watchlist title", "reason": error, "api_key": "[REDACTED]"}
+
+    # Simulate a state file from before error redaction and public field filtering.
+    state["tasks"]["letterboxd_export"]["error"] = raw_error
+    state["errors"] = [raw_error]
+    state["unchecked_legacy_field"] = "private account data"
+    manager.state_file.write_text(json.dumps(state), encoding="utf-8")
+    manager._last_state = manager._load_state()
+
+    async with make_async_test_client(runtime.app) as client:
+        public = await client.get("/api/sync/background/status")
+        admin = await client.get("/api/sync/background/status", headers={"x-webhook-secret": secret})
+        monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "")
+        legacy_open = await client.get("/api/sync/background/status")
+
+    assert public.status_code == admin.status_code == legacy_open.status_code == 200
+    assert "no-store" in admin.headers["cache-control"]
+    assert legacy_open.json() == public.json()
+    summary = public.json()
+    assert summary["last_run_status"] == "partial_error" and summary["error_count"] == 1
+    assert summary["tasks"]["letterboxd_export"] == {"status": "error"}
+    assert summary["tasks"]["arr_watchlist"] == {"status": "success"}
+    assert summary["next_scheduled_run"] == state["next_scheduled_run"]
+    assert "errors" not in summary and "unchecked_legacy_field" not in summary
+    assert "media.example.test" not in public.text and "Private watchlist title" not in public.text
+    assert admin.json()["errors"] == [error]
+    assert admin.json()["tasks"]["arr_watchlist"]["result"]["items"] == [arr_item]

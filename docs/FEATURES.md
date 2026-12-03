@@ -52,7 +52,7 @@ flowchart LR
 - **Hardware Player Filtering (`CO_WATCH_PLAYERS`)**: Restrict dual-scrobbling to specific devices (such as living room Apple TVs or Nvidia Shields) so playback on bedroom phones or tablets remains solo.
 - **Movie Co-Watching**: Toggle movie dual-sync with 1 click on the dashboard (`POST /api/cowatch/settings`).
 - **Partner Token Isolation**: Partner credentials are stored securely in dedicated token files (`data/tokens/{username}_tokens.json`) with independent OAuth refresh cycles.
-- **Partner Multi-Tracker Cloud Destinations**: Partners can link their own secondary trackers (Simkl, AniList, MAL) alongside Trakt. Scrobbling dispatches to all partner-authenticated platforms with isolated failure recovery. Proactive token refresh runs automatically every 12 hours.
+- **Partner Multi-Tracker Cloud Destinations**: Partners can link their own Simkl, AniList, and MAL accounts alongside Trakt for automatic household routing. Manual playback, watched, and removal actions use the partner's Trakt profile when the request includes Trakt or uses the default selection. Proactive token refresh runs automatically every 12 hours.
 
 ### Configuration
 
@@ -104,7 +104,7 @@ For a conflicting Trakt–Simkl movie rating, the **Rating conflict policy** con
 - **Smart Echo Loop Prevention (`LoopPreventionManager`)**: An in-memory TTL cache drops outgoing webhooks triggered by server updates during reconciliation, preventing infinite scrobble ping-pong loops.
 - **Interactive Diff & Selective Sync UI**: Inspect all discrepancies on the dashboard, filter by discrepancy type, select specific titles, and trigger 1-click batch updates with real-time progress bars.
 - **Memory-Efficient Chunked Discrepancy Streamer**: For massive media libraries (10,000+ items), the reconciliation scanner streams diffs in paginated chunks (`GET /api/sync/diff?cursor=...&limit=50`), maintaining sub-50MB RAM consumption and sub-second UI responsiveness.
-- **Automated Background Cloud Reconciliation**: An asynchronous background worker (`CloudSyncManager`) periodically syncs two-way watch history, generates Letterboxd RFC-4180 CSV snapshots (`data/exports/letterboxd_diary.csv`), and enforces shared mutex lock protection against concurrency collisions (`HTTP 409 Conflict`).
+- **Automated Background Cloud Reconciliation**: An asynchronous background worker (`CloudSyncManager`) periodically reconciles watch history, applies the configured media-server direction, and generates Letterboxd RFC-4180 CSV snapshots (`data/exports/letterboxd_diary.csv`). It records successful writes when they finish and prevents overlapping reconciliation requests (`HTTP 409 Conflict`).
 - **1-Click Webhook Auto-Registration**: Automatically registers Omniscrobble's webhook endpoint in Plex (via `plex.tv/api/v2/user/webhooks`), Jellyfin (via Webhook plugin configuration), and Emby (via `/Webhooks`) directly from the Settings Hub, eliminating manual copy-pasting.
 
 ### Two-Way Sync Configuration
@@ -193,11 +193,12 @@ stateDiagram-v2
 
 ### SQLite Offline Queue (`data/queue.db`)
 
-- **Automatic Buffering**: If Trakt or Simkl return transient 5xx server errors or 429 rate limit responses, events are immediately enqueued into an ACID-compliant SQLite database.
+- **Persistent Buffering**: Transient failures are retained in an ACID-compliant SQLite database. Definite 429 rejections enter the automatic queue; uncertain history/scrobble writes are saved as failed for explicit recovery.
 - **Intelligent Classification**: Differentiates between recoverable transient errors (HTTP 500/502/503/504, 429, timeouts) and permanent errors (HTTP 400/404), discarding malformed requests to prevent queue poisoning.
 - **Exponential Backoff Worker**: A background worker drains pending queue items as soon as connectivity recovers, honoring upstream `Retry-After` headers.
 - **Concurrent Worker Safety**: Queue items are atomically claimed with a five-minute lease so a background worker and an administrator-triggered retry do not dispatch the same item at once. Expired claims are recovered after a worker stops.
-- **Retry Safety**: Trakt and Simkl history writes that may have reached the tracker are held for item-level retry and explicit duplicate-history confirmation. Definite HTTP 429 rate-limit responses remain eligible for automatic retry. Other queued operations use the existing automatic transient retry policy.
+- **Queue provenance** keeps available source account and playback session facts independently of the recipient tracker profile. Backup captures committed queue rows, including writes that are still in the SQLite WAL. Restoring a queue during an active delivery returns a conflict.
+- **Retry Safety**: Trakt and Simkl history writes that may have reached the tracker are held for item-level retry and explicit duplicate-history confirmation. The shared outcome decision covers initial live/routed and household Trakt delivery as well as manual Trakt/Simkl submission and queue replay. A later exception does not requeue an earlier successful live write. Definite HTTP 429 rate-limit responses remain eligible for automatic retry. Other queued operations use the existing automatic transient retry policy.
 
 | Queued operation | Ambiguous timeout or server error | Definite HTTP 429 |
 | --- | --- | --- |
@@ -280,11 +281,11 @@ All notification channels, event toggles, per-event channel destinations, severi
 - **Route Preview**: Review selected channels, severity, and applicable alert cooldowns before saving event preferences.
 - **Send Sample Through Route**: Send a labeled sample to the saved event destinations to verify the complete routing setup without creating a media activity record.
 - **⚡ Send Digest Now**: Test and immediately trigger a full activity digest across active notification channels or in demo mode.
-- **Credential Privacy**: Webhook URLs, bot tokens, auth tokens, and user keys are shielded (`••••••••`) in UI inputs and API payloads.
+- **Credential Privacy**: Webhook URLs, bot tokens, auth tokens, and user keys are shielded (`••••••••`) in UI inputs and API payloads. Channel test failures report an HTTP status or connection failure. Captured outgoing HTTP request logs redact the destination URL.
 
 ### Alert Throttling & Cooldowns
 
-When upstream tracker API requests fail or during mass library additions, Omniscrobble applies an in-memory 30-minute deduplication cooldown per title to protect your notification channels from alert fatigue and webhook rate limits.
+Repeated tracker failure alerts for the same title, tracker, and error prefix are suppressed for 30 minutes. Once a token expiry alert reaches any configured destination, that service has a separate 24-hour cooldown.
 
 > 📖 For step-by-step bot setup and webhook creation, see [**Multi-Channel Notification Setup**](../CONFIGURATION.md#6-multi-channel-notification-setup) in `CONFIGURATION.md`.
 
@@ -313,7 +314,7 @@ scrape_configs:
 - Access live service logs directly from the dashboard modal (`GET /api/logs`).
 - Sanitized application logs are also archived in `data/logs/` with size-based rotation and configurable bounded retention; the default is one active 10 MiB file plus five archives. Downloadable backup snapshots include the active log and retained archives.
 - Admins can change the maximum file size and archive count directly from the Live Logs viewer; changes apply immediately and persist with runtime settings.
-- Backed by `journalctl` on systemd deployments and an in-memory ring buffer on Docker.
+- Dashboard logs use the owning app's ring buffer and private rotating archive on systemd and Docker. Operators can read process-wide `journalctl` records outside the dashboard.
 - **Automated Secret Redaction**: All query tokens (`?token=...`), Bearer headers, and media server API keys are scrubbed before reaching the browser.
 - **Interactive Controls**: Filter by log severity (`INFO`, `WARNING`, `ERROR`), search by keyword, and auto-scroll live log streams.
 
@@ -472,6 +473,7 @@ When re-watching favorite movies or re-running classic TV series, naive scrobble
 - **Explicit ISO-8601 `watched_at` Timestamps**: Captures exact UTC completion timestamps upon scrobble and passes them explicitly to Trakt, Simkl, and Letterboxd (`watched_at_ts`).
 - **Play Count Increments**: By providing distinct completion timestamps, Trakt and Simkl accurately increment your lifetime play count rather than discarding requests as duplicates.
 - **Letterboxd Diary Fidelity**: When exporting or logging to Letterboxd, rewatches are detected against prior logs (`is_rewatch = True`, `"Rewatch": "Yes"`), appending a new dated diary entry rather than modifying earlier history.
+- Letterboxd downloads, background snapshots, and the diary feed apply current media rules to each entry. New entries keep source and filter facts privately. Older diary entries can still export when the available facts give no reason to exclude them.
 
 ### 2. Live Scrobble Keep-Alive Heartbeat
 
@@ -485,7 +487,7 @@ Upstream cloud trackers (such as Trakt and Simkl) maintain a "Watching Now" live
 
 For users running multiple media servers side-by-side (e.g. Plex for remote sharing and Jellyfin or Emby for local home theater streaming), Omniscrobble mirrors watch progress and ratings across all configured servers:
 
-- **Cross-Server Identification (`find_item`)**: When a watch event finishes on Server A, Omniscrobble searches active target servers using provider IDs (IMDb, TMDb, TVDb) or normalized title/year.
+- **Cross-Server Identification (`find_item`)**: When a watch event finishes on Server A, Omniscrobble searches active target servers using provider IDs or a unique title and release year. Episodes also require matching season and episode numbers.
 - **Instant Synchronization**: Marks the item as watched or applies user ratings on target servers via direct REST API client calls.
 - **Smart Echo Suppression**: Target server updates are registered in `LoopPreventionManager` (`ttl=180.0s`), ensuring outbound webhooks generated by the target servers do not trigger infinite sync loops.
 - **Zero Impact by Default**: Disabled on clean installs (`MULTI_SERVER_MIRRORING=false`). Toggle on via `.env` or in the **Dashboard Settings Hub &rarr; Two-Way Reconciliation** panel.
@@ -514,7 +516,7 @@ flowchart LR
 
 ### Webhook Inspector Capabilities
 
-- **Automatic Credential Sanitization**: Redacts sensitive authorization tokens, cookies, webhooks secrets, and passwords in both request headers and JSON payloads (`[REDACTED]`).
+- **Automatic Credential Sanitization**: Redacts values under sensitive header and JSON keys. The inspector masks the configured webhook secret, embedded `token` query parameters, and labeled Bearer authorization values in captured text. Processing errors also mask Bearer credentials without an authorization label.
 - **Processing Provenance & Status**: Tracks whether events were scrobbled, queued, test-verified, or ignored (due to library filters or user whitelists) with detailed rationale.
 - **Interactive Syntax Highlighting**: Inspect formatted, syntax-highlighted JSON trees with copy-to-clipboard buttons directly inside the dashboard.
 - **1-Click Replay Bridge**: Test webhook payloads against your current scrobbling rules in dry-run mode or dispatch them through the live multi-tracker pipeline.
@@ -602,7 +604,7 @@ Administrators can download backups, preview an archive before restoring it, and
 
 ## 20. Reconciliation Preview and Approval
 
-Library reconciliation now scans and presents proposed watched-history and rating actions before applying them. The preview reports action counts and flags entries without IMDb, TMDB, or TVDB IDs as title-based matches that need careful review. Applying through the dashboard references the short-lived preview snapshot, so the reviewed actions are the actions sent for execution. Closing the confirmation leaves library and tracker state unchanged.
+Library reconciliation now scans and presents proposed watched-history and rating actions before applying them. The preview reports action counts and flags entries without IMDb, TMDB, or TVDB IDs for review. Reconciliation uses provider IDs or a unique title and release year with the episode coordinates when applicable. The preview lists actions blocked by media filters or disabled destinations separately. Applying from the dashboard uses the reviewed snapshot and checks current rules again before each write. [Reconciliation stages](RECONCILIATION_STAGES.md).
 
 ## 21. Tracker Capability Registry
 
@@ -632,7 +634,7 @@ The existing cross-tracker reconciliation view compares Trakt and Simkl history 
 
 TMDb reads use its paginated [rated movies](https://developer.themoviedb.org/reference/account-rated-movies) and [rated TV](https://developer.themoviedb.org/reference/account-rated-tv) endpoints. Requests are sequential, capped at 500 pages, and stop when an HTTP error occurs; a failed or rate-limited response does not become a partial successful scan. TMDb describes a soft upper request limit around 40 requests per second and asks clients to respect HTTP 429 responses ([rate limiting](https://developer.themoviedb.org/docs/rate-limiting)). Apply writes are sequential and each diff row is individually selectable.
 
-Matching requires a shared TMDb ID. Title and year are shown for review but are not used to authorize an update. For conflicts, choose a direction manually or use the source preference policy; newest-rated applies only when both timestamps exist and differ. Unmatched Trakt ratings are skipped. Watched-history reconciliation with TMDb is not included because these account endpoints expose ratings, not a watched-history collection.
+Matching requires a shared TMDb ID. Title and year are shown for review but are not used to authorize an update. For conflicts, choose a direction manually or use the source preference policy; newest-rated applies only when both timestamps exist and differ. A one-sided rating can be copied if the row has a TMDb ID. The TMDb account endpoints used here expose ratings only.
 
 Fractional TMDb ratings are rounded to the nearest Trakt integer with halves rounded upward and values clamped to 1–10. Rating comparison follows that conversion. After a successful conflict resolution, both cached directions are invalidated.
 
@@ -644,7 +646,7 @@ For existing Trakt–Simkl movie rating mismatches, choose **Manual selection**,
 
 The header's Accounts modal lets administrators create household accounts, change roles and passwords, disable access, and delete accounts. Members use My account to connect or disconnect their own Trakt, Simkl, AniList, and MyAnimeList profiles. Local account sessions have a Sign out action. Member dashboard HTML, playback polling, activity, and analytics use the same profile scope; global household configuration remains restricted to administrators.
 
-Review approvals claim a pending event before any tracker dispatch. Concurrent decisions cannot dispatch that event again while processing; a dispatch exception returns it to pending. Mirror exceptions appear as failures in delivery telemetry. Queue retries retain the Trakt account selected during ingestion, including the default-account fallback, while explicit household targets continue waiting for their own authentication.
+Review approvals recheck current media rules before claiming the event. The review stays pending if a rule denies the event or needs facts the saved event lacks. New review records retain the original path and available upstream session IDs privately. Concurrent decisions can claim an event once, and a dispatch exception returns it to pending. Queue retries retain the selected Trakt account, including default-account fallback, while explicit household targets continue waiting for their own authentication.
 
 Unsupported newer queue schemas disable queue access before SQLite journal settings or writes. Account, automation, settings, and watch-list mutations refuse newer schemas before modifying memory, and failed persistence rolls back live state. Nested Settings Hub edits persist as one outer settings update.
 

@@ -18,8 +18,6 @@ try:
 except ImportError:
     httpx = None  # Fallback to urllib.request if httpx is unavailable
 
-import urllib.error
-import urllib.request
 
 
 def build_plex_payload(

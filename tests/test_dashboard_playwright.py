@@ -7,13 +7,12 @@ from urllib.parse import urlparse
 import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
-from playwright.async_api import Browser, Error as PlaywrightError, Page, Route, async_playwright
+from playwright.async_api import Browser, Page, Route, async_playwright
+from playwright.async_api import Error as PlaywrightError
 
-from app import main as dashboard_main
-from app.main import app
-from app.services.watch_list_manager import WatchListManager
 from app.services.automation_rules import AutomationRulesManager
 from app.services.dashboard_auth_manager import DashboardAuthManager
+from app.services.watch_list_manager import WatchListManager
 
 
 @pytest_asyncio.fixture(params=("chromium", "firefox", "webkit"), ids=("chromium", "firefox", "webkit"))
@@ -40,9 +39,9 @@ async def browser(request: pytest.FixtureRequest) -> Browser:
 
 
 @pytest_asyncio.fixture
-async def dashboard_page(browser: Browser) -> Page:
+async def dashboard_page(browser: Browser, runtime) -> Page:
     """Load the rendered demo and assets while isolating API calls from user data."""
-    client = TestClient(app)
+    client = TestClient(runtime.app)
     page = await browser.new_page(viewport={"width": 390, "height": 844})
 
     async def serve_dashboard(route: Route) -> None:
@@ -87,10 +86,10 @@ async def dashboard_page(browser: Browser) -> Page:
 
 
 @pytest_asyncio.fixture
-async def admin_dashboard_page(browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Page:
+async def admin_dashboard_page(browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime) -> Page:
     """Use admin UI with an isolated watch-list file for write-flow coverage."""
-    monkeypatch.setattr(dashboard_main, "watch_list_mgr", WatchListManager(tmp_path / "watch-lists.json"))
-    client = TestClient(app)
+    monkeypatch.setattr(runtime, "watch_list_mgr", WatchListManager(tmp_path / "watch-lists.json"))
+    client = TestClient(runtime.app)
     page = await browser.new_page(viewport={"width": 1280, "height": 900})
 
     async def serve_dashboard(route: Route) -> None:
@@ -107,14 +106,20 @@ async def admin_dashboard_page(browser: Browser, tmp_path: Path, monkeypatch: py
         if path == "/" or path.startswith("/static/") or path == "/manifest.json":
             response = client.get(path + query, headers=headers)
         elif path.startswith("/api/"):
-            response = client.request(route.request.method, path + query, content=route.request.post_data, headers=headers)
+            response = client.request(
+                route.request.method, path + query, content=route.request.post_data, headers=headers
+            )
         else:
             await route.fulfill(status=204, body="")
             return
-        await route.fulfill(status=response.status_code, content_type=response.headers.get("content-type", "text/plain"), body=response.content)
+        await route.fulfill(
+            status=response.status_code,
+            content_type=response.headers.get("content-type", "text/plain"),
+            body=response.content,
+        )
 
     await page.route("**/*", serve_dashboard)
-    await page.set_extra_http_headers({"x-webhook-secret": dashboard_main.Config.WEBHOOK_SECRET or ""})
+    await page.set_extra_http_headers({"x-webhook-secret": runtime.Config.WEBHOOK_SECRET or ""})
     await page.goto("http://dashboard.test/", wait_until="domcontentloaded")
     await page.locator("#workspace-nav").wait_for(state="visible")
     await page.locator("#watch-list-select").wait_for(state="attached")
@@ -157,7 +162,7 @@ async def test_dashboard_layout_at_common_viewports(
         assert await activity_row.evaluate("element => getComputedStyle(element).display") == "flex"
         assert await activity_row.evaluate("element => getComputedStyle(element).flexDirection") == "column"
         for cell in await activity_row.locator("td[data-label]").all():
-            assert await cell.evaluate("element => getComputedStyle(element, '::before').content") != 'none'
+            assert await cell.evaluate("element => getComputedStyle(element, '::before').content") != "none"
             bounds = await cell.bounding_box()
             assert bounds is not None
             assert bounds["width"] >= row_bounds["width"] - 28
@@ -290,13 +295,18 @@ async def test_quick_mark_modal_scrolls_to_bottom_on_mobile(dashboard_page: Page
     await page.set_viewport_size({"width": 390, "height": 600})
     await page.evaluate("document.querySelector('#scrobble-modal').style.display = 'flex'")
     await page.evaluate("switchScrobbleTab('direct')")
-    await page.evaluate("document.querySelector('#direct-type-select').value = 'movie'; toggleDirectMediaFields('movie')")
+    await page.evaluate(
+        "document.querySelector('#direct-type-select').value = 'movie'; toggleDirectMediaFields('movie')"
+    )
     dialog = page.locator("#scrobble-modal .modal-dialog")
     bounds = await dialog.bounding_box()
     assert bounds is not None
     assert bounds["y"] >= 0
     assert bounds["y"] + bounds["height"] <= 600
-    scroll_metrics = await dialog.evaluate("element => ({scrollHeight: element.scrollHeight, clientHeight: element.clientHeight, directDisplay: getComputedStyle(document.querySelector('#scrobble-view-direct')).display})")
+    scroll_metrics = await dialog.evaluate(
+        "element => ({scrollHeight: element.scrollHeight, clientHeight: element.clientHeight, "
+        "directDisplay: getComputedStyle(document.querySelector('#scrobble-view-direct')).display})"
+    )
     assert scroll_metrics["scrollHeight"] > scroll_metrics["clientHeight"], scroll_metrics
 
     last_field = page.locator("#direct-id-input")
@@ -309,7 +319,7 @@ async def test_quick_mark_modal_scrolls_to_bottom_on_mobile(dashboard_page: Page
 
 
 @pytest.mark.asyncio(loop_scope="function")
-async def test_mobile_emulation_keeps_activity_content_inside_cells(browser: Browser) -> None:
+async def test_mobile_emulation_keeps_activity_content_inside_cells(browser: Browser, runtime) -> None:
     """Exercise responsive activity layout with Chromium's mobile viewport behavior."""
     if browser.browser_type.name != "chromium":
         pytest.skip("mobile emulation is covered with Chromium")
@@ -321,7 +331,7 @@ async def test_mobile_emulation_keeps_activity_content_inside_cells(browser: Bro
         has_touch=True,
     )
     page = await context.new_page()
-    client = TestClient(app)
+    client = TestClient(runtime.app)
 
     async def serve_dashboard(route: Route) -> None:
         parsed = urlparse(route.request.url)
@@ -371,10 +381,10 @@ async def test_workspace_tabs_support_arrow_keys_and_health_shortcuts(dashboard_
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_automation_workspace_saves_rules_and_previews_sample_events(
-    admin_dashboard_page: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    admin_dashboard_page: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime
 ) -> None:
     """Admins can draft, save, and evaluate ordered event rules in the workspace."""
-    monkeypatch.setattr(dashboard_main, "automation_rules_mgr", AutomationRulesManager(tmp_path / "automation-rules.json"))
+    monkeypatch.setattr(runtime, "automation_rules_mgr", AutomationRulesManager(tmp_path / "automation-rules.json"))
     page = admin_dashboard_page
     await page.locator("#tab-automation").click()
     await page.locator("#automation-rules-status").wait_for(state="visible")
@@ -390,11 +400,15 @@ async def test_automation_workspace_saves_rules_and_previews_sample_events(
     await page.locator("#automation-rules-card button").filter(has_text="Add rule").click()
     assert "Kids movie hold" in await page.locator("#automation-rules-list").inner_text()
     await page.locator("#automation-rules-card button").filter(has_text="Preview unsaved rules").click()
-    await page.wait_for_function("document.querySelector('#automation-rules-preview-result').textContent.includes('suppress')")
+    await page.wait_for_function(
+        "document.querySelector('#automation-rules-preview-result').textContent.includes('suppress')"
+    )
     await page.locator("#automation-rules-card button").filter(has_text="Save rules").click()
     await page.wait_for_function("document.querySelector('#automation-rules-status').textContent.includes('saved')")
     await page.locator("#automation-rules-card button").filter(has_text="Evaluate saved rules").click()
-    await page.wait_for_function("document.querySelector('#automation-rules-preview-result').textContent.includes('suppress')")
+    await page.wait_for_function(
+        "document.querySelector('#automation-rules-preview-result').textContent.includes('suppress')"
+    )
 
 
 @pytest.mark.asyncio(loop_scope="function")
@@ -411,7 +425,7 @@ async def test_settings_modal_traps_and_returns_keyboard_focus(dashboard_page: P
     assert labelled_by and await page.locator(f"#{labelled_by}").count() == 1
 
     focusable = dialog.locator(
-        'a[href], button:not([disabled]), input:not([disabled]), '
+        "a[href], button:not([disabled]), input:not([disabled]), "
         'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
     )
     visible_focusable_indices = await focusable.evaluate_all(
@@ -426,7 +440,9 @@ async def test_settings_modal_traps_and_returns_keyboard_focus(dashboard_page: P
 
     await page.keyboard.press("Escape")
     await page.wait_for_function("getComputedStyle(document.querySelector('#settings-modal')).display === 'none'")
-    await page.wait_for_function("document.activeElement === document.querySelector('button[onclick=\"openSettingsModal()\"]')")
+    await page.wait_for_function(
+        "document.activeElement === document.querySelector('button[onclick=\"openSettingsModal()\"]')"
+    )
     assert await opener.evaluate("element => element === document.activeElement")
 
 
@@ -459,9 +475,9 @@ async def test_settings_footer_stays_within_narrow_mobile_viewport(dashboard_pag
     footer = page.locator("#settings-modal .settings-hub-footer")
     await dialog.wait_for(state="visible")
     await footer.wait_for(state="visible")
-    assert await footer.evaluate(
-        "element => element.parentElement.classList.contains('settings-hub-dialog')"
-    ), "the settings footer must remain inside the dialog"
+    assert await footer.evaluate("element => element.parentElement.classList.contains('settings-hub-dialog')"), (
+        "the settings footer must remain inside the dialog"
+    )
     nav_tabs = page.locator("#settings-nav-tabs")
     nav = await nav_tabs.evaluate("element => ({clientWidth: element.clientWidth, scrollWidth: element.scrollWidth})")
     assert nav["scrollWidth"] > nav["clientWidth"], "mobile settings tabs should scroll horizontally"
@@ -475,7 +491,7 @@ async def test_settings_footer_stays_within_narrow_mobile_viewport(dashboard_pag
     )
     assert content_height >= 180, f"settings content area is too short at {width}px: {content_height}px"
 
-    close_button = footer.locator("button[onclick=\"closeSettingsModal()\"]")
+    close_button = footer.locator('button[onclick="closeSettingsModal()"]')
     save_button = footer.locator("#settings-save-all-btn")
     close_bounds = await close_button.bounding_box()
     save_bounds = await save_button.bounding_box()
@@ -588,15 +604,15 @@ async def test_activity_details_panel_has_clear_gap_below_event_row(dashboard_pa
 
 
 @pytest.mark.asyncio(loop_scope="function")
-async def test_trakt_auth_page_sends_csrf_header_for_start_and_poll(
-    browser: Browser,
-) -> None:
+async def test_trakt_auth_page_sends_csrf_header_for_start_and_poll(browser: Browser, runtime) -> None:
     """The browser auth flow includes the CSRF header required by admin cookies."""
     csrf_token = "playwright-csrf-token"
     page = await browser.new_page(viewport={"width": 390, "height": 844})
-    await page.context.add_cookies([
-        {"name": "csrf_token", "value": csrf_token, "url": "http://auth.test"},
-    ])
+    await page.context.add_cookies(
+        [
+            {"name": "csrf_token", "value": csrf_token, "url": "http://auth.test"},
+        ]
+    )
     observed_headers: dict[str, str] = {}
     poll_request_seen = asyncio.Event()
 
@@ -608,8 +624,7 @@ async def test_trakt_auth_page_sends_csrf_header_for_start_and_poll(
         }
         if parsed.path == "/auth":
             auth_html = (
-                dashboard_main.AUTH_HTML
-                .replace("{{PAGE_TITLE}}", "Link Trakt Account")
+                runtime.AUTH_HTML.replace("{{PAGE_TITLE}}", "Link Trakt Account")
                 .replace("{{H1_TEXT}}", "Link Trakt Account")
                 .replace(
                     "{{P_DESC}}",
@@ -639,11 +654,6 @@ async def test_trakt_auth_page_sends_csrf_header_for_start_and_poll(
         else:
             await route.fulfill(status=204, body="")
             return
-        await route.fulfill(
-            status=response.status_code,
-            content_type=response.headers.get("content-type", "text/html"),
-            body=response.content,
-        )
 
     await page.route("**/*", serve_auth)
     try:
@@ -667,8 +677,13 @@ async def test_activity_filters_search_and_setup_checklist(dashboard_page: Page)
     await page.locator("#activity-search").fill("not-a-real-title")
     assert await page.locator("#events-tbody .activity-row").count() == 0
     await page.locator("#activity-search").fill("")
-    await page.locator('.activity-filter-chip[onclick*="setActivityFilter(\'status\', \'failed\'"]').click()
-    assert await page.locator('.activity-filter-chip[onclick*="setActivityFilter(\'status\', \'failed\'"]').get_attribute("aria-pressed") == "true"
+    await page.locator(".activity-filter-chip[onclick*=\"setActivityFilter('status', 'failed'\"]").click()
+    assert (
+        await page.locator(".activity-filter-chip[onclick*=\"setActivityFilter('status', 'failed'\"]").get_attribute(
+            "aria-pressed"
+        )
+        == "true"
+    )
 
     await page.wait_for_function("Array.isArray(allEvents) && allEvents.length > 0")
     await page.evaluate("""() => {
@@ -741,7 +756,10 @@ async def test_guided_diagnostics_renders_checks_and_connection_test(admin_dashb
         nonlocal recovery_request_count
         recovery_request_count += 1
         recovery_requested.set()
-        await route.fulfill(status=200, content_type="application/json", body='''{
+        await route.fulfill(
+            status=200,
+            content_type="application/json",
+            body="""{
             "read_only": true,
             "checked_at": "2099-01-01T00:00:00+00:00",
             "checks": [{
@@ -756,15 +774,20 @@ async def test_guided_diagnostics_renders_checks_and_connection_test(admin_dashb
                 "next_action": "logs", "last_checked": "2099-01-01T00:00:00+00:00",
                 "workers": [{"name": "Queue Worker", "status": "healthy"}, {"name": "Token Monitor", "status": "inactive"}]
             }]
-        }''')
+        }""",
+        )
 
     async def stub_connection_test(route: Route) -> None:
         connection_test_requested.set()
         assert route.request.post_data_json == {"integration": "plex"}
-        await route.fulfill(status=200, content_type="application/json", body='''{
+        await route.fulfill(
+            status=200,
+            content_type="application/json",
+            body="""{
             "status": "healthy", "message": "Connection succeeded.",
             "checked_at": "2099-01-01T00:00:01+00:00"
-        }''')
+        }""",
+        )
 
     await page.route("**/api/health/recovery", stub_recovery)
     await page.route("**/api/health/recovery/test", stub_connection_test)
@@ -808,29 +831,41 @@ async def test_reconciliation_preview_confirmation_applies_preview_id(admin_dash
     dialog_messages: list[str] = []
 
     async def stub_diff(route: Route) -> None:
-        await route.fulfill(status=200, content_type="application/json", body='''{
+        await route.fulfill(
+            status=200,
+            content_type="application/json",
+            body="""{
             "diff": [{
                 "id": "movie-123", "title": "Careful Match", "year": 2024, "type": "movie",
                 "status": "trakt_only", "trakt_watched": true, "server_watched": false,
                 "server": "plex", "action_recommended": "mark_watched_on_server"
             }]
-        }''')
+        }""",
+        )
 
     async def stub_preview(route: Route) -> None:
         preview_requested.set()
         assert route.request.post_data_json == {"direction": "all", "server": "plex"}
-        await route.fulfill(status=200, content_type="application/json", body='''{
+        await route.fulfill(
+            status=200,
+            content_type="application/json",
+            body="""{
             "preview_id": "browser-preview-42", "total": 1,
             "actions": {"mark_server_watched": 1},
             "warnings": [{"title": "Careful Match"}], "items": []
-        }''')
+        }""",
+        )
 
     async def stub_apply(route: Route) -> None:
         apply_requested.set()
         apply_payload.update(route.request.post_data_json)
-        await route.fulfill(status=200, content_type="application/json", body='''{
+        await route.fulfill(
+            status=200,
+            content_type="application/json",
+            body="""{
             "reconciled": 1, "failed": 0, "results": []
-        }''')
+        }""",
+        )
 
     async def accept_confirmation(dialog) -> None:
         dialog_messages.append(dialog.message)
@@ -859,21 +894,30 @@ async def test_reconciliation_preview_confirmation_applies_preview_id(admin_dash
 async def test_cross_tracker_modal_shows_tmdb_match_and_source(admin_dashboard_page: Page) -> None:
     """Expose exact TMDb matching and the selected source of truth in the diff UI."""
     page = admin_dashboard_page
-    diff = [{
-        "id": "diff_rating_trakt_to_tmdb_movie_438631",
-        "direction": "trakt_to_tmdb",
-        "sync_type": "rating",
-        "media_type": "movie",
-        "title": "Dune",
-        "year": 2021,
-        "source_status": "9/10",
-        "target_status": "7/10",
-        "match_reason": "Matched by shared TMDb ID",
-    }]
+    diff = [
+        {
+            "id": "diff_rating_trakt_to_tmdb_movie_438631",
+            "direction": "trakt_to_tmdb",
+            "sync_type": "rating",
+            "media_type": "movie",
+            "title": "Dune",
+            "year": 2021,
+            "source_status": "9/10",
+            "target_status": "7/10",
+            "match_reason": "Matched by shared TMDb ID",
+        }
+    ]
 
     async def stub_api(route: Route) -> None:
         if "/api/cross-sync/status" in route.request.url:
-            await route.fulfill(json={"configured": True, "tmdb_authenticated": True, "trakt_authenticated": True, "simkl_authenticated": False})
+            await route.fulfill(
+                json={
+                    "configured": True,
+                    "tmdb_authenticated": True,
+                    "trakt_authenticated": True,
+                    "simkl_authenticated": False,
+                }
+            )
         elif "/api/cross-sync/diff" in route.request.url:
             await route.fulfill(json={"diff": diff})
         else:
@@ -885,7 +929,11 @@ async def test_cross_tracker_modal_shows_tmdb_match_and_source(admin_dashboard_p
     policy = page.locator("#cross-sync-conflict-policy")
     assert await policy.input_value() == "manual"
     assert await policy.locator("option").all_text_contents() == [
-        "Manual selection", "Prefer Trakt", "Prefer Simkl", "Prefer TMDb", "Newest rating",
+        "Manual selection",
+        "Prefer Trakt",
+        "Prefer Simkl",
+        "Prefer TMDb",
+        "Newest rating",
     ]
     await page.locator("button.cross-sync-tab").filter(has_text="TMDb ratings").click()
     row = page.locator("#cross-sync-tbody tr").filter(has_text="Dune")
@@ -903,15 +951,27 @@ async def test_queue_recovery_clears_filters_and_focuses_failed_row(dashboard_pa
         allEvents = [{...seed, timestamp:'2099-01-01T00:00:00Z', title:'Queue recovery failure', action:'scrobble_stop', result_status:'500', type:'movie', tracker_delivery:{trakt:'failed'}}];
         renderRows(allEvents);
     }""")
-    await page.locator('.activity-filter-chip[onclick*="setActivityFilter(\'status\', \'success\'"]').click()
-    await page.locator('.activity-filter-chip[onclick*="setActivityFilter(\'type\', \'anime\'"]').click()
+    await page.locator(".activity-filter-chip[onclick*=\"setActivityFilter('status', 'success'\"]").click()
+    await page.locator(".activity-filter-chip[onclick*=\"setActivityFilter('type', 'anime'\"]").click()
     await page.locator("#activity-search").fill("no match")
-    user_values = await page.locator("#activity-user-filter option").evaluate_all("options => options.map(option => option.value).filter(Boolean)")
+    user_values = await page.locator("#activity-user-filter option").evaluate_all(
+        "options => options.map(option => option.value).filter(Boolean)"
+    )
     assert user_values
     await page.locator("#activity-user-filter").select_option(user_values[0])
     await page.evaluate("openQueueRecovery()")
-    assert await page.locator('.activity-filter-chip[onclick*="setActivityFilter(\'status\', \'failed\'"]').get_attribute("aria-pressed") == "true"
-    assert await page.locator('.activity-filter-chip[onclick*="setActivityFilter(\'type\', \'all\'"]').get_attribute("aria-pressed") == "true"
+    assert (
+        await page.locator(".activity-filter-chip[onclick*=\"setActivityFilter('status', 'failed'\"]").get_attribute(
+            "aria-pressed"
+        )
+        == "true"
+    )
+    assert (
+        await page.locator(".activity-filter-chip[onclick*=\"setActivityFilter('type', 'all'\"]").get_attribute(
+            "aria-pressed"
+        )
+        == "true"
+    )
     assert await page.locator("#activity-search").input_value() == ""
     assert await page.locator("#activity-user-filter").input_value() == ""
     assert await page.locator("#events-tbody .activity-row").filter(has_text="Queue recovery failure").count() == 1
@@ -933,12 +993,14 @@ async def test_dashboard_accessibility_scan_has_no_serious_violations(dashboard_
 
 
 @pytest.mark.asyncio(loop_scope="function")
-async def test_watch_list_create_edit_and_import_flow(admin_dashboard_page: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_watch_list_create_edit_and_import_flow(
+    admin_dashboard_page: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime
+) -> None:
     """Create a list, add a title, rename it, and merge an imported list."""
     page = admin_dashboard_page
     accounts = DashboardAuthManager(tmp_path / "accounts.json")
     accounts.create_account("housemate", "a sufficiently long password", "member")
-    monkeypatch.setattr(dashboard_main, "dashboard_auth_mgr", accounts)
+    monkeypatch.setattr(runtime, "dashboard_auth_mgr", accounts)
     await page.locator("#tab-watch-lists").click()
     await page.get_by_role("button", name="New list").click()
     dialog = page.locator("#watch-list-modal .watch-list-dialog-panel")
@@ -958,11 +1020,18 @@ async def test_watch_list_create_edit_and_import_flow(admin_dashboard_page: Page
     await page.locator("#watch-list-select option").filter(has_text="Favorites").wait_for(state="attached")
     await page.get_by_role("button", name="Share").click()
     await page.locator("#watch-list-dialog-input").fill("housemate=viewer")
-    await page.locator("#watch-list-dialog-confirm").click()
-    shared_list_id = dashboard_main.watch_list_mgr.get_all()["lists"][0]["id"]
-    assert dashboard_main.watch_list_mgr.access_role(shared_list_id, "housemate") == "viewer"
+    async with page.expect_response(
+        lambda response: response.request.method == "PUT" and response.url.endswith("/access")
+    ) as saved:
+        await page.locator("#watch-list-dialog-confirm").click()
+    assert (await saved.value).ok
+    shared_list_id = runtime.watch_list_mgr.get_all()["lists"][0]["id"]
+    assert runtime.watch_list_mgr.access_role(shared_list_id, "housemate") == "viewer"
 
-    await page.evaluate("() => { importWatchListData({version:1,lists:[{name:'Imported picks',items:[{title:'Moon',media_type:'movie',year:2009}]}]}); }")
+    await page.evaluate(
+        "() => { importWatchListData({version:1,lists:[{name:'Imported picks',"
+        "items:[{title:'Moon',media_type:'movie',year:2009}]}]}); }"
+    )
     await page.locator("#watch-list-dialog-input").select_option("merge")
     await page.locator("#watch-list-dialog-confirm").click()
     await page.locator("#watch-list-select option").filter(has_text="Imported picks").wait_for(state="attached")

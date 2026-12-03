@@ -1,7 +1,21 @@
 """Recovery and explicit connection-test HTTP routes."""
 
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import timezone
+from typing import TYPE_CHECKING, Any
+
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+
+from app.routes.acquisition import ArrTestConnectionRequest
+from app.routes.reconciliation import MediaServerTestConnectionRequest
+
+if TYPE_CHECKING:
+    from app.services.recovery_diagnostics import RecoveryDiagnostics
 
 
 router = APIRouter(tags=["Recovery"])
@@ -11,8 +25,8 @@ class RecoveryConnectionTestRequest(BaseModel):
     integration: str
 
 
-@router.get("/api/health/recovery")
-async def get_recovery_health(request: Request):
+@router.get("/api/health/recovery", response_model=None)
+async def get_recovery_health(request: Request) -> Any:
     """Return a read-only, secret-free recovery snapshot."""
     handler = getattr(request.app.state, "recovery_health_handler", None)
     if handler is None:
@@ -20,10 +34,122 @@ async def get_recovery_health(request: Request):
     return await handler(request)
 
 
-@router.post("/api/health/recovery/test")
-async def test_recovery_connection(payload: RecoveryConnectionTestRequest, request: Request):
+@router.post("/api/health/recovery/test", response_model=None)
+async def test_recovery_connection(payload: RecoveryConnectionTestRequest, request: Request) -> Any:
     """Explicitly test one configured integration."""
     handler = getattr(request.app.state, "recovery_connection_test_handler", None)
     if handler is None:
         raise HTTPException(status_code=503, detail="Recovery checks are unavailable")
     return await handler(payload, request)
+
+
+@dataclass(kw_only=True)
+class RecoveryHandlers:
+    diagnostics: RecoveryDiagnostics
+    is_admin_request: Callable[[Request], bool]
+    get_multi_trackers_status: Callable[[Request], Awaitable[Any]]
+    test_sync_connection: Callable[[MediaServerTestConnectionRequest, Request], Awaitable[Any]]
+    test_arr_connection: Callable[[ArrTestConnectionRequest, Request], Awaitable[Any]]
+    test_notification_channel: Callable[[str, Request], Awaitable[Any]]
+
+    async def get_recovery_health(self, request: Request) -> dict[str, Any]:
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        return self.diagnostics.recovery_health()
+
+    async def get_token_health(self, request: Request) -> dict[str, Any]:
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        return await self.diagnostics.token_health()
+
+    async def test_recovery_connection(
+        self, payload: RecoveryConnectionTestRequest, request: Request
+    ) -> dict[str, Any]:
+        """Explicitly test one configured integration and return a redacted result."""
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        integration = payload.integration.strip().lower()
+        notification_channel = integration.removeprefix("notification:")
+        is_notification_test = integration.startswith("notification:")
+        if not is_notification_test and integration not in {
+            "plex",
+            "jellyfin",
+            "emby",
+            "sonarr",
+            "radarr",
+            "overseerr",
+            "trackers",
+        }:
+            raise HTTPException(status_code=400, detail="Unsupported integration")
+        if is_notification_test and notification_channel not in {
+            "discord",
+            "telegram",
+            "ntfy",
+            "pushover",
+            "gotify",
+            "matrix",
+        }:
+            raise HTTPException(status_code=400, detail="Unsupported notification channel")
+        try:
+            if is_notification_test:
+                if not self.diagnostics.notifier.get_status().get(notification_channel):
+                    return {
+                        "integration": integration,
+                        "status": "failed",
+                        "message": "This notification channel is no longer configured. Review notification settings.",
+                        "checked_at": self.diagnostics.now(timezone.utc).isoformat(),
+                    }
+                result = await self.test_notification_channel(notification_channel, request)
+            elif integration == "trackers":
+                tracker_status = await self.get_multi_trackers_status(request)
+                tracker_rows = tracker_status.get("trackers", {}) if isinstance(tracker_status, dict) else {}
+                enabled_rows = [row for row in tracker_rows.values() if isinstance(row, dict) and row.get("enabled")]
+                failed_states = {"error", "failed", "unreachable", "unauthorized", "not_authenticated"}
+                tracker_checks_passed = bool(enabled_rows) and all(
+                    (row.get("authenticated") is True or row.get("configured") is True or row.get("connected") is True)
+                    and str(row.get("status", "")).lower() not in failed_states
+                    for row in enabled_rows
+                )
+                result = {
+                    "status": "connected" if tracker_checks_passed else "failed",
+                    "success": tracker_checks_passed,
+                }
+            elif integration in {"plex", "jellyfin", "emby"}:
+                result = await self.test_sync_connection(MediaServerTestConnectionRequest(server=integration), request)
+            elif integration in {"sonarr", "radarr", "overseerr"}:
+                result = await self.test_arr_connection(ArrTestConnectionRequest(app=integration), request)
+        except HTTPException:
+            return {
+                "integration": integration,
+                "status": "failed",
+                "message": "Connection test could not complete. Review the integration settings.",
+                "checked_at": self.diagnostics.now(timezone.utc).isoformat(),
+            }
+        except Exception:
+            self.diagnostics.logger.warning("Recovery connection test failed for %s", integration)
+            return {
+                "integration": integration,
+                "status": "failed",
+                "message": "Connection test could not complete. Review the integration settings.",
+                "checked_at": self.diagnostics.now(timezone.utc).isoformat(),
+            }
+        connected = (
+            isinstance(result, dict)
+            and (
+                result.get("status") == "connected"
+                or ((is_notification_test or integration == "trackers") and result.get("success") is True)
+            )
+        ) or (isinstance(result, JSONResponse) and result.status_code < 300)
+        self.diagnostics.compatibility_mgr.record_integration_check(
+            integration,
+            "connected" if connected else "failed",
+            result.get("version") if isinstance(result, dict) else None,
+        )
+        return {
+            "integration": integration,
+            "status": "connected" if connected else "failed",
+            "message": "Service responded successfully."
+            if connected
+            else "Service did not respond successfully. Review its address, credentials, and availability.",
+            "checked_at": self.diagnostics.now(timezone.utc).isoformat(),
+        }

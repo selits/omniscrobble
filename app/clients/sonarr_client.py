@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any, Optional
+
 import httpx
+
+from app.clocks import Clock, resolve_clock
+from app.transports import TransportFactory, create_http_client
 
 try:
     from app.config import Config
@@ -56,15 +59,23 @@ def map_arr_media_type(quality_val: Any) -> str:
     return "digital"
 
 
+
 class SonarrClient:
     def __init__(
         self,
         base_url: Optional[str] = None,
         api_key: Optional[str] = None,
         client: Optional[httpx.AsyncClient] = None,
+        *,
+        config: type[Config] = Config,
+        clock: Clock | None = None,
+        transport_factory: TransportFactory | None = None,
     ):
-        self.base_url = (base_url or Config.SONARR_URL).rstrip("/")
-        self.api_key = api_key or Config.SONARR_API_KEY
+        self._transport_factory = transport_factory
+        self._clock = resolve_clock(clock)
+        self.config = config
+        self.base_url = (base_url if base_url is not None else self.config.SONARR_URL).rstrip("/")
+        self.api_key = api_key if api_key is not None else self.config.SONARR_API_KEY
         self._external_client = client
         self._internal_client: Optional[httpx.AsyncClient] = None
         self._cached_series: list[dict[str, Any]] = []
@@ -79,7 +90,7 @@ class SonarrClient:
         if self._external_client is not None:
             return self._external_client
         if self._internal_client is None or self._internal_client.is_closed:
-            self._internal_client = httpx.AsyncClient(timeout=15.0)
+            self._internal_client = create_http_client(timeout=15.0, transport_factory=self._transport_factory)
         return self._internal_client
 
     async def close(self) -> None:
@@ -121,7 +132,7 @@ class SonarrClient:
         if not self.is_configured:
             return []
 
-        now = time.time()
+        now = self._clock()
         if not force_refresh and self._cached_series and (now - self._cache_timestamp < self._cache_ttl):
             return self._cached_series
 
@@ -261,7 +272,7 @@ class SonarrClient:
             return {"success": False, "error": "Sonarr not configured"}
 
         # Determine root folder
-        r_path = root_folder_path or Config.SONARR_ROOT_FOLDER
+        r_path = root_folder_path or self.config.SONARR_ROOT_FOLDER
         if not r_path:
             folders = await self.get_root_folders()
             if folders:
@@ -270,7 +281,7 @@ class SonarrClient:
             return {"success": False, "error": "No root folder available in Sonarr"}
 
         # Determine quality profile
-        qp_id = quality_profile_id or Config.SONARR_QUALITY_PROFILE_ID
+        qp_id = quality_profile_id or self.config.SONARR_QUALITY_PROFILE_ID
         if not qp_id:
             profiles = await self.get_quality_profiles()
             if profiles:

@@ -1,0 +1,2196 @@
+{
+  "date": "2026-11-30",
+  "branch": "chore/code-quality-baseline",
+  "base_commit": "24cdf680f1fd6d91462f2ca99a518020c99c4f4d",
+  "status": "Owned integration/browser fixtures and reproducible full-suite ordering verified locally; CQ2 remaining clock/transport acceptance remains open",
+  "production_python_unchanged_from_previous_construction_snapshot": true,
+  "assertion_statements": {
+    "before": 3513,
+    "after": 3513
+  },
+  "python312": {
+    "version": "3.12.3",
+    "tests": {
+      "total": 521,
+      "passed": 519,
+      "failed": 0,
+      "skipped": 2
+    },
+    "seconds": 225.33,
+    "test_order_seed": 0,
+    "browsers": [
+      "chromium",
+      "firefox",
+      "webkit"
+    ],
+    "skips": "Two intentional non-Chromium mobile-emulation cases; covered with Chromium",
+    "coverage": {
+      "covered_lines": 12948,
+      "num_statements": 16728,
+      "percent_covered": 77.40315638450502,
+      "percent_covered_display": "77.40",
+      "missing_lines": 3780,
+      "excluded_lines": 49,
+      "percent_statements_covered": 77.40315638450502,
+      "percent_statements_covered_display": "77.40"
+    },
+    "normalizer_coverage": {
+      "covered_lines": 80,
+      "num_statements": 87,
+      "percent_covered": 91.95402298850574,
+      "percent_covered_display": "91.95",
+      "missing_lines": 7,
+      "excluded_lines": 0,
+      "percent_statements_covered": 91.95402298850574,
+      "percent_statements_covered_display": "91.95"
+    },
+    "network": "none",
+    "container": "mcr.microsoft.com/playwright/python:v1.63.0-noble"
+  },
+  "second_complete_shuffle": {
+    "tests": {
+      "total": 521,
+      "passed": 519,
+      "failed": 0,
+      "skipped": 2
+    },
+    "seconds": 176.5,
+    "test_order_seed": 20261130,
+    "same_521_case_identities": true,
+    "all_three_browsers": true,
+    "network": "none"
+  },
+  "python314": {
+    "version": "3.14.10",
+    "tests": {
+      "total": 428,
+      "passed": 428,
+      "failed": 0,
+      "skipped": 0
+    },
+    "seconds": 29.11,
+    "source_state_metadata_unchanged": true
+  },
+  "individual_nonbrowser": {
+    "total": 428,
+    "passed": 428,
+    "failed": 0,
+    "cases": [
+      {
+        "node": "tests/test_activity_delivery_service.py::test_activity_delivery_manager_updates_injected_event_store",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_activity_delivery_service.py::test_household_queue_mapping_survives_reload_and_keeps_owner_outcome_separate",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_analytics_debugger.py::test_analytics_endpoints_and_dashboard_integration",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_analytics_debugger.py::test_analytics_ignores_non_watch_events",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_analytics_debugger.py::test_analytics_manager_unit",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_analytics_debugger.py::test_analytics_privacy_masking_and_calendar_filtering",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_analytics_debugger.py::test_analytics_threshold_stop_uses_played_duration",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_analytics_debugger.py::test_analytics_unscrobble_cancels_matching_watch",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_analytics_debugger.py::test_chunked_discrepancy_streamer",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_analytics_debugger.py::test_load_scrobble_stats_backfills_watch_minutes",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_analytics_debugger.py::test_replay_dispatch_security_gate",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_analytics_debugger.py::test_webhook_debugger_and_replay_endpoints",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_analytics_debugger.py::test_webhook_debugger_redaction_comprehensive",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_analytics_debugger.py::test_webhook_debugger_unit",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_analytics_debugger.py::test_webhook_error_marks_debugger_entry",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_analytics_export.py::test_admin_activity_csv_applies_filters_and_escapes_unicode",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_analytics_export.py::test_json_summary_export_uses_filtered_dashboard_calculation",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_anime.py::test_anilist_client_auth_and_persistence",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_anime.py::test_anilist_client_check_connection",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_anime.py::test_anilist_client_search_anime",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_anime.py::test_anilist_client_update_progress_and_rating",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_anime.py::test_anime_fastapi_endpoints",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_anime.py::test_anime_resolver_caching_and_negative_cache",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_anime.py::test_anime_resolver_direct_ids",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_anime.py::test_anime_resolver_title_normalization",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_anime.py::test_dashboard_renders_anime_tracking_card_and_modals",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_anime.py::test_mal_client_auth_and_persistence",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_anime.py::test_mal_client_check_connection_and_search",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_anime.py::test_mal_client_update_progress_and_rating",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_anime.py::test_multi_tracker_4way_dispatch",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_anime.py::test_multi_tracker_manager_dispatch",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_anime.py::test_multi_tracker_non_anime_skips_anime_trackers",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_application.py::test_account_apps_keep_sessions_passwords_and_files_separate",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_application.py::test_default_factory_lifespan_does_not_start_production_workers",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_application.py::test_factory_import_does_not_load_production_configuration_or_state",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_application.py::test_factory_preserves_security_and_cache_headers[/api/probe-no-cache]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_application.py::test_factory_preserves_security_and_cache_headers[/static/probe-public]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_application.py::test_injected_lifespans_clean_up_only_their_own_resources_on_error",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_application.py::test_legacy_composition_tracks_workers_and_cleans_up_on_exit[body]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_application.py::test_legacy_composition_tracks_workers_and_cleans_up_on_exit[close]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_application.py::test_legacy_composition_tracks_workers_and_cleans_up_on_exit[normal]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_application.py::test_legacy_composition_tracks_workers_and_cleans_up_on_exit[startup]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_application.py::test_legacy_composition_tracks_workers_and_cleans_up_on_exit[startup_sync]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_application.py::test_legacy_composition_tracks_workers_and_cleans_up_on_exit[worker]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_application.py::test_services_must_be_explicitly_bound",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_720p_resolution_mapping",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_arr_api_endpoints_and_auth",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_arr_bridge_ecosystem_and_status",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_arr_bridge_watchlist_sync_full",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_arr_bridge_watchlist_sync_with_overseerr",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_arr_test_connection_endpoint",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_arr_test_connection_endpoint_overseerr",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_dashboard_arr_and_ecosystem_cards",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_ecosystem_reordering_and_disabled_sorting",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_health_includes_radarr",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_interactive_arr_acquisition_endpoints",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_overseerr_client_full",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_radarr_client_unit",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_radarr_webhook_collection_sync",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_radarr_webhook_parsing",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_sonarr_api_routes",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_sonarr_client_search_and_cache",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_sonarr_client_unit",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_sonarr_webhook_collection_sync",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_arr_acquisition.py::test_sonarr_webhook_parsing",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_automation_rules.py::test_automation_rule_admin_api_supports_evaluate_and_non_mutating_preview",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_automation_rules.py::test_concurrent_review_approvals_dispatch_only_once",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_automation_rules.py::test_live_route_rule_uses_selected_trackers_and_records_precedence",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_automation_rules.py::test_live_suppress_rule_holds_event_before_tracker_dispatch",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_automation_rules.py::test_review_queue_rejects_or_approves_held_events_without_raw_payload",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_automation_rules.py::test_rule_conditions_support_device_user_library_and_local_time_windows",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_automation_rules.py::test_rule_evaluation_is_ordered_explains_conflicts_and_defaults_to_allow",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_automation_rules.py::test_rules_persist_and_preview_evaluation_does_not_write",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_automation_rules.py::test_rules_reject_match_all_invalid_windows_and_incomplete_routes",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cloud_trackers.py::test_background_sync_endpoints",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cloud_trackers.py::test_cloud_sync_manager_run_cycle_and_letterboxd_export",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cloud_trackers.py::test_cloud_sync_mutex_lock_protection",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cloud_trackers.py::test_cloud_tracker_api_endpoints",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cloud_trackers.py::test_cloud_tracker_resilience_and_errors",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cloud_trackers.py::test_cloud_tracker_security_and_privacy",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cloud_trackers.py::test_kitsu_client_operations",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cloud_trackers.py::test_letterboxd_client_diary_and_csv",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cloud_trackers.py::test_mdblist_client_operations",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cloud_trackers.py::test_multi_tracker_categorized_status_and_capabilities",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cloud_trackers.py::test_serializd_client_operations",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cloud_trackers.py::test_tmdb_client_operations",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cloud_trackers.py::test_tracker_capability_skip_reason_is_recorded_in_delivery_details",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_compatibility_manager.py::test_compatibility_inspection_does_not_contact_integrations",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_compatibility_manager.py::test_legacy_settings_are_kept_readable_and_versioned_on_save",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_compatibility_manager.py::test_newer_automation_rules_are_not_overwritten",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_compatibility_manager.py::test_newer_settings_schema_is_preserved_when_save_is_attempted",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_compatibility_manager.py::test_sonarr_rule_marks_documented_majors_supported_and_unknown_versions_unknown",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_compatibility_manager.py::test_unknown_and_newer_schema_versions_are_distinguished",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_composition.py::test_explicit_blank_credentials_and_crypto_never_inherit_process_defaults",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_composition.py::test_graph_cleanup_closes_remaining_resources_after_a_close_failure",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_composition.py::test_owned_clock_controls_playback_echo_expiry_and_notification_cooldown",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_composition.py::test_production_graphs_keep_settings_accounts_tokens_queues_and_households_separate",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_construction_failures.py::test_failed_controller_preserves_injected_graph_and_running_app[archive]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_construction_failures.py::test_failed_controller_preserves_injected_graph_and_running_app[routes]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_construction_failures.py::test_failed_owned_construction_closes_archive_and_preserves_original_error[graph]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_construction_failures.py::test_failed_owned_construction_closes_archive_and_preserves_original_error[late_service]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_construction_failures.py::test_failed_owned_construction_closes_archive_and_preserves_original_error[routes]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_construction_failures.py::test_failed_owned_construction_closes_archive_and_preserves_original_error[runtime_clock]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_construction_failures.py::test_log_cleanup_attempts_archive_close_even_if_buffer_close_fails",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_construction_failures.py::test_log_stream_initialization_failure_releases_raw_descriptor",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_construction_failures.py::test_partial_log_construction_closes_both_handlers_and_restores_logger_state[False]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_construction_failures.py::test_partial_log_construction_closes_both_handlers_and_restores_logger_state[True]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_construction_failures.py::test_rollback_attempts_all_closes_and_keeps_primary_error_when_cleanup_fails",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_construction_failures.py::test_synchronous_construction_and_unused_shutdown_never_create_http_sessions[False]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_construction_failures.py::test_synchronous_construction_and_unused_shutdown_never_create_http_sessions[True]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_construction_failures.py::test_tracker_sessions_are_lazy_reused_and_respect_external_ownership[anilist]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_construction_failures.py::test_tracker_sessions_are_lazy_reused_and_respect_external_ownership[mal]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_construction_failures.py::test_tracker_sessions_are_lazy_reused_and_respect_external_ownership[simkl]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_core_integrations.py::test_cross_tracker_sync_manager_scan_and_execution",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_core_integrations.py::test_emby_parser_handles_null_premiere_date",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_core_integrations.py::test_get_uptime_str",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_core_integrations.py::test_prometheus_metrics_endpoint",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_core_integrations.py::test_systemd_service_file_consistency",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_activity_table_show_cowatch_alignment",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_cowatch_api_endpoints",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_cowatch_devices_env_merging_and_crud",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_cowatch_eligibility_reasons",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_cowatch_env_merging",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_cowatch_manager",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_cowatch_manual_sync_endpoint",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_cowatch_settings_and_movie_toggle",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_cowatch_settings_unauthorized",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_cowatch_should_cowatch_rules",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_household_manager_crud_and_persistence",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_household_manager_resolve_targets",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_household_multi_tenant_webhook_dual_sync",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_household_rules_api_endpoints",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_jellyfin_and_emby_cowatch_integration",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_multi_user_auth_flow",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_notifier_discord_payload_includes_cowatch_partner_and_trackers",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_webhook_records_cowatch_status_and_privacy",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_household.py::test_webhook_triggers_cowatch_sync",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_sync.py::test_cowatch_failed_delivery_reason_is_saved_for_activity_details",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_sync.py::test_cowatch_fallback_queue_is_linked_and_recoverable",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_sync.py::test_cowatch_trackers_endpoints",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_sync.py::test_cowatch_trakt_reports_unmatched_episode_instead_of_success",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_sync.py::test_cowatch_trakt_retries_unmatched_episode_id_with_show_coordinates",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_sync.py::test_execute_cowatch_sync_multi_tracker_dual_dispatch_and_failure_isolation",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_sync.py::test_execute_cowatch_sync_queues_history_for_unauthenticated_partner",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_sync.py::test_execute_cowatch_sync_uses_anilist_client_for_anilist_progress",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cowatch_sync.py::test_partner_secondary_tracker_endpoints",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cross_tracker_tmdb.py::test_applied_rating_conflict_provenance_is_bounded_and_persistent",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cross_tracker_tmdb.py::test_newest_rating_policy_requires_both_timestamps",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cross_tracker_tmdb.py::test_rating_conflict_policies_never_apply_both_sides_of_one_mismatch",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cross_tracker_tmdb.py::test_tmdb_conflict_policy_selects_one_direction_by_source_or_timestamp",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cross_tracker_tmdb.py::test_tmdb_only_rating_can_be_applied_to_trakt",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cross_tracker_tmdb.py::test_tmdb_rated_items_follows_pages_sequentially",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cross_tracker_tmdb.py::test_tmdb_rated_items_stops_on_rate_limit",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_cross_tracker_tmdb.py::test_trakt_tmdb_scan_requires_exact_tmdb_ids_and_applies_selected_rating",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_auth_manager.py::test_account_password_change_and_disable_revoke_sessions",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_auth_manager.py::test_account_password_minimum_is_eight_characters",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_auth_manager.py::test_account_storage_and_password_authentication",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_auth_manager.py::test_failed_account_persistence_rolls_back_in_memory_mutation",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_auth_manager.py::test_local_account_api_session_and_profile_scoping",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_auth_manager.py::test_role_permissions_keep_global_actions_admin_only",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_activity_table_ui_polish",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_all_dashboard_modals_have_overlay_styling_and_hidden_by_default",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_ambient_visuals_compact_mode_and_card_visibility",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_api_events_pagination_and_dashboard_controls",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_brand_assets_integrity",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_cache_control_headers_and_sw_invalidation",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_command_palette_shortcut_toggles_open_state",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_connected_trakt_manage_badge_opens_tracker_settings",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_dashboard_footer_and_repo_link",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_dashboard_mobile_responsiveness",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_dashboard_multi_server_tabs_and_oled_theme",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_dashboard_renders_cross_sync_modal",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_dashboard_search_escapes_metadata_and_inline_arguments",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_dashboard_workspace_and_accessibility_contracts",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_demo_api_endpoints",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_demo_dashboard_page",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_demo_query_param_on_root",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_http_security_headers",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_modular_package_structure",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_multi_theme_palette_engine_and_accents",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_opengraph_and_social_metadata",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_pwa_and_static_assets",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_ssr_html_escaping",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_dashboard_demo.py::test_static_github_pages_demo_generation",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_import_safety.py::test_all_library_imports_are_free_of_private_state_and_resource_construction",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_import_safety.py::test_complete_explicit_app_never_loads_default_environment_or_source_storage",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_import_safety.py::test_default_loading_is_explicit_preserves_environment_precedence_and_legacy_identity",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_log_manager.py::test_archive_pruning_waits_for_saved_limits_on_startup",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_log_manager.py::test_auto_log_source_prefers_in_process_application_logs",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_log_manager.py::test_journal_fallback_checks_current_systemd_unit",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_log_manager.py::test_redacted_access_record_remains_compatible_with_uvicorn[/health]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_log_manager.py::test_redacted_access_record_remains_compatible_with_uvicorn[/webhook?token=private-secret&source=plex]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_log_manager.py::test_uvicorn_access_log_filter_redacts_webhook_query_token",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_manual_scrobble.py::test_api_history_remove_endpoint",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_manual_scrobble.py::test_api_search_and_manual_scrobble",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_manual_scrobble.py::test_standalone_scrobble_rest_bridge",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_manual_scrobble_recovery.py::test_manual_episode_retry_preserves_original_show_payload[429]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_manual_scrobble_recovery.py::test_manual_episode_retry_preserves_original_show_payload[503]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_manual_scrobble_recovery.py::test_manual_episode_retry_preserves_original_show_payload[timeout]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_manual_scrobble_recovery.py::test_manual_scrobble_retains_tracker_failures_for_recovery[429-queued-pending]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_manual_scrobble_recovery.py::test_manual_scrobble_retains_tracker_failures_for_recovery[503-failed-failed]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_media_server_webhooks.py::test_emby_parser_and_webhook",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_media_server_webhooks.py::test_jellyfin_parser_and_webhook",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notification_preferences.py::test_notification_routes_are_validated_and_persisted",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notification_preferences.py::test_notifier_routes_scrobble_to_selected_channel_with_severity",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notification_preferences.py::test_notifier_skips_profiles_not_subscribed_to_event",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notification_preferences.py::test_operational_route_preview_uses_saved_channel_and_severity",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_api_notification_test_endpoint_gotify_and_matrix",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_api_weekly_digest_endpoint",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_health_and_dashboard_notification_status",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_notification_channels_gotify_and_matrix",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_notifications_test_endpoint_auth",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_notifications_test_endpoint_channels",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_notifier_arr_add_action",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_notifier_build_payloads",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_notifier_dispatch_toggles",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_notifier_dynamic_settings_resolution",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_notifier_failure_alert_deduplication",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_notifier_send_discord_and_telegram",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_notifier_title_formatting_and_trakt_url",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_notifier_zero_and_custom_progress",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_ntfy_and_pushover_notifications",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_settings_api_notifications",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_webhook_triggers_notification_dispatch",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_notifications.py::test_weekly_activity_digest_full",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback.py::test_accurate_watch_time_and_exact_duration_telemetry",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback.py::test_api_playback_endpoint",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback.py::test_granular_scrobble_thresholds_logic",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback.py::test_granular_thresholds_pause_behavior",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback.py::test_manual_scrobble_action_start_and_playback",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback.py::test_media_stop_below_one_percent",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback.py::test_media_stop_below_threshold",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback.py::test_parsed_media_legacy_attributes_and_properties",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback.py::test_parsed_media_player_and_device",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback.py::test_playback_activity_and_events_persistence",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback.py::test_playback_manager_heartbeat_tracking",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback.py::test_playback_manager_lifecycle",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback.py::test_rewatch_and_play_count_fidelity",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback.py::test_scrobble_heartbeat_worker_dispatch",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback.py::test_webhook_tracks_playback",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback_sessions.py::test_duplicate_pause_webhook_does_not_duplicate_completed_watch",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback_sessions.py::test_pause_then_stop_counts_a_playback_once",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback_sessions.py::test_playback_completion_marker_survives_pause_resume",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback_sessions.py::test_playback_interpolation_and_remaining",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback_sessions.py::test_playback_manager_preserves_estimate_when_update_omits_offset",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback_sessions.py::test_playback_manager_stop_preserves_last_known_progress",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback_sessions.py::test_playback_manager_zero_offset_progress_estimation",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_playback_sessions.py::test_plex_parser_omitted_view_offset_remains_unknown",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_quality_gate.py::test_duplicate_existing_violation_is_new_debt",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_quality_gate.py::test_existing_violation_can_move_without_expanding_accepted_debt",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_quality_gate.py::test_fixing_one_violation_cannot_hide_a_different_violation",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_quality_gate.py::test_same_line_in_another_file_is_not_grandfathered",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_async_tracker_delivery_updates_existing_event",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_event_delivery_retry_endpoint_requires_admin_and_duplicate_confirmation",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_jellyfin_and_emby_offline_queue_on_trakt_temporary_error",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_mirror_delivery_is_recorded_on_originating_event",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_process_queue_keeps_user_history_pending_until_authenticated",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_process_queue_marks_permanent_http_errors_failed",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_process_queue_reports_linked_event_outcome",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_process_queue_success",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_process_queue_sync_watchlist",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_process_queue_transient_failure",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_queue_collection_retry",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_queue_delivery_updates_originating_event",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_queue_endpoints",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_queue_manager_crud",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_queue_manager_scoped_retry_requires_event_and_duplicate_confirmation",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_queue_prune_and_completed_status",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_watchlist_transient_error_enqueues",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_webhook_automatic_enqueue_on_failure",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_delivery.py::test_webhook_filter_dispatch_and_queue_retry_end_to_end",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_recovery.py::test_concurrent_queue_workers_dispatch_a_claimed_item_once",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_recovery.py::test_disconnected_destination_does_not_starve_other_queued_work[simkl]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_recovery.py::test_disconnected_destination_does_not_starve_other_queued_work[trakt]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_recovery.py::test_expired_history_claim_updates_activity_for_manual_recovery[scrobble_stop]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_recovery.py::test_expired_history_claim_updates_activity_for_manual_recovery[simkl_sync_history]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_recovery.py::test_expired_history_claim_updates_activity_for_manual_recovery[sync_history]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_recovery.py::test_manual_simkl_history_retry_uses_simkl_and_preserves_confirmation_gate",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_recovery.py::test_manual_simkl_rate_limit_stays_queued_for_automatic_retry",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_recovery.py::test_schema_v1_queue_migrates_claim_timestamp_to_v2",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_recovery.py::test_stale_history_claim_is_failed_for_manual_recovery[scrobble_stop]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_recovery.py::test_stale_history_claim_is_failed_for_manual_recovery[simkl_sync_history]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_recovery.py::test_stale_history_claim_is_failed_for_manual_recovery[sync_history]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_queue_recovery.py::test_uncertain_history_write_requires_confirmation_after_transient_failure",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_recovery_routes.py::test_configuration_diagnostics_find_issues_without_returning_secrets",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_recovery_routes.py::test_recovery_connection_test_is_admin_gated_and_redacts_results",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_recovery_routes.py::test_recovery_health_is_admin_only_read_only_and_secret_free",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_recovery_routes.py::test_recovery_webhook_action_explains_missing_secret",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_result_normalizer.py::test_nested_delivery_aggregates_errors_before_successes",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_result_normalizer.py::test_normalizes_nested_idempotent_conflict_as_success",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_result_normalizer.py::test_normalizes_permanent_and_authorization_errors",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_result_normalizer.py::test_normalizes_success_and_intentional_skip",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_result_normalizer.py::test_normalizes_transient_http_and_network_errors",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_reverse_sync.py::test_cross_sync_api_endpoints",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_reverse_sync.py::test_dashboard_reconciliation_elements",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_reverse_sync.py::test_find_item_plex_and_mediabrowser",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_reverse_sync.py::test_loop_prevention_manager",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_reverse_sync.py::test_media_server_webhook_auto_registration",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_reverse_sync.py::test_mediabrowser_api_client_operations",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_reverse_sync.py::test_multi_server_mirroring_and_loop_prevention",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_reverse_sync.py::test_multi_server_reverse_sync_manager",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_reverse_sync.py::test_multi_server_sync_settings_and_test_connection_api",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_reverse_sync.py::test_plex_api_client_operations",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_reverse_sync.py::test_reconciliation_preview_is_read_only_and_apply_uses_preview",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_reverse_sync.py::test_reverse_sync_manager_scan_and_reconciliation",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_reverse_sync.py::test_settings_manager_reconciliation",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_reverse_sync.py::test_sync_api_endpoints_and_admin_security",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_reverse_sync.py::test_sync_settings_api_and_connection_test",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_reverse_sync.py::test_trakt_reverse_sync_fetch_methods",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_reverse_sync.py::test_webhook_echo_loop_suppression",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_route_modules.py::test_acquisition_router_requires_explicit_handler_bindings",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_route_modules.py::test_integrations_router_requires_explicit_handler_bindings",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_route_modules.py::test_reconciliation_and_acquisition_mutations_keep_admin_gates",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_route_modules.py::test_reconciliation_router_requires_explicit_handler_bindings",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_route_modules.py::test_recovery_route_keeps_its_admin_gate",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_route_modules.py::test_route_modules_preserve_representative_paths_and_methods",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_route_modules.py::test_watch_list_router_requires_explicit_handler_bindings",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_runtime_isolation.py::test_complete_app_lifespans_keep_workers_and_clients_owned_on_startup_failure",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_runtime_isolation.py::test_complete_apps_keep_accounts_sessions_logs_and_pending_dispatch_tasks_separate",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_runtime_isolation.py::test_complete_http_apps_isolate_dispatch_credentials_history_metrics_settings_and_profile_cache",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_runtime_isolation.py::test_complete_runtime_uses_its_injected_clock",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_admin_authorization_gate",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_admin_unlock_rate_limiting",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_admin_unlock_rate_limiting_and_sanitized_logs",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_api_logs_access_control",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_auth_endpoints_and_page",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_auth_page_script_syntax",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_backup_and_restore_endpoints",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_connection_endpoint_url_validation",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_crypto_manager_at_rest_encryption",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_csrf_cross_site_protection",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_csrf_double_submit_protection",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_dashboard_privacy_masking",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_dashboard_privacy_shield_and_script_syntax",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_encrypted_backup_and_restore_workflow",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_health_and_stats",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_https_and_proxy_headers_readiness",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_local_backup_snapshot_retention",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_log_sanitization_and_buffer",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_mask_username",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_public_settings_endpoint_omits_private_configuration",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_rules_duration_filter_bypass",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_rules_effective_thresholds_and_test_webhook",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_rules_library_ignore",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_rules_path_regex_ignore",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_rules_settings_api_and_persistence",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_settings_api_and_toggle_endpoint",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_settings_hub_endpoints_and_masking",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_settings_hub_trakt_credential_sync_and_tracker_statuses",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_settings_manager_lifecycle",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_settings_modal_dashboard_rendering",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_synthetic_test_webhook_unauthorized",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_token_health_monitor_and_alerts",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_token_info",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_trakt_api_status_and_disconnect_endpoints",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_trakt_auth_endpoints_enforce_admin_cookie_csrf",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_trakt_dynamic_credentials_and_token_management",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_trakt_poll_for_token_client_credentials_and_errors",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_user_manager_multi_tracker_tokens_and_clients",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_webhook_auth_rejections_are_counted_without_retaining_request_data",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_settings_security.py::test_webhook_secret_authentication",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_simkl.py::test_dashboard_renders_simkl_card",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_simkl.py::test_manual_scrobble_simkl_override_when_auto_sync_paused",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_simkl.py::test_multi_tracker_manual_scrobble_simkl_live_dispatch",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_simkl.py::test_quick_scrobble_modal_defaults_and_simkl_button",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_simkl.py::test_simkl_api_endpoints_and_views",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_simkl.py::test_simkl_client_all_items_and_bulk_sync",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_simkl.py::test_simkl_client_auth_v2_device_flow",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_simkl.py::test_simkl_client_device_pin_and_poll",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_simkl.py::test_simkl_client_payload_builder",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_simkl.py::test_simkl_client_scrobble_actions",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_simkl.py::test_simkl_client_sync_history_and_ratings",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_simkl.py::test_simkl_client_token_lifecycle",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_test_isolation.py::test_network_guard_accepts_local_addresses[None]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_test_isolation.py::test_network_guard_accepts_local_addresses[address1]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_test_isolation.py::test_network_guard_accepts_local_addresses[address2]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_test_isolation.py::test_network_guard_accepts_local_addresses[localhost]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_test_isolation.py::test_network_guard_rejects_nonlocal_and_path_shaped_dns_hosts[/external.invalid]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_test_isolation.py::test_network_guard_rejects_nonlocal_and_path_shaped_dns_hosts[192.0.2.1]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_test_isolation.py::test_network_guard_rejects_nonlocal_and_path_shaped_dns_hosts[external.invalid]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_test_isolation.py::test_network_guard_rejects_nonlocal_and_path_shaped_dns_hosts[localhost.other.invalid]",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_test_isolation.py::test_pytest_bootstrap_ignores_existing_state_and_inherited_credentials",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_trakt.py::test_api_events_and_clear",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_trakt.py::test_trakt_client_401_retry",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_trakt.py::test_trakt_client_429_backoff",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_trakt.py::test_trakt_pause_skips_progress_below_one_percent",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_trakt.py::test_trakt_retry_after_and_exponential_fallback",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_trakt.py::test_trakt_search_media",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_trakt.py::test_trakt_sync_ratings",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_trakt.py::test_tv_show_year_extraction",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_watch_list_manager.py::test_automatic_arr_acquisition_requires_exact_match_and_uses_saved_defaults",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_watch_list_manager.py::test_crud_persists_lists_and_reorders_items",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_watch_list_manager.py::test_duplicate_and_invalid_items_are_rejected",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_watch_list_manager.py::test_full_backup_includes_watch_lists",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_watch_list_manager.py::test_import_replace_is_explicit_and_rejects_bad_documents",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_watch_list_manager.py::test_invalid_saved_document_is_preserved_without_blocking_startup",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_watch_list_manager.py::test_json_and_text_round_trip_and_merge_duplicates",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_watch_list_manager.py::test_owner_can_opt_in_to_automatic_request_on_item_add",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_watch_list_manager.py::test_shared_list_visibility_roles_and_import_cannot_transfer_access",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_watch_list_manager.py::test_shared_watch_list_api_enforces_owner_editor_viewer_and_csrf",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_watch_list_manager.py::test_watch_list_api_requires_admin_and_supports_crud",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_watch_list_manager.py::test_watch_list_auto_action_defaults_to_manual_and_is_persisted",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_watch_list_manager.py::test_watch_list_availability_and_selected_overseerr_request",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_watch_lists.py::test_trakt_sync_watchlist",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_watch_lists.py::test_watchlist_api_endpoints",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_api_sync_register_webhook_endpoint",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_jellyfin_and_emby_filtering_and_edge_cases",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_jellyfin_and_emby_webhook_security",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_library_filtering",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_parse_collection_media_specs",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_parse_episode_rating",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_parse_episode_scrobble",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_parse_movie_play",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_parse_movie_rating",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_parse_plex_ids",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_parse_plex_ids_legacy",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_parse_show_rating",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_synthetic_test_webhook",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_synthetic_test_webhook_execute_trakt",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_trakt_client_sync_collection",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_user_client_manager",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_user_filtering",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_webhook_endpoint_full_flow",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_webhook_get_info",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_webhook_ingestion_paused_bypass",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_webhook_library_new_collection_flow",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_webhook_rating_flow",
+        "exit_code": 0
+      },
+      {
+        "node": "tests/test_webhook_media.py::test_webhook_simulator_payload_generation_and_parsing",
+        "exit_code": 0
+      }
+    ],
+    "seconds": 75.83,
+    "source_state_metadata_unchanged": true
+  },
+  "focused_isolation": {
+    "tests": {
+      "total": 49,
+      "passed": 49,
+      "failed": 0,
+      "skipped": 0
+    },
+    "seconds": 5.73
+  },
+  "fixture_proofs": {
+    "two_fresh_process_probe_cases_start_with_independent_graphs": true,
+    "config_lists_and_runtime_paths_isolated": true,
+    "settings_history_statistics_queues_and_tokens_start_empty": true,
+    "teardown_observes_closed_http_sessions_cancelled_tasks_and_closed_log_streams": true,
+    "synthetic_source_state_unchanged": true,
+    "default_exports_not_rebound_by_other_graphs": true,
+    "consumer_by_consumer_settings_adapter_removed": true,
+    "function_event_loops": true,
+    "explicit_helper_imports": true,
+    "incidental_lookups_mocked_with_no_outbound_allowlist": true
+  },
+  "openapi": {
+    "default_app_matches_entire_cq0_schema": true,
+    "two_complete_apps_match_entire_cq0_schema": true,
+    "operations": 163,
+    "paths": 140,
+    "schemas": 43,
+    "probe_tests_passed": 1
+  },
+  "quality": {
+    "strict_mypy_files": 8,
+    "formatted_files": 18,
+    "ruff_new_diagnostics": 0,
+    "previous_legacy_diagnostics": 2475,
+    "legacy_diagnostics": 815,
+    "removed_diagnostics": 1660,
+    "actionlint_passed": true,
+    "shell_syntax_passed": true,
+    "dashboard_bundle_current": true,
+    "markdown_passed": true,
+    "changed_file_secret_scan_passed": true
+  },
+  "static_demo": {
+    "generated_in_isolated_checkout": true,
+    "synced": true
+  },
+  "limitations": [
+    "CQ2 remains In progress; Gate B open and Incognito readiness closed",
+    "Complete clock/transport injection in remaining legacy managers/tests pending",
+    "Coverage 77.40% versus prior 77.76%; floors unchanged at 76% overall and 90% normalizer",
+    "GitHub matrix has not run; local Python 3.10, 3.11 and 3.13 not exercised",
+    "No commits or pushes authorized or performed"
+  ],
+  "source_hashes": [
+    {
+      "sha256": "966bf4bb73a8ddff88f738a32b86c9673f54d170410ca6020f7b41050213c1bc",
+      "path": ".github/workflows/ci.yml"
+    },
+    {
+      "sha256": "31036bc18076c72cba97357a1c92e29b9996af84a752a19e1d0c8087b3bb256c",
+      "path": "app/application.py"
+    },
+    {
+      "sha256": "08d33a4a976950af37a017ed5433919a529ee7fd39b35210ea0e7e4fdc6ae8f9",
+      "path": "app/clients/anilist_client.py"
+    },
+    {
+      "sha256": "2e1623e29bc3f0426bbfb948f079c2fe8acdd81a3aeb855864d30f46b788c2ee",
+      "path": "app/clients/mal_client.py"
+    },
+    {
+      "sha256": "34e29379c1af3debdf821737d7ade8e95dcc60b910270dcf71214683cd48ff77",
+      "path": "app/clients/overseerr_client.py"
+    },
+    {
+      "sha256": "fbd3720817e73ccbcd817be49288cfd626d102a07676cde5e5ecdd0da49da20e",
+      "path": "app/clients/plex_api_client.py"
+    },
+    {
+      "sha256": "25e327eb93797079b04aaa2ede4439fe212cf7691a2bd85186d464ae76bb63d6",
+      "path": "app/clients/radarr_client.py"
+    },
+    {
+      "sha256": "c2b80d7c3e233f40ff9b9bca390764d40f652119f745c3dc63845fcf7074a056",
+      "path": "app/clients/simkl_client.py"
+    },
+    {
+      "sha256": "581b5eba5e41ff01ad481ba3a53557a9fcf45800f7e24f5e42b2f97f4d0be325",
+      "path": "app/clients/sonarr_client.py"
+    },
+    {
+      "sha256": "9ae9302e14e329eb97ab7887e17b83f2f5e1b16ad2579f91a30dc64b130ad82f",
+      "path": "app/clients/trakt_client.py"
+    },
+    {
+      "sha256": "07373134efe6a2a13b34789c528da6d62b67afced7c1a6b666ef9b4cbd682573",
+      "path": "app/composition.py"
+    },
+    {
+      "sha256": "18e4472ae2bb28aed2eb7c3e3941935c6fb9b1089277c8d936b5360d682bfe28",
+      "path": "app/config.py"
+    },
+    {
+      "sha256": "9820941237267812228dedc8b1eddc4fc6e8c5212dc68cec70264d6a9fbfd742",
+      "path": "app/dependencies.py"
+    },
+    {
+      "sha256": "7ec009f30dd4f2851a786cb2a05caddebfd516264d7e409919aac3d2ba2ae2dc",
+      "path": "app/main.py"
+    },
+    {
+      "sha256": "2197838205a32825b4d3624d1738f2e3cc48ac88c190b6cfd8bff3763480c93e",
+      "path": "app/metrics.py"
+    },
+    {
+      "sha256": "1fae0e8b2a7b2e23861e64b349eb20b2c6f242a86ace4ec37e6972738c09b6fe",
+      "path": "app/resources.py"
+    },
+    {
+      "sha256": "f1f39cc518d25e9f3b7811e5ac119c13d985f8cca73734ba98ba8a6d185048f5",
+      "path": "app/routes/acquisition.py"
+    },
+    {
+      "sha256": "c11a9128ebb96cdf0e5b82da30cb4f104c9cf0d21e6d825fa388aeddc657ca34",
+      "path": "app/runtime.py"
+    },
+    {
+      "sha256": "d6c9b9f040937de232a66decc2e1eeb2ac0fc9ba8e5e2683e42a518815dcd6eb",
+      "path": "app/services/activity_delivery.py"
+    },
+    {
+      "sha256": "f478e8f49178efad44b077b790ea8846cd3a2fa97698b3db85825c11ffc529ab",
+      "path": "app/services/analytics_manager.py"
+    },
+    {
+      "sha256": "fbb4212a3eff562eacc8c59826679e7cf8c4c031188d795e30f48cfb0e802c8a",
+      "path": "app/services/arr_bridge.py"
+    },
+    {
+      "sha256": "2012ad4e78218a367b75efc8d0909e16c63f7eb39b19b29d05194f976a4b5e43",
+      "path": "app/services/cloud_sync_manager.py"
+    },
+    {
+      "sha256": "d24d73ac7004a687b447522320271b058dfb4f7c2e882ec11a5cd3b043771064",
+      "path": "app/services/cowatch_manager.py"
+    },
+    {
+      "sha256": "ee678548754b8968b2ece9bb2f240bf47f557ba91b5b4d2769f29d0d51f815af",
+      "path": "app/services/cross_tracker_sync.py"
+    },
+    {
+      "sha256": "3be0cad5a9080f53ce1717a5a41f1cc6fe083b7aac9bfb887ea9540580758504",
+      "path": "app/services/crypto_manager.py"
+    },
+    {
+      "sha256": "1a1aa38dbeab10169cedcda69e0106d0f778978ede1c112928d369b2832db357",
+      "path": "app/services/dashboard_renderer.py"
+    },
+    {
+      "sha256": "c43a50d6f6700ff209d19903524462cd6fa5b7f2e04c1b1b1127fd76879dba4b",
+      "path": "app/services/demo_manager.py"
+    },
+    {
+      "sha256": "3a624eb5313022465ec028091698e042768be2b062e34050368070f7128b631d",
+      "path": "app/services/digest_manager.py"
+    },
+    {
+      "sha256": "183c6fdd5f89b9a5cacb10fa73da41722c364a690d5073749ac5d167d9cb80f1",
+      "path": "app/services/household_manager.py"
+    },
+    {
+      "sha256": "5b19ffb97d1d75ce88a9e2c0cd29a8689425a829b5b2755551f271f4fd6ce68a",
+      "path": "app/services/log_context.py"
+    },
+    {
+      "sha256": "c95d8ecbad288dd5b98836f2667466d991e4faa8144eaa5248c49e87860f470b",
+      "path": "app/services/log_manager.py"
+    },
+    {
+      "sha256": "a65a3f8a940443e78716cf9e34b0dc6173e2199d0fc9543e64289ddacb153c25",
+      "path": "app/services/loop_prevention.py"
+    },
+    {
+      "sha256": "9402af10090791e5368e564a601a9517db04710438c09d4697de5c7e03d67815",
+      "path": "app/services/multi_tracker.py"
+    },
+    {
+      "sha256": "87c8c055f1437f9c677a2c8a3b20d394ecce50b47a8cad4191f1d266c0bc1cca",
+      "path": "app/services/notifier.py"
+    },
+    {
+      "sha256": "0a8bcd64a5c916b973c035184eb60fd32fdee9d288a709e22bf4d8b9275d1908",
+      "path": "app/services/playback_manager.py"
+    },
+    {
+      "sha256": "d597fa24bebcba68f0124e5908b68db96797c27e1008ba04a913359a94a185e6",
+      "path": "app/services/result_normalizer.py"
+    },
+    {
+      "sha256": "8794ae412e1dfb516820da8db757c37c5442194b204e591ec2f3867e3d25b980",
+      "path": "app/services/reverse_sync_manager.py"
+    },
+    {
+      "sha256": "b9959ed6fb28b6761932cca5f30bd8e8b5b527c6fbdbe2a46f8f67442e689667",
+      "path": "app/services/settings_manager.py"
+    },
+    {
+      "sha256": "a180c9be08cdf81720568f735602581984be451f31b77851b993fe6204238dd4",
+      "path": "app/services/token_health_monitor.py"
+    },
+    {
+      "sha256": "893115308de01672cef2670dcb9932ed7e265cacdea0eac4908c2fe5469a2d1d",
+      "path": "app/services/user_manager.py"
+    },
+    {
+      "sha256": "7afb075e906bc3ab109f5fdd5c23b38ede8950177583376688fa065c51666ba2",
+      "path": "app/services/webhook_debugger.py"
+    },
+    {
+      "sha256": "f84d7bb5fa5b058c2d753bbd4a1733bdc727661e0e7f05a3ec6d39eadef07158",
+      "path": "auth.py"
+    },
+    {
+      "sha256": "8e5b27f56c9c0a8a14390844102a1ff3d559d734e684ef34541422124a3772de",
+      "path": "pyproject.toml"
+    },
+    {
+      "sha256": "c8e9d0f03c5edf3ec323d60b801b5a719dda0039163ec492789a16f21a89961d",
+      "path": "requirements-dev.txt"
+    },
+    {
+      "sha256": "7a9262cf504ea3bffd4b6682e4e31896accab7d55b69f92b4bf03ea9dd19961a",
+      "path": "scripts/check_quality.py"
+    },
+    {
+      "sha256": "d4ad9243da76ff7c69ef320dfc1d5a91c055d8cbf9435179834130e161ad3888",
+      "path": "scripts/ruff_baseline.json"
+    },
+    {
+      "sha256": "c20a227145d036fd887cd04fe45d9246406f9d9b80337f1795e154ec808295b5",
+      "path": "scripts/test_local.sh"
+    },
+    {
+      "sha256": "ae1bb5b7585588552de1aa26e36657d6ecc468e3a9456688ad468b6f6a331418",
+      "path": "tests/conftest.py"
+    },
+    {
+      "sha256": "bf060310a21a7c4c38dab35e7bad2f41b62086e1e311d620c3c4e8a53dd2965e",
+      "path": "tests/helpers.py"
+    },
+    {
+      "sha256": "9b041112fc14c8b1a0c6c8ac922d479fdaa56f552ae8a3eb484fa14b3feaf6c5",
+      "path": "tests/test_analytics_debugger.py"
+    },
+    {
+      "sha256": "55d0dc9c22464e3ad577067a014b2a16d6a2f54baba880ae4a8e1e0f9bddd73e",
+      "path": "tests/test_analytics_export.py"
+    },
+    {
+      "sha256": "18093e2398059f69a4d89a5337d3ce92319cb4b368ec71843fbfc9af046043a7",
+      "path": "tests/test_anime.py"
+    },
+    {
+      "sha256": "81c18d34589fcd85e382202e1c7700c8b368e9198a0388aa57175971c830bb84",
+      "path": "tests/test_application.py"
+    },
+    {
+      "sha256": "280190580334b5912fd429dd37b9bd5b3fb283e30e561d7f3751ae7b6f61559f",
+      "path": "tests/test_arr_acquisition.py"
+    },
+    {
+      "sha256": "e839a2a1ad209fcb5b20ddd10176b010ccccfbe6575557c0629842230740e8eb",
+      "path": "tests/test_automation_rules.py"
+    },
+    {
+      "sha256": "4bc8ab27888d64d0be0c3542f3af341972d5ba573e8c5b0665f2fdd7469bf7de",
+      "path": "tests/test_cloud_trackers.py"
+    },
+    {
+      "sha256": "b52ab96167082ad9f80f55b5fae47758b010996b0fc83a6f38cf89ffd2cd42bd",
+      "path": "tests/test_composition.py"
+    },
+    {
+      "sha256": "778d73641ecb2a5e73efddafe66ad0cd956efa82e3bb2410cf7c22ee7345544c",
+      "path": "tests/test_construction_failures.py"
+    },
+    {
+      "sha256": "e88652995156863cbdc80f63fa169d5d9966f45ff239075baf88fb9697a2fa97",
+      "path": "tests/test_core_integrations.py"
+    },
+    {
+      "sha256": "c6cc3485307906a8dc5b80c6edbf23c2c5828e010a8abf0ef567f88afcccc8cb",
+      "path": "tests/test_cowatch_household.py"
+    },
+    {
+      "sha256": "272f14edb9d98a8c82248cbd716c242a9d5c58c525877dee6e6f0b7f8bced11d",
+      "path": "tests/test_cowatch_sync.py"
+    },
+    {
+      "sha256": "653154b737c547265f3527d9321ba5925d18ed6a086fe79929ac22939a3ef502",
+      "path": "tests/test_dashboard_auth_manager.py"
+    },
+    {
+      "sha256": "eb873651c22ac17721f740360ff20484e8aba5fcc7d1229e332ef1d15de0b8bd",
+      "path": "tests/test_dashboard_demo.py"
+    },
+    {
+      "sha256": "faf211accd9a2f4599ec7ecf38e958aa9c08ac1a31a0cd2bdbfa4129fc6328c3",
+      "path": "tests/test_dashboard_playwright.py"
+    },
+    {
+      "sha256": "0720eafddeaf01e830ed69d0cf427711edef454d514cc132bd9101f8b98341ba",
+      "path": "tests/test_import_safety.py"
+    },
+    {
+      "sha256": "ed1da51c91a52bb314c914c941b02636ae5b3d4e998db93f07fc626744a146e8",
+      "path": "tests/test_manual_scrobble.py"
+    },
+    {
+      "sha256": "d1229ec2aae2be572d80c4c8ae62156902db650a5ff404fd855b72a4774cf0ca",
+      "path": "tests/test_manual_scrobble_recovery.py"
+    },
+    {
+      "sha256": "6125270ed3ecac7cfb97fbcf5e37f0c2ac1705233f7d635897484c508677c14c",
+      "path": "tests/test_media_server_webhooks.py"
+    },
+    {
+      "sha256": "71c4e316190aa92aaee7b5d6dbafa0850e11c710910eb6f34ef0eb01435bde85",
+      "path": "tests/test_notification_preferences.py"
+    },
+    {
+      "sha256": "6451630f9d834a41371a35336ece3140e77588bc8251adad6fca43f7e16ee7c9",
+      "path": "tests/test_notifications.py"
+    },
+    {
+      "sha256": "8f2049170c43d6a0d6fdd9389003130cd83216cae5684eb6fcecc8476cc2c92d",
+      "path": "tests/test_playback.py"
+    },
+    {
+      "sha256": "28166afa08c46ec1af1a742fb6edba743a0c279f2a126d21b3ca9169cc2bb35e",
+      "path": "tests/test_playback_sessions.py"
+    },
+    {
+      "sha256": "2d6c53c4a845b6726654d6ae753cdd01fb580e0c84990058c51a3cfb6ab23926",
+      "path": "tests/test_quality_gate.py"
+    },
+    {
+      "sha256": "b04a0051751f1bd7b7819dd6e66ac1467d26b21da832b39f535dec52359d0acf",
+      "path": "tests/test_queue_delivery.py"
+    },
+    {
+      "sha256": "2eaedc2a45f63cab8e7d70febb318e762c11575a6e68f677def20a554365e4bd",
+      "path": "tests/test_recovery_routes.py"
+    },
+    {
+      "sha256": "309a0d2b03f30f3679e931b482b8d5c4cf97d13ac438a65e7ccc1adbf0484929",
+      "path": "tests/test_reverse_sync.py"
+    },
+    {
+      "sha256": "937ec3fb35bde072602c99fdafae2c23a7621c0803fe5fde28fe6f6247e66699",
+      "path": "tests/test_route_modules.py"
+    },
+    {
+      "sha256": "9fcdf203f58a2f89ddf4592eaf8cb109c6ca328c5b5625ef7e45307fd9e2b67f",
+      "path": "tests/test_runtime_isolation.py"
+    },
+    {
+      "sha256": "251956ca35b14290a0d46e208d18a791fa07c6985968885ba5ac9548a2c8e17f",
+      "path": "tests/test_settings_security.py"
+    },
+    {
+      "sha256": "4d69ff7c5b5675de74fc009595c7bafe10eab34bcabcb01e9168eae99ce56946",
+      "path": "tests/test_simkl.py"
+    },
+    {
+      "sha256": "a225e2f37f2e8e6055aa33a145e62c1d8898065461b6ffffa101ac6fb360c9c3",
+      "path": "tests/test_test_isolation.py"
+    },
+    {
+      "sha256": "6956cc740bf31f2755f95716a60eebd6b6104c9254d75d811486089f261674e0",
+      "path": "tests/test_trakt.py"
+    },
+    {
+      "sha256": "047ce4c0ddf4bc0f1dc90ea0aa5026cd8959a2ab6766a01ba414a756b2fbe60b",
+      "path": "tests/test_watch_list_manager.py"
+    },
+    {
+      "sha256": "27b9aef7d566b9bd9a2b88a4aae5ab81212480291eb99a2ae150e1238c68a0c8",
+      "path": "tests/test_watch_lists.py"
+    },
+    {
+      "sha256": "0d49c20c2adc355ebd703878f7494beddd9494672649ad830fc2ce865955e35f",
+      "path": "tests/test_webhook_media.py"
+    }
+  ],
+  "generated_artifacts": [
+    {
+      "sha256": "4dcbea8044eb4a73dbc3863935b7e04da4a50ad9e2f5c90dee2c20dbc3e2c5c6",
+      "path": "docs/index.html"
+    }
+  ]
+}

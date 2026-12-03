@@ -871,21 +871,6 @@ SIMKL_ENABLED=true</pre>
             }
         }
 
-        async function disconnectPartnerTracker(tracker, user) {
-            if (!confirm(`Disconnect ${tracker.toUpperCase()} for partner @${user}?`)) return;
-            try {
-                const res = await fetch(`/api/${tracker}/disconnect?user=${encodeURIComponent(user)}`, { method: 'POST' });
-                if (res.ok) {
-                    window.location.reload();
-                } else {
-                    const data = await res.json();
-                    alert(`Failed to disconnect: ${data.detail || data.message || 'Error'}`);
-                }
-            } catch (e) {
-                alert(`Network error: ${e.message}`);
-            }
-        }
-
         async function openPartnerTrackerAuth(tracker, user) {
             if (tracker === 'trakt') {
                 window.location.href = `/auth?user=${encodeURIComponent(user)}`;

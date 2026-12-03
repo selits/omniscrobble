@@ -1,9 +1,16 @@
 """Focused tests migrated from the former test_scrobbler monolith."""
 
+import json
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
 
-from tests.helpers import *  # noqa: F403
-from tests.helpers import _ensure_servers_enabled_for_tests  # noqa: F401
+from app.plex_parser import parse_plex_ids, parse_plex_webhook
+from app.services.user_manager import UserClientManager
+from tests.helpers import (
+    _ensure_servers_enabled_for_tests,  # noqa: F401
+    make_async_test_client,
+)
 
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 
@@ -19,9 +26,11 @@ def test_parse_plex_ids():
     assert ids["tmdb"] == 98765
     assert ids["tvdb"] == 112233
 
+
 def test_parse_plex_ids_legacy():
     ids = parse_plex_ids([], legacy_guid="com.plexapp.agents.imdb://tt7654321?lang=en")
     assert ids["imdb"] == "tt7654321"
+
 
 def test_parse_episode_scrobble():
     payload = {
@@ -69,6 +78,7 @@ def test_parse_episode_scrobble():
     assert "episodes" in history_data
     assert history_data["episodes"][0]["ids"]["imdb"] == "tt2301451"
 
+
 def test_parse_movie_play():
     payload = {
         "event": "media.play",
@@ -95,6 +105,7 @@ def test_parse_movie_play():
     assert scrobble_data["movie"]["year"] == 2010
     assert scrobble_data["movie"]["ids"]["imdb"] == "tt1375666"
 
+
 def test_user_filtering():
     payload = {
         "event": "media.scrobble",
@@ -109,9 +120,10 @@ def test_user_filtering():
     parsed = parse_plex_webhook(payload, allowed_users=["selits"])
     assert parsed is None
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_webhook_endpoint_full_flow():
-    client = make_async_test_client(app)
+
+@pytest.mark.asyncio
+async def test_webhook_endpoint_full_flow(runtime):
+    client = make_async_test_client(runtime.app)
 
     # 1. Health check
     res = await client.get("/health")
@@ -140,10 +152,11 @@ async def test_webhook_endpoint_full_flow():
         },
     }
 
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop, \
-         patch.object(trakt, "sync_history", new_callable=AsyncMock) as mock_sync:
-
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock) as mock_stop,
+        patch.object(runtime.trakt, "sync_history", new_callable=AsyncMock) as mock_sync,
+    ):
         mock_stop.return_value = {"action": "scrobble", "progress": 100}
         mock_sync.return_value = {"added": {"episodes": 1}}
 
@@ -158,16 +171,18 @@ async def test_webhook_endpoint_full_flow():
         assert data["action"] == "mark_watched"
         assert "history" in data["result"]
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_webhook_get_info():
+
+@pytest.mark.asyncio
+async def test_webhook_get_info(runtime):
     """Verify that visiting /webhook via browser GET returns a friendly status message."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
     res = await client.get("/webhook")
     assert res.status_code == 200
     data = res.json()
     assert data["status"] == "online"
     assert "Plex Webhook endpoint is active" in data["message"]
     await client.aclose()
+
 
 def test_parse_movie_rating():
     payload = {
@@ -193,6 +208,7 @@ def test_parse_movie_rating():
     assert rating_payload["movies"][0]["rating"] == 9
     assert rating_payload["movies"][0]["ids"]["imdb"] == "tt15239678"
 
+
 def test_parse_episode_rating():
     payload = {
         "event": "media.rate",
@@ -215,6 +231,7 @@ def test_parse_episode_rating():
     assert "episodes" in rating_payload
     assert rating_payload["episodes"][0]["rating"] == 10
     assert rating_payload["episodes"][0]["ids"]["imdb"] == "tt2064145"
+
 
 def test_parse_show_rating():
     payload = {
@@ -240,9 +257,10 @@ def test_parse_show_rating():
     assert rating_payload["shows"][0]["year"] == 2018
     assert rating_payload["shows"][0]["ids"]["imdb"] == "tt7660850"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_webhook_rating_flow():
-    client = make_async_test_client(app)
+
+@pytest.mark.asyncio
+async def test_webhook_rating_flow(runtime):
+    client = make_async_test_client(runtime.app)
     plex_rating_payload = {
         "event": "media.rate",
         "Account": {"title": "selits"},
@@ -255,11 +273,12 @@ async def test_webhook_rating_flow():
         },
     }
 
-    initial_ratings_count = scrobble_stats.get("ratings", 0)
+    initial_ratings_count = runtime.scrobble_stats.get("ratings", 0)
 
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "sync_ratings", new_callable=AsyncMock) as mock_sync:
-
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "sync_ratings", new_callable=AsyncMock) as mock_sync,
+    ):
         mock_sync.return_value = {"added": {"movies": 1}}
 
         res = await client.post("/webhook", data={"payload": json.dumps(plex_rating_payload)})
@@ -267,11 +286,14 @@ async def test_webhook_rating_flow():
         data = res.json()
         assert data["status"] == "success"
         assert data["action"] == "rate"
-        assert scrobble_stats["ratings"] == initial_ratings_count + 1
-        assert "rate (9/10)" in recent_events[0]["action"]
+        assert runtime.scrobble_stats["ratings"] == initial_ratings_count + 1
+        assert "rate (9/10)" in runtime.recent_events[0]["action"]
 
-def test_user_client_manager(tmp_path):
-    mgr = UserClientManager()
+
+def test_user_client_manager(tmp_path, runtime):
+    mgr = UserClientManager(
+        config=runtime.Config, settings=runtime.settings_mgr, crypto=runtime.application_services.settings.crypto
+    )
     mgr.tokens_dir = tmp_path / "tokens"
     mgr.tokens_dir.mkdir(parents=True, exist_ok=True)
 
@@ -292,7 +314,7 @@ def test_user_client_manager(tmp_path):
     assert "default" in unames
 
     # 4. Username with dots & deduplication test
-    with patch.object(Config, "CO_WATCH_USER", "bon.vivant"):
+    with patch.object(runtime.Config, "CO_WATCH_USER", "bon.vivant"):
         # Simulate bonvivant_tokens.json existing
         (mgr.tokens_dir / "bonvivant_tokens.json").write_text(json.dumps({"access_token": "abc"}))
         users_cowatch = mgr.list_configured_users()
@@ -303,6 +325,7 @@ def test_user_client_manager(tmp_path):
         cw_entry = next(u for u in users_cowatch if u["username"] == "bon.vivant")
         assert cw_entry["is_cowatch_target"] is True
         assert cw_entry["tokens_file"] == "bonvivant_tokens.json"
+
 
 def test_library_filtering():
     """Verify that events from excluded or non-allowed Plex libraries are filtered out."""
@@ -351,6 +374,7 @@ def test_library_filtering():
     assert res_allowed.title == "Dune: Part Two"
     assert res_allowed.library_section_title == "Movies"
 
+
 def test_parse_collection_media_specs():
     """Verify that video resolution, audio codec, and channels are extracted for Trakt collection payload."""
     payload = {
@@ -387,21 +411,23 @@ def test_parse_collection_media_specs():
     assert movie["media_type"] == "digital"
     assert movie["ids"]["imdb"] == "tt15398776"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_trakt_client_sync_collection():
+
+@pytest.mark.asyncio
+async def test_trakt_client_sync_collection(runtime):
     """Verify TraktClient.sync_collection delegates to POST /sync/collection."""
-    with patch.object(trakt, "_post_authenticated", new_callable=AsyncMock) as mock_post:
+    with patch.object(runtime.trakt, "_post_authenticated", new_callable=AsyncMock) as mock_post:
         mock_post.return_value = {"added": {"movies": 1, "episodes": 0}}
         payload = {"movies": [{"title": "Oppenheimer", "year": 2023}]}
-        res = await trakt.sync_collection(payload)
+        res = await runtime.trakt.sync_collection(payload)
         assert res["added"]["movies"] == 1
         mock_post.assert_called_once()
         assert "/sync/collection" in mock_post.call_args[0][0]
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_webhook_library_new_collection_flow():
+
+@pytest.mark.asyncio
+async def test_webhook_library_new_collection_flow(runtime):
     """Verify that library.new webhooks trigger Trakt collection synchronization."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
     payload = {
         "event": "library.new",
         "Account": {"title": "selits"},
@@ -414,11 +440,12 @@ async def test_webhook_library_new_collection_flow():
         },
     }
 
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "sync_collection", new_callable=AsyncMock) as mock_sync, \
-         patch.object(notifier, "dispatch", new_callable=AsyncMock) as mock_notif, \
-         patch.object(Config, "SYNC_COLLECTION", True):
-
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "sync_collection", new_callable=AsyncMock) as mock_sync,
+        patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock),
+        patch.object(runtime.Config, "SYNC_COLLECTION", True),
+    ):
         mock_sync.return_value = {"added": {"movies": 1}}
 
         res = await client.post("/webhook", data={"payload": json.dumps(payload)})
@@ -433,16 +460,19 @@ async def test_webhook_library_new_collection_flow():
         assert sent_payload["movies"][0]["audio_channels"] == "5.1"
 
     # Verify when SYNC_COLLECTION=False, event is ignored
-    with patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(Config, "SYNC_COLLECTION", False):
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.Config, "SYNC_COLLECTION", False),
+    ):
         res_disabled = await client.post("/webhook", data={"payload": json.dumps(payload)})
         assert res_disabled.status_code == 200
         assert res_disabled.json()["status"] == "ignored"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_synthetic_test_webhook():
+
+@pytest.mark.asyncio
+async def test_synthetic_test_webhook(runtime):
     """Test POST /api/test/webhook for dry-run simulation and recent event generation."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     payload = {
         "event": "media.scrobble",
@@ -468,10 +498,11 @@ async def test_synthetic_test_webhook():
     events = events_resp.json()["events"]
     assert any("Lanterns S01E07" in e["title"] for e in events)
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_synthetic_test_webhook_execute_trakt():
+
+@pytest.mark.asyncio
+async def test_synthetic_test_webhook_execute_trakt(runtime):
     """Verify POST /api/test/webhook with execute_trakt=True syncs history and triggers co-watch."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     payload = {
         "event": "media.scrobble",
@@ -491,13 +522,15 @@ async def test_synthetic_test_webhook_execute_trakt():
     def fake_get_client(uname=None):
         if uname == "partner":
             return mock_partner_client
-        return trakt
+        return runtime.trakt
 
-    with patch.object(Config, "CO_WATCH_USER", "partner"), \
-         patch.object(cowatch_mgr, "is_cowatch_show", return_value=True), \
-         patch.object(trakt, "is_authenticated", return_value=True), \
-         patch.object(trakt, "sync_history", new_callable=AsyncMock) as mock_sync, \
-         patch.object(user_mgr, "get_client", side_effect=fake_get_client):
+    with (
+        patch.object(runtime.Config, "CO_WATCH_USER", "partner"),
+        patch.object(runtime.cowatch_mgr, "is_cowatch_show", return_value=True),
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "sync_history", new_callable=AsyncMock) as mock_sync,
+        patch.object(runtime.user_mgr, "get_client", side_effect=fake_get_client),
+    ):
         mock_sync.return_value = {"added": {"episodes": 1}}
 
         resp = await client.post("/api/test/webhook", json=payload)
@@ -508,10 +541,11 @@ async def test_synthetic_test_webhook_execute_trakt():
         assert mock_sync.called
         assert mock_partner_client.sync_history.called
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_jellyfin_and_emby_webhook_security():
+
+@pytest.mark.asyncio
+async def test_jellyfin_and_emby_webhook_security(runtime):
     """Verify webhook token enforcement on Jellyfin and Emby endpoints."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
     sample_payload = {
         "NotificationType": "PlaybackStart",
         "ItemType": "Movie",
@@ -519,7 +553,7 @@ async def test_jellyfin_and_emby_webhook_security():
         "Year": 2010,
     }
 
-    with patch.object(Config, "WEBHOOK_SECRET", "super_secret_token_123"):
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", "super_secret_token_123"):
         # 1. Jellyfin without token -> 401
         res = await client.post("/webhook/jellyfin", json=sample_payload)
         assert res.status_code == 401
@@ -529,17 +563,23 @@ async def test_jellyfin_and_emby_webhook_security():
         assert res.status_code == 401
 
         # 3. Jellyfin with valid query token -> 200
-        with patch.object(trakt, "is_authenticated", return_value=True), \
-             patch.object(trakt, "scrobble_start", new_callable=AsyncMock) as mock_start:
+        with (
+            patch.object(runtime.trakt, "is_authenticated", return_value=True),
+            patch.object(runtime.trakt, "scrobble_start", new_callable=AsyncMock) as mock_start,
+        ):
             mock_start.return_value = {"action": "start"}
             res = await client.post("/webhook/jellyfin?token=super_secret_token_123", json=sample_payload)
             assert res.status_code == 200
 
         # 4. Jellyfin alias route /jellyfin with valid header -> 200
-        with patch.object(trakt, "is_authenticated", return_value=True), \
-             patch.object(trakt, "scrobble_start", new_callable=AsyncMock) as mock_start:
+        with (
+            patch.object(runtime.trakt, "is_authenticated", return_value=True),
+            patch.object(runtime.trakt, "scrobble_start", new_callable=AsyncMock) as mock_start,
+        ):
             mock_start.return_value = {"action": "start"}
-            res = await client.post("/jellyfin", json=sample_payload, headers={"x-webhook-secret": "super_secret_token_123"})
+            res = await client.post(
+                "/jellyfin", json=sample_payload, headers={"x-webhook-secret": "super_secret_token_123"}
+            )
             assert res.status_code == 200
 
         # 5. Emby without token -> 401
@@ -548,23 +588,28 @@ async def test_jellyfin_and_emby_webhook_security():
         assert res.status_code == 401
 
         # 6. Emby with valid query token -> 200
-        with patch.object(trakt, "is_authenticated", return_value=True), \
-             patch.object(trakt, "scrobble_start", new_callable=AsyncMock) as mock_start:
+        with (
+            patch.object(runtime.trakt, "is_authenticated", return_value=True),
+            patch.object(runtime.trakt, "scrobble_start", new_callable=AsyncMock) as mock_start,
+        ):
             mock_start.return_value = {"action": "start"}
             res = await client.post("/webhook/emby?token=super_secret_token_123", json=emby_sample)
             assert res.status_code == 200
 
         # 7. Emby alias route /emby with valid header -> 200
-        with patch.object(trakt, "is_authenticated", return_value=True), \
-             patch.object(trakt, "scrobble_start", new_callable=AsyncMock) as mock_start:
+        with (
+            patch.object(runtime.trakt, "is_authenticated", return_value=True),
+            patch.object(runtime.trakt, "scrobble_start", new_callable=AsyncMock) as mock_start,
+        ):
             mock_start.return_value = {"action": "start"}
             res = await client.post("/emby", json=emby_sample, headers={"x-webhook-secret": "super_secret_token_123"})
             assert res.status_code == 200
 
+
 def test_jellyfin_and_emby_filtering_and_edge_cases():
     """Verify library filtering, non-media events, and safe ticks division in Jellyfin/Emby parsers."""
-    from app.jellyfin_parser import parse_jellyfin_webhook
     from app.emby_parser import parse_emby_webhook
+    from app.jellyfin_parser import parse_jellyfin_webhook
 
     # 1. Jellyfin library exclusion
     jf_payload = {
@@ -606,16 +651,16 @@ def test_jellyfin_and_emby_filtering_and_edge_cases():
     assert parse_emby_webhook({"Event": "playback.start", "Item": {"Type": "Photo"}}) is None
     assert parse_emby_webhook({"Event": "system.restart"}) is None
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_webhook_ingestion_paused_bypass():
-    """Verify incoming webhooks are paused/bypassed when server ingestion is disabled in settings."""
-    from app.services.settings_manager import settings_mgr
 
-    client = make_async_test_client(app)
+@pytest.mark.asyncio
+async def test_webhook_ingestion_paused_bypass(runtime):
+    """Verify incoming webhooks are paused/bypassed when server ingestion is disabled in settings."""
+
+    client = make_async_test_client(runtime.app)
     try:
-        settings_mgr.set_server_enabled("plex", False)
-        settings_mgr.set_server_enabled("jellyfin", False)
-        settings_mgr.set_server_enabled("emby", False)
+        runtime.settings_mgr.set_server_enabled("plex", False)
+        runtime.settings_mgr.set_server_enabled("jellyfin", False)
+        runtime.settings_mgr.set_server_enabled("emby", False)
 
         # Plex webhook
         res_plex = await client.post("/webhook", data={"payload": "{}"})
@@ -635,20 +680,23 @@ async def test_webhook_ingestion_paused_bypass():
         assert res_emby.json()["status"] == "ignored"
         assert "Emby ingestion is paused" in res_emby.json()["reason"]
     finally:
-        settings_mgr.set_server_enabled("plex", True)
-        settings_mgr.set_server_enabled("jellyfin", True)
-        settings_mgr.set_server_enabled("emby", True)
+        runtime.settings_mgr.set_server_enabled("plex", True)
+        runtime.settings_mgr.set_server_enabled("jellyfin", True)
+        runtime.settings_mgr.set_server_enabled("emby", True)
+
 
 def test_webhook_simulator_payload_generation_and_parsing():
     import sys
     from pathlib import Path
+
     sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
     import simulate_webhook
-    from app.plex_parser import parse_plex_webhook
-    from app.jellyfin_parser import parse_jellyfin_webhook
-    from app.emby_parser import parse_emby_webhook
-    from app.clients.sonarr_client import parse_sonarr_webhook
+
     from app.clients.radarr_client import parse_radarr_webhook
+    from app.clients.sonarr_client import parse_sonarr_webhook
+    from app.emby_parser import parse_emby_webhook
+    from app.jellyfin_parser import parse_jellyfin_webhook
+    from app.plex_parser import parse_plex_webhook
 
     # 1. Plex Movie Finish
     plex_payload = simulate_webhook.build_plex_payload(
@@ -734,13 +782,14 @@ def test_webhook_simulator_payload_generation_and_parsing():
     assert parsed_radarr.title == "Inception"
     assert parsed_radarr.year == 2010
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_api_sync_register_webhook_endpoint():
+
+@pytest.mark.asyncio
+async def test_api_sync_register_webhook_endpoint(runtime):
     """Verify POST /api/sync/register-webhook endpoint security, demo, and execution."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
 
     # 1. Unauthenticated -> 401
-    with patch.object(Config, "WEBHOOK_SECRET", "super_secret"):
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", "super_secret"):
         res_unauth = await client.post("/api/sync/register-webhook", json={"server": "plex"})
         assert res_unauth.status_code == 401
 
@@ -752,10 +801,9 @@ async def test_api_sync_register_webhook_endpoint():
 
         # 3. Admin authorized live call
         client.cookies.set("admin_token", "super_secret")
-        with patch("app.services.reverse_sync_manager.reverse_sync_mgr.register_webhook", new_callable=AsyncMock) as mock_reg:
+        with patch.object(runtime.reverse_sync_mgr, "register_webhook", new_callable=AsyncMock) as mock_reg:
             mock_reg.return_value = {"success": True, "message": "Webhook configured in Emby"}
             res_live = await client.post("/api/sync/register-webhook", json={"server": "emby"})
             assert res_live.status_code == 200
             assert res_live.json()["success"] is True
             assert res_live.json()["message"] == "Webhook configured in Emby"
-

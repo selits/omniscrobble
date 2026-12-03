@@ -1,0 +1,50 @@
+import os
+from pathlib import Path
+import ast, json, collections, hashlib, subprocess, sys
+root=Path.cwd(); out=Path(os.environ['CQ0_OUTPUT']); paths=sorted(Path('app').rglob('*.py'))
+metrics=[]; globals_=[]; tasks=[]; calls=[]; clones=collections.defaultdict(list)
+write_names=set('scrobble_start scrobble_pause scrobble_stop sync_history sync_ratings sync_collection sync_watchlist remove_history remove_rating add_to_watchlist remove_from_watchlist set_watched set_unwatched set_rating mark_watched mark_unwatched rate_media update_progress update_anime update_manga add_diary_entry log_episode log_movie bulk_sync_history bulk_sync_ratings request_media add_movie add_series generate_csv generate_csv_export'.split())
+client_methods=collections.defaultdict(set)
+for path in Path('app/clients').glob('*.py'):
+    t=ast.parse(path.read_text())
+    for n in ast.walk(t):
+        if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)):
+            if any(x in n.name for x in ['scrobble','sync_','remove','add_','mark_','rate','rating','progress','request','watched','diary','csv','webhook','token','refresh']):
+                write_names.add(n.name); client_methods[n.name].add(str(path))
+for path in paths:
+    source=path.read_text(); tree=ast.parse(source); lines=source.splitlines()
+    metrics.append({'path':str(path),'physical_lines':len(lines),'nonblank_noncomment_lines':sum(bool(x.strip()) and not x.lstrip().startswith('#') for x in lines),'functions':sum(isinstance(x,(ast.FunctionDef,ast.AsyncFunctionDef)) for x in ast.walk(tree)),'classes':sum(isinstance(x,ast.ClassDef) for x in ast.walk(tree))})
+    for node in tree.body:
+        if isinstance(node,(ast.Assign,ast.AnnAssign)):
+            value=node.value
+            globals_.append({'path':str(path),'line':node.lineno,'assignment':ast.unparse(node).split('\n')[0][:220],'creates_object':isinstance(value,ast.Call)})
+    class Visitor(ast.NodeVisitor):
+        def __init__(self):self.owner=[]
+        def visit_FunctionDef(self,n):self.function(n)
+        def visit_AsyncFunctionDef(self,n):self.function(n)
+        def function(self,n):
+            self.owner.append(n.name)
+            body=[x for x in n.body if not (isinstance(x,ast.Expr) and isinstance(x.value,ast.Constant) and isinstance(x.value.value,str))]
+            if n.end_lineno-n.lineno>=9 and sum(isinstance(x,ast.stmt) for b in body for x in ast.walk(b))>=5:
+                key=hashlib.sha256(ast.dump(ast.Module(body=body,type_ignores=[]),include_attributes=False).encode()).hexdigest()
+                clones[key].append({'path':str(path),'line':n.lineno,'function':'.'.join(self.owner),'lines':n.end_lineno-n.lineno+1})
+            self.generic_visit(n);self.owner.pop()
+        def visit_Call(self,n):
+            name=ast.unparse(n.func)
+            row={'path':str(path),'line':n.lineno,'owner':'.'.join(self.owner) or '<module>','call':name}
+            if name.endswith(('create_task','ensure_future')):tasks.append({**row,'argument':ast.unparse(n.args[0])[:220] if n.args else ''})
+            if isinstance(n.func,ast.Attribute) and (n.func.attr in write_names or n.func.attr in {'post','put','patch','delete','_request','_request_with_retry','_graphql'}):
+                calls.append({**row,'matching_client_definitions':sorted(client_methods[n.func.attr])})
+            self.generic_visit(n)
+    Visitor().visit(tree)
+complexity=json.loads((out/'complexity.json').read_text()); ranked=[]
+for path,blocks in complexity.items():
+    def add(b):
+        if b['type']!='class':ranked.append({'path':path,**{k:b[k] for k in ['name','lineno','endline','complexity','rank']}})
+        for x in b.get('methods',[])+b.get('closures',[]):add(x)
+    for block in blocks:add(block)
+ranked=list({(x['path'],x['lineno'],x['name']):x for x in ranked}.values())
+ruff=json.loads((out/'ruff.json').read_text()); counts=collections.Counter(x['code'] for x in ruff)
+result={'baseline_sha':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),'python':sys.version.split()[0],'scope':'app/**/*.py; excludes generated frontend assets, docs copies, tests, scripts, vendor files','physical_lines':sum(x['physical_lines'] for x in metrics),'nonblank_noncomment_lines':sum(x['nonblank_noncomment_lines'] for x in metrics),'files':metrics,'top_complexity':sorted(ranked,key=lambda x:x['complexity'],reverse=True)[:30],'complexity_functions':len(ranked),'complexity_ranks':dict(collections.Counter(x['rank'] for x in ranked)),'ruff_scope':'app tests; E,F,I; no fixes','ruff_violations':len(ruff),'ruff_by_code':dict(sorted(counts.items())),'exact_body_clones':[v for v in clones.values() if len(v)>1],'module_assignments':globals_,'task_creation_sites':tasks,'client_and_write_candidates':calls,'candidate_limitations':'Syntactic inventory, includes reads/token writes; dynamic calls and policy coverage require manual tracing. Clones ignore function name and docstring, retain local identifiers, require >=10 lines and >=5 AST statements.'}
+(out/'inventory.json').write_text(json.dumps(result,indent=2)+'\n')
+print('Files / LOC:',len(paths),result['physical_lines']);print('Top files:',sorted(metrics,key=lambda x:x['physical_lines'],reverse=True)[:10]);print('Complexity:',result['top_complexity'][:8]);print('Ruff',len(ruff),dict(counts));print('Clones',len(result['exact_body_clones']),'module assignments',len(globals_),'tasks',len(tasks),'call candidates',len(calls))

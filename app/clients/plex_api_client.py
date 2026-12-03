@@ -2,10 +2,14 @@
 
 import logging
 from typing import Any, Optional
+
 import httpx
 
 from app.config import Config
+from app.media_identity import find_unique_media
 from app.plex_parser import parse_plex_ids
+from app.services.eligibility import require_media_send
+from app.transports import TransportFactory, create_http_client
 
 logger = logging.getLogger("omniscrobble.plex_api")
 
@@ -18,9 +22,12 @@ class PlexApiClient:
         base_url: Optional[str] = None,
         token: Optional[str] = None,
         client: Optional[httpx.AsyncClient] = None,
+        *,
+        transport_factory: TransportFactory | None = None,
     ):
-        self.base_url = (base_url or Config.PLEX_URL).rstrip("/")
-        self.token = token or Config.PLEX_TOKEN
+        self._transport_factory = transport_factory
+        self.base_url = (base_url if base_url is not None else Config.PLEX_URL).rstrip("/")
+        self.token = token if token is not None else Config.PLEX_TOKEN
         self._external_client = client
         self._internal_client: Optional[httpx.AsyncClient] = None
 
@@ -32,7 +39,7 @@ class PlexApiClient:
         if self._external_client is not None:
             return self._external_client
         if self._internal_client is None or self._internal_client.is_closed:
-            self._internal_client = httpx.AsyncClient(timeout=15.0)
+            self._internal_client = create_http_client(timeout=15.0, transport_factory=self._transport_factory)
         return self._internal_client
 
     async def close(self) -> None:
@@ -143,6 +150,7 @@ class PlexApiClient:
                     "view_count": view_count,
                     "is_watched": view_count > 0,
                     "last_viewed_at": last_viewed_at,
+                    "duration_ms": item.get("duration"),
                     "user_rating": user_rating,
                 })
             return movies
@@ -165,11 +173,32 @@ class PlexApiClient:
 
             container = resp.json().get("MediaContainer", {})
             metadata_list = container.get("Metadata", [])
+            parent_ids = {
+                str(item["grandparentRatingKey"])
+                for item in metadata_list
+                if item.get("grandparentRatingKey")
+                and not parse_plex_ids([], item.get("grandparentGuid") or "")
+            }
+            parents: dict[str, Any] = {}
+            if parent_ids:
+                try:
+                    parent_response = await client.get(
+                        f"{self.base_url}/library/sections/{section_key}/all?type=2", headers=self._get_headers()
+                    )
+                    if parent_response.status_code == 200:
+                        parents = {
+                            str(row["ratingKey"]): row
+                            for row in parent_response.json().get("MediaContainer", {}).get("Metadata", [])
+                            if str(row.get("ratingKey")) in parent_ids
+                        }
+                except httpx.RequestError:
+                    logger.warning("Could not fetch Plex series identity for episode reconciliation.")
             episodes = []
             for item in metadata_list:
                 rating_key = str(item.get("ratingKey", ""))
                 grandparent_title = item.get("grandparentTitle", "")
                 grandparent_rating_key = str(item.get("grandparentRatingKey", ""))
+                series = parents.get(grandparent_rating_key, {})
                 season_index = item.get("parentIndex")
                 episode_index = item.get("index")
                 episode_title = item.get("title", "")
@@ -185,6 +214,10 @@ class PlexApiClient:
                 episodes.append({
                     "rating_key": rating_key,
                     "series_title": grandparent_title,
+                    "series_year": item.get("grandparentYear") or series.get("year"),
+                    "series_ids": parse_plex_ids(
+                        series.get("Guid", []), series.get("guid") or item.get("grandparentGuid") or ""
+                    ),
                     "grandparent_rating_key": grandparent_rating_key,
                     "season": season_index,
                     "episode": episode_index,
@@ -195,6 +228,7 @@ class PlexApiClient:
                     "view_count": view_count,
                     "is_watched": view_count > 0,
                     "last_viewed_at": last_viewed_at,
+                    "duration_ms": item.get("duration"),
                     "user_rating": user_rating,
                 })
             return episodes
@@ -211,6 +245,7 @@ class PlexApiClient:
         params = {"key": rating_key, "identifier": "com.plexapp.plugins.library"}
         client = self.get_client()
         try:
+            require_media_send()
             resp = await client.get(url, headers=self._get_headers(), params=params)
             return resp.status_code == 200
         except httpx.RequestError as exc:
@@ -272,54 +307,24 @@ class PlexApiClient:
 
             container = resp.json().get("MediaContainer", {})
             metadata_list = container.get("Metadata", [])
-            target_ids = getattr(media, "ids", {}) or {}
-
-            for item in metadata_list:
-                guid_list = item.get("Guid", [])
-                legacy_guid = item.get("guid", "")
-                item_ids = parse_plex_ids(guid_list, legacy_guid)
-
-                # Match by provider IDs
-                for id_type, id_val in target_ids.items():
-                    if id_val and item_ids.get(id_type) == str(id_val):
-                        return {
-                            "rating_key": str(item.get("ratingKey")),
-                            "title": item.get("title"),
-                            "ids": item_ids,
-                            "type": item.get("type"),
-                        }
-
-                # Match by season/episode or title/year
-                if is_episode:
-                    p_index = item.get("parentIndex")
-                    ep_index = item.get("index")
-                    m_season = getattr(media, "season", None)
-                    m_episode = getattr(media, "episode", None)
-                    if (
-                        m_season is not None
-                        and m_episode is not None
-                        and p_index == m_season
-                        and ep_index == m_episode
-                    ):
-                        return {
-                            "rating_key": str(item.get("ratingKey")),
-                            "title": item.get("title"),
-                            "ids": item_ids,
-                            "type": item.get("type"),
-                        }
-                else:
-                    item_title = item.get("title", "").strip().lower()
-                    m_title = str(getattr(media, "title", "")).strip().lower()
-                    if item_title == m_title:
-                        item_year = item.get("year")
-                        m_year = getattr(media, "year", None)
-                        if not m_year or not item_year or int(item_year) == int(m_year):
-                            return {
-                                "rating_key": str(item.get("ratingKey")),
-                                "title": item.get("title"),
-                                "ids": item_ids,
-                                "type": item.get("type"),
-                            }
+            candidates = [
+                {
+                    "rating_key": item.get("ratingKey"),
+                    "title": item.get("title"),
+                    "ids": parse_plex_ids(item.get("Guid", []), item.get("guid", "")),
+                    "type": item.get("type"),
+                    "kind": item.get("type") or media_type,
+                    "year": item.get("year"),
+                    "series_title": item.get("grandparentTitle"),
+                    "series_year": item.get("grandparentYear"),
+                    "season": item.get("parentIndex"),
+                    "episode": item.get("index"),
+                }
+                for item in metadata_list
+            ]
+            match = find_unique_media(media, candidates)
+            if match is not None:
+                return {key: match[key] for key in ("rating_key", "title", "ids", "type")}
         except httpx.RequestError as exc:
             logger.error("Failed to search Plex for item %s: %s", search_title, exc)
         return None

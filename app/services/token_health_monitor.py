@@ -8,14 +8,12 @@ when manual intervention is required.
 
 from __future__ import annotations
 
-import asyncio
-import datetime
 import logging
 import time
+from functools import lru_cache
 from typing import Any, Optional
 
 from app.config import Config
-from app.services.notifier import notifier
 
 logger = logging.getLogger("omniscrobble.token_monitor")
 
@@ -25,19 +23,23 @@ EXPIRATION_ALERT_THRESHOLD_SECONDS = 86400  # 24 hours
 class TokenHealthMonitor:
     """Evaluates OAuth token lifespans and dispatches proactive health alerts."""
 
-    def __init__(self):
-        self._last_cycle_time: Optional[float] = None
-        self._cached_summary: dict[str, Any] = {}
+    def __init__(self, config=Config, *, notifications=None, clock=None):
+        self.config = config
+        if notifications is None:
+            from app.services.notifier import notifier
+            notifications = notifier
+        self.notifications = notifications
+        self.clock = clock or (lambda: time.time())
 
     def _resolve_base_url(self) -> str:
         """Resolve external or server URL for re-authorization links."""
-        ext = getattr(Config, "EXTERNAL_URL", "")
+        ext = getattr(self.config, "EXTERNAL_URL", "")
         if ext and ext.startswith(("http://", "https://")):
             return ext.rstrip("/")
-        host = getattr(Config, "SERVER_HOST", "localhost")
+        host = getattr(self.config, "SERVER_HOST", "localhost")
         if host == "0.0.0.0":
             host = "localhost"
-        port = getattr(Config, "SERVER_PORT", 8080)
+        port = getattr(self.config, "SERVER_PORT", 8080)
         return f"http://{host}:{port}"
 
     async def evaluate_trakt(self, trakt_client: Any) -> dict[str, Any]:
@@ -56,7 +58,7 @@ class TokenHealthMonitor:
         tokens = trakt_client.load_tokens() or {}
         created_at = tokens.get("created_at", 0)
         expires_in = tokens.get("expires_in", 0)
-        now = time.time()
+        now = self.clock()
 
         if not created_at or not expires_in:
             return {
@@ -130,7 +132,7 @@ class TokenHealthMonitor:
 
         created_at = getattr(simkl_client, "created_at", None)
         expires_in = getattr(simkl_client, "expires_in", None)
-        now = time.time()
+        now = self.clock()
 
         if not created_at or not expires_in:
             return {
@@ -218,7 +220,6 @@ class TokenHealthMonitor:
         user_mgr: Optional[Any] = None,
     ) -> dict[str, Any]:
         """Execute a full evaluation across all services and dispatch alerts if needed."""
-        self._last_cycle_time = time.time()
         results: dict[str, Any] = {}
 
         # 1. Primary Trakt
@@ -227,7 +228,7 @@ class TokenHealthMonitor:
         if trakt_status.get("needs_reauth") and trakt_status.get("status") in ("near_expiry", "expired"):
             hours = max(1, trakt_status.get("seconds_remaining", 0) // 3600)
             msg = f"Trakt.tv OAuth access token {trakt_status['status'].replace('_', ' ')} (approx {hours}h remaining or auto-refresh failed)."
-            await notifier.send_token_expiry_alert("Trakt.tv", msg, trakt_status["reauth_url"])
+            await self.notifications.send_token_expiry_alert("Trakt.tv", msg, trakt_status["reauth_url"])
 
         # 2. Simkl
         if simkl_client:
@@ -236,7 +237,7 @@ class TokenHealthMonitor:
             if simkl_status.get("needs_reauth") and simkl_status.get("status") in ("near_expiry", "expired"):
                 hours = max(1, simkl_status.get("seconds_remaining", 0) // 3600)
                 msg = f"Simkl OAuth access token {simkl_status['status'].replace('_', ' ')} (approx {hours}h remaining or auto-refresh failed)."
-                await notifier.send_token_expiry_alert("Simkl", msg, simkl_status["reauth_url"])
+                await self.notifications.send_token_expiry_alert("Simkl", msg, simkl_status["reauth_url"])
 
         # 3. MyAnimeList
         if mal_client:
@@ -244,8 +245,8 @@ class TokenHealthMonitor:
             results["mal"] = mal_status
 
         # 4. Partner Trakt accounts
-        if user_mgr and getattr(Config, "CO_WATCH_USER", ""):
-            partner_username = Config.CO_WATCH_USER.strip()
+        if user_mgr and getattr(self.config, "CO_WATCH_USER", ""):
+            partner_username = self.config.CO_WATCH_USER.strip()
             partner_client = user_mgr.get_client(partner_username)
             if partner_client:
                 partner_status = await self.evaluate_trakt(partner_client)
@@ -255,15 +256,22 @@ class TokenHealthMonitor:
                 if partner_status.get("needs_reauth") and partner_status.get("status") in ("near_expiry", "expired"):
                     hours = max(1, partner_status.get("seconds_remaining", 0) // 3600)
                     msg = f"Partner Trakt (@{partner_username}) token {partner_status['status'].replace('_', ' ')} (approx {hours}h remaining)."
-                    await notifier.send_token_expiry_alert(f"Partner Trakt (@{partner_username})", msg, partner_status["reauth_url"])
+                    await self.notifications.send_token_expiry_alert(
+                        f"Partner Trakt (@{partner_username})", msg, partner_status["reauth_url"]
+                    )
 
-        self._cached_summary = results
         return results
-
-    def get_cached_summary(self) -> dict[str, Any]:
-        """Return the latest cached token health evaluation."""
-        return dict(self._cached_summary)
 
 
 # Global singleton monitor
-token_health_mgr = TokenHealthMonitor()
+@lru_cache(maxsize=1)
+def _legacy_default():
+    """Construct the compatibility default only when explicitly requested."""
+    Config.ensure_environment()
+    return TokenHealthMonitor()
+
+
+def __getattr__(name):
+    if name == "token_health_mgr":
+        return _legacy_default()
+    raise AttributeError(name)

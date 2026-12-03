@@ -9,126 +9,253 @@ import re
 import shutil
 import time
 from collections import deque
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable
 
 from app.config import Config
+from app.resources import construction_scope
+from app.services.log_context import ApplicationLogFilter, current_log_scope
+from app.services.retained_activity import is_excluded_activity_log
 
+_OUTBOUND_REQUEST_URL_RE = re.compile(r'(\bHTTP Request: [A-Z]+ )https?://[^\s"]+')
 _QUERY_TOKEN_RE = re.compile(r"([?&]token=)[^&\s]+")
 _WEBHOOK_HEADER_RE = re.compile(r"(x-webhook-secret:\s*)[^\s,;]+", flags=re.IGNORECASE)
-_BEARER_TOKEN_RE = re.compile(r"(Bearer\s+)[a-zA-Z0-9_\-\.]+", flags=re.IGNORECASE)
+_BEARER_TOKEN_PATTERN = r"[a-zA-Z0-9._~+/\-]+=*"
+_BEARER_TOKEN_RE = re.compile(r"(Bearer\s+)" + _BEARER_TOKEN_PATTERN, flags=re.IGNORECASE)
+_AUTHORIZATION_BEARER_RE = re.compile(
+    r"(\bAuthorization\s*[:=]\s*Bearer\s+)" + _BEARER_TOKEN_PATTERN, flags=re.IGNORECASE
+)
 _JOURNAL_LEVELS = {
     "0": "EMERGENCY", "1": "ALERT", "2": "CRITICAL", "3": "ERROR",
     "4": "WARNING", "5": "NOTICE", "6": "INFO", "7": "DEBUG",
 }
 
 
-def _sanitize_line(line: str) -> str:
+def sanitize_credentials(line: str, *, redact_bare_bearer: bool = True) -> str:
+    """Redact credential patterns and the default app's webhook secret."""
     if not line:
         return ""
-    sanitized = _QUERY_TOKEN_RE.sub(r"\1●●●●●●●●", line)
+    sanitized = _OUTBOUND_REQUEST_URL_RE.sub(r"\1[redacted URL]", line)
+    sanitized = _QUERY_TOKEN_RE.sub(r"\1●●●●●●●●", sanitized)
     sanitized = _WEBHOOK_HEADER_RE.sub(r"\1●●●●●●●●", sanitized)
-    sanitized = _BEARER_TOKEN_RE.sub(r"\1●●●●●●●●", sanitized)
+    bearer_pattern = _BEARER_TOKEN_RE if redact_bare_bearer else _AUTHORIZATION_BEARER_RE
+    sanitized = bearer_pattern.sub(r"\1●●●●●●●●", sanitized)
     if Config.WEBHOOK_SECRET and Config.WEBHOOK_SECRET in sanitized:
         sanitized = sanitized.replace(Config.WEBHOOK_SECRET, "●●●●●●●●")
     return sanitized
 
 
+def is_sensitive_key(key: Any) -> bool:
+    """Identify field names used to carry credentials in diagnostic data."""
+    normalized = str(key).lower().replace("-", "").replace("_", "")
+    markers = (
+        "token", "secret", "password", "passwd", "apikey", "credential", "cookie", "authorization", "authenticate",
+        "oauth",
+    )
+    return normalized in {"auth", "authenticator"} or any(marker in normalized for marker in markers)
+
+
+def sanitize_diagnostic_data(value: Any, sanitize_text: Callable[[str], str]) -> Any:
+    """Copy JSON data, masking credential fields and redacting string values."""
+    if isinstance(value, dict):
+        return {
+            key: "[REDACTED]" if is_sensitive_key(key) else sanitize_diagnostic_data(item, sanitize_text)
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [sanitize_diagnostic_data(item, sanitize_text) for item in value]
+    if isinstance(value, str):
+        return sanitize_text(value)
+    return value
+
+
 class RingBufferLogHandler(logging.Handler):
     """Logging handler that retains the latest N log records in an in-memory ring buffer."""
 
-    def __init__(self, capacity: int = 1000):
+    def __init__(self, capacity: int = 1000, *, sanitize=None):
         super().__init__()
+        self.sanitize = sanitize or sanitize_credentials
         self.buffer: deque[dict[str, Any]] = deque(maxlen=capacity)
 
     def emit(self, record: logging.LogRecord):
         try:
             msg = self.format(record)
             timestamp = datetime.datetime.fromtimestamp(record.created, datetime.timezone.utc).isoformat()
-            message = _sanitize_line(record.getMessage())
+            message = self.sanitize(record.getMessage())
             self.buffer.append({
                 "timestamp": timestamp,
                 "level": record.levelname,
                 "name": record.name,
                 "message": message,
-                "line": _sanitize_line(msg),
-                "raw": _sanitize_line(msg),
+                "line": self.sanitize(msg),
+                "raw": self.sanitize(msg),
             })
         except Exception:
             self.handleError(record)
 
 
 class SecretRedactionFilter(logging.Filter):
-    """Redact credentials before access records reach either journald or the UI."""
+    """Redact credentials in log messages and tracebacks before output."""
+
+    def __init__(self, sanitize: Callable[[str], str] | None = None) -> None:
+        super().__init__()
+        self.sanitize = sanitize or sanitize_credentials
 
     def filter(self, record: logging.LogRecord) -> bool:
         # AccessFormatter unpacks these five values itself. Keep their types and
         # positions intact instead of replacing them with a formatted message.
         if record.name == "uvicorn.access" and isinstance(record.args, tuple) and len(record.args) == 5:
             record.args = tuple(
-                _sanitize_line(value) if isinstance(value, str) else value
+                self.sanitize(value) if isinstance(value, str) else value
                 for value in record.args
             )
-            return True
-        record.msg = _sanitize_line(record.getMessage())
-        record.args = ()
+        else:
+            record.msg = self.sanitize(record.getMessage())
+            record.args = ()
+        if record.exc_info and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = self.sanitize(record.exc_text)
+            # Keep the sanitized traceback and prevent a handler from rendering
+            # the original exception a second time.
+            record.exc_info = None
+        if record.stack_info:
+            record.stack_info = self.sanitize(record.stack_info)
         return True
+
+
+def _sanitize_scoped_output(line: str) -> str:
+    owner = current_log_scope.get()
+    return owner.sanitize_line(line) if owner is not None else sanitize_credentials(line)
+
+
+_OUTPUT_REDACTION = SecretRedactionFilter(_sanitize_scoped_output)
+
+
+def _install_output_redaction() -> None:
+    """Protect existing process outputs without retaining an app on shared handlers."""
+    handlers = set(logging.getLogger().handlers)
+    server_logger: logging.Logger | None = logging.getLogger("uvicorn.error")
+    while server_logger is not None:
+        handlers.update(server_logger.handlers)
+        if not server_logger.propagate:
+            break
+        server_logger = server_logger.parent
+    for handler in handlers:
+        if not isinstance(handler, (RingBufferLogHandler, PrivateRotatingFileHandler)):
+            handler.addFilter(_OUTPUT_REDACTION)
 
 
 class PrivateRotatingFileHandler(logging.handlers.RotatingFileHandler):
     """Rotating log output created with owner-only file permissions."""
 
     def _open(self):
-        descriptor = os.open(
-            self.baseFilename,
-            os.O_APPEND | os.O_CREAT | os.O_WRONLY,
-            0o600,
-        )
-        return io.open(descriptor, mode=self.mode, encoding=self.encoding, errors=self.errors)
+        with construction_scope() as resources:
+            descriptor = os.open(
+                self.baseFilename,
+                os.O_APPEND | os.O_CREAT | os.O_WRONLY,
+                0o600,
+            )
+            resources.callback(os.close, descriptor)
+            return io.open(descriptor, mode=self.mode, encoding=self.encoding, errors=self.errors)
 
 
 class LogManager:
     """Manages application log capture, systemd journalctl integration, and secret redaction."""
 
-    def __init__(self, capacity: int = 1000):
-        self.handler = RingBufferLogHandler(capacity=capacity)
-        formatter = logging.Formatter("%(asctime)sZ [%(levelname)s] %(name)s: %(message)s", datefmt="%Y-%m-%dT%H:%M:%S")
-        formatter.converter = time.gmtime
-        self.handler.setFormatter(formatter)
-        log_directory = Config.BASE_DIR / "data" / "logs"
-        log_directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        try:
-            os.chmod(log_directory, 0o700)
-        except OSError:
-            logging.getLogger(__name__).warning("Could not restrict permissions on log archive directory")
-        archive_defaults = Config.normalize_log_archive_settings(
-            Config.LOG_ARCHIVE_MAX_BYTES,
-            Config.LOG_ARCHIVE_BACKUP_COUNT,
-        )
-        archive_handler = PrivateRotatingFileHandler(
-            log_directory / "omniscrobble.log",
-            maxBytes=archive_defaults["max_bytes"],
-            backupCount=archive_defaults["backup_count"],
-            encoding="utf-8",
-        )
-        archive_handler.setFormatter(formatter)
-        archive_handler.addFilter(SecretRedactionFilter())
-        self.archive_handler = archive_handler
-        # Attach to the root logger to capture all application & framework logs
-        root_logger = logging.getLogger()
-        root_logger.addHandler(self.handler)
-        root_logger.addHandler(archive_handler)
-        if root_logger.level > logging.INFO:
-            root_logger.setLevel(logging.INFO)
-        logging.getLogger("uvicorn.access").addFilter(SecretRedactionFilter())
+    def __init__(self, capacity: int = 1000, *, config: type[Config] = Config, attach: bool = True):
+        with construction_scope() as resources:
+            self.config = config
+            self.allow_journal = attach
+            self.handler = RingBufferLogHandler(capacity=capacity, sanitize=self.sanitize_line)
+            resources.callback(self.handler.close)
+            formatter = logging.Formatter(
+                "%(asctime)sZ [%(levelname)s] %(name)s: %(message)s", datefmt="%Y-%m-%dT%H:%M:%S"
+            )
+            formatter.converter = time.gmtime
+            self.handler.setFormatter(formatter)
+            log_directory = self.config.BASE_DIR / "data" / "logs"
+            log_directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            try:
+                os.chmod(log_directory, 0o700)
+            except OSError:
+                logging.getLogger(__name__).warning("Could not restrict permissions on log archive directory")
+            archive_defaults = self.config.normalize_log_archive_settings(
+                self.config.LOG_ARCHIVE_MAX_BYTES,
+                self.config.LOG_ARCHIVE_BACKUP_COUNT,
+            )
+            archive_handler = PrivateRotatingFileHandler(
+                log_directory / "omniscrobble.log",
+                maxBytes=archive_defaults["max_bytes"],
+                backupCount=archive_defaults["backup_count"],
+                encoding="utf-8",
+            )
+            resources.callback(archive_handler.close)
+            archive_handler.setFormatter(formatter)
+            archive_handler.addFilter(SecretRedactionFilter(self.sanitize_line))
+            self.archive_handler = archive_handler
+            self._access_filter: SecretRedactionFilter | None = None
+            # Attach to the root logger to capture all application & framework logs
+            root_logger = logging.getLogger()
+            if attach:
+                root_logger.addHandler(self.handler)
+                resources.callback(root_logger.removeHandler, self.handler)
+                root_logger.addHandler(archive_handler)
+                resources.callback(root_logger.removeHandler, archive_handler)
+                if root_logger.level > logging.INFO:
+                    resources.callback(root_logger.setLevel, root_logger.level)
+                    root_logger.setLevel(logging.INFO)
+                access_logger = logging.getLogger("uvicorn.access")
+                access_filter = SecretRedactionFilter()
+                access_logger.addFilter(access_filter)
+                resources.callback(access_logger.removeFilter, access_filter)
+                self._access_filter = access_filter
+                _install_output_redaction()
 
-    def sanitize_line(self, line: str) -> str:
+    @contextmanager
+    def capture_context(self):
+        # Scoped handlers may coexist on the root logger; only their owner can
+        # supply records. ContextVar propagation also covers child worker tasks.
+        if not getattr(self, "_scoped", False):
+            self._scoped = True
+            scope_filter = ApplicationLogFilter(self)
+            self.handler.addFilter(scope_filter)
+            # Reject records from other apps before applying this app's redaction.
+            self.archive_handler.filters.insert(0, scope_filter)
+        root = logging.getLogger()
+        _install_output_redaction()
+        root.addHandler(self.handler)
+        root.addHandler(self.archive_handler)
+        if root.level > logging.INFO:
+            root.setLevel(logging.INFO)
+        token = current_log_scope.set(self)
+        try:
+            yield
+        finally:
+            current_log_scope.reset(token)
+
+    def close(self) -> None:
+        with ExitStack() as resources:
+            if self._access_filter is not None:
+                resources.callback(logging.getLogger("uvicorn.access").removeFilter, self._access_filter)
+            for handler in (self.handler, self.archive_handler):
+                resources.callback(handler.close)
+                resources.callback(logging.getLogger().removeHandler, handler)
+
+    def sanitize_line(self, line: str, *, redact_bare_bearer: bool = True) -> str:
         """Mask secrets, tokens, and authorization headers from a log line."""
-        return _sanitize_line(line)
+        sanitized = sanitize_credentials(line, redact_bare_bearer=redact_bare_bearer)
+        secret = getattr(self, "config", Config).WEBHOOK_SECRET
+        return sanitized.replace(secret, "●●●●●●●●") if secret else sanitized
 
     async def get_logs(self, lines: int = 150, source: str = "auto") -> dict[str, Any]:
         """Fetch sanitized logs from journalctl (if available) or fallback to in-memory buffer."""
         lines = max(10, min(lines, 500))
+        if not getattr(self, "allow_journal", True) and source in ("auto", "journalctl"):
+            # The process journal may contain another app's private records.
+            return {"source": "app_buffer", "lines": self.get_buffer_logs(lines=lines),
+                    "entries": self.get_buffer_entries(lines=lines)}
 
         # Auto mode should show this process's application records first. Journald may
         # contain only Uvicorn access lines, which hides the sync diagnostics we need.
@@ -164,7 +291,10 @@ class LogManager:
                                     timestamp = ""
                                 level = _JOURNAL_LEVELS.get(str(record.get("PRIORITY", "")), "UNKNOWN")
                                 name = str(record.get("SYSLOG_IDENTIFIER") or record.get("_SYSTEMD_UNIT") or record.get("_COMM") or "")
-                                message = self.sanitize_line(str(record.get("MESSAGE", "")))
+                                message = str(record.get("MESSAGE", ""))
+                                if is_excluded_activity_log(message):
+                                    continue
+                                message = self.sanitize_line(message)
                                 prefix = f"{timestamp} " if timestamp else ""
                                 rendered = self.sanitize_line(f"{prefix}[{level}] {name}: {message}")
                                 entries.append({
@@ -188,13 +318,17 @@ class LogManager:
     def get_buffer_logs(self, lines: int = 150) -> list[str]:
         """Return sanitized lines directly from the in-memory ring buffer."""
         lines = max(10, min(lines, 500))
-        buffer_list = list(self.handler.buffer)[-lines:]
+        buffer_list = [
+            entry for entry in self.handler.buffer.copy() if not is_excluded_activity_log(entry.get("message", ""))
+        ][-lines:]
         return [self.sanitize_line(entry["raw"]) for entry in buffer_list]
 
     def get_buffer_entries(self, lines: int = 150) -> list[dict[str, str]]:
         """Return structured, sanitized log entries from the in-process buffer."""
         lines = max(10, min(lines, 500))
-        buffer_list = list(self.handler.buffer)[-lines:]
+        buffer_list = [
+            entry for entry in self.handler.buffer.copy() if not is_excluded_activity_log(entry.get("message", ""))
+        ][-lines:]
         return [
             {
                 "timestamp": str(entry.get("timestamp", "")),
@@ -254,7 +388,7 @@ class LogManager:
 
     def reconfigure_archive(self, max_bytes: int, backup_count: int) -> dict[str, int]:
         """Apply validated archive limits and immediately prune excess rotations."""
-        normalized = Config.normalize_log_archive_settings(max_bytes, backup_count)
+        normalized = self.config.normalize_log_archive_settings(max_bytes, backup_count)
         max_bytes = normalized["max_bytes"]
         backup_count = normalized["backup_count"]
         handler = self.archive_handler
@@ -265,4 +399,8 @@ class LogManager:
         return self.get_archive_settings()
 
 
-log_mgr = LogManager()
+def __getattr__(name):
+    if name == "log_mgr":
+        from app.main import runtime
+        return runtime.log_mgr
+    raise AttributeError(name)

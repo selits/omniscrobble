@@ -1,22 +1,86 @@
 """Focused tests migrated from the former test_scrobbler monolith."""
 
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
 
-from tests.helpers import *  # noqa: F403
-from tests.helpers import _ensure_servers_enabled_for_tests  # noqa: F401
+from app.clients.anilist_client import AniListClient
+from app.clients.mal_client import MyAnimeListClient
+from app.plex_parser import ParsedMedia
+from app.services.anime_resolver import AnimeResolver
+from app.services.multi_tracker import MultiTrackerManager
+from tests.helpers import (
+    _ensure_servers_enabled_for_tests,  # noqa: F401
+    dashboard_asset_text,
+    make_async_test_client,
+)
 
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_multi_tracker_manager_dispatch():
+@pytest.mark.parametrize("dispatch", ["live", "household", "selected"])
+@pytest.mark.parametrize("change", ["filter_during_lookup", "pause_after_anilist"])
+@pytest.mark.asyncio
+async def test_anime_progress_rechecks_policy_after_lookup_and_between_writes(runtime, monkeypatch, dispatch, change):
+    media = ParsedMedia(
+        event="media.scrobble", username="viewer", media_type="episode",
+        title="Example Episode", show_title="Example Show", season=1, episode=3,
+        progress=100, library_section_title="Test Library",
+    )
+    runtime.settings_mgr.set_tracker_enabled("anilist", True)
+    runtime.settings_mgr.set_tracker_enabled("mal", True)
+    runtime.settings_mgr.set_tracker_enabled("simkl", False)
+    trackers = {"anilist": runtime.anilist, "mal": runtime.mal}
+    for client in trackers.values():
+        monkeypatch.setattr(client, "is_enabled", lambda: True)
+        monkeypatch.setattr(client, "is_authenticated", lambda: True)
+    monkeypatch.setattr(runtime.user_mgr, "get_tracker_client", lambda _user, tracker: trackers.get(tracker))
+
+    async def resolve(_media):
+        if change == "filter_during_lookup":
+            runtime.settings_mgr.update_rules_settings({"ignore_libraries": ["Test Library"]})
+        return {"is_anime": True, "anilist_id": 11, "mal_id": 22, "episode_number": 3, "episodes": 12}
+
+    async def update_anilist(*args, **kwargs):
+        runtime.settings_mgr.set_tracker_enabled("mal", False)
+        return {"status": "success"}
+
+    resolve_mock = AsyncMock(side_effect=resolve)
+    monkeypatch.setattr(runtime.anime_resolver, "resolve", resolve_mock)
+    anilist_write = AsyncMock(side_effect=update_anilist)
+    mal_write = AsyncMock(return_value={"status": "success"})
+    monkeypatch.setattr(runtime.anilist, "update_progress", anilist_write)
+    monkeypatch.setattr(runtime.mal, "update_progress", mal_write)
+
+    if dispatch == "live":
+        await runtime.execute_multi_tracker_dispatch(media, "mark_watched", media.event, media.progress)
+    elif dispatch == "household":
+        status = await runtime.execute_cowatch_sync(
+            media, "mark_watched", targets=["partner"], selected_trackers=["anilist", "mal"]
+        )
+        assert status == ("skipped" if change == "filter_during_lookup" else "success")
+    else:
+        result = await runtime.multi_tracker.dispatch_manual_scrobble(
+            media, runtime.trakt, selected_trackers=["anilist", "mal"]
+        )
+        assert result["synced_trackers"] == ([] if change == "filter_during_lookup" else ["anilist"])
+    resolve_mock.assert_awaited_once_with(media)
+    mal_write.assert_not_awaited()
+    if change == "filter_during_lookup":
+        anilist_write.assert_not_awaited()
+    else:
+        anilist_write.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_multi_tracker_manager_dispatch(offline_anime_resolution, runtime):
     """Verify MultiTrackerManager dual dispatch to Trakt and Simkl."""
-    from app.services.multi_tracker import MultiTrackerManager
+    from unittest.mock import AsyncMock
+
     from app.clients.simkl_client import SimklClient
     from app.clients.trakt_client import TraktClient
-    from app.config import Config
     from app.plex_parser import ParsedMedia
-    from unittest.mock import AsyncMock
+    from app.services.multi_tracker import MultiTrackerManager
 
     mock_trakt = AsyncMock(spec=TraktClient)
     mock_trakt.is_authenticated.return_value = True
@@ -30,7 +94,9 @@ async def test_multi_tracker_manager_dispatch():
     mock_simkl.scrobble_stop.return_value = {"result": "ok"}
     mock_simkl.sync_ratings.return_value = {"result": "ok"}
 
-    mt_mgr = MultiTrackerManager(simkl_client=mock_simkl)
+    mt_mgr = MultiTrackerManager(
+        simkl_client=mock_simkl, config=runtime.Config, settings=runtime.settings_mgr, notifier_service=runtime.notifier
+    )
 
     status = await mt_mgr.get_status()
     assert "trakt" in status["active_trackers"]
@@ -62,9 +128,15 @@ async def test_multi_tracker_manager_dispatch():
     mock_trakt.sync_ratings.assert_awaited_once()
     mock_simkl.sync_ratings.assert_awaited_once_with(media, rating=10)
 
-def test_anilist_client_auth_and_persistence(tmp_path):
+
+def test_anilist_client_auth_and_persistence(tmp_path, runtime):
     token_file = tmp_path / "anilist_tokens.json"
-    client = AniListClient(tokens_file=token_file)
+    client = AniListClient(
+        tokens_file=token_file,
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
+    )
 
     assert not client.is_authenticated()
     client.save_tokens({"access_token": "ani_token_123", "user_name": "otaku_king", "user_id": 9999})
@@ -74,7 +146,12 @@ def test_anilist_client_auth_and_persistence(tmp_path):
     assert token_file.exists()
 
     # Re-instantiate from file
-    client2 = AniListClient(tokens_file=token_file)
+    client2 = AniListClient(
+        tokens_file=token_file,
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
+    )
     assert client2.is_authenticated()
     assert client2.user_name == "otaku_king"
 
@@ -82,17 +159,19 @@ def test_anilist_client_auth_and_persistence(tmp_path):
     assert not client2.is_authenticated()
     assert not token_file.exists()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_anilist_client_check_connection():
-    client = AniListClient(access_token="test_token")
+
+@pytest.mark.asyncio
+async def test_anilist_client_check_connection(runtime):
+    client = AniListClient(
+        access_token="test_token",
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
+    )
 
     mock_resp_data = {
         "data": {
-            "Viewer": {
-                "id": 12345,
-                "name": "SpikeSpiegel",
-                "avatar": {"medium": "https://s4.anilist.co/avatar.png"}
-            }
+            "Viewer": {"id": 12345, "name": "SpikeSpiegel", "avatar": {"medium": "https://s4.anilist.co/avatar.png"}}
         }
     }
 
@@ -104,9 +183,12 @@ async def test_anilist_client_check_connection():
         assert status["user"] == "SpikeSpiegel"
         assert status["id"] == 12345
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_anilist_client_search_anime():
-    client = AniListClient()
+
+@pytest.mark.asyncio
+async def test_anilist_client_search_anime(runtime):
+    client = AniListClient(
+        config=runtime.Config, settings=runtime.settings_mgr, crypto=runtime.application_services.settings.crypto
+    )
     mock_data = {
         "data": {
             "Media": {
@@ -116,13 +198,13 @@ async def test_anilist_client_search_anime():
                     "romaji": "Shingeki no Kyojin",
                     "english": "Attack on Titan",
                     "native": "進撃の巨人",
-                    "userPreferred": "Attack on Titan"
+                    "userPreferred": "Attack on Titan",
                 },
                 "format": "TV",
                 "episodes": 25,
                 "status": "FINISHED",
                 "seasonYear": 2013,
-                "coverImage": {"large": "https://s4.anilist.co/cover.png"}
+                "coverImage": {"large": "https://s4.anilist.co/cover.png"},
             }
         }
     }
@@ -135,9 +217,15 @@ async def test_anilist_client_search_anime():
         assert res["idMal"] == 16498
         assert res["title_preferred"] == "Attack on Titan"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_anilist_client_update_progress_and_rating():
-    client = AniListClient(access_token="valid_token")
+
+@pytest.mark.asyncio
+async def test_anilist_client_update_progress_and_rating(runtime):
+    client = AniListClient(
+        access_token="valid_token",
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
+    )
 
     # 1. Update Progress
     mock_progress_data = {
@@ -157,23 +245,23 @@ async def test_anilist_client_update_progress_and_rating():
         assert res["data"]["progress"] == 5
 
         # 2. Update Rating (10-point scale)
-        mock_rating_data = {
-            "data": {
-                "SaveMediaListEntry": {
-                    "id": 8888,
-                    "mediaId": 16498,
-                    "score": 9.0
-                }
-            }
-        }
+        mock_rating_data = {"data": {"SaveMediaListEntry": {"id": 8888, "mediaId": 16498, "score": 9.0}}}
         mock_query.return_value = mock_rating_data
         res_r = await client.update_rating(media_id=16498, rating=9.0)
         assert res_r["status"] == "success"
         assert res_r["data"]["score"] == 9.0
 
-def test_mal_client_auth_and_persistence(tmp_path):
+
+def test_mal_client_auth_and_persistence(tmp_path, runtime):
     token_file = tmp_path / "mal_tokens.json"
-    client = MyAnimeListClient(client_id="mal_cid", client_secret="mal_sec", tokens_file=token_file)
+    client = MyAnimeListClient(
+        client_id="mal_cid",
+        client_secret="mal_sec",
+        tokens_file=token_file,
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
+    )
 
     assert not client.is_authenticated()
     client.save_tokens({"access_token": "mal_token_xyz", "user_name": "L_Lawliet", "user_id": 777})
@@ -182,7 +270,12 @@ def test_mal_client_auth_and_persistence(tmp_path):
     assert token_file.exists()
 
     # Re-instantiate
-    client2 = MyAnimeListClient(tokens_file=token_file)
+    client2 = MyAnimeListClient(
+        tokens_file=token_file,
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
+    )
     assert client2.is_authenticated()
     assert client2.user_name == "L_Lawliet"
 
@@ -190,9 +283,15 @@ def test_mal_client_auth_and_persistence(tmp_path):
     assert not client2.is_authenticated()
     assert not token_file.exists()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_mal_client_check_connection_and_search():
-    client = MyAnimeListClient(access_token="test_mal_tok")
+
+@pytest.mark.asyncio
+async def test_mal_client_check_connection_and_search(runtime):
+    client = MyAnimeListClient(
+        access_token="test_mal_tok",
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
+    )
 
     # 1. Connection check
     mock_user_resp = MagicMock()
@@ -200,7 +299,7 @@ async def test_mal_client_check_connection_and_search():
     mock_user_resp.json.return_value = {
         "id": 777,
         "name": "LightYagami",
-        "picture": "https://myanimelist.net/avatar.jpg"
+        "picture": "https://myanimelist.net/avatar.jpg",
     }
 
     mock_search_resp = MagicMock()
@@ -230,9 +329,15 @@ async def test_mal_client_check_connection_and_search():
         assert results["id"] == 16498
         assert results["title"] == "Shingeki no Kyojin"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_mal_client_update_progress_and_rating():
-    client = MyAnimeListClient(access_token="valid_mal_tok")
+
+@pytest.mark.asyncio
+async def test_mal_client_update_progress_and_rating(runtime):
+    client = MyAnimeListClient(
+        access_token="valid_mal_tok",
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        crypto=runtime.application_services.settings.crypto,
+    )
 
     mock_resp = MagicMock()
     mock_resp.status_code = 200
@@ -256,8 +361,9 @@ async def test_mal_client_update_progress_and_rating():
         assert res_r["status"] == "success"
         assert res_r["data"]["score"] == 9
 
-def test_anime_resolver_title_normalization():
-    resolver = AnimeResolver()
+
+def test_anime_resolver_title_normalization(runtime):
+    resolver = AnimeResolver(config=runtime.Config)
 
     # Brackets and parentheses cleaning
     clean1 = resolver.clean_title("[SubsPlease] Sousou no Frieren [1080p]")
@@ -269,17 +375,20 @@ def test_anime_resolver_title_normalization():
     clean3 = resolver.clean_title("[Erai-raws] Jujutsu Kaisen [Dual Audio]")
     assert clean3 == "Jujutsu Kaisen"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_anime_resolver_direct_ids(tmp_path):
+
+@pytest.mark.asyncio
+async def test_anime_resolver_direct_ids(tmp_path, runtime):
     mock_ani = MagicMock()
-    mock_ani.get_media_by_id = AsyncMock(return_value={
-        "id": 16498,
-        "idMal": 16498,
-        "title_preferred": "Attack on Titan",
-        "format": "TV",
-        "episodes": 25,
-    })
-    resolver = AnimeResolver(anilist_client=mock_ani, cache_file=tmp_path / "direct_cache.json")
+    mock_ani.get_media_by_id = AsyncMock(
+        return_value={
+            "id": 16498,
+            "idMal": 16498,
+            "title_preferred": "Attack on Titan",
+            "format": "TV",
+            "episodes": 25,
+        }
+    )
+    resolver = AnimeResolver(anilist_client=mock_ani, cache_file=tmp_path / "direct_cache.json", config=runtime.Config)
     media = ParsedMedia(
         event="media.scrobble",
         username="selits",
@@ -289,7 +398,7 @@ async def test_anime_resolver_direct_ids(tmp_path):
         season=1,
         episode=1,
         progress=100.0,
-        ids={"anilist": 16498, "mal": 16498}
+        ids={"anilist": 16498, "mal": 16498},
     )
 
     info = await resolver.resolve(media)
@@ -299,11 +408,12 @@ async def test_anime_resolver_direct_ids(tmp_path):
     assert info["mal_id"] == 16498
     assert info["source"] == "direct_id"
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_anime_resolver_caching_and_negative_cache(tmp_path):
+
+@pytest.mark.asyncio
+async def test_anime_resolver_caching_and_negative_cache(tmp_path, runtime):
     cache_file = tmp_path / "anime_cache.json"
     mock_anilist = MagicMock()
-    resolver = AnimeResolver(anilist_client=mock_anilist, cache_file=cache_file)
+    resolver = AnimeResolver(anilist_client=mock_anilist, cache_file=cache_file, config=runtime.Config)
 
     # 1. Non-anime show (negative caching)
     media_non_anime = ParsedMedia(
@@ -336,17 +446,21 @@ async def test_anime_resolver_caching_and_negative_cache(tmp_path):
         media_type="episode",
         title="The End of the Journey",
         show_title="Frieren: Beyond Journey's End",
+        show_year=2023,
         season=1,
         episode=1,
         progress=100.0,
     )
-    mock_anilist.search_anime = AsyncMock(return_value={
-        "id": 154587,
-        "idMal": 52991,
-        "title_preferred": "Frieren: Beyond Journey's End",
-        "format": "TV",
-        "episodes": 28,
-    })
+    mock_anilist.search_anime = AsyncMock(
+        return_value={
+            "id": 154587,
+            "year": 2023,
+            "idMal": 52991,
+            "title_preferred": "Frieren: Beyond Journey's End",
+            "format": "TV",
+            "episodes": 28,
+        }
+    )
 
     info_anime = await resolver.resolve(media_anime)
     assert info_anime is not None
@@ -363,8 +477,9 @@ async def test_anime_resolver_caching_and_negative_cache(tmp_path):
     assert info_anime_cached["anilist_id"] == 154587
     assert mock_anilist.search_anime.call_count == 0
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_multi_tracker_4way_dispatch():
+
+@pytest.mark.asyncio
+async def test_multi_tracker_4way_dispatch(runtime):
     mock_trakt = MagicMock()
     mock_trakt.is_authenticated.return_value = True
     mock_trakt.scrobble_start = AsyncMock(return_value={"action": "start"})
@@ -391,19 +506,24 @@ async def test_multi_tracker_4way_dispatch():
     mock_mal.update_rating = AsyncMock(return_value={"status": "success"})
 
     mock_resolver = MagicMock()
-    mock_resolver.resolve = AsyncMock(return_value={
-        "is_anime": True,
-        "anilist_id": 16498,
-        "mal_id": 16498,
-        "episode_number": 1,
-        "title": "Attack on Titan"
-    })
+    mock_resolver.resolve = AsyncMock(
+        return_value={
+            "is_anime": True,
+            "anilist_id": 16498,
+            "mal_id": 16498,
+            "episode_number": 1,
+            "title": "Attack on Titan",
+        }
+    )
 
     manager = MultiTrackerManager(
         simkl_client=mock_simkl,
         anilist_client=mock_anilist,
         mal_client=mock_mal,
         anime_resolver=mock_resolver,
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        notifier_service=runtime.notifier,
     )
 
     media = ParsedMedia(
@@ -463,8 +583,9 @@ async def test_multi_tracker_4way_dispatch():
     assert mock_anilist.update_rating.called
     assert mock_mal.update_rating.called
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_multi_tracker_non_anime_skips_anime_trackers():
+
+@pytest.mark.asyncio
+async def test_multi_tracker_non_anime_skips_anime_trackers(runtime):
     mock_trakt = MagicMock()
     mock_trakt.is_authenticated.return_value = True
     mock_trakt.scrobble_stop = AsyncMock(return_value={"action": "scrobble"})
@@ -492,6 +613,9 @@ async def test_multi_tracker_non_anime_skips_anime_trackers():
         anilist_client=mock_anilist,
         mal_client=mock_mal,
         anime_resolver=mock_resolver,
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        notifier_service=runtime.notifier,
     )
 
     media_movie = ParsedMedia(
@@ -516,9 +640,10 @@ async def test_multi_tracker_non_anime_skips_anime_trackers():
     assert not mock_anilist.update_progress.called
     assert not mock_mal.update_progress.called
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_anime_fastapi_endpoints():
-    client = make_async_test_client(app)
+
+@pytest.mark.asyncio
+async def test_anime_fastapi_endpoints(offline_anime_resolution, runtime):
+    client = make_async_test_client(runtime.app)
 
     # 1. AniList Status Demo
     res_ani_demo = await client.get("/api/anilist/status?demo=true")
@@ -536,14 +661,15 @@ async def test_anime_fastapi_endpoints():
     res_resolve = await client.get("/api/anime/resolve?title=Sousou%20no%20Frieren&year=2023")
     assert res_resolve.status_code == 200
     data = res_resolve.json()
+    offline_anime_resolution.assert_awaited_once()
     assert "is_anime" in data
     assert "title" in data
     assert "resolved" in data
 
     # 4. Token submission admin authentication
-    orig_secret = Config.WEBHOOK_SECRET
+    orig_secret = runtime.Config.WEBHOOK_SECRET
     try:
-        Config.WEBHOOK_SECRET = "admintoken123"
+        runtime.Config.WEBHOOK_SECRET = "admintoken123"
 
         # Unauthorized
         client.cookies.clear()
@@ -555,19 +681,21 @@ async def test_anime_fastapi_endpoints():
 
         # Authorized with invalid token should fail connection
         client.cookies.set("admin_token", "admintoken123")
-        with patch.object(anilist, "check_connection", new_callable=AsyncMock) as mock_conn:
+        with patch.object(runtime.anilist, "check_connection", new_callable=AsyncMock) as mock_conn:
             mock_conn.return_value = {"status": "error", "error": "Invalid token"}
             res_bad = await client.post("/api/anilist/token", json={"token": "invalid_tok"})
             assert res_bad.status_code == 400
 
-        with patch.object(mal, "check_connection", new_callable=AsyncMock) as mock_conn:
+        with patch.object(runtime.mal, "check_connection", new_callable=AsyncMock) as mock_conn:
             mock_conn.return_value = {"status": "error", "error": "Invalid token"}
             res_bad_mal = await client.post("/api/mal/token", json={"token": "invalid_tok"})
             assert res_bad_mal.status_code == 400
 
         # Authorized with valid token
-        with patch.object(anilist, "check_connection", new_callable=AsyncMock) as mock_conn, \
-             patch.object(anilist, "save_tokens") as mock_save:
+        with (
+            patch.object(runtime.anilist, "check_connection", new_callable=AsyncMock) as mock_conn,
+            patch.object(runtime.anilist, "save_tokens") as mock_save,
+        ):
             mock_conn.return_value = {"status": "connected", "user": "ShinjiIkari", "id": 1}
             res_good = await client.post("/api/anilist/token", json={"token": "good_token"})
             assert res_good.status_code == 200
@@ -575,12 +703,12 @@ async def test_anime_fastapi_endpoints():
             assert mock_save.called
 
         # Disconnect endpoints
-        with patch.object(anilist, "delete_tokens") as mock_del:
+        with patch.object(runtime.anilist, "delete_tokens") as mock_del:
             res_disc = await client.post("/api/anilist/disconnect")
             assert res_disc.status_code == 200
             assert mock_del.called
 
-        with patch.object(mal, "delete_tokens") as mock_del:
+        with patch.object(runtime.mal, "delete_tokens") as mock_del:
             res_disc_mal = await client.post("/api/mal/disconnect")
             assert res_disc_mal.status_code == 200
             assert mock_del.called
@@ -600,19 +728,20 @@ async def test_anime_fastapi_endpoints():
         assert "MyAnimeList (MAL) Integration" in res_page_mal.text
 
     finally:
-        Config.WEBHOOK_SECRET = orig_secret
-        anilist.access_token = None
-        anilist.user_name = None
-        anilist.user_id = None
-        mal.access_token = None
-        mal.user_name = None
-        mal.user_id = None
+        runtime.Config.WEBHOOK_SECRET = orig_secret
+        runtime.anilist.access_token = None
+        runtime.anilist.user_name = None
+        runtime.anilist.user_id = None
+        runtime.mal.access_token = None
+        runtime.mal.user_name = None
+        runtime.mal.user_id = None
         client.cookies.clear()
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_dashboard_renders_anime_tracking_card_and_modals():
+
+@pytest.mark.asyncio
+async def test_dashboard_renders_anime_tracking_card_and_modals(runtime):
     """Verify that the dashboard template renders the Anime card, modal dialogs, and triggers."""
-    client = make_async_test_client(app)
+    client = make_async_test_client(runtime.app)
     resp = await client.get("/")
     assert resp.status_code == 200
     html = resp.text + await dashboard_asset_text(client)
@@ -624,4 +753,3 @@ async def test_dashboard_renders_anime_tracking_card_and_modals():
     assert "openMalModal" in html
     assert "submitAnilistToken" in html
     assert "submitMalToken" in html
-

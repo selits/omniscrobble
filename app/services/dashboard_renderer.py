@@ -9,15 +9,14 @@ from __future__ import annotations
 import datetime
 import html
 import json
-from typing import Any, Callable, Optional
 import urllib.parse
+from functools import lru_cache
+from typing import Any, Callable, Optional
 
 try:
     from app.config import Config
-    from app.services.settings_manager import settings_mgr
 except ImportError:
     from config import Config
-    from settings_manager import settings_mgr
 
 
 def format_action_label(raw_action: str) -> str:
@@ -115,6 +114,17 @@ def render_tracker_delivery_badges(delivery: dict[str, Any] | None) -> str:
 
 class DashboardRenderer:
     """Renders server-side HTML components and cards for the Omniscrobble dashboard."""
+
+    def __init__(self, config: type[Config] = Config, *, settings=None):
+        self.config = config
+        self._settings = settings
+
+    @property
+    def settings(self):
+        if self._settings is not None:
+            return self._settings
+        from app.services.settings_manager import settings_mgr
+        return settings_mgr
 
     @staticmethod
     def render_activity_table_rows(
@@ -941,8 +951,7 @@ class DashboardRenderer:
         </div>
         """
 
-    @staticmethod
-    def render_multi_tracker_hub_card(
+    def render_multi_tracker_hub_card(self,
         trk_status_all: dict[str, Any],
         is_admin: bool,
         is_demo: bool,
@@ -962,6 +971,8 @@ class DashboardRenderer:
                 cross_sync_btn = '<button onclick="openCrossSyncModal(true)" class="btn-sm u-background-accent-color u-color-fff u-font-weight-600 u-padding-6px-12px u-font-size-12px u-cursor-pointer u-display-inline-flex u-align-items-center u-gap-4px u-white-space-nowrap">🔄 Reconcile Trakt & Simkl</button>'
             else:
                 cross_sync_btn = '<button onclick="openUnlockModal()" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-padding-6px-12px u-font-size-12px u-cursor-pointer u-white-space-nowrap">🔒 Reconcile</button>'
+
+        anime_engine_label = "Auto-Detect Active" if self.config.ANIME_AUTO_DETECT else "Explicit Only"
 
         trackers_meta = [
             {"id": "trakt", "cat": "universal", "icon": "🔴", "name": "Trakt.tv", "desc": "Universal &bull; Movies &amp; Shows"},
@@ -983,7 +994,7 @@ class DashboardRenderer:
             t_cfg = t_info.get("configured", False)
             t_user = t_info.get("user")
             t_disp_user = (t_user if is_admin else mask_username_fn(t_user)) if t_user else None
-            t_enabled = settings_mgr.is_tracker_enabled(tm["id"])
+            t_enabled = self.settings.is_tracker_enabled(tm["id"])
 
             if not t_enabled and (t_auth or t_cfg):
                 t_badge = '<span class="u-background-bg-surface u-border-1px-solid-475569 u-color-text-muted u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">⏸ Paused</span>'
@@ -1047,7 +1058,7 @@ class DashboardRenderer:
                 <div class="u-font-size-12px u-color-text-heading u-display-flex u-align-items-center u-gap-10px u-flex-wrap-wrap">
                     <span>Active Trackers: <strong>{active_trackers_count}/9 Connected</strong></span>
                     <span class="u-color-text-muted">&bull;</span>
-                    <span>Anime Tracking Engine: <strong>{"Auto-Detect Active" if Config.ANIME_AUTO_DETECT else "Explicit Only"}</strong></span>
+                    <span>Anime Tracking Engine: <strong>{anime_engine_label}</strong></span>
                     <span class="u-color-text-muted">&bull;</span>
                     <span>Cross-Tracker Sync: <strong>{"Ready" if simkl_auth and (is_demo or trakt_authenticated) else "Requires Trakt + Simkl Auth"}</strong></span>
                 </div>
@@ -1067,8 +1078,7 @@ class DashboardRenderer:
         </div>
         """
 
-    @staticmethod
-    def render_arr_bridge_card(arr_status: dict[str, Any], is_admin: bool, repo_url: str) -> str:
+    def render_arr_bridge_card(self, arr_status: dict[str, Any], is_admin: bool, repo_url: str) -> str:
         """Render Content Bridge & *Arr Watchlist Automation card."""
         arr_cfg = arr_status.get("configured", False)
         sonarr_cfg = arr_status.get("sonarr_configured", False)
@@ -1078,6 +1088,13 @@ class DashboardRenderer:
         overseerr_cfg = arr_status.get("overseerr_configured", False)
         overseerr_conn = arr_status.get("overseerr_connected", False)
         overseerr_app = arr_status.get("overseerr_app_name", "Overseerr")
+
+        search_label = "Enabled" if arr_status.get("search_on_add") else "Disabled"
+        alerts_label = "On" if self.config.ARR_NOTIFY_ON_ADD else "Off"
+        acquisition_summary = (
+            '<span class="u-font-size-12px u-color-text-muted">Search on add: '
+            f'<strong>{search_label}</strong> &bull; Alerts: <strong>{alerts_label}</strong></span>'
+        )
 
         if arr_cfg:
             auto_int = arr_status.get("interval_minutes", 0)
@@ -1133,7 +1150,7 @@ class DashboardRenderer:
                         {overseerr_pill}
                         {sonarr_pill}
                         {radarr_pill}
-                        <span class="u-font-size-12px u-color-text-muted">Search on add: <strong>{'Enabled' if arr_status.get('search_on_add') else 'Disabled'}</strong> &bull; Alerts: <strong>{'On' if Config.ARR_NOTIFY_ON_ADD else 'Off'}</strong></span>
+                        {acquisition_summary}
                     </div>
                     <div class="u-display-flex u-gap-8px u-flex-wrap-wrap">
                         {add_media_btn_html}
@@ -1308,4 +1325,14 @@ class DashboardRenderer:
         return rendered
 
 
-dashboard_renderer = DashboardRenderer()
+@lru_cache(maxsize=1)
+def _legacy_default():
+    """Construct the compatibility default only when explicitly requested."""
+    Config.ensure_environment()
+    return DashboardRenderer()
+
+
+def __getattr__(name):
+    if name == "dashboard_renderer":
+        return _legacy_default()
+    raise AttributeError(name)

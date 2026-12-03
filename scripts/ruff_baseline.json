@@ -1,0 +1,3851 @@
+{
+  "version": 1,
+  "ruff": "ruff 0.17.6",
+  "scope": [
+    "app",
+    "tests",
+    "scripts"
+  ],
+  "entries": [
+    {
+      "fingerprint": "03d4c076e4bc477b4d053782b176c9d1745c1d76cdea09f2edd2feaa98d8854f",
+      "path": "app/clients/mediabrowser_api_client.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0c440bef50f4d99036197e6aa586862bb86a9701caa0625d95f8442ebc4e8852",
+      "path": "app/clients/mediabrowser_api_client.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1b28927d74a28aa1b49b93a41784efac32a5be4668f9565d4c0528433e773d68",
+      "path": "app/clients/mediabrowser_api_client.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "91197864257c1934f6b04ec3cf9258eee1064ebf66b71db9b09071960eaa3db3",
+      "path": "app/clients/mediabrowser_api_client.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9be793056f3d5a5cf312d04f52c716762b7a7f92ecef1d32cd34d907940c91e0",
+      "path": "app/clients/mediabrowser_api_client.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c9b94c02f57f0e3c543a8e5c0084a389d211549ce808be957a5bc8206f6e5ff3",
+      "path": "app/clients/mediabrowser_api_client.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "318d6f055bfdb31ef0e0dec345cd00eaf6dc73197208ff1f2d5bdaa776528ed9",
+      "path": "app/clients/overseerr_client.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3d8c988ef6bbd917ea23ddce2a851ba86631441378d43e12a0d203dc02ebb0bc",
+      "path": "app/clients/plex_api_client.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "087dc4d94ed032f2bcbb30af99476ebf6ab3ea2206d39c33f9d4b4e408a3550d",
+      "path": "app/clients/simkl_client.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "651082011d169898526f73b2992ee0b381db07b7240e2b68ef0072449b249cdc",
+      "path": "app/clients/simkl_client.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6ee30f4a41584bc9457254af3c338b766832678958991a40d2f1d015bdd39ad8",
+      "path": "app/clients/simkl_client.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b100cd81089fd9a16f77c941004f022722a27b151a4d298e8a6bf873317daeda",
+      "path": "app/clients/simkl_client.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c8899965d6b74d20d137c9fca999201e1bc5d315b42458fbd935a14da62f57f7",
+      "path": "app/clients/simkl_client.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "512f1c26bacd2b602f0e50323b356f581c95a4b251547f3031e19efd4b6b39b3",
+      "path": "app/clients/tmdb_client.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "152f5b5bc7ac1bc91308976e0bed157b2e5c1ed79f11575f9671f23f1b32e930",
+      "path": "app/clients/trakt_client.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "a49fd424dbb69c80e6419f6904c7a2cd8a339ccad8b3a4b63c69caf9958e031f",
+      "path": "app/clients/trakt_client.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ee3472adcedb9a3f325d2ad3d2d8c34cba00426e0b934658936042e5d2c4621c",
+      "path": "app/clients/trakt_client.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "71fd92b2401b0f9250ab6d76554ea79b115f691066514fc1bd189bfc85f60cd8",
+      "path": "app/emby_parser.py",
+      "code": "I001",
+      "count": 1
+    },
+    {
+      "fingerprint": "dbcd3e0bfc5b6385a7960a1bf93bff1b3601e5df6db132f28f26f09cc1a522a5",
+      "path": "app/emby_parser.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1cf6df672b84a46f46fa10b182d4ce868f47a4dd8c09d91d4364e5238a9a9452",
+      "path": "app/jellyfin_parser.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3615c8374bcbd4d8391c198f798104d32b897baa926651fa57bc7adacdff705f",
+      "path": "app/jellyfin_parser.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "668e2ccf3e7eda99336388efb003f9aeff4998b46f10acfa65fffa97860b88b9",
+      "path": "app/jellyfin_parser.py",
+      "code": "I001",
+      "count": 1
+    },
+    {
+      "fingerprint": "9e1c9a8d46cc41682fece3219010f0495ef991223b01b81529460d27b1fd33e5",
+      "path": "app/jellyfin_parser.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "bd6d3b068e923bcfbb6693c21067156eb0411cb15f42ecdbcc02782a4045032e",
+      "path": "app/jellyfin_parser.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2d5683c5414b90d0401ebf8d97e3307ccbcc6b3f1fbf647bf6d58debc3c4b733",
+      "path": "app/plex_parser.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c6e94d76655b3fbfa7a2e28b4995d7de0dab793d7d182f6867fc8ce635d3d0d7",
+      "path": "app/plex_parser.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4e898c57bec85328bbc7956732839eca0adb03c8e8b13f9b94de581e3b214aa5",
+      "path": "app/routes/accounts.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6ef8e4dd254e028c8d6442a876918633d62a7648ea24060c132a3350ba86706b",
+      "path": "app/routes/accounts.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "7122e72499d791f6207719145ed11e7aadc71c7b5b81ef77750e0a6f51a18f9f",
+      "path": "app/routes/accounts.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8321ea0d4fe77d1998ac131b94c73e7f6903da0e4cadb012f66cbdedf6312f27",
+      "path": "app/routes/accounts.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "a2552a6cae89160e23c3a4f7e0d4a7035f29e9d6e9fa1f9a916b0bf0543d0b7b",
+      "path": "app/routes/accounts.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0d278f705b2a9cc40a70c95dd969ea44d7e88bc89f0882add92d9c36552f8e41",
+      "path": "app/routes/acquisition.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "15492f7adfad9106b7949a7de34f34178f23144b6c503c0aef7d797f15933084",
+      "path": "app/routes/acquisition.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "15d180a9178911824e4f585ba1a0266eb5cc5c1e340febb3f644607f6d1b5ebd",
+      "path": "app/routes/acquisition.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1be0051f51c0192ecabae4da8a667d44ef65ca7d8ab95d75804333e108eaa966",
+      "path": "app/routes/acquisition.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3b9aee28e51d352d8d7d74ee7e976140cb0c1ec063f2269221511872384aa212",
+      "path": "app/routes/acquisition.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "49baf897b8c1fd17f49cf535a8332a0b76c103ec7b6bb4cf3fe962c15ef54870",
+      "path": "app/routes/acquisition.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4a5ea9972e4993718c47d716b1471b53a0b7bf7bdd0531b69b2dc36a6afff4cc",
+      "path": "app/routes/acquisition.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4b94b284bf2cb7aa431f3d7618380fdc650896d093f16f67b26e24d88726deac",
+      "path": "app/routes/acquisition.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4f1af892045780e0fe4607e803a74b965bbd2f1e96747b6df43005db86821bef",
+      "path": "app/routes/acquisition.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5684722ba44311ef430dd9aedb519d1410df9649fe50cedcd4c6569a9c161002",
+      "path": "app/routes/acquisition.py",
+      "code": "E701",
+      "count": 1
+    },
+    {
+      "fingerprint": "868d62b99f9fbc0da1f1813c345e537a56876630f07caf1325f215c482a8e8e5",
+      "path": "app/routes/acquisition.py",
+      "code": "E701",
+      "count": 1
+    },
+    {
+      "fingerprint": "bf83647fb09132b90bcb8da3c87d453eb5efbcffd2d865bacc260705c7942c4b",
+      "path": "app/routes/acquisition.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c50c7776edb34e738408ab0d206ba7e19c8a413e369ca22da15f91b839ab0091",
+      "path": "app/routes/acquisition.py",
+      "code": "E701",
+      "count": 1
+    },
+    {
+      "fingerprint": "d13d6206d96a9c90dfc8a3f562ae22471edda6d0ebe0380515cfe3fe05c82b0d",
+      "path": "app/routes/acquisition.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "dab647bee2f0b64c8780814b21768909a65c8fa29ea136887f84b5b90bfc68ee",
+      "path": "app/routes/acquisition.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1da475d1af8aec8227e9caeaf36c364b9ca70db3fe729dca83b57bcfcdf475d0",
+      "path": "app/routes/integrations.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "38c585efb0da92fcf95ae332a116c0f67420641d169c893b75eaf272c1a64592",
+      "path": "app/routes/integrations.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "51ee389f09d607610651f20bf0da6c8633e82806873e3b2a65df331ae37ae40e",
+      "path": "app/routes/integrations.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "543e0db7f79ccd41bfe1d9df740ce314639dbab27d584f639974e0305fcb964a",
+      "path": "app/routes/integrations.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "75da16a962f351f9289933ea5cd6c2032baef1732cb624f8cbc27ea6aefe15e3",
+      "path": "app/routes/integrations.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8ef2e77f70635a0d94441d8c48664c915ff45933fd4c1ec2205cd0f6860a04bb",
+      "path": "app/routes/integrations.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9593ca9f7da6c0232297012435827fa8069a03567755fe8077067e820f8b8145",
+      "path": "app/routes/integrations.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9619403f1145b072264f7929e231073b9ab01eb6a2fab75ac8695aca924789e5",
+      "path": "app/routes/integrations.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "a8f5d0038a7f83f02fb17262ce7fc9fdf16828a62ab7b4732efed8c35c7c799a",
+      "path": "app/routes/integrations.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b7c4e2854974dff5b67398b27c73f829d1edcddb0f8d1a8a01e9771cd38d10c4",
+      "path": "app/routes/integrations.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "dadfa9aecc7c4a5f9d01674c7f817ed067a5afe263c4e6df59a644b50658ebdf",
+      "path": "app/routes/integrations.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "e43d7d6f3a988b513917f4c65994d5ed017bbb515761675c8dfdcb2132768f8a",
+      "path": "app/routes/integrations.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "e7220da0b330900fcf7867b05c2bcaafb3dd3fa20c40ae18e1e66b7ea1ffb4a1",
+      "path": "app/routes/integrations.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f0f56862e7d15263876aa0dc461581655f9c99ce1d7f76605e90cb51a9bdd3f0",
+      "path": "app/routes/integrations.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f19447d32bb2dfe803c19731b9589e816676a04e4a2e1d7b50020165fc8030f1",
+      "path": "app/routes/integrations.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f73d826ca57fd834c32f067b5da87a89f6f51e543fa64184d11bcccd2b891b9b",
+      "path": "app/routes/integrations.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "fb73b75dd7b7d1c614980b9ac904186c060ff95e9f24dd39d1ced7b22b18d31e",
+      "path": "app/routes/integrations.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3cebcb9a35ac653c836cf0af83a2e28739b5bd3d1dd58f1a8bc0b9189873f44e",
+      "path": "app/routes/reconciliation.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5fb9f98fd62e38bbfa4a00c14b077d969911b059aefe85f91f871d55ae1a8788",
+      "path": "app/routes/reconciliation.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6e956a86c2b2ad43b2a60256b5244640ff4a1a568c7191fc815611532b76bc0e",
+      "path": "app/routes/reconciliation.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8127813a8960766a345b0fa0f846dd399e767b74d7cdb2a23581d9f6fde6229f",
+      "path": "app/routes/reconciliation.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "cdcee39dc853094f4829bf27e41b0296ef706e4e5a72f88e46ce64b421398719",
+      "path": "app/routes/reconciliation.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f055c3a3539551fe3c6d9831e25757ab7618de9cb2a0aa958e5c18f70af7bfd7",
+      "path": "app/routes/reconciliation.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1d6a55b6e9d99d1a0ff5ec7c6bb7ef5ec8c428df53b14ca0e9a42aab7056af0b",
+      "path": "app/routes/watch_lists.py",
+      "code": "I001",
+      "count": 1
+    },
+    {
+      "fingerprint": "17c2c56bbdb91cb685c760c9ea60101fe3d35ce544518cf1369e58a55364a96b",
+      "path": "app/services/analytics_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3627c8995a3e5a058a71910c16c20043d4feef31ba769499983251e567f03daa",
+      "path": "app/services/analytics_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6e167f2121cf2f91eeb52b0df080eebe0dc3f862a471ba7f85392f39503247a8",
+      "path": "app/services/analytics_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "89b9f5cd1cf2c1bbf34407d6f71da4c09eabcf4fed6b03dd4cf6ba8811a13760",
+      "path": "app/services/analytics_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "928d9ebcdba1157ea94cda32d112d792abc8278daaf0e5a924df0559f3a351af",
+      "path": "app/services/analytics_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "967c05747f04eb710c32146ada50775ffb17354eaafc3cd653d06f881049e833",
+      "path": "app/services/analytics_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9d70fed230cac363db2c6bc5eed1e45c237e07a9be66314fe440dbaff7033154",
+      "path": "app/services/analytics_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "bb0a5e56296706e8646efa02e7d355e210232d082caebfee4f9296941e2b5802",
+      "path": "app/services/analytics_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "e2b95754e8e622bde30775c508b1e1c0116fcc109bb70171d081c5603bd0b824",
+      "path": "app/services/analytics_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3e3dd4be889aca785cc7e3f9239a23a4d308f8c763f1db1fae1210e0085213c1",
+      "path": "app/services/arr_bridge.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4f189fc3e53170b18a8776204866353afdc4b426b2bb249cdf69e7b10ac9c3ee",
+      "path": "app/services/arr_bridge.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5bd9e89df1c4adf8203c4ed4e23e82fb070b005c42430c819ba2415dea29e7b9",
+      "path": "app/services/arr_bridge.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "74f9bd3b1855a139fd20004e954df2fc3d5b81bcdfa9aee55b39bc85688d3a32",
+      "path": "app/services/arr_bridge.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d9bdaa26db59bb869c708a206320671ddc44a7badba7dc9456c4fe8a53b02f75",
+      "path": "app/services/arr_bridge.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4b95d48686549dfbfe8cb71308cdec7fc459696ab4ab4efa724a3469aafabcfe",
+      "path": "app/services/atomic_writer.py",
+      "code": "I001",
+      "count": 1
+    },
+    {
+      "fingerprint": "13737a210955ff11bd1495f3f0a960f511be7f68a68aa90ba9ef972ce52e9144",
+      "path": "app/services/automation_rules.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "170b5aea3c6659efef82837a2849b679503003e01afc145edb201b76f8666d07",
+      "path": "app/services/automation_rules.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3257e96792448d3f6030eb9801b80e0ee4affbc1aef8e3cd7794cf7a6907d860",
+      "path": "app/services/automation_rules.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "96e8a2aca512ad14a515b0d048ed02923e150f73a27218a7068cf3e485b6d54f",
+      "path": "app/services/automation_rules.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b1a07d4ca56c7563708c63de0acd0250b1ba7c51415f4d151a1c4046df76b8f9",
+      "path": "app/services/automation_rules.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b903a31d903890662d5bf43ca222965547f7d28e367e7a85ab6515392e5bd5c2",
+      "path": "app/services/automation_rules.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d4408b3384eef12d5d29ebe339192b761edc58061badf720f97ae735fae546c0",
+      "path": "app/services/automation_rules.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "df4aeadb663a08f9ef8599166741973008c7e68cae278eaf3201bc125e1d14da",
+      "path": "app/services/automation_rules.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "e0d74c4dd94bd35dffdc412106a5c36fa846314e2ebb796517d479b67d469455",
+      "path": "app/services/automation_rules.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ebf66812147324b021e00c39c1107361c75163d0c8ecda485a61181f613fc769",
+      "path": "app/services/automation_rules.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "34ae63a9d96049ed46dd5ec6c80983b5808355e51bca901efe2d475855e3f608",
+      "path": "app/services/compatibility_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3d4d6a7aa0c5e4d9f16f881837e3c45c317c68f76ebdd7c9d33bb7854bca32e0",
+      "path": "app/services/compatibility_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5e074420d4ac58824bc2d11e9f5bff9c64ca987fe66db08fbe2b8f82bdf38bf4",
+      "path": "app/services/compatibility_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ba14cdeb87e3db7b750d1ac9045dc4f9ba579fe9c0084fe43f852fb7e76dbe96",
+      "path": "app/services/compatibility_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c72ef2e43f911c9591e808c96ae18981450e2353fb0b3e80e5b692f657cbf67e",
+      "path": "app/services/compatibility_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c9e0976b84f7bd8286d886c1fc795bea08b8f85297535e5730966a1ef054f843",
+      "path": "app/services/compatibility_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d1d08d6c53d3d24d9f43c2b8fe5338e2b92f9a5a860259951e3d1ec4022986c5",
+      "path": "app/services/compatibility_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d3b75964bd0db57c7722c22c5b803dfe6153ca968b1e4143a27f61f0ffbde218",
+      "path": "app/services/compatibility_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "dbe8fa8cc987e0a86edfd037f64d0bfc594293bc7b295140b33c1fd25f63c63f",
+      "path": "app/services/compatibility_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8f0707adc11c5198d1ea85ef026de296adecd54bc7bac3a08b023212b7f2e78d",
+      "path": "app/services/cowatch_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3531a6dc3d999ea0fe1e6afb089563fd0d36027f4120102012dcd7b9ec911f6a",
+      "path": "app/services/cross_tracker_sync.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5c80f6bd4eba593d8c1ff85caf0e3d44fd367190b8cee2cdeec9c56f6845f115",
+      "path": "app/services/cross_tracker_sync.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8a641089e930b8a3219d154828efc231f77bcc581e7941e5f7a56b23e35ec3d1",
+      "path": "app/services/cross_tracker_sync.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9edabc1e34514d3e2839946d680da82935d82054c6b327cf32177984f6665cf8",
+      "path": "app/services/cross_tracker_sync.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "62af52cdae33c192728e9f70e0064bffe9b3d26d5880876e3391a910c4b53502",
+      "path": "app/services/dashboard_auth_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "65366ccd946ab40fc6c53f86430d0fd0d8e38d9c53771e29f46d84214d0485c0",
+      "path": "app/services/dashboard_auth_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "702b961206dd783850027ab76cf5b5b006ebe84a4a5df1eb830653ce608be2d8",
+      "path": "app/services/dashboard_auth_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "98ed85ccedaad5b62c7406e2916be5d218d73dc38526dcc2b2213f0f1762698d",
+      "path": "app/services/dashboard_auth_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "a6890edf8eceadbec99ffb8709e94796966f8d51ce1fdc92a827234315bca2a5",
+      "path": "app/services/dashboard_auth_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "bb6701c9530b353b19742bd5ec0fe94f95d6fcd8edd72db08b4932612f76a7b0",
+      "path": "app/services/dashboard_auth_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "bf059f846c8b42a428f8042335291bdfd8f387d317cd2d0f9b9fedbf29de1bab",
+      "path": "app/services/dashboard_auth_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c685a11efc92ddac59be88e4a2e6c7fcd019574eef11498b628bbcc1dedde897",
+      "path": "app/services/dashboard_auth_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "de5f072ad46fcc43dbfbaa70bd1b2e5b987424e3264cf2c985d23465f2bc2a2c",
+      "path": "app/services/dashboard_auth_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0172ecbb6532951081cc63e5c5d2cbe7b350dfb2b703743727357b9e1c63bbd5",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0390359f21794b9ae0d37a63a9288fe3a4bd309f25d31a031c93a22c25c0d76f",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "03c764fae306b61ce6f5a58d71aa33910838dc58f060db3d042b97485574a809",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "076acfafe6d11329ff1a8442644b2a3bf2b864920e577b3d502ff3286227ddc3",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "F541",
+      "count": 1
+    },
+    {
+      "fingerprint": "08f838b16da0a85267b89aa9847449d1ab4f31b2560d2280163dd7c9a95960c9",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0997fd0bbd7e72e0503d8492f883d5fb7cb4797983cf702869a8218348f4dbd3",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0ccd14228717cabf81f81cc6c8db3f47948e66fab51c7e4264074fceda00dfd4",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0ce88b771bab95ff65dd9f35f31cb73fe996ca5a81af239d126c01df6bf2be3a",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "11bb318f4c397f5abf0edc2f90023d1d89b001212b09bef29b111af914fbc2f2",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "11db7c4458f3aa7b1597d667274170d574c7d5842bb72531ad5a895bf1ade916",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "14dc6a69597da3fb4e3cf18e44cdec73bc92c77b63f472fc28366c677760b9d8",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "171b8c55b52ebba8495edca2ac53c272afef4cda8ce5ddaef62228d7a45a7efd",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1a1f4df15eb3c6c0f84b22175f5c2ec2e224fd95782214176fdf3e4be594e366",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1a7496fe8ddd631b36628ceda13a4fbfff897d67826d49488b74fee8924d44fa",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "F541",
+      "count": 1
+    },
+    {
+      "fingerprint": "1ad2de9312293dc3e79e1ad46dfda25e28851fff737c34b1f6e999c309a6d81e",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1ce7bedf7accb6f40691eddb4be3adc8a4b959ff405854301430c802eee8d86c",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1e8429176c6d29928eff57063be12c830089554f0f60b7eef803176ee2633bd5",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1f3d9129332ffbf8d799a87d6775939ac7c1e9689d0ca74d39bbfb1efe217c12",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "F541",
+      "count": 1
+    },
+    {
+      "fingerprint": "1fb5e356ab3644b9eccaa1ccfb5ddba87945689658c20683c4b6b2e4729bac8f",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2053f62ea77b71a507fb74932cc3d8cef65de499e0d5efec27dcbf7521d1d835",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "205dee29d31dbe1afb904e09bd25b16b24d2028566ff76620d4d0e04fbf22f80",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 2
+    },
+    {
+      "fingerprint": "21179f033564cff28e39ae3d3b1e77115925dfbf387e2ece9f3335e8462d8013",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "21efb9ec9c4f66fcfd1e5969e41abe9cb0325a3b703d4eecd7356fc75ae129f1",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "F541",
+      "count": 1
+    },
+    {
+      "fingerprint": "23838ce253f8f8a4d8a373c9d241c03d26fc5b43e0fd187f5b2abf1ea7089334",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "239f13a7869d258bec98d430274e6439cb6b053e7ff721d41d9bab0bf5830c0d",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "23e92481a4a38dcda3dc26e45f55f4050899ece9cf64ef6ffdcb8dcaa850423d",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "249df8781642172fe298b5a017c73b39e2439b924ce73d31b0f3c8f25fb392fe",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "F541",
+      "count": 1
+    },
+    {
+      "fingerprint": "28a1ce040264dfbb37f8375c35f71dfa884e5b6ad7f37c39d82eca86ef02d7b9",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2935d454b309aea8806d3ea15486aca6518881c739db4d31aa6879e588ebe72f",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "29ccdd1c14e727dd9680deda4017eab82a808457708ced776ae3ad0eed068b45",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2a68bc6ca4339902b134bb725d35e612740c2600119da62b4cae8b3960c26558",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2b6e09862ec5ce7d965f7422a6c9bc98807534a6df8390da823a70274757aae6",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2c40da3a5e944ee35ed75984f7c622f6da92d64b6fc58c9f824688e1ba35da37",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2db9d5fa9ae0aeae83a93a109d623a0303489a517d7c09e954ab396a05dbcbb7",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2eec6018daf88a96c9587fdfff290d48bfab0d542d461282d5e11b80fc1862e4",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2feab421bb34cfea09c7da1f8fe83bc4a4bb0503cb72ad1749499521a1c093bf",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "30e3c326fdce4c09f412393ff03f86beda2a50dcbb04c8fc1e14ae7b0c8bdff4",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "338873d4c33e2a90214af2cb5264d0a1306d61111f37b045982c2d4f01491315",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3479c030d3749b53de992bfbef58b91644b08061030cfc5f7bc8d57dcf7ccf28",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "F541",
+      "count": 1
+    },
+    {
+      "fingerprint": "35157a4a473d2299f0925d000afb0a7fd1c1fdc1329df938ef9e77d6bb7a2e05",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "356ada68d45bbb701c04f88a01c404953a88a57d7bef466c0021c4fce8e26be3",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "356b3fd00a58aa18bdab57a7610f7af753168efbbaddeb0fa95bd513bef05b8a",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 2
+    },
+    {
+      "fingerprint": "37586ec9a559d09123c51ed7c058640db37049667092a63ebeb703c7fbacf939",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "393327d3f9c62b23657ab345d1110cc8e78b752bd0db0d9143f6aa818279ddeb",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3a4a460a111188a671a7929cde89719426315cc59d12600ac1fda796923db2e6",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3b06ae38a14c904526be0e34844a3dfade2b0de5ba71f51437c2308ab9d015f3",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3d21d2d54e5c33a2ab635a74e209c5062f0e8ba723ffab2ce2d8adfdaf589a78",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3f8bd0eda6b2e5c11212e6fd7a8117c605d080f44dab40deb9613b0cb1f1b69d",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4262f8b75f3c281146c3197fc022f56a1fcab3d548423b2d9f63509f5398650b",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "43d08a3a85cad4294362431926aaf10c8e2ed70b8e3a13033fbb8b3c9d3c13bc",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "43f7d80771b5b1d74dee29acc834e3646453759db177d9344a11355ed2c12174",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4431bbfc957b8b7dc0827466a9a1dfde42d8d99ff16b0470b5357fc759c702bb",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "44efe63b5e60567d385fa79fa9df9bceee91f13fa56bd467893c142099097890",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4766b0f4a52faefa670d199cd32def4d5e44035fe22b237e2d7e7f15c2969c93",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "F541",
+      "count": 1
+    },
+    {
+      "fingerprint": "4952730884aea1fb745f4a089ba9cf70eca6c60a0c7e13efd2ae4874cd13ce4c",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4a28afbfbbe3c6d277bacf76a8f5d3849525eba4c80225e67a89168ca2dbf796",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4a5aa6a8bbeced72236f1f8c5205fd95f996682d5a570365c9c18086a2945c72",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4c44c81cac9ca9cbd9359ba8822f1d7e6194796927f5b6d1d214d72960dc42de",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4d111517b7a13033e2a796e87d129d977f653141f568bce82e40f63ae4f62a7e",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4e42b16bb88d11411879b8894b114459811755fafb42ae983454c7da6c99c81a",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4e50d02a889cd49e624a8829d25011c16fffc0381a998928df4bba60ac345a0d",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5179460ab9d88f45749d8e18d908b5a86621cb4d2969fa557962aae3a257f861",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "53c2f1b64f7d8b8dc7ec76c07543758609f96c3277003354926eedf6e3bc7086",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5490d83f00dfe31103aa95969e57b437d6c216433e90e972f76b9c731fe92f5a",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "54b3fbbb67e968bed092ced35ad0c5157db3214f6b72e6630945027aeacd022e",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "F541",
+      "count": 1
+    },
+    {
+      "fingerprint": "54ce460e8fa3e4fd83c31512f6e14efa238a44238c2ad1bb5ce8d019a6043b73",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5696a0c20aa005bd1b348079aad60e31d97ba8d770b05f5515bf8a9c96b45aed",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "56ef5c5612480805c3aa1af6b65c501e9b0fa524bfa7f33504043986bfd0df3e",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "589ceb482beb08f96fb0c3aa94ef22d04d6ccde5303ec5970707e1cd953b0831",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5943e5e716bbf690761e4affba2cdf674fe67fed2dc5d7387d1d866c82367ede",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5a709e3c2a519a32298db21d0f2248e4ab51e5fa2a6cb4af89f02b16a5e6da53",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5d59ee2a7f68e5293916fe7a3081e2ad2787ff472a204b43d88278f098e7ca87",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5e095ef8a8044201296e88aef683a8642bfe7ff3b137d92b38b222f60fadfbc3",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5e99cb742dfe94f33166bca62749f3f4ef21d93fea41cdd676f47117a4363093",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5ecccc75fc3878069b367511896aad16b17af87f49f708684fcf2e405f4ecc58",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "604cc21b8cd46e2b5d17cb1ac4a91db3e2423db02a3fb56f641f8b5b2ae6648d",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "617c91924f4a5cfb36f57faf42463c895e1ec4b0cdf9182f5d6ca4096e012603",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "627064a9750a18f24fb4a2a37f8c93628dbecc278e5c63c4cbefcf3b2e44d0bb",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "63b3a3ebd75f7b0c44ba3dc060158353b3a0a2905b523ff1601c1d7ce704e49d",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "672c78c1c974c22a42742f181a9ea7ce22714faeea4763bdc6f4c6aa5ca03957",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "690cbcd5f96863a0e34cca96448b092629bf07c9f42ae5bb915275ce6491d3c3",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6982baddf805c4d62344a20eb3f6da77fa34916366012f21537feef354785bfa",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6a1ba4624b863bcc68fc744f3a2322c8af86ba45d69b72a47dba36f08fc3e41d",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6af95d7313ecfa2dc9930c18e2c8554d6a6fe8f9cacef3c7841be22455efff91",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6b477b79cc8a23b2b541621828b275971d0cfc8cbdd5b0a718373e7246cb994f",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6b4ee3400604e5a665e267c938a2421bb88e0aacb50f9f9632358f62fe417592",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6db38707f6ec4ec26a05af9c323d8a2f3c26eb8c9f7af2aca379016040b82986",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "F541",
+      "count": 1
+    },
+    {
+      "fingerprint": "6e7df1c0830308bbfb4f1a2be69fc8ab35d3fd9c31a92adeec6d0a77483b36c7",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6e972416870767acee1a38db594fee8b78c3ecfa8d19652fbd7d2a927dc3d3f2",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "705270ebf1a18dc322169b41901251cb4813146f9b17591859cdcac8d1c8e196",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "71c0ccea585d4fbb047f2648c1e260111e96690304ffd97f165969fa69a53755",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "F541",
+      "count": 1
+    },
+    {
+      "fingerprint": "728ac3eec36799e425af858035c2508f7a4f3bbf5f792fd96e9c6c34090a91f8",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "72a0a5422129655dd8855c95960d612ca123a9f281d3f317f1248369fe879762",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "72c44fc9e01af42a9e1c8560a316cc77dc375bee8013b1c961de6e60ab18a81f",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "730f1785638c629711339905f39ebaee043653f0b6174f5eee5bd9611b75d235",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "7538bdbcedc295f58e4d8f3aff480fd68da23690329bb4b7df3812ccab04bfb4",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "762a41c339dc9c4933d17b44caa837a4b3962ec784f41196172164ded79617a0",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "769726da6247906d8d1351fb0c56b8a6e7875a310632e048d5349c135c1d6406",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "7be0e63c2417bce285b1e48e5b996a8060c32680f326ed497faea1fa328094a3",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "7c353b0466f74b362fe36369d437004a9bc8dd424f49beaee55d165dea732c15",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "7caad8c2936d422653714e0f7b0ca418f39aa22961239deb213e7412f4bedbc9",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "7d90cead57117410e670b39c5b60b1833254d2ef9b73f80423e459e6c73cd0f3",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "81251d97f93cc2157bd4505c0561469552a919593b21ed127a490c392d4154e0",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "82dd400f56fc725886bacdc9c7f4a321d1009fe9557917c595f0a007523e110d",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "85a94897c412c640fd19c3038801d990045dae9150d29e380b8848c545e9f904",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "87205cccaa3e1681e637efeaaeaf8ea49862d6c33423f7c99b659dd03f58f806",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "87c180068d1734cc515655608ddbbf33fca79577d6e17c149cdaf8c86b340f5a",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "894644764c978215298f390183b10a971f9c319d5e1fafe88514828b3afc0bc7",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8ac0a55181d226c756c11c1c8c65e21c4d6afbdac641369bb9954ef53846cd39",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8ba23db2965fc5a05e34f236e6777bcf7d6be2df207f8a85a0061a011678478a",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8e5f5a93fa9a436c390bcf52b9904bc546fa24d2d484647c71bb3e18c66e917c",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "F541",
+      "count": 1
+    },
+    {
+      "fingerprint": "8ec699bafa11c0140ecf828b488bc9ab23dafdec75f6aa0face0962f1114fb14",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8f7511e2fc69af1d07609a39c56e5f8e5028cbce23ae1e56fb3767c4546e6d17",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "91b18c3a59f05fb70bbcbe696b4ee4c1ae485a55b1bd5e91288fbc5b0f654706",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9844194ad57f99be1c544a70cb893185b163f9398c99b0715f87ce609de9eb2c",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "985a2c4d822c91d3436bb5c59245072fa82e2f1eee11a24a2459398af5121f00",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9984d2e6b21a0f258dc9b6fef21655820d0b1635d4fc3af362b218ec64d50349",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "99c9b3022ea9261c184dd0c01a01db5ceea55d0c25d8f372616741a2815e9c5d",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9cfbb00fb71ac774bda4cbc5ef9b060960a51e8e9a975153fc63c4853e94fed1",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9f218786a7258ebfb862cc738882c764181b7326ff4d7b3aff443453765fb671",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "a22ba2ab7d9aa3eef8f70af075ebbe3daa95b81a57b10086554f92a3008e15d7",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "a4ae8bea3a079f995c5971764516f2df10c99b23fae5e2a0ede1bd6f2df546ba",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "a82a9bcb8a442bd520021ec6f67c677dc547f730ac0b0ec32be3a2cf42036505",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "a99b7bac152d90b227bbb4fe788dc62a3894cacb9cd8e5b380eb7e3c8a3a0e08",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "a9c9868a26c789a095a40f542a7ae30708fd1399c27024fe7d3dfbed8e17ea42",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ab997a8a46b1b3b53d5891504b9b98294155f1e0015d695cd66098c938b933fa",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ac14fbccf94a158cba176778d0484c450db836c9928b8b2aab3ee0b5e9022853",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ac8fd1431cc68b0e0ed301a3ae2888cfe9abdefe722d3f033f949ee38b2a28d7",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ac9ea33b6e380982f87594358d14cde5a1423699cd2d05dc779bc15c8e3ebf6a",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b1639859425140ea818aa902e09973edabfbb39221dec94760dd1206904f78fc",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b1c17b05aeaa696520ada2b46588a1028550c6ff4cc0cf38f649e27cf988f956",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b56f2500f544620e0ddf7ff34f0929e6162b9eef18df9da06b5a14933843a6f2",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b6b920ddc6271239f5e1f5e83a3e9fa918929cb9e7292c0a5afd7fa1e0ccb7ba",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b8e45e841613727e90c07f807592af88d887a6d6740a4625d69ab5a2a3778ae5",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b8f4cc75721da69ddd3d105b2d4ba6f7b88e70a13fa8f5ba810302f9a9fe1e09",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "bb2f71f8b1b63ffcfa0aa8886c33afb1164bc51ce21b4c097509fa3348e354c9",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "bd04e1e51e68208ac9c169255be9e312cfc23425e99807acbb225f9c7d70e22e",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c142b0704c0125fdf1ab4ec5692b0f084c20a57cddf14e94ab36d6406042953a",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c2b63e5fb9dfc9045cccdb4e367a7a48a27820e9c932744eb51c3bc180f57819",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c444b975f7a7dd4f8a72fb510afe26c0d8645a5d0df0a036b94baffc5e1380bb",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c802814bf570150caaf18ca22c537a1d91e00ac6625e8a5aff86aa70d2f24701",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c8b3ea035d71310b51a1ba81c66eb59c113914d99f63e3a78b576bdcd1b9e504",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ce9e95562c5d64d449d7fdb1715b36da46af48ddbce5c49fd52bebf796c06108",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "cf2a2472ed5f7bc34ce73bdf1d934ea6171b0d888892a47fd0e11bece9e22a14",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d015273fc74d4f822c5f172394277aa6ae889c94b23fe9fac01a7723f4027869",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d3b18b7a37ffa3ba9b6235e06c648992f539315e66e7e4f116a06186f078db71",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d4a54e0307464fb7f5c253d40e510e40895b0111b77dcb4b572218dcb54e9bde",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d58e18e96b1ae318b42ed3cda97f683c5ab367f302e4c584a61120939c274931",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d6b040852f7abb765c8285b148f3f97f0c5890090cc5869ad2e3bf7535faa75d",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d76dde1b913691848f3226d702c49a499f7636301d46aceccb88c138266e7999",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d81d51bdc62b61591b87907d9121cc3b170645f0f9a95d56f7ca85903f3e24ad",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d93f7e32b03cb47199054037b8e2fd0633813e7ab57327ffe8c471a38294c7fb",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "db8f43f4a3e102558f84deaba49e6e8779f97ce3d9daa93fd60de90371ba1e31",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "db9fa0a805484a21007a60f2fbb64a1d1b5fc8650cd8afc5ef23ca13a49f9484",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "dbc187b6901306ae377bf351bb32de0328ef0e3c66f62459a8992f1b077fc47b",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "dc8489a1032e45be8b910ea3564b5339f234fa97c4a9e3f76bdf852ccc9bd716",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "dc9b32d30737074199a2bb0690185a83f3cfbb3ce72efb0b167908fa2325cebf",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "dd0f393d619d3fdff2a00c6c367c021c103dcf70cc15bde96b93f10152d93492",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "dd1ead892409aeec7fb2acb34b1bbdee8b8405794b54812de066b55093aaf635",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ddc19bffb3276527d8c0fe59ae8b7a6962a959f3498f8d3e2ac55adff8e7bd85",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "de8ec4759e484b558638445d2097c6bf630ec3e098da7b44b717532a261cd77f",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "de9aedb6776915970c1f4deb11995df049b3603f6e8901bdb710aa053d46d6ce",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "e10b666cdbdca6373a59e71f602bfa3b26f242d710aae3b0aae45b58a9009166",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "e11bc466800dc2965849b64d2cfecc1aa2ff92e1add25ff5a0c0e1109cb1766f",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "e2003e9e77a42539c6aa5a77c109d0a2054c45fa2f121ceb6efe4cda95fe9db7",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "e2173f68256539b0c53a638da27cfe446c30ebf1a149ff4320d4265a1665dbdc",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "e35808b5101c7c0b517ee193cca3a7108d63508811fc5f193e5bbece5f724cac",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "e3a739178ccec2cc6e643194d8bda557de7688f9b7eb570e98f8c3d35eb0a90f",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "e47013147e6eb14d1c428daee24902763c3a4da8d219c7d1366c255050b23380",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ea98fbe0b338879e8e11f25406851a5516bcd90c88f8a3e174e9306d019b07e2",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "eb2c5ca2b609e3cbe9c822632e7ded8d2a06d9bec6d24ca7128b16e6438df7cf",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "eb8bda503054d871166d9392197c2c9436a96b8b8ac7aa99838d8399ee851690",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ee0a626043807105871e154a6ac81588b86e666b531ebe8d565be6a4e96cd368",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "eff449fdedaf155dab930437266849a4a33d58ee5cf1ca8ff8152d0c78357dd9",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f02789f0799374a17d0bbe1728253bd91311d99ea82dc105b510038a7ef6924d",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f09054d62f84e8bb1c5ce1c5f3bdc195289a5576a2ee03cfc52d16f0b2524b3a",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f2771ea1a77ec19dc5c7642a6a7d550ab853503427d44b8bfc1639d0310debb1",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f2dc4e1db65ad8ffa4abbae6ad85af25b1391546ae69071696f35ad4c7908328",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f3747824564bc51fd853cf1f742f39a0797d348f4be746e571ba2a3f25033bdd",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f3822b9c0c97b20ba542069deac1820214e86b9c2e5d92a200e6d0cf7a6dfb94",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f3bab7f4be7140ef8980384968f9a22f7555c0162d19cdcf6ab6ba42dd9c4498",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f53396d38a68ec1492c44e59407daeb1572663d7fc729e035fc4768e0633c17a",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f7d6bb375a477df9ce57f5922a04e35b494052a52af429488f5d32e8385bc858",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "fbb31613b84efd3007ded4b027855e8a8028f7ec5d35dcb380ac3306dafa2cd7",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "fc7ab6fdbcd0d0004ad4e8ca232a4b6984ef9ccb24e2b2de7b518a67da28f653",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "fca5e4f7de17c5300fa05bff7808e10bc8c2874da824034921c56476a6635365",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ffa890c6b4917df0d5933917ff1c8ef4540c01e5fb25e49f14e4855f41e871d3",
+      "path": "app/services/dashboard_renderer.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "270fbdf4a5242eb2ef3c4b1ce36913e73a5a25389618efa964716aeb946dc014",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "366724eacc2234756be81f3bddde47b76b4ebde2529491e7b747b2a210e22a25",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3ae712f4ce50f35ae51ad9c6b8f64c91a198e9b317720444ded6426dac682b25",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "46fe7343f1cd2979c9163fe7bd5499fdad5770027d52c3d4ce21d5bfba2d4acf",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4dbef12d4a096544f20d48801ff8ee3b7522765f1bbf8a7306d3a06afe5bc26c",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "52c11a90530fa764ebf3c750aa88bcf58b0ba44c31233ae24ada4914a0bbf798",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5bf10e4dd7bda0a6eaf11797da8331a9c164d36d5f064bdd1f211f8c8c50b203",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "69c63e809a3b6c10381d4812af4954cf54d25a76b033cce1451cb586d0d351fe",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "724e6701fcbe34f5fc0b695c90bebe609a85c5ea44a73e30818e37a7523f9822",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "72704a2631f25e7d6de5af62ad8da26ab03c106226eb62b2a54605daabfe579e",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "832da0f9d6c7552f361122f4210255b05942b338e923f71bfe4fa8fd026ef2dc",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "85aefcfc8956f6f3fc253aa4702d745ac5021c6bbdf3d5d0533e453af3cca65c",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8ead39648ea9b037c4e39903d095859b931190035a7c863803908e2356635a00",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9b70556e46b7cb67ea6c08a708ddec568a11ddabeed31b9a3fde6741c1c0a85d",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b48e1ef5522083b46b257a3c784e7063b66046a8c389c287f610fe789548095c",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c7e263af9df87121997e3a514cb3dd5d5c366004cf36fe540a521ecf61e2255a",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "fb5d6c54790ec2ef70117f6581bddbb2c94bb1cf5e8280a6b397183194d24b6e",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "fc53ff9840ac1cd357bc9415ba22d1873d2cd127a119d42139037d1536d50614",
+      "path": "app/services/demo_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "04ed8019684e6b3ebd2b449144329a4b33088c083840377991ccb79315edc280",
+      "path": "app/services/digest_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1c8c01c74506e0e46a7875f230d0ac9e9d274a71f13fdfe381f8db01d6d35509",
+      "path": "app/services/digest_manager.py",
+      "code": "F541",
+      "count": 1
+    },
+    {
+      "fingerprint": "27ed9f666adaec9a5bf73bd10e481c174adf440c24940aadcb555227e76dedb1",
+      "path": "app/services/digest_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3e59d9c479e88a98122f42dbc861829b59dd4f6e2e4dcc6b7e0115a22404bd19",
+      "path": "app/services/digest_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8e368aaa54a83d7bd9e41f3fbbba12211f1eba750b17dfd1d5fb3ed95318560d",
+      "path": "app/services/digest_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "90a4c83c3a6a37a1f07a43aa5f260da77105e0d360c1c48e6a93a1f1716d5c3c",
+      "path": "app/services/digest_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "dc257d69161f1bcf73731d7c4b9987547c4e117f74f9d7849d86d0e49ba061e7",
+      "path": "app/services/household_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4efc3219477b5a99496bbb16f224ec1a4a0be13ff6e208d603877c2b651e480f",
+      "path": "app/services/log_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8e08632d40fcf0a5f3b2bc0c03a38fca502d675aa3d1c146bb3ad51c07b16488",
+      "path": "app/services/log_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2cf63c5e31e4cb4b39c604e99a501a62f443ae3245cbea0ed6234083f2f69d5c",
+      "path": "app/services/playback_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "372977ccfea7ce9624605c3fea3cb67fe318a1f2f61f4f26e37be2197ca2bf60",
+      "path": "app/services/playback_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3b1aab9e22b1e9cad3ab7d29301b28d76e09621d52e106c9ba12cb50fac1e684",
+      "path": "app/services/playback_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6e09bbf098dcf6e2dab1bb2adb3db2f6c55e96837176b748ddcb3b11d87bf69f",
+      "path": "app/services/playback_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "bd09f53ab5fc27c37a4e7994e66724455f1fec443d1bdae507ba74c0e182042e",
+      "path": "app/services/playback_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c963b7bbce152404db2dda7f34714e4b67f3efcacdaef8b42cda66aed0464a97",
+      "path": "app/services/playback_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "018223201ba94143ab4dd39aae0302bb98c26a3e22ab57fd9b70f7e222229d34",
+      "path": "app/services/queue_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "228ac992a1dee19a2f3e20fa183842269e2c4eeaabb9316eccaad3af0d2db563",
+      "path": "app/services/queue_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "34705815fdfef421d638bb00f4bab35d726f7a05f39d206c59d4a46960e5ef89",
+      "path": "app/services/queue_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "be3081f4f2e42ada1a4d14500c3db11f0f035af85c76719c5cd7c7eeb0e6760a",
+      "path": "app/services/queue_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "69b4ff617b0fba16d1db80eb979a96b96067ddf1a33ceb5e1338d4f7019d328e",
+      "path": "app/services/reverse_sync_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "818ecbb766c64a5515b2172d8502ba1d39f5efa9e531ec7418ba1b2d857d26ee",
+      "path": "app/services/reverse_sync_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "87aec4ede0cf3514e7e050de1d4e8cfd2011b4e4b1c0b0657c4143a6d157bf42",
+      "path": "app/services/reverse_sync_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c7ef2121abf41877725660f2c06ed3140de920f13c89333706e760dd291a78e3",
+      "path": "app/services/reverse_sync_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "e19aaa3cd7f0d95b9d46fe877774db5f8dad039883ff521d7cdf45ff5148e11c",
+      "path": "app/services/reverse_sync_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "45c1e611e7c209146a8b728f4eda8b1c365ea88851c4aac7159c28e7799f9cce",
+      "path": "app/services/token_health_monitor.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "95a095bd2de00c56563d47afbe30c8619e8542ec20246e8e042719e884b03f5c",
+      "path": "app/services/token_health_monitor.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b5e806fbf2cca36eae961e1caf031e05b671153f3592c4897d5279a4dde76bc5",
+      "path": "app/services/token_health_monitor.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "06765178ed7f5eee49ed7a2513896e07d897184f00692d567e3dd2dc83827fb2",
+      "path": "app/services/watch_list_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "139ed2a2cd81b7e2b2093819ccc96c9ece6330d4e26e94243726e6f400a741f2",
+      "path": "app/services/watch_list_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3d9cece11c6c669e0cbb878a4567e35041635f7dac85f6f230a73c46da6a937a",
+      "path": "app/services/watch_list_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3ef4d20859eaa74c218627b46af3d31ee84785abb14f4cfe05f9945f06bcb222",
+      "path": "app/services/watch_list_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "44efe6eeb5898e744a507978286811a88407640abcfcd4b38d9b4702b97d7805",
+      "path": "app/services/watch_list_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "53c8476820b798184a38fc78b42ab87909123e0a362bd3fbdb3a63b0690d40c2",
+      "path": "app/services/watch_list_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8821e2cc23f7211a573ea85800f01e70aac70b2d3c9dc184cae131e0e44a699d",
+      "path": "app/services/watch_list_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9ffef655a3068fafa5f9e37c7adabd3994e3ca3812b2dd0e83b82cb6c130578b",
+      "path": "app/services/watch_list_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f6b720e25ee0399e0f51838ef9e560ba7ffcb46a371742214975492ae9e4c123",
+      "path": "app/services/watch_list_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "fd303c2dd742f3b51a115cbfcaa5be99aaa0438a71de26035567a9d2615571bd",
+      "path": "app/services/watch_list_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "fd94b01317f0d5b50d5ef88401f265399025a662a9d31ad55d3eba772b913119",
+      "path": "app/services/webhook_debugger.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2d6ac7413237e6a12078626b07965a9d8da410162a08a80b10845fc7cb7715e1",
+      "path": "scripts/build_dashboard_bundle.py",
+      "code": "I001",
+      "count": 1
+    },
+    {
+      "fingerprint": "0363e92227dcacd4e252a68c41cfdc60c33d3fdff31fad55add2a215235eda42",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "16e7255c45688f5c599be7c6cb9aa555f7078a9d9b2f838500f3c81e4841bc20",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "19057a66a9e692b0b37b1046f1619a2bf6a7a4e157feae506e35d7f038771e62",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "239864401239d17585aa1dcfb97bfa6065c864021965b03080b62301a16bc817",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2bf941588e5ab3c69e7f7af2a6102ee88da5dd2ca9808d3c50fb2ab5f8485643",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "36ecc158aa14842cd2e023555e814abbb0d7082e1e028a07d98b15914674b26f",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3b8d4d8cb6f827e00a8c133d28f1a82de7b7c49ea2ad8be7ebc10c42deaa72b8",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "41447c72512a7b1b219697fb8f6e980d9c765c4ab1cc9f1f672b7db44be7e3dd",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "45d5a1585e5cbf2656c3ab982ad61dfca528eed75af252acf31351580b2ba5f8",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4601fd0a5ca7c2c2d12088d831c5173a6993a98c8f7dff50694b88c6ae151131",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "467950a2fb4f916f4543ca7293e58bc5ad42aaf9b4f90202473093a327e90dac",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4ee3a0a142015e94bf5dab9d299e5fbd086368172e3558331e2b46430098b6d8",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "572a033bfcb8565a52e927cec3cf15ea2713cfa705d38c488fa75759bc254296",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "58193a9d3f2dae38f04b5213779dbf54057c1d52d35277f88a04f6c2bc59504d",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5c7874f0d9e7dbe00cb2eec5674b422cb13aea5b97c7efaf31aae68e2441e813",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "617f2664e31eae8d83c715d0189958acde99bdd856c01627092e5387768b2081",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "75033966eca006b0ac7457874e6941e33f6c81a39f61a3bc52c0a90832965a4b",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "79a2d0bb35895d33ff7b1d181a0214bd08e33fc06baaafccd16675727ec4faed",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "83071adfb6b9397bd2fb96b44049b5b5039e91e08fb38f6f6a0247115ffa17ec",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "831b729bd5ed0636bd9f56a133e5b98e02f7d10cd25367a5a64240324672747e",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8b3577357e1264ee4c8852ad364f66230bb70595f2169c3c0d276a46a6fd520e",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "93541af7b541d004ea1713aadfc34744783d970b5799ebb60389ce53f394b031",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9e37f522c53ad92a8c7c1e591012805fd1912482be283ba505e1c0744f47fdfb",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c92faf7b46931d3ee3aa2744cc2959516b22eaca0e8f49bb83a753ff54549eef",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "cd15a6e34ad1ad35d0cc8d6ca141be4cc258b69dfd21c2c9e4f0e162765afc9a",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d061286d09f739ba766f964c799017f141be69c9ca98d7a2f20704dae722501b",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d1f3069baadfcc0a36f1b0638633d05a21e6edfaf211b60c1a3618e4d9228ed2",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "e00ff42ef69b110866080dd2c5a6e76e56d903d8bbc77ee87bf5545a55bd5061",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "eb908085e86459f541a9240a1535e3893c895b7de6e437cfd500641981bcca70",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "edec4a89f237607d74303cb27034934d6c46437f5a3e77ed9c5d3d5702f5370d",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 2
+    },
+    {
+      "fingerprint": "f4096b4a2f4e56cb4bcc71912ac794a818c7c7214fd3d05c15e90cac3376e37c",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f425df3a78be020c0554d4e328849e89ad868008c4d61f95fe1d7282a320e4fb",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "fa840e2d3efc9dce23313af5a993f7fa24fdff8fc2ec4dd670023d71a39d42f6",
+      "path": "scripts/generate_logo_assets.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0097fa1bb96bbba2e88953d0020b7aa980e349bfd071a60d06591a5d7604317a",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "00a1b3eb41c48729ed784560006a4f1b98bee4d5d287951ff93cfe453b75b6db",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "012647f47e40d8e69957109808889a5d98697a5a724b0f4c637c3405772a10bc",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "01c80d4e55dbda6d0945eecc86e9cfb618cda7ef5b94020ff37bd01a2f98ac38",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "01c8c4d89c977b6f28c0b48beae2d270937e8181faf306efb5f737e17f758e8b",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0264aba00d3e849396eb49eaa97943ec3dc5b3275e76ab9862a41962aec6e79f",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "02977108b4445927b9a0f278dc382c5f0e735f0627c3a1e4180e85651e78536e",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "037790b13387c86919e77d33e192b52696d8055b35b3d06531100af18a3fbcb6",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "05921d17d4f31928a2099d60c1d455e28572744ed4ff4c96fd17e4efe04b8b11",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0791693f229cf99f7c6fbdbec3e43fee768a3afefed28d186493f1260c0b93f0",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "07dda010f3037d7e54a3bbc44d3afbb948a91d6b429b4ebf264fb7f49a71e029",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "08d7e7bf3bf49c2b408f8ca374f3d6d09811dd6f3a937dd815de793a8cf13b83",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0967981ac3ebb82b387770cebc7580f10a1667a12529e32d1c79c523d0e28974",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "09c8cbd0595b2846b5fde6e828f74c8814cd93541a421fa9cf216ea93c72c59b",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 2
+    },
+    {
+      "fingerprint": "0aabb9f1a76ab384bcc2634a03c4451449dabc44f945f219b5ed2c69f2073626",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0adc307e250504e42e9f7c8ca90d95c757ec06fc776afe96e9864f050544d4b0",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0b3cc51620810ea4d0ac73ba2a255caaf944c24469cc6e59be2a320a9d98e28c",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0b63f77148ca9d90194906e44494b733d25c5dd6f07050991ed616b042bd711c",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0db1198b63f83a30465f055627ea0487054f8d229fe51db3bfc11be1aadb23ba",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0dbc609149a0b6930fc478e10174be1989bdcbd3e3a51e7e3fc43b68e8f9fc92",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0df11c55d0be66a9b2c4ac068bc6edd008ba173e1b70ea703861cb0988a711e9",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0e2924c8fdc8305667513e8956443876077afb392932b713b20dde09b4495868",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1072f49db8c3e29a5d240c89ca11b33641e1ba9cc7f6334abdc2e635906d058d",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "16eefff78fc0fcd1380732ecc9154d5b94a617af1109333cad8d1c004fbba982",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "177fe95d794d976c7b130752cbbb86f6561bfecf34adb31d951f9f6a76449f50",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "18a63900bc394a53fe163d644bfa2cccc4dd5fadf9e8b369957b4396826cba60",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "18b24f36f969563009522c548a13a64db5be5c820b75744a171c6e9b3de2402e",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1aca21ef7ee288c1bce3ce8cc5f24bc3aafa8c7f64973b1546228653635dfc41",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1b82286e7a7d001b99553f8a178d51ecbfd361dc2454ffa5767d2111a6f3ad19",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1c11b0ff6a1cbd3d020d5d86aa8b6b1b5c2e867a9330d87e6a22d602ef81d8f6",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1d036551d336ac1602450fb69627a812c4e09d8093cc363a368d5720bcf0473d",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1e01e0da4973d74143ea03d47871b44ea80b73a04b34c57cb7a0e314ad8a1fe3",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1e9d6873c80e0a8e318677de5723ed67dca30ba6e4bf98b022b0c9347ad23561",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1f269a10d1a3e5b4abac9c97c61115d349b0248dc06b6d3cd88352c9c3e89776",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "1fa91b696af69a6991dcfa69cdea4e5418c1e9a99b98095270864fe61ced9acc",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2129472312db43d4ed6a712a55df11be625c7a5b21277282249f817009b09103",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "22e1327883551c28251a41d1d783a6844b8968b22a519de8a209cfc2a5d4109f",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 3
+    },
+    {
+      "fingerprint": "239dc82defb59367aeed41617cc86617cee78060c31face2cdb2cfeb7fb9918b",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "257b4e2567bbbd2364d012c72998a88b16545337013cc33605578caa41c6cd8a",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "27bef787517645ebf24afe7b097d8a24cc1ccbf2efdc1b96b0e73cc413859f86",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "28a64fa7a9e4fa4734bf66dcc065e91e626a3d1c0fee69cf30b13770422b22a2",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2b5b86b131d00235e488d3d50a0129e5227d3ef8ea65b449cffad9b15abdc476",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2bdd879daa7fdbbb7915a2341af6e5f660f11886cd854ce0b654129799a2efb1",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2c9ed0d64badd50cd21f99e756fb2d97e5a672e25a4eab8c98259f49838c996e",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 3
+    },
+    {
+      "fingerprint": "2ccc4b3d030e16f9e3ec900dd68979a31fdf93f336d1e081bb98bdd5e4921085",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2dce7b2bddb022993d91184acda4d2a8d920687a90654f7407a67ecb35a024ec",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2e3c3e652e5ca3bfc4cdba01fd8493a5bf80129f2842883fe9fe73094779e812",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2ed181da4b2918e34d25b3fc69422216850aabd9a99ac88dadbf8435a922ce6f",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "308e5aca98966a323a8f0b3d764467f9d6e289b9890aed4730cfd72490319e8e",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3171e25a55cb865bd9292f282005de55b9167b82b557bd5cb8283e95c8af2bdf",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "31785a17333dedffbd353ae49ef08f7fe75bf823ac46d6458f0c258f8c0e4667",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "33a1b136de5de69b9e48087b1041c5c397502b50acd987cf390fbd71705b6c79",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "357e87a94b3bcd226f3302eaf884734870e4ad89440510699675d6dee69d517c",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "36220baac40fb69fd8ed507bcaada4aaf20950de98b3b71d2a6c97b3212e0632",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "36bb046849f614d165969b1495a813d649da36ce591ee99879defdd899e6c65a",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "377b6087a1174114f54b9fbe253165697c02486e8ba131d7a8237e89c314374e",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3ad2e8a92060902d55bf3b590b7ee7f82f9f840c4bea04853d6edaea7cfae8ac",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3e37616f1d9b99864afd8ff39c6f41a808a51c2110ed4e20b95b6bd3fcc682b9",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3e4f9448885270d051e533ac1ae10e58db7114ee8ee3141da01b9c73b7709b1d",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3f33d12b1f82704996cbb8d871284557763d44899c8e6821721ca39e7025a588",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 2
+    },
+    {
+      "fingerprint": "3f83a84ad8519db22b96914bf135fe775e84978964c7678cba3a8b9a74bd7a8e",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "40755998c88223538b26486a1cb63e6ef6d0118b0b7c18535bba67a322b9152f",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "42089a3665ec2259edc291d52582123445f6430263fedf8f123cf8bc01d7ed48",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4258e256d9e33148f784805a1c20a50f624bb3687b149d4d9d0e91838d35486f",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "43e97314b5893b5c819d9ac23b5ba10c82df3bc61cee5cc968f52e3b750c5a96",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "448cdfb82cd856794171ac9cbd8881c9d82e7824ce8161ad37e6e87a00c880f8",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 3
+    },
+    {
+      "fingerprint": "45522a297d4c8021baf875f740b8e4fef0d8ed1122d181849721900d46d2a8f0",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "477ffd7748ccc01d05a43d40ad7326c0616b66cd918693ba67003396d3bda5bc",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "47c577ce913e4cc8256039b16f09675cf623e77e14272f26c28b692d8824f958",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4979b0f7ab842c5c21ebbaa72ec0da6cb891d8ead3d4247d35a3f5915d2994a3",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4afee3ff6678ca4c253b868c312e72ae35648dec35f244e04b8803262ce2fc4d",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4c5e91fe8339059f2bc6988f7d9c3e07bbf69e0017937b36c7b8f20726222123",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "4ceb8699b360856e6be12dea2814374ac7005427415553f5f4f7e6ba6e30e3f4",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "515171fe4f60fb2853844e1f22357110c2ad5a0858fe96bb73963c0462e65834",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "52c168c6702dbc3ce6a73fb8424585107f7c9900d5d18bbe0e24263abfc26f95",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5666dda1647c80a52a9393fb2d7f0e2ece79bd64ac175c6f8f223e9e5fcf1990",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5765283aeaad53c0f3bfd5f74bb1f9dd71d3424c3f68416ea8e69ba866e74907",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "57a3239a2d36e23c8eb16f2f902c5eae2ed16f95afefaaefe123e367c73a44ad",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5877a3d540cbf5c69abf343d88f32244722fb4373391314f0903bdd0503f78c3",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5888063acd43d0a670226baf518224a0760610e3e786d4d636738f05c27d4f52",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E402",
+      "count": 1
+    },
+    {
+      "fingerprint": "58b8d4cd978081d5b8991b4a8eb6f8b62e4b32d7afffaae4eaa49a36e4ef84ad",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5b4dfd3aad7bddec6952b487d9dd168fe233f67857677679f45ec0d0ecb87ff7",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5e34bd7a4405248d8c5e34a91f0540c20238491e9d8721fc6ce4cbae9d2c8aeb",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5e95d22eb703c2f4df00300495310e7db9e3f23a4a8919885c54c45c1bc037b7",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "61e91cf8991dd7ec68fb678320d7a12ec34109081168aafa31767f4ce273d97d",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "61f5e3cb8a865973a89fee0243d61df3e405ac915dc1f46d9a34803ad3f700df",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6553d3b539495899339199d8e9ee0993cc8174b55d4d555954db6a56a0401682",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "663d9f5729cb69ddca5c5203e8b51f708584cb52b59cc34d3c318ef8ddedd1c7",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6698199e1de56bad9c45659e20c772e56b00df9d21da5d70f86bb9ac0bec92d0",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "66bbafe5f6837552092e3ff7d4a7200e20b6bdf902bd3ee01af2c06d6c786a3e",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 2
+    },
+    {
+      "fingerprint": "67f6ef1ea0784007c1e9dae755a18a19e7a5416aa96bdc37d2dc3e5db6140ade",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 4
+    },
+    {
+      "fingerprint": "6919d10e80fc4ab65b04380631870f6c3827be5ada6278fdf4a60c4a22a2eb9d",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "69bfb0860c7b954fc2a826995a7c4868beaf45381d65f92da12b9f5d73269e4c",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "69cdfdcf273c957ffb3366681d96c0c1f842a13a026ac8b521f47ce43f04bd03",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6a205bc61bcbedec7895227f85924a18e0a1aa44189f9cee869c9706d5b12350",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6b429a55a5534764fa7ac4f8685b548f852f3a2cd40b5dffcbe0a5e1468e16a7",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6c36023f5de93b358b1ca97d04351fc1029e94f1aa274747ea9ec03ced9b3499",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6da7fdc74da928fb30ce990509ee1ad8a1678c3424e94b0d20ccd34bb05f8166",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6e8af19f5cc49974052fd54f9d216219646b74313c3ba910e0b70e2162b791f3",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6e9c91754928d9066c1e7cda220ee25c07f3e54a134bd359dffe62a308aa96e4",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E402",
+      "count": 1
+    },
+    {
+      "fingerprint": "6ea2f36777269e3cb66e18f93848f0930962a9a1aca10b9d0a955055d7c573fd",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "6f8a5e72a5c673e30a72ff2fffb854fc819041491ace255510d065a2608cd205",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "74c3942197d1180ce790b9a2fe0eb981f0aac7a25ca514008b76e353a39e50f9",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "755ff40d0e9cbea9504579159a69ef15b106d673dcc9144d9311316b0fcdda11",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "76fbbf53df2a39daf3b8240c409b7f100bf9acf13fb4139f76e5ae82c3c7d928",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "76fed23df2d4c8be1b76dfe6871aa645d7c71d83815837121dbf48a68d333286",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "77477ee7606dc0ddffd6fa98faae6422090f18c8f3970d0e3ab4d86d6269309e",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "78bc2b5b5e874d17a89e3b42f35657944ad63a8358ee8f9f2129104bccee1f38",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "78c0b7492932bcd8a73b505eae9a62bfafc0c5a75d55e6dce683a03306623d6f",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "79401b8cf416a01a654699a02a001e5580186473ba71b7ef72687b7623142f5d",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "79402277b04465929a257a00fa87529019a3057236a0746b8f3011ffdd8254a2",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "79ab51f2ae8bfaf4fba95ae84c92683ed7660938bc280a40ec6f2cfcb5a6154f",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "7b44c93f79a7c478888b87d3ff449b7b27be49ee97b7ee7ca7f4523e2df855d4",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "7d4cf455182b2c2938052b302371b83e6cb2164c40dd87536de74ce13db447af",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "7e805f6c0aec999eb19018f3767d9e9a66a084eb1879c7827d9ede359edb9ba2",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "804f78e8009223bd481f2ce76f2c4513448861e3bbb25132b86d39e6b2df810c",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8114f2366ece2db178847e76bfd2c44d4889ca2fd2693db9fbc0cb1a80550840",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8133282c328dd5b31a151b68eb39eda303cf955b2b59e1bdc9196243bc37d5d5",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "823e845f3d1c4cdd7ce3c1f4480bdd1fa71674ff514ee8daa73a1458799e72e5",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8299b5fe576af3a2b32a838892dc7962e6de80e40fa22d913a884c367049dd88",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "833561412c9eecfb6815e511fc7c24108636fcdcedc529a74a46a5de081f3ab8",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "854e774b3d368dade2115dfeb148dedaeb0d851568b8737c615590cf461c6539",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "861b72aaf24473910437404b1ed85f884e86a7b2ec8c946a24c71cf811c22cec",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "88a8294fb18304a6260f8e3d0fa08a18f6062e8c88509c0af7350995c10a1437",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "89688afdc9d20c904b67a5e3246a516e00aefb1517d0b9f4667f33a9b2c79afa",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8a66fb610a7253f6bce0afbb8d23f479e59d91fe7a13cc3723f04bc9fc2aead4",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8b58804378ca57339b9d98af955c6db45957c3d26f16370d290ff3173005a01c",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8b6150269b9c60d9cfa22168038d57c9778b7db2d7e2289b56f6ade698f80dc5",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8ce18bcb654a575d59306e3b72973de7fa180bdb452266081a9b6ca78d81c3f6",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8e251f1e1b60b660fefb686fbd1dbc909257d65b774752d919a06487723e3096",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8e855599f2f7278d3e19dae42ea5cb6592205bc49577c3ede5b290bb197d0baa",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "8ee076b4fba14c1515257d13559caf74dca374dcaaa7a324a1e4d8aced7a2ffd",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9034ffb4ffa8996c14be4ee6fa5bec32614b5455424116eeeec3cc8542b1b8b3",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "91c2e5b931c7dd698572d833d7e47bb6544c28393584f51059df70c3e7936b80",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "923617b465becd6ad16dcc7290ff822027040a627e7903a2b7ce90f0bccfb76f",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "92758699d1141db5657120cc809bbc98f7ccf64cd0e6fb838a38642a3e62ff12",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "932f3ca768e8da1fca980b9710e769d141a68ab7afacf44f82cd9a5bb0f704f1",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9448e2e4de0c267349a473081dbca881b9ed17713beceb9fc1649e2f7c19f4de",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 2
+    },
+    {
+      "fingerprint": "96879f29cebbf37cd9e7516a46c047b3db3db816ec3c669f47dac4637ce4a896",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9999a1cbcdf4f4e6179c76cb4e92f3eaa0b23cfd51fa96a262503a76863dfdb8",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9b9f898b152aaa2968ff7bb309610acce1f986183d751d807bad6d842e2285a6",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9c7bc222dcffae07f53e0e81094da2b9d28dd875e0077259af70b443887b89e9",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9d9762c0cac3ef21b437ad1c4f41e2721921c18cfd18e33aeaf34170969974d2",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9e4e816db45741a536440bedd2f330c50fff08d87f7d4f4762002cdb61aeb203",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "a1a6d7ebb46452599a65270742dd3098e3fe0ee2a3b4e5985cea015d5656a330",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "a22ef09f28ddbd43210702708921a1fa9ea9d980ec72dc4681620fcc3f308fad",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "a405a187daa5b084a24ac51d204484f65e5c3d867150cf23d29fc9eec46d6113",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "a45c9c3d4dc5913904fde18a298913251a8884616d03df87103a62cbc25c9253",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "a489a29ef9d4368cb137912feaea17f4d2b80d4dfa1d8a8610ef22d247b3c62e",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "a4b66a37415d266475da7e0972d1682720e83ae015ca1a513822f05e5010e2ea",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "a97668b5698d84b5ada45d2a008997f0cd2eebdb593d5b84c1da8be004eba750",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "aa1224c708337547e0c3fd8b9cfa7fb22d3184ec0679768412effd3054c65e02",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "aae577c3d52af61245586563afdb935d7ecd83625e704f8be0a5ac386278bc11",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ab4961c66a6653d7396252e10102df816dae0e232230773797493861a5c7135e",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "abdcf59bbcaff732e17a3b61fde37e02f24e76d124adbb8bce8a11f61aa6b5c4",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ad10d2d6dcbadf821e2459235bbfeefd0f992632ea394d94142720afa61dbb4e",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ae3db3bc97cc987541bcc07b62aa265276a31bce712ddb5137b4f8a277cdc061",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b1fd33a4c6a9cd4401a0fb2fdc21663cb9b452607354ecfb4eafb1402465a246",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b324774696498b3aa44a5f8a75a6c7ed4da5b3eec849eea9010603ee42906380",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b4fb769e77fc6bae1988800c9f4692bf8cfcc5faaa4c00d627fc8154e3561bb3",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E402",
+      "count": 1
+    },
+    {
+      "fingerprint": "b800a35ea56746bae95d744ec60f2eed2295d157b8e95be6855ba9221f9a8ff4",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b875de9c876496766c86d8b9eb43179062f3f3af8688be3f6fe711ca13feeffa",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b8a444fb148480df0bcab50b58915dafc3e2856474ac0cf2622976c84377dd68",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E402",
+      "count": 1
+    },
+    {
+      "fingerprint": "b8f0bc4e2e553cc16d36e7abc8d8b1c7ad3022348695d410819027d36dd229eb",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "bc1b05e1f53c0ee59a1939b874400cb373346c634df21a2f8368b2618a95de52",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "bf0b3a0a31c5545dd95d12b5a1d500bec77a183a87fd6723850f2108b707636f",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E402",
+      "count": 1
+    },
+    {
+      "fingerprint": "c20c9119449d0c5d58a4bb3a99df09d5473f88464b1ab8d441a795a7b28597de",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 5
+    },
+    {
+      "fingerprint": "c2dc9ec9b01262a25363abbccf5fc53dba5a4e59d1d2d62160947c7ec14c403a",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c43bdc156b04b3fd09fa8fd84bb2d27fd2459c41472430fccc46da91354c7126",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c49c18c4faccd061bf48ad8fa50de92627e589bd83f21e17eab30dcf660dff69",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c501b80d83c947e1460a7d8a2b387892f1b37690fc70272d88abd3717606c747",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c55b0f2b66d84dc916d24fcf21ad2a39cdab47f81f37a60b5792a345a46e4cb4",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c7c689e5a7ccaac34cb54dfe2591665d4d483cd40373524fffdfb29f2be99154",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "c95cd27209a9f781a8961ee445543bb275bed3fcb3e6a93f94b4cc8195720570",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "caed98cccdfc9d341d805256642f466455ff4e1b75f6b9ebe05194f68ac29f63",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "cc3b91356dceefd8ebe39c5633d25359afc469863a81ead3d61eabfdcd9a0f4c",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 3
+    },
+    {
+      "fingerprint": "cc53728c599f3e54bf8958da9a963996ffe8b5a95a5a65d08028a238cc060ebd",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "cd147bb33b6fa7abd60c3de51ff7da24f708095d3ee50e02e2d335826f745c50",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "cec3652a613d6d5afa55f1112b233b2ca0f58c9002b5f5f7e841cab9d649eed1",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "cfc1ba59471f52c112d5880151853d66a9aea410f91b8d433206d75fc20d85d1",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d0317879b6ca0a3660f9e623a3e3c77698d974ac4c7388a9f5b6a9ed5e70ad2e",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d07dbc821b6913cdc9ebfb9e2a61005e1a99d185547704ebdc1ce58b5a970ba4",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 2
+    },
+    {
+      "fingerprint": "d20d3c2ca300c79d5d99b3933a21685dcf18d5ad4f2cb26128671bdc6023ccc1",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d236e60f9ba07114ff390907fb8716b6805a9c61f644b4361de12b9b16f7e392",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d2cff9a4d2d83b51f557115af55f879925e4a94a8375d5ddca26fb9a45966ba3",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d30fcfb834fbe25d8edcae36f0b4bfedb940c5e2d84231622dcdfad248fd68e2",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d3ffffd3dafffb2cb173228f4e4ac83835443e5f3a3f410c2825ce870e81bf1d",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d474a2b2f16b02a0272fe79ad149ba78ee7d797deeb783a4d9eba1d872a2f405",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d7a9306665966f01796e003b9cfef561a44a0221e3e38d0ecf1dc5e0f10ef0c2",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d7afad1dfe0337d9509937aea74e3b3601edc57b95a5173cf5f4f9053a4e49f5",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d849e64493078efd3e9adde28d7e362e29c3a523dd3892aa97dcaded14f52bf7",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d8d4c766699b90e99ba700604ef46caf3de1f6c4a38aa0595e9e42c474a88c36",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d9bf54c83581166aabfa93239b727d1e7ac7b8a35b4f869802fcff167dcd84b4",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "dd875215ed6eb31f769330f1010e1112826ffc30f2284f3579b5c4a8e71e80a4",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "df567a9037fe03e3ea452549ec0da291bf69795102eb181e617c0b175484ad7b",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "dffc094a22856c14bbfd556bfe588f11c69cc5c84061c467c9f1557f6bc118a5",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "e03b5bf6268e6b2105c6bc498ab56c8d45b6762d88d09a834430808bd752930f",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "e14a332d53e3ab4c83666312871aac5307d45798203adf7383f4141051cfb93f",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "e68302e5637de34f6550a92ae07be10c04484ed0d2ab5f80650a523901a962cd",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "eb430eb87d92e08cec2c0e295b0bb98a398d7b6bc50a93e2087faf4e42ee077b",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ebede29475cdc943b715c6efad890ac9d2005ef4d241eb0c0464b86d9577344d",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "eccc4b329b36a1a3c51bf1c079cd836d640c857dc01f0d6d39e02c4e56d35b98",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ee586aa7174ab3a2b1259b075e114b42ce59fd1645759fa24b6ff95bcb6b4d2c",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "ee7e75f4e23560acd2e15471c7052b544c0105fc10334db7d9aca78c0a4f0835",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f0527bb4238d2781fa7309433ddb68bb0d290e412c2c7de3f898a789ef3ec98f",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 2
+    },
+    {
+      "fingerprint": "f06372f5b62f21800464a99e019ccc108274644c481d1626455bf15a2c62fac3",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f455903b5a931b9e989672d0088caf6783ecf1e01984b7111d5061e7d3b5ba8a",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f5c6feaaebdd03d69dbfe6518b98e038311e37238706c3167a8875644e05ee40",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f8ce842d7d70b822725c15e6f4ac66c6c6596b26f41ecb90c2f4210e7dfb0a50",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "f9e96023080718abfdc40d010cb59c8bcc838b67c6f4d3daa28e4f9816f74019",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 3
+    },
+    {
+      "fingerprint": "fb88ca1a8c96e0f75da46aec7c63edb7b4d7a2df381991beaaf290b1b9a68808",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "fc5e6dca7ccbc3182e8d4948b2a96dc937350cefb6ead68dfb0ecb0f57fa5b6a",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "fca98de0bdb9cba79721074b0b717c489ecbc779b3701f32b3ca1c9052077bd2",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "fd19af0a81aee9cc0a5423da04346644a65fabf7ef73efd3471bad1e0ff2fce5",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "fe0c42de1cdc7a5c42e0fbf87d58d0bbdf78ff72d55566dcc71852f5425d7317",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "fe9c70f48ba94164e478128c2388b888e0215614821b7f288dc6e6e9cd5181e1",
+      "path": "scripts/generate_static_demo.py",
+      "code": "E501",
+      "count": 6
+    },
+    {
+      "fingerprint": "8bce4d1ad3c492c8171ab21a400484b92c4e4cc033762ceb040ff0f9cda186c2",
+      "path": "scripts/simulate_webhook.py",
+      "code": "F541",
+      "count": 1
+    },
+    {
+      "fingerprint": "bfdb3efda295697d1e09e7e5ea68bf5aa73f3f3de2ca0958cde24fc82616193e",
+      "path": "tests/test_analytics_debugger.py",
+      "code": "F841",
+      "count": 1
+    },
+    {
+      "fingerprint": "36daa87debbdb5129511c9bb16320de6ce9f8d095882c602b9e80075d36b8c13",
+      "path": "tests/test_compatibility_manager.py",
+      "code": "I001",
+      "count": 1
+    },
+    {
+      "fingerprint": "3145dacae5bf497dcf3c4e4a8d76dbc13c9b2c6a76da3a3d06d0b7a984dec8b2",
+      "path": "tests/test_cowatch_household.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "b718366520f781ca44f6bbec9763621b9162a4ecad24f5502a012a5cc35359a0",
+      "path": "tests/test_cowatch_household.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d6b5d1f6714167c3b260c7b59297c0dd76026e025d655a592d9825659a5d8eef",
+      "path": "tests/test_cross_tracker_tmdb.py",
+      "code": "I001",
+      "count": 1
+    },
+    {
+      "fingerprint": "029ad85619d812384d35d68113633d8845d21d0b57b55889f3e37c64433df47c",
+      "path": "tests/test_dashboard_playwright.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "03bb79e674a61d80beb113ed17e5513ebc9d6fa3cee05610464719ea3ee7273c",
+      "path": "tests/test_dashboard_playwright.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0f9e6cf76777572f2367b01076ca884f7b8ab7b6c3b5d7f2be251ec2af8aec48",
+      "path": "tests/test_dashboard_playwright.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "12d5e62dbff876bc820d88494e90cee28d17b39b53f165b3c7c69f0da02d908d",
+      "path": "tests/test_dashboard_playwright.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2fb7e5d825da56b85502e0267386620538edc9ba1dc22e19193b01f1ded53f95",
+      "path": "tests/test_dashboard_playwright.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3482f15407d239f752b6248d4e3937a33c5c6d15035085751ca1ee6b97306d20",
+      "path": "tests/test_dashboard_playwright.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "5d3fea4edc592ab3a83af8e870a7b426673ef4cfdd6f004889c9856e7e7cc924",
+      "path": "tests/test_dashboard_playwright.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "80da3c9fab3747687e542aeb326dc7f20761b0ef5bb36b29964efda677edbec6",
+      "path": "tests/test_dashboard_playwright.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "86ecdc8559998cf895fbdbb01b8f997d0ef034ad21dd6dc5bd650932bd7fb2be",
+      "path": "tests/test_dashboard_playwright.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d2d32cfdfe8c72f11ca58dd6a9ee80ffacadc3c0fb62dc9dcbbc0bd1e4a70bc5",
+      "path": "tests/test_dashboard_playwright.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "d8cff168d7aeb810bf21258e2685acc252ff4866c6587d8c26b432867b0975f4",
+      "path": "tests/test_dashboard_playwright.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "de6f9839ff82b562a20d1b6457d360f708e8942090e1bd48f46d8381c4f5a527",
+      "path": "tests/test_dashboard_playwright.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "fbbefe2c25b02e06e0b0a622dc99073d5ee5c9e0dc97ea1fde549c19d66e2817",
+      "path": "tests/test_dashboard_playwright.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "fdd3e36c7eaeeeb36a210e14ed187f9ad4846819346a0ff12370afe3ad8eb7d7",
+      "path": "tests/test_dashboard_playwright.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "0d43e0ef67ec0ae17f889e34df1ec771b0dcd6d43a2afaf465cb8ad68b645b31",
+      "path": "tests/test_log_manager.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "3c7e75e48a8d35183843391672972284f19f22c875308b339b6a84e476143d24",
+      "path": "tests/test_notifications.py",
+      "code": "E741",
+      "count": 1
+    },
+    {
+      "fingerprint": "5e56f3e6c00c4d2beb8bbd803a9fe7b9cab42b4557fde210fd5076ce1e304b6f",
+      "path": "tests/test_notifications.py",
+      "code": "E741",
+      "count": 1
+    },
+    {
+      "fingerprint": "8a2b47ab959d5d94c6b65c7386c7808493ac8e41a2839984e8387149dcfe9e28",
+      "path": "tests/test_notifications.py",
+      "code": "E741",
+      "count": 1
+    },
+    {
+      "fingerprint": "2bf59092d5c23e9643aef1785d5c53a5ddd08c0f5bd67390ea028976a9860e74",
+      "path": "tests/test_playback.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "7912de95c593f514ead8821f755a8631f37bba7d5872db880419c2a85fba60c3",
+      "path": "tests/test_playback.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "9be67ec35db465ac74e58da20279bf01be83e3b80f6ebde33ee4b43c4cf00a5b",
+      "path": "tests/test_queue_delivery.py",
+      "code": "F841",
+      "count": 1
+    },
+    {
+      "fingerprint": "c2ff330f96d243797207d9d61c7d707d3655421023a28978c278b4502d410c36",
+      "path": "tests/test_reverse_sync.py",
+      "code": "E501",
+      "count": 1
+    },
+    {
+      "fingerprint": "2c2989ac1504948c42353b288e2a7445cf561660b070723174a498e9120e3301",
+      "path": "tests/test_settings_security.py",
+      "code": "E741",
+      "count": 1
+    }
+  ]
+}

@@ -17,8 +17,10 @@ from app.clients.anilist_client import AniListClient
 from app.clients.kitsu_client import KitsuClient
 from app.clients.mal_client import MyAnimeListClient
 from app.config import Config
+from app.media_identity import positive_number, split_release_year, title_key
 from app.plex_parser import ParsedMedia
 from app.services.atomic_writer import atomic_write_json
+from app.transports import TransportFactory
 
 logger = logging.getLogger("omniscrobble.anime_resolver")
 
@@ -37,11 +39,14 @@ class AnimeResolver:
         mal_client: Optional[MyAnimeListClient] = None,
         kitsu_client: Optional[KitsuClient] = None,
         cache_file: Optional[Path] = None,
+        *,
+        transport_factory: TransportFactory | None = None,
     ) -> None:
+        self._transport_factory = transport_factory
         self.config = config
-        self.anilist = anilist_client or AniListClient(config=config)
-        self.mal = mal_client or MyAnimeListClient(config=config)
-        self.kitsu = kitsu_client or KitsuClient(config=config)
+        self.anilist = anilist_client or AniListClient(config=config, transport_factory=self._transport_factory)
+        self.mal = mal_client or MyAnimeListClient(config=config, transport_factory=self._transport_factory)
+        self.kitsu = kitsu_client or KitsuClient(config=config, transport_factory=self._transport_factory)
         self.cache_file = cache_file or config.ANIME_CACHE_FILE
         self._cache: dict[str, Any] = {}
         self.load_cache()
@@ -100,34 +105,38 @@ class AnimeResolver:
         Returns None if media is determined not to be anime.
         """
         title = media.show_title or media.title
-        clean_t = self.clean_title(title)
-        if not clean_t:
+        search_title, year = split_release_year(title, media.show_year or media.year)
+        clean_t = self.clean_title(search_title)
+        anilist_id = positive_number(media.ids.get("anilist"))
+        mal_id = positive_number(media.ids.get("mal"))
+        kitsu_id = positive_number(media.ids.get("kitsu"))
+        if not clean_t and not anilist_id:
             return None
 
-        year = media.show_year or media.year
-        cache_key = f"{clean_t.lower()}_{year or ''}".strip("_")
-
-        # 1. Check in-memory / disk cache
-        if cache_key in self._cache:
-            entry = self._cache[cache_key]
+        # Cache validated searches separately from earlier unverified matches.
+        # Explicit IDs have their own entries and cannot inherit a name match.
+        cache_key = (
+            f"ids:anilist={anilist_id or ''}:mal={mal_id or ''}:kitsu={kitsu_id or ''}"
+            if any((anilist_id, mal_id, kitsu_id))
+            else f"release:{title_key(clean_t)}:{year or ''}"
+        )
+        entry = self._cache.get(cache_key)
+        episode_number = positive_number(media.episode) or 1
+        if entry is not None:
             if not entry.get("is_anime"):
                 return None
-            return {
-                "is_anime": True,
-                "title": entry.get("title", clean_t),
-                "anilist_id": entry.get("anilist_id"),
-                "mal_id": entry.get("mal_id"),
-                "kitsu_id": entry.get("kitsu_id"),
-                "format": entry.get("format"),
-                "episodes": entry.get("episodes"),
-                "episode_number": media.episode or 1,
-                "source": "cache",
-            }
-
-        # 2. Check direct IDs present on media object
-        anilist_id = media.ids.get("anilist")
-        mal_id = media.ids.get("mal")
-        kitsu_id = media.ids.get("kitsu")
+            if anilist_id or mal_id or year is not None:
+                return {
+                    "is_anime": True,
+                    "title": entry.get("title", clean_t),
+                    "anilist_id": entry.get("anilist_id"),
+                    "mal_id": entry.get("mal_id"),
+                    "kitsu_id": entry.get("kitsu_id"),
+                    "format": entry.get("format"),
+                    "episodes": entry.get("episodes"),
+                    "episode_number": episode_number,
+                    "source": "cache",
+                }
 
         if anilist_id:
             # We already have the AniList ID directly
@@ -136,11 +145,11 @@ class AnimeResolver:
                 "is_anime": True,
                 "title": (media_info.get("title_preferred") if media_info else clean_t),
                 "anilist_id": int(anilist_id),
-                "mal_id": (media_info.get("idMal") if media_info else mal_id),
+                "mal_id": mal_id or (media_info.get("idMal") if media_info else None),
                 "kitsu_id": int(kitsu_id) if kitsu_id else None,
                 "format": media_info.get("format") if media_info else None,
                 "episodes": media_info.get("episodes") if media_info else None,
-                "episode_number": media.episode or 1,
+                "episode_number": episode_number,
                 "source": "direct_id",
             }
             self._cache[cache_key] = {
@@ -158,7 +167,7 @@ class AnimeResolver:
         # 3. Query AniList Search if explicit anime or auto-detection enabled
         if self.is_explicit_anime(media) or self.config.ANIME_AUTO_DETECT:
             search_res = await self.anilist.search_anime(clean_t, year=year)
-            if search_res:
+            if search_res and self._matches_anime_search(search_res, clean_t, year, mal_id):
                 resolved = {
                     "is_anime": True,
                     "title": search_res.get("title_preferred") or clean_t,
@@ -167,7 +176,7 @@ class AnimeResolver:
                     "kitsu_id": int(kitsu_id) if kitsu_id else None,
                     "format": search_res.get("format"),
                     "episodes": search_res.get("episodes"),
-                    "episode_number": media.episode or 1,
+                    "episode_number": episode_number,
                     "source": "anilist_search",
                 }
                 self._cache[cache_key] = {
@@ -193,3 +202,15 @@ class AnimeResolver:
         self._cache[cache_key] = {"is_anime": False}
         self.save_cache()
         return None
+
+
+    @classmethod
+    def _matches_anime_search(
+        cls, result: dict[str, Any], title: str, year: int | None, mal_id: int | None
+    ) -> bool:
+        if mal_id is not None:
+            return positive_number(result.get("idMal")) == mal_id
+        if year is None or positive_number(result.get("year"), minimum=1000) != year:
+            return False
+        names = (result.get(key) for key in ("title_preferred", "title_romaji", "title_english", "title_native"))
+        return any(title_key(cls.clean_title(name)) == title_key(title) for name in names if isinstance(name, str))
