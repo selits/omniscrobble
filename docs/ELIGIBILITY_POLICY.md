@@ -24,6 +24,7 @@ Omniscrobble uses Python 3.10+ and a local virtual environment:
 # Set up virtual environment
 python3 -m venv .venv
 source .venv/bin/activate
+pip install --require-hashes -r requirements.txt
 pip install -r requirements-dev.txt
 
 # Install Git pre-commit hook (runs unit tests and Gitleaks)
@@ -328,7 +329,7 @@ This script verifies:
 1. **Git Privacy Verification**: Asserts that `git config user.email` uses the privacy email `selits@users.noreply.github.com`.
 2. **State Isolation**: Asserts no `.env` or files under `data/` are tracked by git.
 3. **Source Quality**: Verifies generated dashboard JavaScript, rejects new Ruff diagnostics, checks formatting of the quality tooling, and runs the scoped strict type check.
-4. **Dependency Audit**: CI runs `pip-audit -r requirements-dev.txt` against runtime and development dependencies.
+4. **Dependency Audit**: CI runs `pip-audit` against both `requirements.txt` (runtime lock) and `requirements-dev.txt` (development tools).
 5. **Unit and Browser Tests**: Runs `.venv/bin/pytest -v --cov=app --cov-report=term-missing` with overall and response-normalizer coverage floors (0 failures allowed).
 6. **Secret Scanning**: Runs Gitleaks across git history.
 7. **Static Demo Validation**: Regenerates and validates `docs/index.html`.

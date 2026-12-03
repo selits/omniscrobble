@@ -4,6 +4,7 @@ import asyncio
 import logging
 import subprocess
 import sys
+import threading
 from contextlib import asynccontextmanager, nullcontext, suppress
 from dataclasses import MISSING, fields
 from pathlib import Path
@@ -147,6 +148,52 @@ async def test_account_apps_keep_sessions_passwords_and_files_separate(tmp_path)
         assert (await one.get("/api/account/me")).status_code == 401
         assert (await two.get("/api/account/me")).status_code == 200
     assert first_services.auth.accounts_file != second_services.auth.accounts_file
+
+
+@pytest.mark.asyncio
+async def test_account_login_runs_password_verification_off_event_loop(tmp_path, monkeypatch):
+    auth = DashboardAuthManager(tmp_path / "accounts.json")
+    auth.create_account("casey", "correct horse battery staple")
+    event_loop_thread = threading.get_ident()
+    original_authenticate = auth.authenticate
+
+    def verify_off_loop(*args, **kwargs):
+        assert threading.get_ident() != event_loop_thread
+        return original_authenticate(*args, **kwargs)
+
+    monkeypatch.setattr(auth, "authenticate", verify_off_loop)
+
+    def unavailable(request: Request):
+        raise HTTPException(403, "Global administration is unavailable in this account-only fixture")
+
+    handlers = DashboardAccountHandlers(
+        config=LocalConfig,
+        get_auth_manager=lambda: auth,
+        is_admin_request=lambda request: False,
+        is_https_request=is_https_request,
+        require_dashboard_permission=unavailable,
+        get_dashboard_principal=lambda request: auth.resolve_session(request.cookies.get("dashboard_session", "")),
+        logger=logging.getLogger(__name__),
+    )
+    router = create_router(
+        {
+            "dashboard_account_login": handlers.login,
+            "dashboard_account_logout": handlers.logout,
+            "dashboard_account_me": handlers.me,
+            "list_dashboard_accounts": handlers.list_accounts,
+            "create_dashboard_account": handlers.create_account,
+            "update_dashboard_account": handlers.update_account,
+            "delete_dashboard_account": handlers.delete_account,
+            "admin_unlock": unavailable,
+            "admin_lock": unavailable,
+        }
+    )
+    app = create_app(LocalConfig, make_services(auth=auth), version="test", routers=[router])
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+        response = await client.post(
+            "/api/account/login", json={"username": "casey", "password": "correct horse battery staple"}
+        )
+    assert response.status_code == 200
 
 
 @pytest.mark.asyncio

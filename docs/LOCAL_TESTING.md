@@ -19,9 +19,22 @@ cd omniscrobble
 python3.12 -m venv .venv
 source .venv/bin/activate
 
-# Install runtime and test dependencies
+# Install the hashed runtime lock and test dependencies
+pip install --require-hashes -r requirements.txt
 pip install -r requirements-dev.txt
 ```
+
+`requirements.in` contains runtime dependency ranges. `requirements.txt` is the
+hashed runtime lock used by Docker and production installs. After changing a
+runtime range, install pip-tools 7.7.0 in a Python 3.10 environment and
+regenerate the lock:
+
+```bash
+python -m pip install pip-tools==7.7.0
+pip-compile --generate-hashes --output-file requirements.txt requirements.in
+```
+
+Use `--upgrade` for an intentional full dependency refresh.
 
 Use a development checkout. `tests/conftest.py` runs before application imports,
 disables dotenv loading, clears application environment values and redirects
@@ -236,7 +249,7 @@ Omniscrobble includes a one-command local quality gate runner. CI additionally r
 7. **Gate 7: Markdown Lint**
    - Runs `scripts/lint_markdown.sh` to check project documentation.
 
-CI also runs `pip-audit -r requirements-dev.txt` to check runtime and development dependencies against known vulnerability advisories. The Docker image installs only `requirements.txt`.
+CI runs `pip-audit` against both the hashed runtime lock (`requirements.txt`) and development tools (`requirements-dev.txt`). The Docker image installs only the runtime lock with hash verification enabled.
 
 CI runs on every pushed branch and on pull requests targeting `main`. Its
 Ruff baseline uses a 120-character line limit; the initial CQ0 scan used Ruff's

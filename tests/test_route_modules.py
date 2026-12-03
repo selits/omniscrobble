@@ -6,14 +6,32 @@ import pytest
 from app.routes.acquisition import create_router as create_acquisition_router
 from app.routes.integrations import create_router as create_integrations_router
 from app.routes.reconciliation import create_router as create_reconciliation_router
+from app.routes.system import create_router as create_system_router
 from app.routes.watch_lists import create_router as create_watch_lists_router
 
 
 def test_route_modules_preserve_representative_paths_and_methods(runtime):
     paths = runtime.app.openapi()["paths"]
     expected = {
+        "/health": {"get"},
+        "/api/health/tokens": {"get"},
         "/api/health/recovery": {"get"},
         "/api/health/recovery/test": {"post"},
+        "/api/backup": {"get"},
+        "/api/backup/snapshots": {"get", "post"},
+        "/api/restore": {"post"},
+        "/api/search": {"get"},
+        "/api/scrobble/manual": {"post"},
+        "/api/history/remove": {"post"},
+        "/api/watchlist": {"post"},
+        "/api/cowatch/shows": {"post", "delete"},
+        "/api/cowatch/devices": {"post", "delete"},
+        "/api/sonarr/shows": {"get"},
+        "/api/household/rules/{rule_id}": {"delete"},
+        "/api/analytics/summary": {"get"},
+        "/api/analytics/wrapped": {"get"},
+        "/api/analytics/export": {"get"},
+        "/login": {"get"},
         "/api/watch-lists": {"get", "post"},
         "/api/admin/accounts": {"get", "post"},
         "/api/admin/accounts/{username}": {"patch", "delete"},
@@ -34,6 +52,11 @@ def test_watch_list_router_requires_explicit_handler_bindings():
 def test_acquisition_router_requires_explicit_handler_bindings():
     with pytest.raises(ValueError, match="Missing acquisition route handler: lookup_arr_media"):
         create_acquisition_router({"lookup_media": lambda: None})
+
+
+def test_system_router_requires_explicit_handler_bindings():
+    with pytest.raises(ValueError, match="Missing system route handlers: dashboard_script"):
+        create_system_router({})
 
 
 def test_reconciliation_router_requires_explicit_handler_bindings():

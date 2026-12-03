@@ -68,12 +68,16 @@ from app.routes.acquisition import (
 )
 from app.routes.activity import ActivityHandlers
 from app.routes.activity import create_router as create_activity_router
+from app.routes.analytics import create_router as create_analytics_router
 from app.routes.automation import AutomationEvaluationRequest as AutomationEvaluationRequest
 from app.routes.automation import AutomationHandlers
 from app.routes.automation import AutomationReviewDecision as AutomationReviewDecision
 from app.routes.automation import AutomationRulesPreviewRequest as AutomationRulesPreviewRequest
 from app.routes.automation import create_router as create_automation_router
+from app.routes.backups import create_router as create_backups_router
 from app.routes.dashboard import DashboardHandlers
+from app.routes.dashboard import create_router as create_dashboard_router
+from app.routes.household import create_router as create_household_router
 from app.routes.ingestion import IngestionHandlers
 from app.routes.ingestion import StandaloneScrobblePayload as StandaloneScrobblePayload
 from app.routes.integrations import (
@@ -87,6 +91,7 @@ from app.routes.integrations import (
     create_router as create_integrations_router,
 )
 from app.routes.manual import ManualScrobbleHandlers
+from app.routes.media import create_router as create_media_router
 from app.routes.queue import QueueHandlers
 from app.routes.queue import QueuePruneRequest as QueuePruneRequest
 from app.routes.queue import create_router as create_queue_router
@@ -115,6 +120,7 @@ from app.routes.settings import SettingsHandlers
 from app.routes.settings import SettingsToggleRequest as SettingsToggleRequest
 from app.routes.settings import SettingsUpdateRequest as SettingsUpdateRequest
 from app.routes.settings import create_router as create_settings_router
+from app.routes.system import create_router as create_system_router
 from app.routes.watch_lists import create_router as create_watch_lists_router
 from app.routes.webhooks import ReplayWebhookRequest as ReplayWebhookRequest
 from app.routes.webhooks import TestWebhookRequest as TestWebhookRequest
@@ -602,16 +608,21 @@ class ProductionRuntime:
             )
         )
         self.trakt_user_profile: Optional[dict[str, Any]] = None
-        self.app.get("/health")(self.health_check)
-        self.app.get("/api/health/tokens")(self.get_token_health)
-        self.app.get("/manifest.json")(self.pwa_manifest)
-        self.app.get("/sw.js")(self.service_worker)
-        self.app.get("/static/icons/icon-512.svg")(self.pwa_icon)
-        self.app.get("/static/icons/icon-192.svg")(self.pwa_icon)
-        self.app.get("/static/dashboard.css")(self.dashboard_stylesheet)
-        self.app.get("/static/dashboard-theme.css")(self.dashboard_theme_stylesheet)
-        self.app.get("/static/dashboard.js")(self.dashboard_script)
-        self.app.get("/metrics")(self.get_metrics)
+        self.app.include_router(
+            create_system_router(
+                {
+                    "health_check": self.health_check,
+                    "get_token_health": self.get_token_health,
+                    "pwa_manifest": self.pwa_manifest,
+                    "service_worker": self.service_worker,
+                    "pwa_icon": self.pwa_icon,
+                    "dashboard_stylesheet": self.dashboard_stylesheet,
+                    "dashboard_theme_stylesheet": self.dashboard_theme_stylesheet,
+                    "dashboard_script": self.dashboard_script,
+                    "get_metrics": self.get_metrics,
+                }
+            )
+        )
         self.BACKUP_CATEGORIES = {
             "tracker credentials": lambda name: name == "trakt_tokens.json" or name.startswith("data/tokens/"),
             "settings": lambda name: name == "data/settings.json",
@@ -632,36 +643,66 @@ class ProductionRuntime:
             "reconciliation history": lambda name: name == "data/cross_sync_provenance.json",
             "log archives": lambda name: self._is_log_archive_path(name),
         }
-        self.app.get("/api/backup")(self.export_backup)
-        self.app.get("/api/backup/snapshots")(self.list_backup_snapshots)
-        self.app.post("/api/backup/snapshots")(self.create_backup_snapshot)
-        self.app.post("/api/restore/preview")(self.preview_backup_restore)
-        self.app.post("/api/restore")(self.import_backup)
-        self.app.get("/api/search")(self.search_media_endpoint)
-        self.app.post("/api/scrobble/manual")(self.manual_scrobble)
-        self.app.post("/api/history/remove")(self.remove_history_endpoint)
-        self.app.post("/api/watchlist")(self.add_to_watchlist)
-        self.app.get("/api/cowatch")(self.get_cowatch_details)
-        self.app.post("/api/cowatch/shows")(self.add_cowatch_show)
-        self.app.delete("/api/cowatch/shows")(self.delete_cowatch_show)
-        self.app.post("/api/cowatch/devices")(self.add_cowatch_device)
-        self.app.delete("/api/cowatch/devices")(self.delete_cowatch_device)
-        self.app.get("/api/sonarr/shows")(self.get_sonarr_shows)
-        self.app.post("/api/cowatch/sync")(self.cowatch_manual_sync)
-        self.app.post("/api/cowatch/settings")(self.update_cowatch_settings)
-        self.app.get("/api/cowatch/trackers")(self.get_cowatch_trackers_status)
-        self.app.get("/api/household/rules")(self.get_household_rules)
-        self.app.post("/api/household/rules")(self.save_household_rule)
-        self.app.delete("/api/household/rules/{rule_id}")(self.delete_household_rule)
-        self.app.post("/api/household/rules/{rule_id}/toggle")(self.toggle_household_rule)
+        self.app.include_router(
+            create_backups_router(
+                {
+                    "export_backup": self.export_backup,
+                    "list_backup_snapshots": self.list_backup_snapshots,
+                    "create_backup_snapshot": self.create_backup_snapshot,
+                    "preview_backup_restore": self.preview_backup_restore,
+                    "import_backup": self.import_backup,
+                }
+            )
+        )
+        self.app.include_router(
+            create_media_router(
+                {
+                    "search_media_endpoint": self.search_media_endpoint,
+                    "manual_scrobble": self.manual_scrobble,
+                    "remove_history_endpoint": self.remove_history_endpoint,
+                    "add_to_watchlist": self.add_to_watchlist,
+                }
+            )
+        )
+        self.app.include_router(
+            create_household_router(
+                {
+                    "get_cowatch_details": self.get_cowatch_details,
+                    "add_cowatch_show": self.add_cowatch_show,
+                    "delete_cowatch_show": self.delete_cowatch_show,
+                    "add_cowatch_device": self.add_cowatch_device,
+                    "delete_cowatch_device": self.delete_cowatch_device,
+                    "get_sonarr_shows": self.get_sonarr_shows,
+                    "cowatch_manual_sync": self.cowatch_manual_sync,
+                    "update_cowatch_settings": self.update_cowatch_settings,
+                    "get_cowatch_trackers_status": self.get_cowatch_trackers_status,
+                    "get_household_rules": self.get_household_rules,
+                    "save_household_rule": self.save_household_rule,
+                    "delete_household_rule": self.delete_household_rule,
+                    "toggle_household_rule": self.toggle_household_rule,
+                }
+            )
+        )
         self._failed_unlock_attempts: dict[str, list[float]] = {}
-        self.app.get("/api/analytics/summary")(self.get_analytics_summary)
-        self.app.get("/api/analytics/wrapped")(self.get_analytics_wrapped)
-        self.app.get("/api/analytics/export")(self.export_analytics)
-        self.app.get("/auth", response_class=HTMLResponse)(self.auth_page)
-        self.app.get("/login", response_class=HTMLResponse)(self.dashboard_login_page)
-        self.app.get("/demo", response_class=HTMLResponse)(self.demo_dashboard)
-        self.app.get("/", response_class=HTMLResponse)(self.dashboard)
+        self.app.include_router(
+            create_analytics_router(
+                {
+                    "get_analytics_summary": self.get_analytics_summary,
+                    "get_analytics_wrapped": self.get_analytics_wrapped,
+                    "export_analytics": self.export_analytics,
+                }
+            )
+        )
+        self.app.include_router(
+            create_dashboard_router(
+                {
+                    "auth_page": self.auth_page,
+                    "dashboard_login_page": self.dashboard_login_page,
+                    "demo_dashboard": self.demo_dashboard,
+                    "dashboard": self.dashboard,
+                }
+            )
+        )
         self.app.state.recovery_health_handler = self._get_recovery_health
         self.app.state.recovery_connection_test_handler = self._test_recovery_connection
         self.app.include_router(recovery_router)

@@ -36,6 +36,40 @@ def test_unknown_user_still_checks_password_hash(tmp_path, monkeypatch):
     assert checked and checked[0].startswith("pbkdf2_sha256$")
 
 
+def test_failed_login_is_audited_once_per_client_cooldown(tmp_path, monkeypatch):
+    import json
+
+    manager = DashboardAuthManager(tmp_path / "accounts.json")
+    manager.create_account("casey", "correct horse battery staple")
+    monkeypatch.setattr(manager, "_verify_password", lambda *_args: False)
+
+    assert manager.authenticate("casey", "wrong password", client_key="192.0.2.10") is None
+    assert manager.authenticate("casey", "another wrong password", client_key="192.0.2.10") is None
+    entries = json.loads(manager.audit_file.read_text(encoding="utf-8"))
+    assert len(entries) == 1
+    assert entries[0]["actor"] == "anonymous"
+    assert entries[0]["action"] == "login_failed"
+    assert entries[0]["subject"] == "casey"
+
+    manager.authenticate("missing-user", "wrong password", client_key="192.0.2.11")
+    entries = json.loads(manager.audit_file.read_text(encoding="utf-8"))
+    assert [entry["action"] for entry in entries] == ["login_failed", "login_failed"]
+    assert entries[1]["subject"] == "missing-user"
+
+
+def test_failed_login_audit_writes_are_rate_limited(tmp_path, monkeypatch):
+    import json
+
+    manager = DashboardAuthManager(tmp_path / "accounts.json")
+    monkeypatch.setattr(manager, "_verify_password", lambda *_args: False)
+
+    for index in range(100):
+        manager.authenticate("missing-user", "wrong password", client_key=f"client-{index}")
+
+    entries = json.loads(manager.audit_file.read_text(encoding="utf-8"))
+    assert len(entries) == 20
+
+
 def test_failed_login_bucket_count_is_bounded(tmp_path, monkeypatch):
     manager = DashboardAuthManager(tmp_path / "accounts.json")
     monkeypatch.setattr(manager, "_verify_password", lambda *_args: False)

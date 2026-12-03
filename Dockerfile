@@ -12,7 +12,7 @@ RUN apt-get update \
     && useradd -u 10001 -g appuser -s /bin/sh -d /app appuser
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 COPY --chown=appuser:appuser . .
 

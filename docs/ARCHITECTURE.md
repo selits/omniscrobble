@@ -219,16 +219,22 @@ omniscrobble/
 │   │   ├── accounts.py             # Dashboard account and admin account route declarations
 │   │   ├── acquisition.py          # Sonarr/Radarr acquisition behavior and route declarations
 │   │   ├── activity.py             # Activity projection, clearing, stats, playback and logs
+│   │   ├── analytics.py            # Analytics and annual report route bindings
 │   │   ├── automation.py           # Rule previews, review claims and approved event dispatch
-│   │   ├── dashboard.py            # Viewer scope, HTML response and dashboard cookies
+│   │   ├── backups.py              # Backup snapshot, export, and restore route bindings
+│   │   ├── dashboard.py            # Dashboard page bindings, viewer scope, and cookies
+│   │   ├── household.py            # Co-watch and household rules route bindings
 │   │   ├── integrations.py         # Tracker authorization, diagnostics, and route bindings
 │   │   ├── ingestion.py            # Webhook authentication, decoding and media/player ingestion
 │   │   ├── manual.py               # Manual scrobble/history authorization, demo and actor resolution
+│   │   ├── media.py                # Search and manual media operation route bindings
 │   │   ├── queue.py                # Drain, prune and event-linked retry HTTP contracts
 │   │   ├── __init__.py             # Route package
 │   │   ├── reconciliation.py      # Reconciliation routes and settings/workflow handlers
 │   │   ├── recovery.py             # Typed admin recovery/probe handlers and existing routes
+│   │   ├── route_binding.py        # Shared explicit handler-to-router binding helper
 │   │   ├── settings.py             # Settings Hub and notification/digest HTTP contracts
+│   │   ├── system.py               # Health, metrics, and static application route bindings
 │   │   ├── watch_lists.py          # Personal and shared watch-list route declarations
 │   │   └── webhooks.py             # Webhook routes, collection ingestion, inspection and replay
 │   ├── application.py             # Import-safe HTTP construction and security/cache middleware
@@ -456,8 +462,9 @@ omniscrobble/
 ├── upgrade.sh                       # 1-click automated upgrade script
 ├── Dockerfile                       # Non-root runtime image and container healthcheck
 ├── docker-compose.yml               # Container deployment specification
-├── requirements.txt                 # Runtime Python dependencies
-├── requirements-dev.txt             # Runtime dependencies plus Python test tools
+├── requirements.txt                 # Hashed runtime lock
+├── requirements.in                  # Runtime dependency ranges
+├── requirements-dev.txt             # Python test and quality tools
 ├── pyproject.toml                   # Incremental Ruff/mypy scope and coverage floors
 ├── CONFIGURATION.md                 # Complete configuration, credentials, and network guide
 ├── DEPLOYMENT.md                    # 24/7 server & container deployment guide
