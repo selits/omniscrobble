@@ -8,11 +8,13 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, cast
 
 from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import RequestResponseEndpoint
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.clocks import Sleep
 from app.dependencies import ApplicationServices
+from app.services.connection_target import ConnectionTargetError
 from app.transports import TransportFactory
 
 if TYPE_CHECKING:
@@ -23,9 +25,8 @@ Lifespan = Callable[[FastAPI], AbstractAsyncContextManager[None]]
 
 
 def is_https_request(request: Request) -> bool:
-    if request.url.scheme == "https":
-        return True
-    return request.headers.get("x-forwarded-proto", "").lower() == "https"
+    # ProxyHeadersMiddleware applies forwarded scheme only for configured proxies.
+    return request.url.scheme == "https"
 
 
 async def security_and_cache_middleware(request: Request, call_next: RequestResponseEndpoint) -> Response:
@@ -48,6 +49,10 @@ async def _empty_lifespan(application: FastAPI) -> AsyncIterator[None]:
     yield
 
 
+async def connection_target_error(request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+
 def create_app(
     config: type[Config],
     services: ApplicationServices,
@@ -62,9 +67,11 @@ def create_app(
     storage/clients. app.main still assembles legacy routes after calling it.
     """
     application = FastAPI(title="Omniscrobble", version=version, lifespan=lifespan)
+    application.add_exception_handler(ConnectionTargetError, connection_target_error)
     application.state.config = config
     application.state.services = services
-    application.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
+    trusted_proxies = getattr(config, "FORWARDED_ALLOW_IPS", "127.0.0.1,::1") or "127.0.0.1,::1"
+    application.add_middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_proxies)
     application.middleware("http")(security_and_cache_middleware)
     for router in routers:
         application.include_router(router)

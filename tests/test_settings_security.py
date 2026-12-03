@@ -132,7 +132,7 @@ async def test_auth_endpoints_and_page(runtime):
 @pytest.mark.asyncio(loop_scope="function")
 async def test_trakt_auth_endpoints_enforce_admin_cookie_csrf(runtime):
     """Require a matching CSRF header for cookie-authenticated Trakt auth POSTs."""
-    client = make_async_test_client(runtime.app)
+    client = httpx.AsyncClient(transport=httpx.ASGITransport(app=runtime.app), base_url="http://testserver")
     secret = "test_admin_secret"
     csrf_token = "test_csrf_token"
     fake_client = MagicMock()
@@ -864,7 +864,6 @@ async def test_settings_modal_dashboard_rendering(runtime):
 async def test_admin_unlock_rate_limiting(runtime):
     """Verify admin unlock enforces rate limiting (429) after multiple failed attempts."""
     runtime._failed_unlock_attempts.clear()
-
     client = make_async_test_client(runtime.app)
     with patch.object(runtime.Config, "WEBHOOK_SECRET", "correct_secret_phrase"):
         # First 5 failed attempts return 401
@@ -880,6 +879,32 @@ async def test_admin_unlock_rate_limiting(runtime):
         assert "Retry-After" in res_blocked.headers
 
     runtime._failed_unlock_attempts.clear()
+
+
+@pytest.mark.asyncio
+async def test_admin_authorization_fails_closed_without_webhook_secret(runtime):
+    client = make_async_test_client(runtime.app)
+    with (
+        patch.object(runtime.Config, "WEBHOOK_SECRET", ""),
+        patch.object(runtime.Config, "ALLOW_OPEN_ADMIN", False),
+    ):
+        denied = await client.post("/api/events/clear")
+        unlock = await client.post("/api/admin/unlock", json={"token": ""})
+    assert denied.status_code == 401
+    assert unlock.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_admin_query_token_is_rejected_by_default(runtime):
+    client = make_async_test_client(runtime.app)
+    with (
+        patch.object(runtime.Config, "WEBHOOK_SECRET", "secret123"),
+        patch.object(runtime.Config, "ALLOW_QUERY_ADMIN_TOKEN", False),
+    ):
+        denied = await client.post("/api/events/clear?token=secret123")
+        dashboard = await client.get("/?token=secret123")
+    assert denied.status_code == 401
+    assert "admin_token" not in dashboard.cookies
 
 
 @pytest.mark.asyncio
@@ -914,6 +939,130 @@ async def test_connection_endpoint_url_validation(runtime):
         )
         assert res_radarr.status_code == 400
         assert "must start with http:// or https://" in res_radarr.json().get("detail", "")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "route,provider_field,provider,credential_field",
+    [
+        ("/api/sync/test-connection", "server", "jellyfin", "token"),
+        ("/api/arr/test-connection", "app", "sonarr", "api_key"),
+    ],
+)
+async def test_connection_probe_requires_credentials_for_a_changed_base_url(
+    runtime, route, provider_field, provider, credential_field
+):
+    base = "http://integration.example.test:8123/service"
+    if provider_field == "server":
+        runtime.settings_mgr.update_reconciliation_settings(
+            {f"{provider}_url": base, f"{provider}_token": "fixture-saved-key"}
+        )
+    else:
+        runtime.settings_mgr.update_arr_settings(
+            {f"{provider}_url": base, f"{provider}_api_key": "fixture-saved-key"}
+        )
+
+    async with make_async_test_client(runtime.app, headers={"x-webhook-secret": "fixture-admin"}) as client:
+        runtime.Config.WEBHOOK_SECRET = "fixture-admin"
+        for new_url in (base.replace("8123", "8124"), base + "-other"):
+            result = await client.post(
+                route, json={provider_field: provider, "url": new_url, credential_field: "••••-key"}
+            )
+            assert result.status_code == 400
+            assert result.json()["detail"] == "Enter credentials to test a different server URL."
+
+        malformed = await client.post(
+            route,
+            json={
+                provider_field: provider,
+                "url": base.replace("://", "://user:password@"),
+                credential_field: "fixture-provided-key",
+            },
+        )
+        assert malformed.status_code == 400
+        assert "without credentials" in malformed.json()["detail"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "domain,url_key,credential_key,clear_patch",
+    [
+        ("reconciliation", "jellyfin_url", "jellyfin_token", {"clear_jellyfin_token": True}),
+        ("arr", "sonarr_url", "sonarr_api_key", {"clear_sonarr_api_key": True}),
+        ("notifications", "gotify_url", "gotify_token", {"gotify_token": ""}),
+    ],
+)
+async def test_settings_save_cannot_move_saved_credentials(runtime, domain, url_key, credential_key, clear_patch):
+    runtime.Config.WEBHOOK_SECRET = "fixture-admin"
+    existing_url = "http://integration.example.test:8123/service"
+    new_url = "http://other-integration.example.test:8123/service"
+    original = {url_key: existing_url, credential_key: "fixture-key"}
+    runtime.settings_mgr.update_all_settings({domain: original})
+    stored = runtime.settings_mgr.settings_file.read_bytes()
+
+    async with make_async_test_client(runtime.app, headers={"x-webhook-secret": "fixture-admin"}) as client:
+        rejected = await client.post(
+            "/api/settings", json={domain: {url_key: new_url, credential_key: "••••-key"}}
+        )
+        assert rejected.status_code == 400
+        assert runtime.settings_mgr.settings_file.read_bytes() == stored
+        settings = runtime.settings_mgr.get_all_settings(mask_token=False)[domain]
+        assert {key: settings[key] for key in original} == original
+        accepted = await client.post("/api/settings", json={domain: {url_key: new_url, **clear_patch}})
+        assert accepted.status_code == 200
+
+    settings = runtime.settings_mgr.get_all_settings(mask_token=False)[domain]
+    assert settings[url_key] == new_url
+    assert settings[credential_key] == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "channel,url_key,credential_key,method,header",
+    [
+        ("ntfy", "ntfy_url", "ntfy_auth_token", "POST", "authorization"),
+        ("gotify", "gotify_url", "gotify_token", "POST", "x-gotify-key"),
+        ("matrix", "matrix_homeserver_url", "matrix_access_token", "PUT", "authorization"),
+    ],
+)
+async def test_notification_probe_does_not_move_saved_credentials(
+    runtime, channel, url_key, credential_key, method, header
+):
+    runtime.Config.WEBHOOK_SECRET = "fixture-admin"
+    old_url = "http://notify.example.test:8123/service"
+    new_url = "http://notify.example.test:8124/service"
+    runtime.settings_mgr.update_notifications(
+        {url_key: old_url, credential_key: "fixture-key", "matrix_room_id": "!example:example.test"}
+    )
+    sent = []
+
+    def capture(request):
+        sent.append(request)
+        return httpx.Response(200)
+
+    async with (
+        httpx.AsyncClient(transport=httpx.MockTransport(capture)) as outbound,
+        make_async_test_client(runtime.app, headers={"x-webhook-secret": "fixture-admin"}) as client,
+    ):
+        with patch.object(runtime.notifier, "get_client", return_value=outbound):
+            rejected = await client.post(
+                "/api/notifications/test", json={"channel": channel, url_key: new_url, credential_key: "••••-key"}
+            )
+            assert rejected.status_code == 400
+            assert "Enter credentials" in rejected.json()["message"]
+            assert sent == []
+            saved = await client.post("/api/notifications/test", json={"channel": channel, url_key: old_url})
+            assert saved.status_code == 200
+            assert sent[0].method == method
+            assert sent[0].url.port == 8123
+            assert sent[0].headers[header].endswith("fixture-key")
+            supplied = await client.post(
+                "/api/notifications/test",
+                json={"channel": channel, url_key: new_url, credential_key: "fixture-new-key"},
+            )
+            assert supplied.status_code == 200
+            assert sent[1].url.port == 8124
+            assert sent[1].headers[header].endswith("fixture-new-key")
 
 
 @pytest.mark.asyncio
@@ -1075,7 +1224,7 @@ async def test_settings_hub_trakt_credential_sync_and_tracker_statuses(runtime):
 async def test_https_and_proxy_headers_readiness(monkeypatch, runtime):
     """Verify proxy-headers middleware, conditional HSTS header, and EXTERNAL_URL support."""
 
-    client = make_async_test_client(runtime.app)
+    client = httpx.AsyncClient(transport=httpx.ASGITransport(app=runtime.app), base_url="http://testserver")
 
     # 1. Plain HTTP request: no HSTS header emitted
     res_http = await client.get("/")
@@ -1511,7 +1660,7 @@ async def test_admin_unlock_rate_limiting_and_sanitized_logs(runtime):
 async def test_csrf_double_submit_protection(runtime):
     """Verify double-submit CSRF cookie protection for state-mutating admin requests."""
     runtime._failed_unlock_attempts.clear()
-    client = make_async_test_client(runtime.app)
+    client = httpx.AsyncClient(transport=httpx.ASGITransport(app=runtime.app), base_url="http://testserver")
     try:
         with patch.object(runtime.Config, "WEBHOOK_SECRET", "my_secure_secret"):
             # 1. Unlock admin to obtain cookies
@@ -1529,7 +1678,18 @@ async def test_csrf_double_submit_protection(runtime):
             bad_req = await client.post("/api/settings", json={"plex_enabled": True})
             assert bad_req.status_code == 401
 
+            # A matching header cannot substitute for a missing CSRF cookie.
+            client.cookies.clear()
+            client.cookies.set("admin_token", admin_cookie)
+            missing_cookie = await client.post(
+                "/api/settings",
+                json={"plex_enabled": True},
+                headers={"x-csrf-token": csrf_cookie},
+            )
+            assert missing_cookie.status_code == 401
+
             # 3. Mutating request with admin cookie and mismatched x-csrf-token header -> 401
+            client.cookies.set("csrf_token", csrf_cookie)
             client.cookies.set("csrf_token", csrf_cookie)
             bad_csrf = await client.post(
                 "/api/settings",

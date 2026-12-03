@@ -22,6 +22,7 @@ from app.services.dashboard_auth_manager import DashboardAuthManager
 class LocalConfig:
     WEBHOOK_SECRET = "factory-test-secret"
     COOKIE_SAMESITE = "lax"
+    FORWARDED_ALLOW_IPS = "127.0.0.1"
 
 
 def make_services(**overrides):
@@ -53,6 +54,37 @@ assert 'app.config' not in sys.modules
 assert 'app.services.settings_manager' not in sys.modules
 """
     subprocess.run([sys.executable, "-c", program], cwd=Path(__file__).resolve().parents[1], check=True)
+
+
+@pytest.mark.asyncio
+async def test_forwarded_headers_are_accepted_only_from_trusted_proxy():
+    router = APIRouter()
+
+    @router.get("/probe")
+    async def probe(request: Request):
+        return {"client": request.client.host, "scheme": request.url.scheme}
+
+    services = make_services()
+    app = create_app(LocalConfig, services, version="test", routers=[router])
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("203.0.113.10", 1234)),
+        base_url="http://testserver",
+    ) as client:
+        forged = await client.get("/probe", headers={"x-forwarded-for": "198.51.100.7", "x-forwarded-proto": "https"})
+    assert forged.json() == {"client": "203.0.113.10", "scheme": "http"}
+
+    class TrustedProxyConfig(LocalConfig):
+        FORWARDED_ALLOW_IPS = "203.0.113.0/24"
+
+    trusted_app = create_app(TrustedProxyConfig, services, version="test", routers=[router])
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=trusted_app, client=("203.0.113.10", 1234)),
+        base_url="http://testserver",
+    ) as client:
+        forwarded = await client.get(
+            "/probe", headers={"x-forwarded-for": "198.51.100.7", "x-forwarded-proto": "https"}
+        )
+    assert forwarded.json() == {"client": "198.51.100.7", "scheme": "https"}
 
 
 @pytest.mark.asyncio

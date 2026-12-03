@@ -111,6 +111,8 @@ Omniscrobble incorporates defense-in-depth security mechanisms to safeguard OAut
 - **Log Archive Retention (`LOG_ARCHIVE_MAX_BYTES`, `LOG_ARCHIVE_BACKUP_COUNT`)**: Sanitized application logs rotate in `data/logs/omniscrobble.log`. The default keeps one active 10 MiB log and five rotated files (about 60 MiB maximum total); total configured archive storage is capped at 128 MiB. Rotated files are replaced oldest-first. Files and the directory use owner-only permissions. Downloadable backup snapshots include the active log and retained archives. `.env` values take effect on restart and provide defaults until an admin saves a dashboard override.
 - Admins can change the active log size and retained archive count from **System → Live Logs → Log archive settings**. Dashboard values persist in `data/settings.json` and apply immediately.
 - **Double-Submit Cookie CSRF Protection**: State-mutating administrative endpoints (`POST`, `DELETE`, `PUT`, `PATCH`) authenticated via ambient browser cookies (`admin_token`) require a cryptographically matching `X-CSRF-Token` header. Omniscrobble automatically issues and rotates the `csrf_token` cookie upon admin unlock and dashboard access.
+- **Closed Admin Mode**: Administrative access is denied when `WEBHOOK_SECRET` is empty. `ALLOW_OPEN_ADMIN=true` restores legacy open access for isolated local setups only; never enable it on a network reachable by untrusted clients.
+- **Trusted Forwarding Headers (`FORWARDED_ALLOW_IPS`)**: Only the listed proxy IPs/CIDRs may set forwarded client and HTTPS headers. The default trusts loopback only. Add the actual reverse proxy address (or Docker gateway address) when using a proxy; do not use `*` on an internet-reachable instance.
 - **Cookie SameSite Enforcement (`COOKIE_SAMESITE`)**: Configurable policy (default: `lax`) applied to session and CSRF cookies, blocking cross-origin browser credential leakage.
 - **Sliding-Window Unlock Rate Limiting**: The `/api/admin/unlock` endpoint limits failed login attempts to a maximum of 5 attempts within a rolling 60-second window. Exceeding this threshold triggers an immediate `HTTP 429 Too Many Requests` response with a `Retry-After` header and sanitized security event logging.
 
@@ -745,12 +747,13 @@ WEEKLY_DIGEST_HOUR=20
 | --- | --- | --- | :---: | --- |
 | **`SERVER_HOST`** | `0.0.0.0` | String | No | Network interface binding. Must be `0.0.0.0` for Docker, LAN, and remote VPS access. |
 | **`SERVER_PORT`** | `8080` | Integer | No | TCP port Omniscrobble listens on. |
-| **`FORWARDED_ALLOW_IPS`** | `*` | String | No | Permitted reverse proxy IP range for `ProxyHeadersMiddleware`. |
+| **`FORWARDED_ALLOW_IPS`** | `127.0.0.1,::1` | String | No | Comma-separated trusted proxy IPs/CIDRs allowed to set `X-Forwarded-*` headers. |
 | **`SSL_CERT_FILE`** | `""` | String | No | Path to TLS certificate for direct HTTPS termination in Uvicorn. |
 | **`SSL_KEY_FILE`** | `""` | String | No | Path to TLS private key for direct HTTPS termination in Uvicorn. |
 | **`EXTERNAL_URL`** | `""` | String | No | Public-facing base URL (e.g. `https://omniscrobble.example.com`) for reverse proxy links. |
 | **`DEBUG`** | `false` | Boolean | No | Enables verbose debug logging and traceback outputs. |
-| **`WEBHOOK_SECRET`** | `""` | String | No | Secret token protecting endpoints (`?token=...`) and locking the admin dashboard. |
+| **`WEBHOOK_SECRET`** | `""` | String | No | Secret token protecting webhooks and enabling admin access. Admin access is denied when unset. |
+| **`ALLOW_OPEN_ADMIN`** | `false` | Boolean | No | Explicitly enables legacy unauthenticated admin access. Use only in isolated local environments. |
 | **`CONFIG_ENCRYPTION_KEY`** | `""` | String | No | Passphrase for AES-256-GCM authenticated encryption of tokens, credentials, and settings at rest. |
 | **`BACKUP_RETENTION_COUNT`** | `5` | Integer | No | Number of newest local backup snapshots to retain in `data/backups/`; values are bounded to `1`–`50`. |
 | **`LOG_ARCHIVE_MAX_BYTES`** | `10485760` | Integer (bytes) | No | Default maximum size of the active sanitized log before rotation; bounded to 1 MiB–64 MiB. |
@@ -880,6 +883,16 @@ When running Omniscrobble alongside Plex, Jellyfin, Sonarr, or Radarr in Docker,
 
 If you host Omniscrobble behind a reverse proxy (Nginx, Traefik, Caddy, Cloudflare Tunnels, or SWAG), ensure standard forwarding headers are preserved so that Omniscrobble properly validates secure cookies and reconstructs webhook callback URLs:
 
+Set `FORWARDED_ALLOW_IPS` to the proxy's source IP or CIDR. The default is
+`127.0.0.1,::1`; forwarded headers from other addresses are ignored. For Docker,
+use the proxy container's address or the gateway address observed by the
+Omniscrobble container. Avoid `*`, because untrusted clients could spoof their
+IP address and HTTPS scheme.
+
+If you launch Uvicorn directly, pass `--no-proxy-headers` so Omniscrobble can
+apply its configured policy to the original connection. The standard launcher
+already does this.
+
 #### Nginx Configuration Snippet
 
 ```nginx
@@ -902,7 +915,9 @@ omniscrobble.yourdomain.com {
 
 ### Local Self-Signed SSL Certificates
 
-If your media servers use internal self-signed HTTPS certificates, ensure that the URL protocol is configured as `https://` and that your host system's certificate store trusts your local Certificate Authority (CA). Omniscrobble enforces `http://` or `https://` validation on all outbound connection tests to safeguard against SSRF.
+If your media servers use internal self-signed HTTPS certificates, ensure that the URL protocol is configured as `https://` and that your host system's certificate store trusts your local Certificate Authority (CA). The media server and acquisition connection tests accept HTTP or HTTPS base URLs, including private network destinations. Use a base URL without embedded credentials, a query string, or a fragment. If you change the saved base URL, re-enter the token or API key before running the connection test.
+
+To save a changed URL for a media server, acquisition provider, ntfy, Gotify, or Matrix, re-enter or explicitly clear the saved credential. The ntfy, Gotify, and Matrix connection tests also require the credential to be entered when testing a changed destination. A cleared notification credential overrides its environment default.
 
 ---
 

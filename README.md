@@ -107,8 +107,13 @@ EMBY_ENABLED=false
 # (Recommended) Restrict scrobbling to your username (leave blank to allow all users)
 PLEX_ALLOWED_USERS=your_username
 
-# (Optional) Webhook Secret: Protects endpoints (?token=...) and locks the admin dashboard
-WEBHOOK_SECRET=your_optional_secret_token
+# Required for administrative access; also protects webhook endpoints
+WEBHOOK_SECRET=your_strong_secret_token
+# Keep false except for isolated local-only setups
+ALLOW_OPEN_ADMIN=false
+
+# Trust forwarded headers only from your actual reverse proxy (loopback default)
+FORWARDED_ALLOW_IPS=127.0.0.1,::1
 
 # Network Host & Port: Use 0.0.0.0 so containers and LAN devices can connect
 SERVER_HOST=0.0.0.0
@@ -132,7 +137,7 @@ Secondary trackers (**Simkl**, **AniList**, **MyAnimeList**) can be connected an
 
 ### 4. Configure Media Server Webhooks
 
-Add the webhook URL to your media server. If `WEBHOOK_SECRET` is set, append `?token=YOUR_WEBHOOK_SECRET`:
+Add the webhook URL to your media server. Append `?token=YOUR_WEBHOOK_SECRET` to protect webhook ingestion. Configure `WEBHOOK_SECRET` to enable administrative access.
 
 | Media Server | Webhook Destination URL | Required Event Triggers |
 | :--- | :--- | :--- |

@@ -736,8 +736,10 @@ def test_notifier_dynamic_settings_resolution(runtime):
 
     # Check _get_ntfy_auth_token resolution
     with patch.object(runtime.Config, "NTFY_AUTH_TOKEN", "config_token"):
-        runtime.settings_mgr.update_notifications({"ntfy_auth_token": ""})
         assert test_notif._get_ntfy_auth_token() == "config_token"
+
+        runtime.settings_mgr.update_notifications({"ntfy_auth_token": ""})
+        assert test_notif._get_ntfy_auth_token() == ""
 
         runtime.settings_mgr.update_notifications({"ntfy_auth_token": "custom_token"})
         assert test_notif._get_ntfy_auth_token() == "custom_token"

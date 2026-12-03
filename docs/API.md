@@ -44,7 +44,7 @@ Omniscrobble utilizes a multi-level access control model based on `WEBHOOK_SECRE
 | --- | --- | --- |
 | **Public** | Open read-only telemetry, PWA assets, and status feeds. | No credentials required. |
 | **Webhook Secret** | Secures incoming media server webhooks from unauthorized external callers. | Query parameter `?token=<SECRET>` or HTTP Header `x-webhook-secret: <SECRET>`. |
-| **Admin Authorization** | Required for state-mutating endpoints, configuration changes, backups, and live logs. | Cookie `admin_token=<SECRET>` (obtained via `/api/admin/unlock`), local admin session, query param `?token=<SECRET>`, or header `x-webhook-secret: <SECRET>`. Cookie-authenticated mutations require matching `X-CSRF-Token` and `csrf_token` cookie. |
+| **Admin Authorization** | Required for state-mutating endpoints, configuration changes, backups, and live logs. | Cookie `admin_token=<SECRET>` (obtained via `/api/admin/unlock`), local admin session, or header `x-webhook-secret: <SECRET>`. Cookie-authenticated mutations require matching `X-CSRF-Token` and `csrf_token` cookie. Query tokens are reserved for webhook ingestion. |
 | **Household Account** | Profile-scoped activity, analytics, and personal tracker connections. | Admin-created local account at `/login`; sessions are held in memory, expire after 12 hours, and use an HttpOnly session cookie plus CSRF cookie. |
 
 > [!NOTE]
@@ -71,7 +71,7 @@ Local household accounts are enabled only when `WEBHOOK_SECRET` is configured. C
 | **`/api/automation/rules/preview`** | `POST` | Admin | **Preview Rule Changes**: Compares current and proposed decisions for one sample event. Does not save rules or dispatch the event. |
 | **`/api/automation/review`** | `GET` | Admin | **List Held Events**: Returns pending events that matched a review rule, with the rule explanation and no raw webhook payload. |
 | **`/api/automation/review/{event_id}`** | `POST` | Admin | Accepts `{"decision":"approve"}` or `{"decision":"reject"}`. Approval rechecks current media filters with the saved evidence before claiming and replaying the event once. Approval bypasses the automation hold. Returns `HTTP 409 Conflict` and leaves the review pending when current rules deny it or require missing facts. |
-| **`/`** | `GET` | Public | **Main Web Dashboard**: Renders the responsive dashboard with public masking or the authenticated viewer's scope. A valid `?token=<SECRET>` on the live dashboard sets the 30-day HttpOnly admin cookie and, if missing, a CSRF cookie on the returned response. Query-login admin cookies retain `SameSite=lax`; both cookies use `Secure` for HTTPS, including forwarded HTTPS. Cookie-authenticated mutations still require CSRF validation. `?demo=true` uses synthetic demo data and does not establish admin login. Responses disable caching. |
+| **`/`** | `GET` | Public | **Main Web Dashboard**: Renders the responsive dashboard with public masking or the authenticated viewer's scope. Use the dashboard unlock flow to establish the 30-day HttpOnly admin cookie and CSRF cookie. Both cookies use `Secure` for HTTPS, including HTTPS forwarded by a configured trusted proxy. Cookie-authenticated mutations require CSRF validation. `?demo=true` uses synthetic demo data and does not establish admin login. Responses disable caching. |
 | **`/login`** | `GET` | Public | **Household Sign-In Page**: Serves the local account form; authenticated callers receive a 303 redirect to `/`. |
 | **`/demo`** | `GET` | Public | **Air-Gapped Demo**: Renders the dashboard in isolated demo mode with mock data. |
 | **`/health`** | `GET` | Public | **Healthcheck**: Returns JSON status, authentication state, and token health metrics. |
@@ -206,13 +206,13 @@ its own.
 | --- | :--- | :--- | --- |
 | **`/api/sync/status`** | `GET` | Public | **Reconciliation Telemetry**: Connection state, active media server, and last sync timestamp. |
 | **`/api/sync/settings`** | `GET` | Public | **Reconciliation Settings**: Retrieves current reconciliation server configuration, masked tokens, sync interval, and ratings sync toggles. |
-| **`/api/sync/settings`** | `POST` | Admin | **Update Reconciliation Settings**: Updates media server URLs, tokens, user IDs, sync interval, and trigger startup flags with immediate background engine reload. |
+| **`/api/sync/settings`** | `POST` | Admin | **Update Reconciliation Settings**: Updates media server URLs, tokens, user IDs, sync interval, and trigger startup flags with immediate background engine reload. A changed URL requires an existing token to be re-entered or explicitly cleared. |
 | **`/api/sync/diff`** | `GET` | Admin | **Scan Discrepancies**: Compares Trakt watched history against media server library sections. Supports chunked streaming pagination via query parameters `?cursor=<int>` and `?limit=<int>` (default: 50) for memory-efficient client reconciliation. |
 | **`/api/sync/reconcile/preview`** | `POST` | Admin | **Preview Reconciliation**: Scans discrepancies and returns proposed actions, action counts, and warnings for rows without stable IDs. Blocked rows appear under `unresolved` with their reasons. The short-lived `preview_id` identifies a read-only snapshot. Apply checks current eligibility again. |
 | **`/api/sync/reconcile`** | `POST` | Admin | **Execute Reconciliation**: Applies a selected or all-item batch. Supplying `preview_id` applies the exact unexpired preview snapshot; requests without it retain the legacy behavior. Mutex-protected (returns `HTTP 409 Conflict` if a sync is running or preview is expired). |
 | **`/api/sync/progress`** | `GET` | Public | **Sync Progress**: Returns live percentage and progress counts for active sync batches. |
-| **`/api/sync/test-connection`** | `POST` | Admin | **Test Media Server**: Validates connectivity and credentials for Plex, Jellyfin, or Emby. |
-| **`/api/sync/background/status`** | `GET` | Public / Admin | **Background Cloud Sync Telemetry**: Returns last run status, times, reconciliation and error counts, and per-task status. Authenticated admins also receive redacted diagnostic details and watchlist results. Public and legacy open mode requests receive the summary. Supports `?demo=true`. |
+| **`/api/sync/test-connection`** | `POST` | Admin | **Test Media Server**: Validates connectivity and credentials for Plex, Jellyfin, or Emby. A changed base URL requires an explicitly entered token when a saved token exists. Invalid URLs and mismatched saved credentials return HTTP 400. |
+| **`/api/sync/background/status`** | `GET` | Public / Admin | **Background Cloud Sync Telemetry**: Returns last run status, times, reconciliation and error counts, and per-task status. Authenticated admins also receive redacted diagnostic details and watchlist results. Requests without admin authentication receive only the public summary. An explicitly enabled legacy open-admin configuration receives admin details. Supports `?demo=true`. |
 | **`/api/sync/background/run`** | `POST` | Admin | **Trigger Cloud Sync Now**: Manually executes a full background synchronization and Letterboxd CSV export cycle. Mutex-protected (returns `HTTP 409 Conflict` if a sync is running). Supports `?demo=true`. |
 
 The manual cloud run and the scheduled cycle both wait for reconciliation
@@ -231,7 +231,7 @@ background worker and returns its initial progress.
 | --- | :---: | :---: | --- |
 | **`/api/arr/status`** | `GET` | Public | **Content Bridge Status**: Connection health, latency, and library totals for Sonarr, Radarr, and Overseerr/Jellyseerr. |
 | **`/api/arr/sync`** | `POST` | Admin | **Sync Watchlist Now**: Scans Trakt watchlist and sends missing media to Overseerr/Sonarr/Radarr. |
-| **`/api/arr/test-connection`** | `POST` | Admin | **Test *Arr / Overseerr Connection**: Tests connectivity to Sonarr, Radarr, or Overseerr/Jellyseerr URL and API key. |
+| **`/api/arr/test-connection`** | `POST` | Admin | **Test *Arr / Overseerr Connection**: Tests connectivity to Sonarr, Radarr, or Overseerr/Jellyseerr. A changed base URL requires an explicitly entered API key when a saved key exists. Invalid URLs and mismatched saved credentials return HTTP 400. |
 | **`/api/arr/lookup`** | `GET` | Admin | **Interactive *Arr Catalog Search**: Searches Sonarr series or Radarr movies and flags existing library items. Query: `type=series\|movie&term=<query>`. |
 | **`/api/arr/config`** | `GET` | Admin | **Acquisition Options**: Returns configured root folders and quality profiles for Sonarr and Radarr, cached for five minutes. Includes the co-watch partner label for the admin UI. |
 | **`/api/arr/add`** | `POST` | Admin + CSRF | **Add Media**: Adds a selected catalog result with folder, quality, monitoring, and search options. Optional `enable_cowatch` is strictly `false` by default, applies only to series, and requires a configured co-watch partner. |
@@ -317,9 +317,13 @@ Applied rating conflict decisions are kept in a bounded local history at `data/c
 | **`/api/settings/rules`** | `POST` | Admin | **Update Scrobble Rules**: Updates scrobble thresholds, minimum playback duration, ignored libraries, and regex patterns with automatic clamping and validation. |
 | **`/api/settings/toggle`** | `POST` | Admin | **Toggle Service**: Enables/disables media server listeners or pauses/resumes trackers. |
 | **`/api/settings/save-all`** | `POST` | Admin | **Save Settings Hub**: Atomically saves all Settings Hub tabs (servers, trackers, rules, notifications) to `data/settings.json` without server restarts. |
-| **`/api/notifications/test`** | `POST` | Admin | **Test Notification Channel**: Dispatches a test message to a specified channel (`discord`, `telegram`, `ntfy`, `pushover`, `gotify`, `matrix`). Body: `{"channel": "discord"}`. Live success returns HTTP 200 with `status`, `success`, and `message`. Live failure returns HTTP 400 with the same fields and a safe status or connection message. |
+| **`/api/notifications/test`** | `POST` | Admin | **Test Notification Channel**: Dispatches a test message to a specified channel (`discord`, `telegram`, `ntfy`, `pushover`, `gotify`, `matrix`). Body: `{"channel": "discord"}`. A changed ntfy, Gotify, or Matrix destination requires the caller to supply its credential if one is saved. Live success returns HTTP 200 with `status`, `success`, and `message`. Live failure returns HTTP 400 with the same fields and a safe status or connection message. |
 | **`/api/notifications/preview-route`** | `POST` | Admin | **Preview Event Route**: Sends a clearly labeled sample notification through the saved event destinations and severity without creating a media event. Body: `{"event": "scrobble"}`. Supports `?demo=true` simulation. |
 | **`/api/notifications/digest`** | `POST` | Admin | **Dispatch Weekly Activity Digest**: Manually triggers immediate dispatch of the weekly activity digest across all active channels. Supports `?demo=true` simulation. |
+
+Runtime settings saves also require re-entering or clearing saved credentials
+when an acquisition, ntfy, Gotify, or Matrix destination changes. A rejected
+save returns HTTP 400 without applying the submitted settings.
 
 ---
 

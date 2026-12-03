@@ -1,5 +1,8 @@
 .git
 .gitignore
+.aws/
+.codex/
+.agents/
 .venv
 venv
 env
@@ -12,6 +15,8 @@ __pycache__
 *.pyo
 *.pyd
 .pytest_cache
+.mypy_cache
+.ruff_cache
 .coverage
 htmlcov
 .vscode

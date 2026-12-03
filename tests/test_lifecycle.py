@@ -238,6 +238,27 @@ async def test_worker_restart_budget_and_terminal_health(
 
 
 @pytest.mark.asyncio
+async def test_worker_restart_budget_resets_after_a_healthy_hour(lifecycle, worker_time, monkeypatch):
+    durations = [5, 5, 5, 3600, 5, 5, 5, 5]
+    delays = []
+
+    async def fails_after_each_run():
+        duration = durations.pop(0)
+        worker_time[0] += duration
+        raise RuntimeError("transient worker failure")
+
+    async def advance(delay):
+        delays.append(delay)
+        worker_time[0] += delay
+
+    monkeypatch.setattr(lifecycle, "_sleep", advance)
+    with pytest.raises(RuntimeError, match="transient worker failure"):
+        await lifecycle._run_worker("queue", fails_after_each_run, restartable=True)
+
+    assert delays == [1, 5, 15, 1, 5, 15]
+
+
+@pytest.mark.asyncio
 async def test_shutdown_cancels_worker_backoff_without_restarting(lifecycle, worker_time, monkeypatch):
     backing_off = asyncio.Event()
     attempts = []

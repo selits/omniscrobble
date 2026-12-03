@@ -68,19 +68,19 @@ class ReverseSyncManager:
         recon = self.settings.get_reconciliation_settings(mask_token=False)
 
         self.plex = plex_client or PlexApiClient(
-            base_url=recon.get("plex_url") or self.config.PLEX_URL,
-            token=recon.get("plex_token") or self.config.PLEX_TOKEN,
+            base_url=recon.get("plex_url", self.config.PLEX_URL),
+            token=recon.get("plex_token", self.config.PLEX_TOKEN),
             transport_factory=self._transport_factory,
         )
         self.jellyfin = jellyfin_client or JellyfinApiClient(
-            base_url=recon.get("jellyfin_url") or self.config.JELLYFIN_URL,
-            token=recon.get("jellyfin_token") or self.config.JELLYFIN_TOKEN,
+            base_url=recon.get("jellyfin_url", self.config.JELLYFIN_URL),
+            token=recon.get("jellyfin_token", self.config.JELLYFIN_TOKEN),
             user_id=recon.get("jellyfin_user_id") or self.config.JELLYFIN_USER_ID,
             transport_factory=self._transport_factory,
         )
         self.emby = emby_client or EmbyApiClient(
-            base_url=recon.get("emby_url") or self.config.EMBY_URL,
-            token=recon.get("emby_token") or self.config.EMBY_TOKEN,
+            base_url=recon.get("emby_url", self.config.EMBY_URL),
+            token=recon.get("emby_token", self.config.EMBY_TOKEN),
             user_id=recon.get("emby_user_id") or self.config.EMBY_USER_ID,
             transport_factory=self._transport_factory,
         )

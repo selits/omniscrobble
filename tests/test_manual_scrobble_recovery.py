@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from app.services.queue_manager import QueueManager
+from tests.helpers import AsyncASGITestClient
 
 
 @pytest.mark.parametrize(
@@ -20,7 +21,7 @@ async def test_manual_scrobble_retains_tracker_failures_for_recovery(
     queue = QueueManager(tmp_path / f"manual-{status_code}.db")
     monkeypatch.setattr(runtime, "queue_mgr", queue)
     monkeypatch.setattr(runtime.activity_delivery_mgr, "queue", queue)
-    client = httpx.AsyncClient(
+    client = AsyncASGITestClient(
         transport=httpx.ASGITransport(app=runtime.app),
         base_url="http://testserver",
     )
@@ -114,7 +115,7 @@ async def test_manual_episode_retry_preserves_original_show_payload(tmp_path, mo
         {"added": {"episodes": 1}},
     ]
     monkeypatch.setattr(runtime.trakt, "sync_history", sync)
-    async with httpx.AsyncClient(
+    async with AsyncASGITestClient(
         transport=httpx.ASGITransport(app=runtime.app), base_url="http://testserver"
     ) as client:
         client.cookies.set("admin_token", "test-secret")
