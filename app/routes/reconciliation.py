@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Callable, Literal, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+from app.services.connection_target import connection_target
 from app.services.reverse_sync_manager import reconciliation_direction_matches
 
 if TYPE_CHECKING:
@@ -154,37 +155,19 @@ class ReconciliationSettingsHandlers:
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         raw = self.settings_mgr.get_reconciliation_settings(mask_token=False)
-        if server == "jellyfin":
-            url_candidate, token_candidate = payload.url or payload.jellyfin_url or "", payload.token or payload.jellyfin_token or ""
-            target_url = url_candidate.strip() if url_candidate else raw.get("jellyfin_url", "")
-            if target_url and not target_url.startswith(("http://", "https://")):
-                raise HTTPException(status_code=400, detail="Server URL must start with http:// or https://")
-            target_token = token_candidate.strip()
-            if not target_token or target_token.startswith(("••••", "●●●●")):
-                target_token = raw.get("jellyfin_token", "")
+        if server not in ("jellyfin", "emby"):
+            server = "plex"
+        target_url, target_token = connection_target(
+            payload.url or getattr(payload, f"{server}_url"),
+            payload.token or getattr(payload, f"{server}_token"),
+            saved_url=raw.get(f"{server}_url") or "",
+            saved_credential=raw.get(f"{server}_token") or "",
+        )
+        if server in ("jellyfin", "emby"):
             return await self.reverse_sync_mgr.test_connection(
-                server="jellyfin", url=target_url, token=target_token,
-                user_id=payload.user_id or raw.get("jellyfin_user_id", ""),
+                server=server, url=target_url, token=target_token,
+                user_id=payload.user_id or raw.get(f"{server}_user_id", ""),
             )
-        if server == "emby":
-            url_candidate, token_candidate = payload.url or payload.emby_url or "", payload.token or payload.emby_token or ""
-            target_url = url_candidate.strip() if url_candidate else raw.get("emby_url", "")
-            if target_url and not target_url.startswith(("http://", "https://")):
-                raise HTTPException(status_code=400, detail="Server URL must start with http:// or https://")
-            target_token = token_candidate.strip()
-            if not target_token or target_token.startswith(("••••", "●●●●")):
-                target_token = raw.get("emby_token", "")
-            return await self.reverse_sync_mgr.test_connection(
-                server="emby", url=target_url, token=target_token,
-                user_id=payload.user_id or raw.get("emby_user_id", ""),
-            )
-        url_candidate, token_candidate = payload.url or payload.plex_url or "", payload.token or payload.plex_token or ""
-        target_url = url_candidate.strip() if url_candidate else raw.get("plex_url", "")
-        if target_url and not target_url.startswith(("http://", "https://")):
-            raise HTTPException(status_code=400, detail="Server URL must start with http:// or https://")
-        target_token = token_candidate.strip()
-        if not target_token or target_token.startswith(("••••", "●●●●")):
-            target_token = raw.get("plex_token", "")
         return await self.reverse_sync_mgr.test_connection(server="plex", url=target_url, token=target_token)
 
 

@@ -1687,7 +1687,7 @@
                     }
                 } else {
                     if (statusEl) {
-                        statusEl.innerText = `● ${data.message || 'Connection failed'}`;
+                        statusEl.innerText = `● ${data.message || (typeof data.detail === 'string' ? data.detail : 'Connection failed')}`;
                         statusEl.style.color = 'var(--status-error)';
                     }
                 }
@@ -1782,7 +1782,7 @@
                     }
                 } else {
                     if (statusEl) {
-                        statusEl.innerText = `● ${data.message || 'Connection failed'}`;
+                        statusEl.innerText = `● ${data.message || (typeof data.detail === 'string' ? data.detail : 'Connection failed')}`;
                         statusEl.style.color = 'var(--status-error)';
                     }
                 }
@@ -2252,7 +2252,7 @@
                     }
                 } else {
                     if (statusEl) {
-                        statusEl.innerText = `● ${data.message || 'Connection failed'}`;
+                        statusEl.innerText = `● ${data.message || (typeof data.detail === 'string' ? data.detail : 'Connection failed')}`;
                         statusEl.style.color = 'var(--status-error)';
                     }
                 }

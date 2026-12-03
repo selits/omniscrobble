@@ -35,20 +35,35 @@ async def dashboard_asset_text(client):
 class AsyncASGITestClient(httpx.AsyncClient):
     """Keep test requests separate from mocks of outbound HTTPX methods."""
 
+    async def request(self, method, url, **kwargs):
+        # Model the dashboard browser's normal double-submit behavior for tests
+        # that install a legacy shared-secret cookie directly.
+        if method.upper() in {"POST", "PUT", "PATCH", "DELETE"}:
+            admin_token = self.cookies.get("admin_token")
+            csrf_cookie = self.cookies.get("csrf_token")
+            if admin_token:
+                if not csrf_cookie:
+                    csrf_cookie = admin_token
+                    self.cookies.set("csrf_token", csrf_cookie)
+                headers = dict(kwargs.get("headers") or {})
+                headers.setdefault("x-csrf-token", csrf_cookie)
+                kwargs["headers"] = headers
+        return await super().request(method, url, **kwargs)
+
     async def get(self, url, **kwargs):
-        return await super().request("GET", url, **kwargs)
+        return await self.request("GET", url, **kwargs)
 
     async def post(self, url, **kwargs):
-        return await super().request("POST", url, **kwargs)
+        return await self.request("POST", url, **kwargs)
 
     async def put(self, url, **kwargs):
-        return await super().request("PUT", url, **kwargs)
+        return await self.request("PUT", url, **kwargs)
 
     async def delete(self, url, **kwargs):
-        return await super().request("DELETE", url, **kwargs)
+        return await self.request("DELETE", url, **kwargs)
 
     async def patch(self, url, **kwargs):
-        return await super().request("PATCH", url, **kwargs)
+        return await self.request("PATCH", url, **kwargs)
 
 
 @pytest.fixture

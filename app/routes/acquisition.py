@@ -9,6 +9,8 @@ from typing import Any, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+from app.services.connection_target import connection_target
+
 
 class ArrTestConnectionRequest(BaseModel):
     app: Optional[str] = "sonarr"
@@ -157,25 +159,18 @@ class AcquisitionHandlers:
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         arr_cfg = self.settings_mgr.get_arr_settings(mask=False)
-        if app_type == "sonarr":
-            target_url = (payload.url or "").strip() or arr_cfg.get("sonarr_url", "")
-            target_key = (payload.api_key or "").strip()
-            if not target_key or self.settings_mgr._is_masked(target_key): target_key = arr_cfg.get("sonarr_api_key", "")
-            client = self.sonarr_client(base_url=target_url, api_key=target_key)
-        elif app_type == "radarr":
-            target_url = (payload.url or "").strip() or arr_cfg.get("radarr_url", "")
-            target_key = (payload.api_key or "").strip()
-            if not target_key or self.settings_mgr._is_masked(target_key): target_key = arr_cfg.get("radarr_api_key", "")
-            client = self.radarr_client(base_url=target_url, api_key=target_key)
-        elif app_type in ("overseerr", "jellyseerr"):
-            target_url = (payload.url or "").strip() or arr_cfg.get("overseerr_url", "")
-            target_key = (payload.api_key or "").strip()
-            if not target_key or self.settings_mgr._is_masked(target_key): target_key = arr_cfg.get("overseerr_api_key", "")
-            client = self.overseerr_client(base_url=target_url, api_key=target_key)
-        else:
+        provider = "overseerr" if app_type == "jellyseerr" else app_type
+        factories = {"sonarr": self.sonarr_client, "radarr": self.radarr_client, "overseerr": self.overseerr_client}
+        factory = factories.get(provider)
+        if factory is None:
             raise HTTPException(status_code=400, detail=f"Invalid app '{payload.app}'")
-        if target_url and not target_url.startswith(("http://", "https://")):
-            raise HTTPException(status_code=400, detail="Server URL must start with http:// or https://")
+        target_url, target_key = connection_target(
+            payload.url,
+            None if self.settings_mgr._is_masked(payload.api_key) else payload.api_key,
+            saved_url=arr_cfg.get(f"{provider}_url") or "",
+            saved_credential=arr_cfg.get(f"{provider}_api_key") or "",
+        )
+        client = factory(base_url=target_url, api_key=target_key)
         try:
             return await client.check_connection()
         finally:

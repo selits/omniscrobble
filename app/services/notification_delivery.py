@@ -14,6 +14,7 @@ import httpx
 
 from app.config import Config
 from app.plex_parser import ParsedMedia
+from app.services.connection_target import ConnectionTargetError, connection_target
 from app.services.notification_preferences import NotificationPreferences, Severity
 from app.transports import TransportFactory, create_http_client
 
@@ -102,10 +103,10 @@ class NotificationDelivery:
         return self._preferences.get_setting("telegram_chat_id", "TELEGRAM_CHAT_ID", "")
 
     def _get_ntfy_url(self) -> str:
-        return self._preferences.get_setting("ntfy_url", "NTFY_URL", "")
+        return self._preferences.get_setting("ntfy_url", "NTFY_URL", "", allow_empty_override=True)
 
     def _get_ntfy_auth_token(self) -> str:
-        return self._preferences.get_setting("ntfy_auth_token", "NTFY_AUTH_TOKEN", "")
+        return self._preferences.get_setting("ntfy_auth_token", "NTFY_AUTH_TOKEN", "", allow_empty_override=True)
 
     def _get_pushover_user_key(self) -> str:
         return self._preferences.get_setting("pushover_user_key", "PUSHOVER_USER_KEY", "")
@@ -114,10 +115,10 @@ class NotificationDelivery:
         return self._preferences.get_setting("pushover_api_token", "PUSHOVER_API_TOKEN", "")
 
     def _get_gotify_url(self) -> str:
-        return self._preferences.get_setting("gotify_url", "GOTIFY_URL", "").rstrip("/")
+        return self._preferences.get_setting("gotify_url", "GOTIFY_URL", "", allow_empty_override=True).rstrip("/")
 
     def _get_gotify_token(self) -> str:
-        return self._preferences.get_setting("gotify_token", "GOTIFY_TOKEN", "")
+        return self._preferences.get_setting("gotify_token", "GOTIFY_TOKEN", "", allow_empty_override=True)
 
     def _get_gotify_priority(self) -> int:
         try:
@@ -126,10 +127,14 @@ class NotificationDelivery:
             return 5
 
     def _get_matrix_homeserver_url(self) -> str:
-        return self._preferences.get_setting("matrix_homeserver_url", "MATRIX_HOMESERVER_URL", "").rstrip("/")
+        return self._preferences.get_setting(
+            "matrix_homeserver_url", "MATRIX_HOMESERVER_URL", "", allow_empty_override=True
+        ).rstrip("/")
 
     def _get_matrix_access_token(self) -> str:
-        return self._preferences.get_setting("matrix_access_token", "MATRIX_ACCESS_TOKEN", "")
+        return self._preferences.get_setting(
+            "matrix_access_token", "MATRIX_ACCESS_TOKEN", "", allow_empty_override=True
+        )
 
     def _get_matrix_room_id(self) -> str:
         return self._preferences.get_setting("matrix_room_id", "MATRIX_ROOM_ID", "")
@@ -843,7 +848,16 @@ class NotificationDelivery:
                 return False, "Failed to connect to Telegram."
 
         elif ch == "ntfy":
-            url = (ntfy_url if (ntfy_url and not self._is_masked(ntfy_url)) else self._get_ntfy_url()).strip()
+            try:
+                url, auth_token = connection_target(
+                    None if self._is_masked(ntfy_url) else ntfy_url,
+                    ntfy_auth_token,
+                    saved_url=self._get_ntfy_url(),
+                    saved_credential=self._get_ntfy_auth_token(),
+                    allow_query=True,
+                )
+            except ConnectionTargetError as exc:
+                return False, str(exc)
             if not url:
                 return False, "Ntfy Server URL is not configured."
             headers: dict[str, str] = {
@@ -851,11 +865,6 @@ class NotificationDelivery:
                 "Tags": "white_check_mark,bell,omniscrobble",
                 "Priority": self.config.NTFY_PRIORITY or "default",
             }
-            auth_token = (
-                ntfy_auth_token
-                if (ntfy_auth_token and not self._is_masked(ntfy_auth_token))
-                else self._get_ntfy_auth_token()
-            )
             if auth_token:
                 headers["Authorization"] = f"Bearer {auth_token}"
             msg = "Your Ntfy notification channel is connected and working successfully!"
@@ -897,10 +906,16 @@ class NotificationDelivery:
                 return False, "Failed to connect to Pushover."
 
         elif ch == "gotify":
-            url = (gotify_url if (gotify_url and not self._is_masked(gotify_url)) else self._get_gotify_url()).rstrip(
-                "/"
-            )
-            token = gotify_token if (gotify_token and not self._is_masked(gotify_token)) else self._get_gotify_token()
+            try:
+                url, token = connection_target(
+                    None if self._is_masked(gotify_url) else gotify_url,
+                    gotify_token,
+                    saved_url=self._get_gotify_url(),
+                    saved_credential=self._get_gotify_token(),
+                )
+            except ConnectionTargetError as exc:
+                return False, str(exc)
+            url = url.rstrip("/")
             if not url or not token:
                 return False, "Gotify Server URL or Application Token is not configured."
             priority_val = gotify_priority if gotify_priority is not None else self._get_gotify_priority()
@@ -922,16 +937,16 @@ class NotificationDelivery:
                 return False, "Failed to connect to Gotify."
 
         elif ch == "matrix":
-            homeserver = (
-                matrix_homeserver_url
-                if (matrix_homeserver_url and not self._is_masked(matrix_homeserver_url))
-                else self._get_matrix_homeserver_url()
-            ).rstrip("/")
-            token = (
-                matrix_access_token
-                if (matrix_access_token and not self._is_masked(matrix_access_token))
-                else self._get_matrix_access_token()
-            )
+            try:
+                homeserver, token = connection_target(
+                    None if self._is_masked(matrix_homeserver_url) else matrix_homeserver_url,
+                    matrix_access_token,
+                    saved_url=self._get_matrix_homeserver_url(),
+                    saved_credential=self._get_matrix_access_token(),
+                )
+            except ConnectionTargetError as exc:
+                return False, str(exc)
+            homeserver = homeserver.rstrip("/")
             room_id = (
                 matrix_room_id
                 if (matrix_room_id and not self._is_masked(matrix_room_id))

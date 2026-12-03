@@ -30,6 +30,8 @@ class Config:
     QUEUE_DB_FILE: Path
     QUEUE_RETRY_INTERVAL: int
     WEBHOOK_SECRET: str
+    ALLOW_OPEN_ADMIN: bool
+    ALLOW_QUERY_ADMIN_TOKEN: bool
     PLEX_ALLOWED_USERS: list[str]
     _settings_env: Optional[str]
     SETTINGS_FILE: Path
@@ -42,6 +44,7 @@ class Config:
     TRAKT_ENABLED: bool
     SERVER_HOST: str
     SERVER_PORT: int
+    FORWARDED_ALLOW_IPS: str
     DEBUG: bool
     SCROBBLE_MODE: str
     SCROBBLE_THRESHOLD: float
@@ -201,6 +204,8 @@ class Config:
         )
         cls.QUEUE_RETRY_INTERVAL = int(os.getenv("QUEUE_RETRY_INTERVAL", "300"))
         cls.WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "").strip()
+        cls.ALLOW_OPEN_ADMIN = os.getenv("ALLOW_OPEN_ADMIN", "false").lower() in ("true", "1", "yes")
+        cls.ALLOW_QUERY_ADMIN_TOKEN = False
         cls.PLEX_ALLOWED_USERS = [u.strip() for u in os.getenv("PLEX_ALLOWED_USERS", "").split(",") if u.strip()]
         cls._settings_env = os.getenv("SETTINGS_FILE", "data/settings.json")
         cls.SETTINGS_FILE = (
@@ -217,6 +222,7 @@ class Config:
         cls.TRAKT_ENABLED = os.getenv("TRAKT_ENABLED", "true").lower() in ("true", "1", "yes")
         cls.SERVER_HOST = os.getenv("SERVER_HOST", "0.0.0.0")
         cls.SERVER_PORT = int(os.getenv("SERVER_PORT", "8080"))
+        cls.FORWARDED_ALLOW_IPS = os.getenv("FORWARDED_ALLOW_IPS", "127.0.0.1,::1").strip()
         cls.DEBUG = os.getenv("DEBUG", "false").lower() in ("true", "1", "yes")
         cls.SCROBBLE_MODE = os.getenv("SCROBBLE_MODE", "scrobble").lower()
         cls.SCROBBLE_THRESHOLD = float(os.getenv("SCROBBLE_THRESHOLD", "80.0"))

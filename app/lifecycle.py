@@ -142,6 +142,11 @@ class ApplicationLifecycle:
                 raise
             except Exception as error:
                 lifetime = self._monotonic() - started
+                if lifetime >= 3600:
+                    restart_count = 0
+                    state = self.services.worker_status.get(name)
+                    if state is not None:
+                        state["restart_count"] = 0
                 # Preserve fail-fast startup behavior for broken worker construction
                 # and immediate programming errors.
                 if not restartable or lifetime < 5.0 or restart_count >= 3:

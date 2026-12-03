@@ -53,12 +53,12 @@ class ArrBridgeManager:
         self._settings = settings
         try:
             arr_cfg = self.settings.get_arr_settings(mask=False)
-            s_url = arr_cfg.get("sonarr_url") or self.config.SONARR_URL
-            s_key = arr_cfg.get("sonarr_api_key") or self.config.SONARR_API_KEY
-            r_url = arr_cfg.get("radarr_url") or self.config.RADARR_URL
-            r_key = arr_cfg.get("radarr_api_key") or self.config.RADARR_API_KEY
-            o_url = arr_cfg.get("overseerr_url") or self.config.OVERSEERR_URL
-            o_key = arr_cfg.get("overseerr_api_key") or self.config.OVERSEERR_API_KEY
+            s_url = arr_cfg.get("sonarr_url", self.config.SONARR_URL)
+            s_key = arr_cfg.get("sonarr_api_key", self.config.SONARR_API_KEY)
+            r_url = arr_cfg.get("radarr_url", self.config.RADARR_URL)
+            r_key = arr_cfg.get("radarr_api_key", self.config.RADARR_API_KEY)
+            o_url = arr_cfg.get("overseerr_url", self.config.OVERSEERR_URL)
+            o_key = arr_cfg.get("overseerr_api_key", self.config.OVERSEERR_API_KEY)
         except Exception:
             s_url = self.config.SONARR_URL
             s_key = self.config.SONARR_API_KEY

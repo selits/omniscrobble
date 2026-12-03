@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from app.config import Config
+from app.services.connection_target import ConnectionTargetError, same_destination
 from app.services.eligibility import media_file_path
 from app.services.persistence_guard import persisted_mutation
 from app.services.settings_defaults import (
@@ -219,6 +220,14 @@ class SettingsManager:
         infer_enabled = "enabled" not in data
         data = validate_fields(ReconciliationPatch, data)
         recon = self._settings["reconciliation"]
+        for server in ("plex", "jellyfin", "emby"):
+            self._require_destination_credential(
+                recon,
+                data,
+                f"{server}_url",
+                f"{server}_token",
+                clear=server == "plex" and bool(data.get("clear_token")),
+            )
         for k in (
             "enabled",
             "server_type",
@@ -274,6 +283,27 @@ class SettingsManager:
             return False
         s = str(val).strip()
         return s.startswith("••••") or s.startswith("●●●●") or "••••" in s
+
+    def _require_destination_credential(
+        self,
+        current: dict[str, Any],
+        patch: dict[str, Any],
+        url_key: str,
+        credential_key: str,
+        *,
+        clear: bool = False,
+        allow_empty_credential: bool = False,
+    ) -> None:
+        if url_key not in patch or not current.get(credential_key):
+            return
+        if same_destination(patch[url_key], current.get(url_key) or ""):
+            return
+        if clear or patch.get(f"clear_{credential_key}"):
+            return
+        if credential_key in patch and not self._is_masked(patch[credential_key]):
+            if allow_empty_credential or patch[credential_key].strip():
+                return
+        raise ConnectionTargetError(f"Re-enter or clear {credential_key} before changing {url_key}.")
 
     def get_tracker_credentials(self, tracker: str, mask: bool = True) -> dict[str, Any]:
         """Returns credentials dictionary for the requested tracker with optional masking."""
@@ -377,6 +407,14 @@ class SettingsManager:
                 patch[key] = None
         data = patch
         arr = self._settings["arr"]
+        for provider in ("sonarr", "radarr", "overseerr"):
+            self._require_destination_credential(
+                arr,
+                data,
+                f"{provider}_url",
+                f"{provider}_api_key",
+                allow_empty_credential=True,
+            )
         for k in (
             "sonarr_url",
             "radarr_url",
@@ -430,6 +468,13 @@ class SettingsManager:
     def update_notifications(self, updates: dict[str, Any]) -> dict[str, Any]:
         """Updates notifications settings and persists to disk."""
         updates = notification_fields(updates)
+        current = self.get_notifications(mask=False)
+        for url_key, credential_key in (
+            ("ntfy_url", "ntfy_auth_token"),
+            ("gotify_url", "gotify_token"),
+            ("matrix_homeserver_url", "matrix_access_token"),
+        ):
+            self._require_destination_credential(current, updates, url_key, credential_key, allow_empty_credential=True)
         masked_keys = {
             "discord_webhook_url",
             "telegram_bot_token",
@@ -439,7 +484,7 @@ class SettingsManager:
             "gotify_token",
             "matrix_access_token",
         }
-        custom = self._settings["notifications"]
+        custom = dict(self._settings["notifications"])
         for key, value in updates.items():
             if key == "notification_routes":
                 routes = self.get_notifications(mask=False)["notification_routes"]
@@ -456,6 +501,7 @@ class SettingsManager:
                 custom[key] = routes
             elif key not in masked_keys or not self._is_masked(value):
                 custom[key] = value.strip() if isinstance(value, str) else value
+        self._settings["notifications"] = custom
         self._save_settings()
         logger.info("Notification settings saved to disk.")
         return self.get_notifications(mask=True)

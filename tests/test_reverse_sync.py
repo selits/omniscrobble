@@ -667,7 +667,12 @@ async def test_sync_settings_api_and_connection_test(runtime):
                 assert mock_test.call_args.kwargs.get("url") == "http://plex.local:32400"
                 assert mock_test.call_args.kwargs.get("token") == "test-new-token-9999"
     finally:
-        runtime.settings_mgr.update_reconciliation_settings(orig_recon)
+        clear_missing = {
+            f"clear_{key}": True
+            for key in ("plex_token", "jellyfin_token", "emby_token")
+            if not orig_recon.get(key)
+        }
+        runtime.settings_mgr.update_reconciliation_settings({**orig_recon, **clear_missing})
         runtime.reverse_sync_mgr.update_config(
             plex_url=orig_recon.get("plex_url", ""),
             plex_token=orig_recon.get("plex_token", ""),

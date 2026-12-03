@@ -25,6 +25,7 @@ from tests.test_media_events import events as events
 def dashboard(events, monkeypatch):
     p, services = events.processor, events.services
     p.config.WEBHOOK_SECRET = "dashboard-test-secret"
+    p.config.ALLOW_QUERY_ADMIN_TOKEN = True
     p.config.CO_WATCH_USER = "partner-private"
     p.config.PLEX_ALLOWED_USERS = ["owner-private"]
     p.config.EXTERNAL_URL = "https://private.invalid:8443"
@@ -319,20 +320,20 @@ async def test_admin_csrf_cookie_policy_and_existing_cookie_preserved(dashboard,
 
 
 @pytest.mark.asyncio
-async def test_forwarded_https_secures_both_login_cookies(dashboard):
+async def test_untrusted_forwarded_https_does_not_secure_login_cookies(dashboard):
     h = dashboard
     h.handlers.is_admin_request.return_value = True
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app_for(h)), base_url="http://testserver") as client:
         response = await client.get("/?token=dashboard-test-secret", headers={"x-forwarded-proto": "https"})
     cookies = response.headers.get_list("set-cookie")
-    assert len(cookies) == 2 and all("Secure" in cookie for cookie in cookies)
+    assert len(cookies) == 2 and all("Secure" not in cookie for cookie in cookies)
 
 
 @pytest.mark.asyncio
 async def test_open_mode_creates_no_authentication_cookies(dashboard):
     h = dashboard
     h.builder.config.WEBHOOK_SECRET = ""
-    h.handlers.is_admin_request.return_value = True
+    h.handlers.is_admin_request.return_value = False
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app_for(h)), base_url="http://testserver") as client:
         response = await client.get("/?token=anything")
     assert response.status_code == 200 and not response.headers.get_list("set-cookie")

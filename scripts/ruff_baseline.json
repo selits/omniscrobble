@@ -212,19 +212,7 @@
       "count": 1
     },
     {
-      "fingerprint": "1be0051f51c0192ecabae4da8a667d44ef65ca7d8ab95d75804333e108eaa966",
-      "path": "app/routes/acquisition.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "3b9aee28e51d352d8d7d74ee7e976140cb0c1ec063f2269221511872384aa212",
-      "path": "app/routes/acquisition.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "49baf897b8c1fd17f49cf535a8332a0b76c103ec7b6bb4cf3fe962c15ef54870",
       "path": "app/routes/acquisition.py",
       "code": "E501",
       "count": 1
@@ -248,31 +236,7 @@
       "count": 1
     },
     {
-      "fingerprint": "5684722ba44311ef430dd9aedb519d1410df9649fe50cedcd4c6569a9c161002",
-      "path": "app/routes/acquisition.py",
-      "code": "E701",
-      "count": 1
-    },
-    {
-      "fingerprint": "868d62b99f9fbc0da1f1813c345e537a56876630f07caf1325f215c482a8e8e5",
-      "path": "app/routes/acquisition.py",
-      "code": "E701",
-      "count": 1
-    },
-    {
       "fingerprint": "bf83647fb09132b90bcb8da3c87d453eb5efbcffd2d865bacc260705c7942c4b",
-      "path": "app/routes/acquisition.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "c50c7776edb34e738408ab0d206ba7e19c8a413e369ca22da15f91b839ab0091",
-      "path": "app/routes/acquisition.py",
-      "code": "E701",
-      "count": 1
-    },
-    {
-      "fingerprint": "d13d6206d96a9c90dfc8a3f562ae22471edda6d0ebe0380515cfe3fe05c82b0d",
       "path": "app/routes/acquisition.py",
       "code": "E501",
       "count": 1
@@ -387,24 +351,6 @@
     },
     {
       "fingerprint": "3cebcb9a35ac653c836cf0af83a2e28739b5bd3d1dd58f1a8bc0b9189873f44e",
-      "path": "app/routes/reconciliation.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "5fb9f98fd62e38bbfa4a00c14b077d969911b059aefe85f91f871d55ae1a8788",
-      "path": "app/routes/reconciliation.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "6e956a86c2b2ad43b2a60256b5244640ff4a1a568c7191fc815611532b76bc0e",
-      "path": "app/routes/reconciliation.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "8127813a8960766a345b0fa0f846dd399e767b74d7cdb2a23581d9f6fde6229f",
       "path": "app/routes/reconciliation.py",
       "code": "E501",
       "count": 1
@@ -669,12 +615,6 @@
     },
     {
       "fingerprint": "65366ccd946ab40fc6c53f86430d0fd0d8e38d9c53771e29f46d84214d0485c0",
-      "path": "app/services/dashboard_auth_manager.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "702b961206dd783850027ab76cf5b5b006ebe84a4a5df1eb830653ce608be2d8",
       "path": "app/services/dashboard_auth_manager.py",
       "code": "E501",
       "count": 1

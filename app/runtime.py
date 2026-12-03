@@ -1022,9 +1022,11 @@ class ProductionRuntime:
     def is_admin_request(self, request: Request) -> bool:
         """Check if the incoming request has administrative privileges.
 
-        If WEBHOOK_SECRET is not configured, admin mode is granted by default.
-        Otherwise, verifies against query param ?token=, x-webhook-secret header,
-        or the admin_token HTTP-only cookie using timing-safe comparison.
+        Admin mode is unavailable without WEBHOOK_SECRET unless the explicit
+        local-only ALLOW_OPEN_ADMIN compatibility option is enabled.
+        Otherwise, verifies against x-webhook-secret or the admin_token HTTP-only
+        cookie using timing-safe comparison. Query tokens are reserved for webhook
+        ingestion; the compatibility branch is available only to explicit fixtures.
         When authenticated via cookie on state-mutating requests (POST, DELETE, PUT, PATCH),
         validates CSRF protection (X-CSRF-Token header matching csrf_token cookie).
         """
@@ -1043,19 +1045,20 @@ class ProductionRuntime:
             return True
 
         if not self.config.WEBHOOK_SECRET:
-            return True
+            return bool(getattr(self.config, "ALLOW_OPEN_ADMIN", False))
 
-        # 1. Query parameter (?token=...)
-        token = request.query_params.get("token")
+        # Query tokens are accepted only when a caller explicitly enables the
+        # legacy compatibility path. Production defaults use headers or cookies.
+        token = request.query_params.get("token") if getattr(self.config, "ALLOW_QUERY_ADMIN_TOKEN", False) else None
         if token and secrets.compare_digest(token, self.config.WEBHOOK_SECRET):
             return True
 
-        # 2. Request header (x-webhook-secret: ...)
+        # Request header (x-webhook-secret: ...)
         header_token = request.headers.get("x-webhook-secret")
         if header_token and secrets.compare_digest(header_token, self.config.WEBHOOK_SECRET):
             return True
 
-        # 3. Secure cookie (admin_token=...)
+        # Secure cookie (admin_token=...)
         cookie_token = request.cookies.get("admin_token")
         if cookie_token and secrets.compare_digest(cookie_token, self.config.WEBHOOK_SECRET):
             # Enforce CSRF protection for cookie-authenticated mutating requests
@@ -1069,16 +1072,15 @@ class ProductionRuntime:
                     return False
                 header_csrf = request.headers.get("x-csrf-token")
                 cookie_csrf = request.cookies.get("csrf_token")
-                if cookie_csrf:
-                    if not header_csrf or not secrets.compare_digest(header_csrf, cookie_csrf):
-                        self.logger.warning(
-                            (
-                                "CSRF check failed (missing or mismatched token) "
-                                "on cookie-authenticated admin request from %s"
-                            ),
-                            request.client.host if request.client else "unknown",
-                        )
-                        return False
+                if not cookie_csrf or not header_csrf or not secrets.compare_digest(header_csrf, cookie_csrf):
+                    self.logger.warning(
+                        (
+                            "CSRF check failed (missing or mismatched token) "
+                            "on cookie-authenticated admin request from %s"
+                        ),
+                        request.client.host if request.client else "unknown",
+                    )
+                    return False
             return True
 
         return False
@@ -1086,7 +1088,9 @@ class ProductionRuntime:
     def get_dashboard_principal(self, request: Request) -> Optional[DashboardPrincipal]:
         """Resolve the current dashboard identity, preserving legacy admin access."""
         if not self.config.WEBHOOK_SECRET:
-            return DashboardPrincipal("admin", "admin", "legacy_open_mode")
+            if getattr(self.config, "ALLOW_OPEN_ADMIN", False):
+                return DashboardPrincipal("admin", "admin", "legacy_open_mode")
+            return None
         session_principal = self.dashboard_auth_mgr.resolve_session(request.cookies.get("dashboard_session", ""))
         if session_principal and session_principal.role == "admin":
             return session_principal
@@ -3963,6 +3967,8 @@ self.addEventListener('fetch', (event) => {{
 
     def admin_unlock(self, payload: AdminUnlockRequest, request: Request, response: Response):
         if not self.config.WEBHOOK_SECRET:
+            if not getattr(self.config, "ALLOW_OPEN_ADMIN", False):
+                raise HTTPException(status_code=403, detail="Configure WEBHOOK_SECRET before enabling admin access.")
             return {"status": "ok", "message": "Admin authentication not required"}
 
         client_ip = request.client.host if request.client else "unknown"

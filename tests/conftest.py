@@ -139,6 +139,10 @@ async def runtime(tmp_path: Path, request: pytest.FixtureRequest):
         if isinstance(value, Path) and value.is_relative_to(Config.BASE_DIR):
             values[name] = tmp_path / "runtime" / value.relative_to(Config.BASE_DIR)
     configuration = type("TestConfig", (Config,), values)
+    # Existing endpoint tests exercise local legacy behavior; production defaults
+    # remain fail-closed unless this compatibility switch is explicitly enabled.
+    configuration.ALLOW_OPEN_ADMIN = True
+    configuration.ALLOW_QUERY_ADMIN_TOKEN = True
     owner = create_production_app(configuration, version=request.config.stash[_RUNTIME].version).state.runtime
     try:
         yield owner

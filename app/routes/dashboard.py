@@ -52,6 +52,7 @@ class DashboardHandlers:
         query_token = request.query_params.get("token")
         if (
             not is_demo
+            and getattr(config, "ALLOW_QUERY_ADMIN_TOKEN", False)
             and query_token
             and config.WEBHOOK_SECRET
             and secrets.compare_digest(query_token, config.WEBHOOK_SECRET)

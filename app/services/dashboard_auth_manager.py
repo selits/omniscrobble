@@ -19,6 +19,8 @@ from app.services.persistence_guard import persisted_mutation
 _USERNAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{2,31}$")
 _PBKDF2_ITERATIONS = 310_000
 _SESSION_LIFETIME_SECONDS = 12 * 60 * 60
+_DUMMY_PASSWORD_RECORD = f"pbkdf2_sha256${_PBKDF2_ITERATIONS}${'00' * 16}${'00' * 32}"
+_FAILED_LOGIN_KEY_LIMIT = 1024
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "admin": frozenset({"*"}),
@@ -27,7 +29,6 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
 
 
 @dataclass(frozen=True)
-
 class DashboardPrincipal:
     username: str
     role: str
@@ -159,12 +160,22 @@ class DashboardAuthManager:
         name = str(username or "").strip().lower()
         with self._lock:
             now = self._clock()
+            for key, stamps in tuple(self._failed_logins.items()):
+                fresh = [stamp for stamp in stamps if now - stamp < 60]
+                if fresh:
+                    self._failed_logins[key] = fresh
+                else:
+                    self._failed_logins.pop(key, None)
+            if client_key not in self._failed_logins and len(self._failed_logins) >= _FAILED_LOGIN_KEY_LIMIT:
+                self._failed_logins.pop(next(iter(self._failed_logins)))
             attempts = [stamp for stamp in self._failed_logins.get(client_key, []) if now - stamp < 60]
             if len(attempts) >= 10:
                 self._failed_logins[client_key] = attempts
                 return None
             account = self._accounts.get(name)
-            if not account or not account.get("enabled") or not self._verify_password(password, account["password_hash"]):
+            password_record = account.get("password_hash") if account else _DUMMY_PASSWORD_RECORD
+            password_matches = self._verify_password(password, password_record)
+            if not account or not account.get("enabled") or not password_matches:
                 attempts.append(now)
                 self._failed_logins[client_key] = attempts
                 return None

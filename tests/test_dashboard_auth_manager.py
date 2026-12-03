@@ -23,6 +23,29 @@ def test_account_storage_and_password_authentication(tmp_path):
     assert not manager.session_has_csrf(session.session_token, "wrong csrf")
 
 
+def test_unknown_user_still_checks_password_hash(tmp_path, monkeypatch):
+    manager = DashboardAuthManager(tmp_path / "accounts.json")
+    checked = []
+
+    def verify(password, record):
+        checked.append(record)
+        return False
+
+    monkeypatch.setattr(manager, "_verify_password", verify)
+    assert manager.authenticate("missing-user", "incorrect password") is None
+    assert checked and checked[0].startswith("pbkdf2_sha256$")
+
+
+def test_failed_login_bucket_count_is_bounded(tmp_path, monkeypatch):
+    manager = DashboardAuthManager(tmp_path / "accounts.json")
+    monkeypatch.setattr(manager, "_verify_password", lambda *_args: False)
+
+    for index in range(1100):
+        manager.authenticate("missing-user", "incorrect password", client_key=f"client-{index}")
+
+    assert len(manager._failed_logins) <= 1024
+
+
 def test_account_password_minimum_is_eight_characters(tmp_path):
     manager = DashboardAuthManager(tmp_path / "accounts.json")
     account = manager.create_account("EightChars", "12345678", "member")

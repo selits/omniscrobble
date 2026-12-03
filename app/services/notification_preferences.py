@@ -28,9 +28,11 @@ class NotificationPreferences:
         self.config = config
         self._get_overrides = get_overrides
 
-    def get_setting(self, name: str, config_attr: str, default: SettingValue) -> SettingValue:
+    def get_setting(
+        self, name: str, config_attr: str, default: SettingValue, *, allow_empty_override: bool = False
+    ) -> SettingValue:
         value = self._get_overrides().get(name)
-        if value is not None and str(value).strip():
+        if value is not None and (allow_empty_override or str(value).strip()):
             return cast(SettingValue, value)
         return cast(SettingValue, getattr(self.config, config_attr, default))
 
