@@ -410,11 +410,21 @@ def test_get_operation_reads_existing_owned_queue_without_migrating_or_mutating(
 @pytest.mark.parametrize(
     "service,raw,account,instance,session",
     [
-        ("jellyfin", {"ServerId": "server-a", "UserId": "account-a", "PlaySessionId": "session-a"},
-         "account-a", "server-a", "session-a"),
+        (
+            "jellyfin",
+            {"ServerId": "server-a", "UserId": "account-a", "PlaySessionId": "session-a"},
+            "account-a",
+            "server-a",
+            "session-a",
+        ),
         ("emby", {"PlaySessionId": "session-a"}, None, None, "session-a"),
-        ("plex", {"Account": {"id": 42}, "Server": {"uuid": "server-a"}, "Player": {"uuid": "player-a"}},
-         "42", "server-a", None),
+        (
+            "plex",
+            {"Account": {"id": 42}, "Server": {"uuid": "server-a"}, "Player": {"uuid": "player-a"}},
+            "42",
+            "server-a",
+            None,
+        ),
         ("standalone", {"UserId": "unsupported-input", "PlaySessionId": "unsupported-input"}, None, None, None),
     ],
 )
@@ -424,7 +434,11 @@ def test_queue_preserves_only_explicit_source_provenance(tmp_path, service, raw,
     payload = {"movies": [{"ids": {"imdb": "tt1234567"}, "watched_at": STAMP}]}
     source_stamp = "2024-02-03T04:05:00-07:00"
     item_id = queue.enqueue(
-        "sync_history", payload, username="recipient", eligibility_media=parsed, occurred_at=source_stamp,
+        "sync_history",
+        payload,
+        username="recipient",
+        eligibility_media=parsed,
+        occurred_at=source_stamp,
     )
     operation = queue.get_operation(item_id)
     assert operation.to_payload() == payload
