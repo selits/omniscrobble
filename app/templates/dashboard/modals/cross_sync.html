@@ -1,0 +1,83 @@
+    <!-- Cross-Tracker Sync (Trakt <-> Simkl) Modal -->
+    <div id="cross-sync-modal" class="modal" onclick="if(event.target===this)closeCrossSyncModal()">
+        <div class="modal-dialog modal-dialog-lg u-max-height-88vh">
+            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-12px u-flex-wrap-wrap u-gap-8px">
+                <div class="u-display-flex u-align-items-center u-gap-10px">
+                    <h3 class="u-margin-0 u-font-size-18px u-color-text-main u-display-flex u-align-items-center u-gap-8px">
+                        <span>🔄</span> Cross-Tracker Reconciliation (Trakt &harr; Simkl)
+                    </h3>
+                    <span id="cross-sync-count-badge" class="u-background-bg-surface u-border-1px-solid-334155 u-color-accent-color u-padding-2px-8px u-border-radius-9999px u-font-size-11px u-font-weight-600">Loading...</span>
+                </div>
+                <div class="u-display-flex u-gap-8px u-align-items-center">
+                    <button onclick="fetchCrossSyncDiscrepancies(true)" class="btn-sm u-background-bg-surface u-border-1px-solid-475569" title="Rescan Trakt and Simkl">🔄 Rescan</button>
+                    <button onclick="closeCrossSyncModal()" class="u-background-none u-border-none u-color-text-muted u-font-size-20px u-cursor-pointer">&times;</button>
+                </div>
+            </div>
+            <p class="u-color-text-muted u-font-size-13px u-margin-0-0-14px u-line-height-1-4">
+                Compare Trakt and Simkl watch history and ratings, plus reconcile Trakt and TMDb ratings. TMDb matches require a shared TMDb ID.
+            </p>
+
+            <!-- Filter tabs -->
+            <div class="u-display-flex u-gap-8px u-margin-bottom-12px u-flex-wrap-wrap">
+                <button type="button" class="btn-sm cross-sync-tab u-background-accent-color u-color-fff" onclick="filterCrossSync('all', this)">All (<span id="cross-count-all">0</span>)</button>
+                <button type="button" class="btn-sm cross-sync-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterCrossSync('trakt_to_simkl', this)">Trakt &rarr; Simkl (<span id="cross-count-t2s">0</span>)</button>
+                <button type="button" class="btn-sm cross-sync-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterCrossSync('simkl_to_trakt', this)">Simkl &rarr; Trakt (<span id="cross-count-s2t">0</span>)</button>
+                <button type="button" class="btn-sm cross-sync-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterCrossSync('trakt_to_tmdb', this)">Trakt &rarr; TMDb ratings (<span id="cross-count-t2tmdb">0</span>)</button>
+                <button type="button" class="btn-sm cross-sync-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterCrossSync('tmdb_to_trakt', this)">TMDb &rarr; Trakt ratings (<span id="cross-count-tmdb2t">0</span>)</button>
+                <button type="button" class="btn-sm cross-sync-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterCrossSync('rating', this)">Ratings (<span id="cross-count-ratings">0</span>)</button>
+            </div>
+
+            <!-- Reconciliation Progress Banner -->
+            <div id="cross-sync-progress-box" class="u-display-none u-background-bg-page u-border-1px-solid-0284c7 u-border-radius-8px u-padding-12px u-margin-bottom-12px">
+                <div class="u-display-flex u-justify-content-space-between u-font-size-12px u-color-text-heading u-margin-bottom-6px">
+                    <span id="cross-sync-progress-msg" class="u-font-weight-600">Synchronizing items...</span>
+                    <span id="cross-sync-progress-stats">0%</span>
+                </div>
+                <div class="u-background-bg-surface u-border-radius-9999px u-height-8px u-overflow-hidden">
+                    <div id="cross-sync-progress-bar" class="u-background-accent-color u-height-100 u-width-0 u-transition-width-0-3s-ease"></div>
+                </div>
+            </div>
+
+            <!-- Discrepancies Table -->
+            <div class="table-container u-flex-1 u-overflow-y-auto u-max-height-420px u-border-1px-solid-334155 u-border-radius-8px">
+                <table class="u-width-100">
+                    <thead>
+                        <tr>
+                            <th class="u-width-36px u-text-align-center"><input type="checkbox" id="cross-sync-select-all" onchange="toggleSelectAllCrossSync(this)" /></th>
+                            <th>Direction</th>
+                            <th>Media Item</th>
+                            <th>Type</th>
+                            <th>Source Status</th>
+                            <th>Target Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="cross-sync-tbody">
+                        <tr><td colspan="6" class="u-text-align-center u-padding-24px u-color-text-muted">Loading cross-tracker discrepancies...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Footer Actions -->
+            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-top-14px u-flex-wrap-wrap u-gap-8px">
+                <div class="u-font-size-12px u-color-text-muted">
+                    <span id="cross-sync-selected-count">0</span> items selected
+                </div>
+                <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-muted">
+                    Rating conflict policy
+                    <select id="cross-sync-conflict-policy" class="u-background-bg-surface u-border-1px-solid-475569 u-border-radius-6px u-padding-6px u-color-text-main">
+                        <option value="manual">Manual selection</option>
+                        <option value="trakt">Prefer Trakt</option>
+                        <option value="simkl">Prefer Simkl</option>
+                        <option value="tmdb">Prefer TMDb</option>
+                        <option value="newest">Newest rating</option>
+                    </select>
+                </label>
+                <div class="u-display-flex u-gap-8px">
+                    <button type="button" onclick="closeCrossSyncModal()" class="btn-sm u-background-334155 u-color-text-heading">Cancel</button>
+                    <button type="button" id="cross-sync-selected-btn" onclick="executeSelectedCrossSync()" class="btn-sm u-background-accent-color u-color-fff u-font-weight-600" disabled>⚡ Sync Selected</button>
+                    <button type="button" id="cross-sync-all-btn" onclick="executeAllCrossSync()" class="btn-sm u-background-10b981 u-color-fff u-font-weight-600">⚡ Sync All Both Ways</button>
+                </div>
+            </div>
+        </div>
+    </div>
+

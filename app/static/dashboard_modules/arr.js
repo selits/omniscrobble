@@ -1,10 +1,13 @@
         import { apiFetch, escapeHtml, isAdmin, isDemo } from './api.js';
         import { openUnlockModal } from './core.js';
+        import { closeModal, openModal, registerModal } from './ui.js';
+
+        registerModal('arr-modal');
+        registerModal('add-arr-modal');
 
         // Arr Watchlist Automation & Ecosystem
         export function openArrModal() {
-            const modal = document.getElementById('arr-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('arr-modal');
             fetchArrStatus();
         }
 
@@ -38,8 +41,7 @@
         }
         function openAddArrModal(mediaType, initialTerm) {
             if (!isAdmin && !isDemo) { openUnlockModal(); return; }
-            const modal = document.getElementById('add-arr-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('add-arr-modal');
             const searchInput = document.getElementById('arr-add-search');
             if (mediaType === 'series' || mediaType === 'movie') setArrAddType(mediaType);
             if (initialTerm) searchInput.value = initialTerm;
@@ -52,7 +54,7 @@
             if (!mediaType) setArrAddType('series');
             if (initialTerm) scheduleArrLookup();
         }
-        function closeAddArrModal() { const modal = document.getElementById('add-arr-modal'); if (modal) modal.style.display = 'none'; }
+        function closeAddArrModal() { closeModal('add-arr-modal'); }
         function setArrAddType(type) {
             arrAddType = type; arrAddCandidate = null;
             document.getElementById('arr-kind-series').style.background = type === 'series' ? 'var(--accent-hover)' : 'var(--bg-surface)';
@@ -115,8 +117,7 @@
         }
 
         function closeArrModal() {
-            const modal = document.getElementById('arr-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('arr-modal');
         }
 
         async function fetchArrStatus() {
@@ -192,7 +193,7 @@
                     openUnlockModal();
                     return;
                 }
-                const data = await res.json();
+                await res.json();
                 if (targetBtn) {
                     targetBtn.innerHTML = '✓ Synced!';
                     targetBtn.style.background = 'var(--status-playing)';

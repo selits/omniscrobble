@@ -1,5 +1,6 @@
         import { apiFetch, apiJson, cancelApiRequest, isAbortError } from './api.js';
         import { fetchPlayback, renderPlayback } from './playback.js';
+        import { closeModal, isModalOpen, openModal, registerModal, setStatusText } from './ui.js';
 
         let incognitoPauseState = null;
         let incognitoSubmitting = false;
@@ -92,32 +93,33 @@
                 if (isAbortError(error)) return;
                 incognitoPauseState = null;
                 renderIncognitoStatus();
-                const message = document.getElementById('incognito-message');
-                if (message) message.textContent = error.message || 'Incognito status is unavailable.';
+                setStatusText('incognito-message', error.message || 'Incognito status is unavailable.');
             }
         }
 
         async function openIncognitoControls() {
-            const modal = document.getElementById('incognito-modal');
+            const modal = openModal('incognito-modal');
             if (!modal) return;
-            modal.style.display = 'flex';
             const title = document.getElementById('incognito-title');
             if (title) title.textContent = personalIncognito ? 'Personal Incognito' : 'Incognito';
             const explanation = modal.querySelector('.incognito-explanation');
             if (explanation) explanation.textContent = personalIncognito
                 ? 'Pause tracking for your linked media-server profiles. Activity excluded during a pause stays private after resume.'
                 : 'Global pause applies to all viewing accounts. Activity excluded during a pause will stay private after resume. Already delivered tracker history cannot be withdrawn automatically.';
-            const message = document.getElementById('incognito-message');
-            if (message) message.textContent = '';
+            setStatusText('incognito-message', '');
             await refreshIncognitoStatus();
             await refreshIncognitoSessions();
         }
 
+        registerModal('incognito-modal', {
+            onClose: () => {
+                incognitoSessionsRequest++;
+                cancelApiRequest('incognito:sessions');
+            },
+        });
+
         function closeIncognitoControls() {
-            const modal = document.getElementById('incognito-modal');
-            if (modal) modal.style.display = 'none';
-            incognitoSessionsRequest++;
-            cancelApiRequest('incognito:sessions');
+            closeModal('incognito-modal');
         }
 
         async function submitIncognitoRequest(path, body) {
@@ -243,14 +245,11 @@
             refreshIncognitoStatus();
             setInterval(async () => {
                 await refreshIncognitoStatus();
-                if (document.getElementById('incognito-modal')?.style.display === 'flex') {
+                if (isModalOpen('incognito-modal')) {
                     await refreshIncognitoSessions();
                 }
             }, 30000);
             setInterval(renderIncognitoStatus, 1000);
-            document.getElementById('incognito-modal')?.addEventListener('keydown', event => {
-                if (event.key === 'Escape') closeIncognitoControls();
-            });
         }
 
         export {

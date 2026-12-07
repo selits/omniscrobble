@@ -1,0 +1,14 @@
+<div class="u-margin-top-18px">
+    <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-6px">
+        <div class="info-label">Media Server Webhook Endpoints</div>
+        <span class="webhook-masked-label">🔒 Secret Masked</span>
+    </div>
+    <div class="webhook-row">
+        <input type="text" readonly value="{{MASKED_URL}}"
+               class="webhook-url-input webhook-url-masked" />
+        <button onclick="openUnlockModal()" class="btn-copy webhook-unlock-button">
+            🔓 Unlock
+        </button>
+    </div>
+    <div class="webhook-help">Admin authorization required to reveal webhook URLs. Supports Plex, Jellyfin, Emby, Sonarr, and Radarr.</div>
+</div>

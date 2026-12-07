@@ -1,5 +1,6 @@
         import { apiFetch, apiJson, cancelApiRequest, escapeHtml, isAbortError, isAdmin, isDemo } from './api.js';
         import { openUnlockModal } from './core.js';
+        import { closeModal, openModal, registerModal } from './ui.js';
         import { loadDebugWebhooks } from './webhook_inspector.js';
 
         let allRawLogs = [];
@@ -88,9 +89,17 @@
             closeDiagnosticsDrawer();
         }
 
+        registerModal('diagnostics-modal', {
+            onClose: () => {
+                if (logRefreshTimer) clearInterval(logRefreshTimer);
+                logRefreshTimer = null;
+                cancelApiRequest('logs:poll');
+                cancelApiRequest('webhook_inspector:load');
+            },
+        });
+
         function openDiagnosticsDrawer(tab = 'logs') {
-            const drawer = document.getElementById('diagnostics-modal');
-            if (drawer) drawer.style.display = 'flex';
+            openModal('diagnostics-modal');
             switchDiagnosticsTab(tab);
         }
 
@@ -106,12 +115,7 @@
         }
 
         function closeDiagnosticsDrawer() {
-            const drawer = document.getElementById('diagnostics-modal');
-            if (drawer) drawer.style.display = 'none';
-            if (logRefreshTimer) clearInterval(logRefreshTimer);
-            logRefreshTimer = null;
-            cancelApiRequest('logs:poll');
-            cancelApiRequest('webhook_inspector:load');
+            closeModal('diagnostics-modal');
         }
 
         async function fetchLogs() {

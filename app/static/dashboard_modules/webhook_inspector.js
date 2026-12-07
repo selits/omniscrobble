@@ -9,6 +9,7 @@
         } from './api.js';
         import { openUnlockModal } from './core.js';
         import { closeDiagnosticsDrawer, openDiagnosticsDrawer } from './diagnostics.js';
+        import { confirmAction } from './ui.js';
         import { openTestWebhookModal } from './webhook_tests.js';
 
         let currentDebugWebhooks = [];
@@ -65,7 +66,7 @@
 
         async function clearDebugWebhooks() {
             if (!isAdmin && !isDemo) { openUnlockModal(); return; }
-            if (!confirm('Are you sure you want to clear the captured webhook history?')) return;
+            if (!confirmAction('Are you sure you want to clear the captured webhook history?')) return;
             try {
                 const url = isDemo ? '/api/debug/webhooks?demo=true' : '/api/debug/webhooks';
                 const res = await apiFetch(url, { method: 'DELETE' });

@@ -1,0 +1,20 @@
+<div class="card" id="card-ecosystem">
+    <div class="reconcile-heading">
+        <h3 class="reconcile-title">
+            <span>🌐</span> Multi-Server Ecosystem
+        </h3>
+        <div class="eco-header-actions">
+            <span class="eco-healthy-badge">
+                <span class="eco-healthy-indicator"></span>
+                {{HEALTHY_COUNT}}/{{TOTAL_COUNT}} Services Healthy
+            </span>
+            <button onclick="openSettingsModal('servers')" class="btn-sm eco-manage-button">⚙️ Manage Servers</button>
+        </div>
+    </div>
+    <p class="reconcile-description eco-description">
+        Unified operational topology across all media servers and automated acquisition engines.
+    </p>
+    <div class="eco-card-grid">
+        {{ECO_CARDS_HTML}}
+    </div>
+</div>

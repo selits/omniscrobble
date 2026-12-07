@@ -1,0 +1,26 @@
+    <!-- Admin Unlock Modal -->
+    <div id="unlock-modal" class="modal" onclick="if(event.target===this)closeUnlockModal()">
+        <div class="modal-dialog modal-dialog-sm">
+            <h3 class="u-margin-top-0 u-font-size-18px u-color-text-main u-display-flex u-align-items-center u-gap-8px">
+                <span>🔓</span> Unlock Admin Access
+            </h3>
+            <p class="u-color-text-muted u-font-size-13px u-margin-8px-0-16px u-line-height-1-5">
+                Enter your <code>WEBHOOK_SECRET</code> from your <code>.env</code> file to reveal webhook URLs and unlock administration features.
+            </p>
+            <form id="unlock-form" onsubmit="event.preventDefault();submitUnlock();" autocomplete="off" class="u-margin-0">
+                <input type="password" id="admin-secret-input" name="admin_secret" placeholder="Enter webhook secret..."
+                       autocomplete="current-password"
+                       class="u-width-100 u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-10px-12px u-color-text-main u-font-size-14px u-box-sizing-border-box u-margin-bottom-12px u-outline-none" />
+                <div id="unlock-error" class="u-color-ef4444 u-font-size-12px u-margin-bottom-12px u-display-none"></div>
+                <div class="u-display-flex u-justify-content-flex-end u-gap-8px">
+                    <button type="button" onclick="closeUnlockModal()" class="btn-sm u-background-334155 u-color-text-heading">Cancel</button>
+                    <button type="submit" id="unlock-submit-btn" class="btn-sm u-background-accent-color u-color-fff u-font-weight-600">Unlock</button>
+                </div>
+            </form>
+            <div class="u-margin-top-16px u-padding-top-14px u-border-top-1px-solid-334155 u-font-size-12px u-color-text-muted u-text-align-center">
+                Household account? <a href="/login" class="u-color-accent-color u-text-decoration-none u-font-weight-600">Sign in</a><br><br>
+                Just exploring? <a href="/demo" class="u-color-accent-color u-text-decoration-none u-font-weight-600">Try Demo Mode &rarr;</a>
+            </div>
+        </div>
+    </div>
+

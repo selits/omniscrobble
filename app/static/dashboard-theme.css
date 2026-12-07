@@ -6,12 +6,14 @@
             --border-color: #334155;
             --border-subtle: #1e293b;
             --border-table: #334155;
+            --theme-item-border: var(--border-color);
+            --theme-row-border: var(--border-table);
             --text-main: #f8fafc;
             --text-muted: #94a3b8;
             --text-heading: #e2e8f0;
             --modal-bg: #1e293b;
 
-            /* Accent Highlights */
+            /* Accent & Semantic Status Tokens */
             --accent-color: #0284c7;
             --accent-hover: #0369a1;
             --accent-glow: rgba(2, 132, 199, 0.35);
@@ -19,14 +21,43 @@
             --btn-copy-bg: #0284c7;
             --btn-copy-hover: #0369a1;
             --status-playing: #10b981;
+            --status-success: #22c55e;
             --status-paused: #f59e0b;
+            --status-warning: #f59e0b;
             --status-finished: #38bdf8;
             --status-error: #ef4444;
             --status-success-bg: #064e3b;
             --status-error-bg: #7f1d1d;
             --status-success-text: #a7f3d0;
             --status-error-text: #fee2e2;
+
+            /* Spacing & Radius Scale */
+            --space-xs: 6px;
+            --space-sm: 10px;
+            --space-md: 16px;
+            --space-lg: 24px;
+            --radius-sm: 6px;
+            --radius-md: 8px;
+            --radius-lg: 12px;
         }
+
+        /* Shared Theme Surface Overrides (driven by CSS custom properties per theme) */
+        html[class*="theme-"] body { background-color: var(--bg-page); color: var(--text-main); }
+        html[class*="theme-"] .card,
+        html[class*="theme-"] .modal-dialog { background: var(--bg-surface); border-color: var(--border-color); }
+        html[class*="theme-"] .info-item,
+        html[class*="theme-"] .scrobble-item,
+        html[class*="theme-"] .cowatch-account-row,
+        html[class*="theme-"] th { background: var(--bg-subtle); border-color: var(--theme-item-border); }
+        html[class*="theme-"] .header,
+        html[class*="theme-"] .activity-header { border-color: var(--border-color); }
+        html[class*="theme-"] td,
+        html[class*="theme-"] tr { border-bottom-color: var(--theme-row-border); }
+        html[class*="theme-"] .cowatch-grid > div + div { border-color: var(--theme-item-border); }
+        html[class*="theme-"] div[style*="background:#0f172a"],
+        html[class*="theme-"] div[style*="background: #0f172a"] { background-color: var(--bg-subtle) !important; border-color: var(--theme-item-border) !important; }
+        html[class*="theme-"] div[style*="background:#1e293b"],
+        html[class*="theme-"] div[style*="background: #1e293b"] { background-color: var(--bg-surface) !important; border-color: var(--border-color) !important; }
 
         /* Light palette */
         html.theme-light {
@@ -37,23 +68,19 @@
             --border-color: #cbd5e1;
             --border-subtle: #dbe3ec;
             --border-table: #dbe3ec;
+            --theme-item-border: #cbd5e1;
+            --theme-row-border: #dbe3ec;
             --text-main: #172033;
             --text-muted: #475569;
             --text-heading: #0f172a;
             --modal-bg: #ffffff;
         }
-        html.theme-light body { background: var(--bg-page) !important; color: var(--text-main) !important; }
-        html.theme-light .card, html.theme-light .modal-dialog { background: var(--bg-surface) !important; border-color: var(--border-color) !important; }
-        html.theme-light .info-item, html.theme-light .scrobble-item, html.theme-light .cowatch-account-row, html.theme-light th { background: var(--bg-subtle) !important; border-color: var(--border-color) !important; }
-        html.theme-light .header, html.theme-light .activity-header { border-color: var(--border-subtle) !important; }
-        html.theme-light td, html.theme-light tr { border-bottom-color: var(--border-table) !important; }
+        html.theme-light .header, html.theme-light .activity-header { border-color: var(--border-subtle); }
         html.theme-light input:not([type="checkbox"]):not([type="radio"]), html.theme-light select, html.theme-light textarea { background-color: var(--bg-surface); color: var(--text-main); border-color: var(--border-color); }
         html.theme-light .btn-sm, html.theme-light .workspace-tab, html.theme-light .activity-filter-chip { background-color: var(--bg-subtle); color: var(--text-main); border-color: var(--border-color); }
         html.theme-light .workspace-tab[aria-selected="true"], html.theme-light .activity-filter-chip[aria-pressed="true"] { background: color-mix(in srgb, var(--accent-color) 14%, white); }
         html.theme-light .activity-search, html.theme-light .activity-details-row td, html.theme-light .automation-rules-result { background: var(--bg-subtle); color: var(--text-main); }
         html.theme-light .recovery-check, html.theme-light .automation-review-row, html.theme-light .automation-rule-row { background: var(--bg-subtle); }
-        html.theme-light div[style*="background:#0f172a"], html.theme-light div[style*="background: #0f172a"] { background-color: #f8fafc !important; border-color: #cbd5e1 !important; }
-        html.theme-light div[style*="background:#1e293b"], html.theme-light div[style*="background: #1e293b"] { background-color: #ffffff !important; border-color: #cbd5e1 !important; }
         html.theme-light div[style*="background:#334155"], html.theme-light div[style*="background: #334155"] { background-color: #e2e8f0 !important; border-color: #cbd5e1 !important; color: #172033 !important; }
 
         /* 1. Slate Theme (Default) */
@@ -78,19 +105,12 @@
             --border-color: #27272a;
             --border-subtle: #27272a;
             --border-table: #18181b;
+            --theme-row-border: #18181b;
             --text-main: #f4f4f5;
             --text-muted: #a1a1aa;
             --text-heading: #fafafa;
             --modal-bg: #09090b;
         }
-        html.theme-oled body { background-color: #000000 !important; color: #f4f4f5 !important; }
-        html.theme-oled .card, html.theme-oled .modal-dialog { background: #09090b !important; border-color: #27272a !important; }
-        html.theme-oled .info-item, html.theme-oled .scrobble-item, html.theme-oled .cowatch-account-row, html.theme-oled th { background: #000000 !important; border-color: #27272a !important; }
-        html.theme-oled .header, html.theme-oled .activity-header { border-color: #27272a !important; }
-        html.theme-oled td, html.theme-oled tr { border-bottom-color: #18181b !important; }
-        html.theme-oled .cowatch-grid > div + div { border-color: #27272a !important; }
-        html.theme-oled div[style*="background:#0f172a"], html.theme-oled div[style*="background: #0f172a"] { background-color: #000000 !important; border-color: #27272a !important; }
-        html.theme-oled div[style*="background:#1e293b"], html.theme-oled div[style*="background: #1e293b"] { background-color: #09090b !important; border-color: #27272a !important; }
 
         /* 3. Nord (Arctic Polar Night) */
         html.theme-nord {
@@ -100,19 +120,13 @@
             --border-color: #4c566a;
             --border-subtle: #3b4252;
             --border-table: #434c5e;
+            --theme-item-border: #434c5e;
+            --theme-row-border: #3b4252;
             --text-main: #eceff4;
             --text-muted: #d8dee9;
             --text-heading: #e5e9f0;
             --modal-bg: #2e3440;
         }
-        html.theme-nord body { background-color: #242933 !important; color: #eceff4 !important; }
-        html.theme-nord .card, html.theme-nord .modal-dialog { background: #2e3440 !important; border-color: #4c566a !important; }
-        html.theme-nord .info-item, html.theme-nord .scrobble-item, html.theme-nord .cowatch-account-row, html.theme-nord th { background: #242933 !important; border-color: #434c5e !important; }
-        html.theme-nord .header, html.theme-nord .activity-header { border-color: #4c566a !important; }
-        html.theme-nord td, html.theme-nord tr { border-bottom-color: #3b4252 !important; }
-        html.theme-nord .cowatch-grid > div + div { border-color: #434c5e !important; }
-        html.theme-nord div[style*="background:#0f172a"], html.theme-nord div[style*="background: #0f172a"] { background-color: #242933 !important; border-color: #434c5e !important; }
-        html.theme-nord div[style*="background:#1e293b"], html.theme-nord div[style*="background: #1e293b"] { background-color: #2e3440 !important; border-color: #4c566a !important; }
 
         /* 4. Catppuccin Mocha */
         html.theme-catppuccin {
@@ -122,19 +136,12 @@
             --border-color: #313244;
             --border-subtle: #313244;
             --border-table: #45475a;
+            --theme-row-border: #262637;
             --text-main: #cdd6f4;
             --text-muted: #a6adc8;
             --text-heading: #f5e0dc;
             --modal-bg: #1e1e2e;
         }
-        html.theme-catppuccin body { background-color: #181825 !important; color: #cdd6f4 !important; }
-        html.theme-catppuccin .card, html.theme-catppuccin .modal-dialog { background: #1e1e2e !important; border-color: #313244 !important; }
-        html.theme-catppuccin .info-item, html.theme-catppuccin .scrobble-item, html.theme-catppuccin .cowatch-account-row, html.theme-catppuccin th { background: #181825 !important; border-color: #313244 !important; }
-        html.theme-catppuccin .header, html.theme-catppuccin .activity-header { border-color: #313244 !important; }
-        html.theme-catppuccin td, html.theme-catppuccin tr { border-bottom-color: #262637 !important; }
-        html.theme-catppuccin .cowatch-grid > div + div { border-color: #313244 !important; }
-        html.theme-catppuccin div[style*="background:#0f172a"], html.theme-catppuccin div[style*="background: #0f172a"] { background-color: #181825 !important; border-color: #313244 !important; }
-        html.theme-catppuccin div[style*="background:#1e293b"], html.theme-catppuccin div[style*="background: #1e293b"] { background-color: #1e1e2e !important; border-color: #313244 !important; }
 
         /* 5. Tokyo Night */
         html.theme-tokyonight {
@@ -144,19 +151,12 @@
             --border-color: #3b4261;
             --border-subtle: #292e42;
             --border-table: #3b4261;
+            --theme-row-border: #292e42;
             --text-main: #c0caf5;
             --text-muted: #9aa5ce;
             --text-heading: #7aa2f7;
             --modal-bg: #24283b;
         }
-        html.theme-tokyonight body { background-color: #1a1b26 !important; color: #c0caf5 !important; }
-        html.theme-tokyonight .card, html.theme-tokyonight .modal-dialog { background: #24283b !important; border-color: #3b4261 !important; }
-        html.theme-tokyonight .info-item, html.theme-tokyonight .scrobble-item, html.theme-tokyonight .cowatch-account-row, html.theme-tokyonight th { background: #1a1b26 !important; border-color: #3b4261 !important; }
-        html.theme-tokyonight .header, html.theme-tokyonight .activity-header { border-color: #3b4261 !important; }
-        html.theme-tokyonight td, html.theme-tokyonight tr { border-bottom-color: #292e42 !important; }
-        html.theme-tokyonight .cowatch-grid > div + div { border-color: #3b4261 !important; }
-        html.theme-tokyonight div[style*="background:#0f172a"], html.theme-tokyonight div[style*="background: #0f172a"] { background-color: #1a1b26 !important; border-color: #3b4261 !important; }
-        html.theme-tokyonight div[style*="background:#1e293b"], html.theme-tokyonight div[style*="background: #1e293b"] { background-color: #24283b !important; border-color: #3b4261 !important; }
 
         /* 6. Dracula */
         html.theme-dracula {
@@ -166,19 +166,12 @@
             --border-color: #44475a;
             --border-subtle: #343746;
             --border-table: #44475a;
+            --theme-row-border: #343746;
             --text-main: #f8f8f2;
             --text-muted: #6272a4;
             --text-heading: #bd93f9;
             --modal-bg: #282a36;
         }
-        html.theme-dracula body { background-color: #21222c !important; color: #f8f8f2 !important; }
-        html.theme-dracula .card, html.theme-dracula .modal-dialog { background: #282a36 !important; border-color: #44475a !important; }
-        html.theme-dracula .info-item, html.theme-dracula .scrobble-item, html.theme-dracula .cowatch-account-row, html.theme-dracula th { background: #21222c !important; border-color: #44475a !important; }
-        html.theme-dracula .header, html.theme-dracula .activity-header { border-color: #44475a !important; }
-        html.theme-dracula td, html.theme-dracula tr { border-bottom-color: #343746 !important; }
-        html.theme-dracula .cowatch-grid > div + div { border-color: #44475a !important; }
-        html.theme-dracula div[style*="background:#0f172a"], html.theme-dracula div[style*="background: #0f172a"] { background-color: #21222c !important; border-color: #44475a !important; }
-        html.theme-dracula div[style*="background:#1e293b"], html.theme-dracula div[style*="background: #1e293b"] { background-color: #282a36 !important; border-color: #44475a !important; }
 
         /* 7. Emerald Forest */
         html.theme-emerald {
@@ -188,19 +181,12 @@
             --border-color: #1b4337;
             --border-subtle: #13352c;
             --border-table: #1b4337;
+            --theme-row-border: #13352c;
             --text-main: #ecfdf5;
             --text-muted: #6ee7b7;
             --text-heading: #a7f3d0;
             --modal-bg: #0d2820;
         }
-        html.theme-emerald body { background-color: #061a14 !important; color: #ecfdf5 !important; }
-        html.theme-emerald .card, html.theme-emerald .modal-dialog { background: #0d2820 !important; border-color: #1b4337 !important; }
-        html.theme-emerald .info-item, html.theme-emerald .scrobble-item, html.theme-emerald .cowatch-account-row, html.theme-emerald th { background: #061a14 !important; border-color: #1b4337 !important; }
-        html.theme-emerald .header, html.theme-emerald .activity-header { border-color: #1b4337 !important; }
-        html.theme-emerald td, html.theme-emerald tr { border-bottom-color: #13352c !important; }
-        html.theme-emerald .cowatch-grid > div + div { border-color: #1b4337 !important; }
-        html.theme-emerald div[style*="background:#0f172a"], html.theme-emerald div[style*="background: #0f172a"] { background-color: #061a14 !important; border-color: #1b4337 !important; }
-        html.theme-emerald div[style*="background:#1e293b"], html.theme-emerald div[style*="background: #1e293b"] { background-color: #0d2820 !important; border-color: #1b4337 !important; }
 
         /* 8. Rose Pine */
         html.theme-rosepine {
@@ -210,19 +196,12 @@
             --border-color: #393552;
             --border-subtle: #26233a;
             --border-table: #393552;
+            --theme-row-border: #26233a;
             --text-main: #e0def4;
             --text-muted: #908caa;
             --text-heading: #eb6f92;
             --modal-bg: #21202e;
         }
-        html.theme-rosepine body { background-color: #191724 !important; color: #e0def4 !important; }
-        html.theme-rosepine .card, html.theme-rosepine .modal-dialog { background: #21202e !important; border-color: #393552 !important; }
-        html.theme-rosepine .info-item, html.theme-rosepine .scrobble-item, html.theme-rosepine .cowatch-account-row, html.theme-rosepine th { background: #191724 !important; border-color: #393552 !important; }
-        html.theme-rosepine .header, html.theme-rosepine .activity-header { border-color: #393552 !important; }
-        html.theme-rosepine td, html.theme-rosepine tr { border-bottom-color: #26233a !important; }
-        html.theme-rosepine .cowatch-grid > div + div { border-color: #393552 !important; }
-        html.theme-rosepine div[style*="background:#0f172a"], html.theme-rosepine div[style*="background: #0f172a"] { background-color: #191724 !important; border-color: #393552 !important; }
-        html.theme-rosepine div[style*="background:#1e293b"], html.theme-rosepine div[style*="background: #1e293b"] { background-color: #21202e !important; border-color: #393552 !important; }
 
         /* Accent Overrides */
         html.accent-sky { --accent-color: #0284c7; --accent-hover: #0369a1; --btn-copy-bg: #0284c7; }
@@ -245,8 +224,7 @@
         html.density-compact .info-grid { gap: 10px; }
         html.density-compact .info-item { padding: 8px 12px; }
         html.density-compact .info-value { font-size: calc(14px * var(--dashboard-text-scale, 1)); margin: 2px 0; }
-        html.density-compact th { padding: 6px 10px; font-size: calc(11px * var(--dashboard-text-scale, 1)); }
-        html.density-compact td { padding: 6px 10px; font-size: calc(11px * var(--dashboard-text-scale, 1)); }
+        html.density-compact th, html.density-compact td { padding: 6px 10px; font-size: calc(11px * var(--dashboard-text-scale, 1)); }
         html.density-compact .activity-header { padding: 10px 14px; }
         html.density-compact .cowatch-grid { gap: 12px; }
         html.density-compact .cowatch-account-row { padding: 6px 10px; margin-bottom: 6px; }

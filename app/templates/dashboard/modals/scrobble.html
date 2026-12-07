@@ -1,0 +1,160 @@
+    <!-- Quick-Mark & Media Control Modal -->
+    <div id="scrobble-modal" class="modal" onclick="if(event.target===this)closeScrobbleModal()">
+        <div class="modal-dialog modal-dialog-md">
+            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-12px">
+                <h3 class="u-margin-0 u-font-size-18px u-color-text-main u-display-flex u-align-items-center u-gap-8px">
+                    <span>🍿</span> Quick-Mark &amp; Media Control
+                </h3>
+                <button onclick="closeScrobbleModal()" class="u-background-none u-border-none u-color-text-muted u-font-size-20px u-cursor-pointer">&times;</button>
+            </div>
+            <p class="u-color-text-muted u-font-size-13px u-margin-0-0-14px u-line-height-1-4">
+                Mark movies or TV episodes as watched, sync to your Co-Watch partner, or remove/unscrobble entries across connected trackers.
+            </p>
+
+            <!-- Mode Tabs: Search vs Direct Entry -->
+            <div class="u-display-flex u-gap-8px u-margin-bottom-12px">
+                <button type="button" id="tab-btn-search" class="btn-sm u-background-accent-color u-color-fff u-font-weight-600" onclick="switchScrobbleTab('search')">🔍 Search Catalog</button>
+                <button type="button" id="tab-btn-direct" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted" onclick="switchScrobbleTab('direct')">✍️ Direct Entry</button>
+            </div>
+
+            <!-- Target Trackers & Co-Watch -->
+            <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-6px u-padding-10px-12px u-margin-bottom-12px">
+                <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-6px u-flex-wrap-wrap u-gap-4px">
+                    <div class="u-font-size-12px u-font-weight-600 u-color-text-heading">Target Trackers:</div>
+                    <div class="u-font-size-11px u-color-text-muted">Selected destinations receive this entry (works even if webhook auto-sync is paused)</div>
+                </div>
+                <div class="u-display-flex u-gap-14px u-flex-wrap-wrap u-font-size-12px u-color-text-main">
+                    <div class="u-display-flex u-gap-8px u-align-items-center u-flex-wrap-wrap">
+                        <span class="u-font-size-11px u-color-text-muted u-font-weight-600">Universal:</span>
+                        <label class="u-display-flex u-align-items-center u-gap-4px u-cursor-pointer">
+                            <input type="checkbox" id="scrobble-trk-trakt" {{SCROBBLE_CHECKED_TRAKT}}> 🔴 Trakt{{SCROBBLE_BADGE_TRAKT}}
+                        </label>
+                        <label class="u-display-flex u-align-items-center u-gap-4px u-cursor-pointer">
+                            <input type="checkbox" id="scrobble-trk-simkl" {{SCROBBLE_CHECKED_SIMKL}}> 🔵 Simkl{{SCROBBLE_BADGE_SIMKL}}
+                        </label>
+                        <label class="u-display-flex u-align-items-center u-gap-4px u-cursor-pointer">
+                            <input type="checkbox" id="scrobble-trk-tmdb" {{SCROBBLE_CHECKED_TMDB}}> 🟡 TMDb{{SCROBBLE_BADGE_TMDB}}
+                        </label>
+                    </div>
+                    <div class="u-display-flex u-gap-8px u-align-items-center u-flex-wrap-wrap">
+                        <span class="u-font-size-11px u-color-text-muted u-font-weight-600">Anime:</span>
+                        <label class="u-display-flex u-align-items-center u-gap-4px u-cursor-pointer">
+                            <input type="checkbox" id="scrobble-trk-anilist" {{SCROBBLE_CHECKED_ANILIST}}> 🔷 AniList{{SCROBBLE_BADGE_ANILIST}}
+                        </label>
+                        <label class="u-display-flex u-align-items-center u-gap-4px u-cursor-pointer">
+                            <input type="checkbox" id="scrobble-trk-mal" {{SCROBBLE_CHECKED_MAL}}> 🟦 MAL{{SCROBBLE_BADGE_MAL}}
+                        </label>
+                        <label class="u-display-flex u-align-items-center u-gap-4px u-cursor-pointer">
+                            <input type="checkbox" id="scrobble-trk-kitsu" {{SCROBBLE_CHECKED_KITSU}}> 🟠 Kitsu{{SCROBBLE_BADGE_KITSU}}
+                        </label>
+                    </div>
+                    <div class="u-display-flex u-gap-8px u-align-items-center u-flex-wrap-wrap">
+                        <span class="u-font-size-11px u-color-text-muted u-font-weight-600">Diaries &amp; Lists:</span>
+                        <label class="u-display-flex u-align-items-center u-gap-4px u-cursor-pointer">
+                            <input type="checkbox" id="scrobble-trk-letterboxd" {{SCROBBLE_CHECKED_LETTERBOXD}}> 🟢 Letterboxd{{SCROBBLE_BADGE_LETTERBOXD}}
+                        </label>
+                        <label class="u-display-flex u-align-items-center u-gap-4px u-cursor-pointer">
+                            <input type="checkbox" id="scrobble-trk-serializd" {{SCROBBLE_CHECKED_SERIALIZD}}> 🟨 Serializd{{SCROBBLE_BADGE_SERIALIZD}}
+                        </label>
+                        <label class="u-display-flex u-align-items-center u-gap-4px u-cursor-pointer">
+                            <input type="checkbox" id="scrobble-trk-mdblist" {{SCROBBLE_CHECKED_MDBLIST}}> 🟣 MDBList{{SCROBBLE_BADGE_MDBLIST}}
+                        </label>
+                    </div>
+                </div>
+                <div class="u-margin-top-8px u-border-top-1px-solid-1e293b u-padding-top-6px">
+                    <label class="u-display-flex u-align-items-center u-gap-6px u-cursor-pointer u-font-size-12px u-color-f5d0fe">
+                        <input type="checkbox" id="scrobble-cowatch-check"> 👥 Also sync to Co-Watch partner{{SCROBBLE_BADGE_COWATCH}}
+                    </label>
+                </div>
+            </div>
+
+            <!-- Search Catalog View -->
+            <div id="scrobble-view-search">
+                <div class="u-display-flex u-gap-6px u-margin-bottom-10px">
+                    <button type="button" class="btn-sm search-type-pill u-background-accent-color u-color-fff u-font-size-11px u-font-weight-600 u-padding-4px-10px" onclick="setSearchTypeFilter('', this)">All</button>
+                    <button type="button" class="btn-sm search-type-pill u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-font-size-11px u-padding-4px-10px" onclick="setSearchTypeFilter('movie', this)">Movies</button>
+                    <button type="button" class="btn-sm search-type-pill u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-font-size-11px u-padding-4px-10px" onclick="setSearchTypeFilter('show', this)">TV Shows</button>
+                </div>
+                <form onsubmit="event.preventDefault();executeTraktSearch();" autocomplete="off" class="u-margin-0-0-12px-0">
+                    <div class="search-form-row">
+                        <input type="search" id="scrobble-search-input" name="scrobble_search_query" placeholder="Search title (e.g. Severance, Dune, Avatar)..."
+                               autocomplete="off"
+                               data-lpignore="true"
+                               data-1p-ignore="true"
+                               class="u-flex-1 u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-9px-12px u-color-text-main u-font-size-13px u-outline-none" />
+                        <button type="submit" class="btn-sm u-background-accent-color u-color-fff u-font-weight-600 u-padding-9px-16px">Search</button>
+                    </div>
+                </form>
+                <div id="scrobble-search-loading" class="u-display-none u-color-accent-color u-font-size-13px u-text-align-center u-padding-12px">
+                    Searching Trakt catalog...
+                </div>
+                <div id="scrobble-search-results" class="u-overflow-y-auto u-flex-1 u-display-flex u-flex-direction-column u-gap-8px u-max-height-280px u-padding-right-4px">
+                    <div class="u-color-text-muted u-text-align-center u-padding-24px u-font-size-13px">Type a title above and press Search</div>
+                </div>
+            </div>
+
+            <!-- Direct Entry View -->
+            <div id="scrobble-view-direct" class="u-display-none">
+                <!-- Option A Interactive Disambiguation Container -->
+                <div id="scrobble-disambig-container" class="u-display-none u-background-bg-page u-border-1px-solid-3b82f6 u-border-radius-8px u-padding-12px u-margin-bottom-12px">
+                    <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-8px">
+                        <div class="u-font-size-13px u-font-weight-600 u-color-93c5fd u-display-flex u-align-items-center u-gap-6px">
+                            <span>🎬</span> Disambiguation: Which movie did you mean?
+                        </div>
+                        <button type="button" onclick="cancelDisambiguation()" class="btn-sm u-background-334155 u-color-text-heading u-padding-2px-8px u-font-size-11px">Cancel</button>
+                    </div>
+                    <div id="scrobble-disambig-list" class="u-display-flex u-flex-direction-column u-gap-6px u-max-height-220px u-overflow-y-auto"></div>
+                </div>
+
+                <form id="direct-scrobble-form" onsubmit="event.preventDefault();submitDirectScrobble('watched');" class="u-display-flex u-flex-direction-column u-gap-10px u-margin-0">
+                    <div class="u-display-flex u-gap-10px">
+                        <div class="u-flex-1">
+                            <label class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">Media Type</label>
+                            <select id="direct-type-select" onchange="toggleDirectMediaFields(this.value)" class="u-width-100 u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-13px u-outline-none">
+                                <option value="episode">TV Show Episode</option>
+                                <option value="movie">Movie</option>
+                            </select>
+                        </div>
+                        <div class="u-flex-1">
+                            <label class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">Year (Optional)</label>
+                            <input type="number" id="direct-year-input" placeholder="e.g. 2024" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-13px u-outline-none" />
+                        </div>
+                    </div>
+
+                    <div id="direct-show-row">
+                        <label class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">Series / Show Title</label>
+                        <input type="text" id="direct-show-input" placeholder="e.g. Severance, Shogun, The Expanse" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-12px u-color-text-main u-font-size-13px u-outline-none" />
+                    </div>
+
+                    <div class="u-display-flex u-gap-10px">
+                        <div class="u-flex-2">
+                            <label id="direct-title-label" class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">Episode Title (Optional)</label>
+                            <input type="text" id="direct-title-input" placeholder="e.g. Good News About Hell" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-12px u-color-text-main u-font-size-13px u-outline-none" />
+                        </div>
+                        <div id="direct-season-col" class="u-flex-1">
+                            <label class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">Season</label>
+                            <input type="number" id="direct-season-input" value="1" min="1" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-13px u-outline-none" />
+                        </div>
+                        <div id="direct-episode-col" class="u-flex-1">
+                            <label class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">Episode</label>
+                            <input type="number" id="direct-episode-input" value="1" min="1" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-13px u-outline-none" />
+                        </div>
+                    </div>
+
+                    <div id="direct-id-row" class="u-display-none">
+                        <label class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">IMDb or TMDb ID (Optional, e.g. tt0499549 or 693134)</label>
+                        <input type="text" id="direct-id-input" placeholder="tt... or TMDb numeric ID" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-12px u-color-text-main u-font-size-13px u-outline-none" />
+                    </div>
+
+                    <div id="direct-status-msg" class="u-display-none u-padding-8px-12px u-border-radius-6px u-font-size-12px"></div>
+
+                    <div class="u-display-flex u-justify-content-flex-end u-gap-8px u-margin-top-6px u-flex-wrap-wrap">
+                        <button type="button" onclick="submitDirectUnscrobble(this)" class="btn-sm u-background-7f1d1d u-border-1px-solid-ef4444 u-color-fee2e2 u-font-weight-600 u-padding-8px-14px">🗑️ Unscrobble</button>
+                        <button type="button" id="direct-start-btn" onclick="submitDirectScrobble('start')" class="btn-sm u-background-accent-color u-color-fff u-font-weight-600 u-padding-8px-16px">▶️ Just Started Watching</button>
+                        <button type="submit" id="direct-submit-btn" class="btn-sm u-background-10b981 u-color-fff u-font-weight-600 u-padding-8px-18px">✓ Mark Watched</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+

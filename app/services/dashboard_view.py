@@ -7,6 +7,8 @@ from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from app.services.dashboard_cards.html_utils import esc
+
 if TYPE_CHECKING:
     from app.clients.sonarr_client import SonarrClient
     from app.config import Config
@@ -243,9 +245,10 @@ class DashboardViewBuilder:
             # Header status badge
             trakt_enabled = self.settings_mgr.is_tracker_enabled("trakt")
             if auth_status:
-                user_label = f"Connected as @{display_username}" if display_username else "Connected"
+                display_username_esc = esc(display_username) if display_username else ""
+                user_label = f"Connected as @{display_username_esc}" if display_username_esc else "Connected"
                 if not trakt_enabled:
-                    paused_label = f"Paused (@{display_username})" if display_username else "Trakt Paused"
+                    paused_label = f"Paused (@{display_username_esc})" if display_username_esc else "Trakt Paused"
                     if is_admin:
                         status_badge = (
                             '<a href="#settings-section-trakt" onclick="openS'
@@ -631,17 +634,17 @@ class DashboardViewBuilder:
             "{{INCOGNITO_BTN}}": incognito_header_btn,
             "{{ACTIVE_PLAYBACK_CARD}}": active_playback_card_html,
             "{{ACCOUNT_DISPLAY}}": (
-                "@" + display_username if display_username else "Connected" if auth_status else "Not Connected"
+                "@" + esc(display_username) if display_username else "Connected" if auth_status else "Not Connected"
             ),
             "{{TOKEN_HEALTH_CLASS}}": token_health_class,
-            "{{TOKEN_HEALTH_STR}}": token_health_str,
-            "{{ALLOWED_USERS_DISPLAY}}": allowed_users_display,
-            "{{ALLOWED_LIBS_DISPLAY}}": allowed_libs_display,
+            "{{TOKEN_HEALTH_STR}}": esc(token_health_str),
+            "{{ALLOWED_USERS_DISPLAY}}": esc(allowed_users_display),
+            "{{ALLOWED_LIBS_DISPLAY}}": esc(allowed_libs_display),
             "{{SYNC_COLLECTION_DISPLAY}}": ("On" if self.config.SYNC_COLLECTION else "Off"),
-            "{{UPTIME_STR}}": self.get_uptime_str(),
+            "{{UPTIME_STR}}": esc(self.get_uptime_str()),
             "{{QUEUE_CLASS}}": ("pending" if pending_queue > 0 else "clear"),
             "{{PENDING_QUEUE}}": str(pending_queue),
-            "{{NOTIF_SUMMARY}}": notif_summary,
+            "{{NOTIF_SUMMARY}}": esc(notif_summary),
             "{{STAT_TOTAL}}": str(stats_data["total"]),
             "{{STAT_MOVIES}}": str(stats_data["movies"]),
             "{{STAT_EPISODES}}": str(stats_data["episodes"]),
@@ -728,7 +731,7 @@ class DashboardViewBuilder:
                 "" if mdblist_configured else ' <span style="font-size:10px;color:#64748b;">(Not Configured)</span>'
             ),
             "{{SCROBBLE_BADGE_COWATCH}}": (
-                f' <span style="font-size:10px;color:#d8b4fe;">(@{cowatch_disp})</span>'
+                f' <span style="font-size:10px;color:#d8b4fe;">(@{esc(cowatch_disp)})</span>'
                 if has_cowatch_partner
                 else ' <span style="font-size:10px;color:#64748b;">(No partner linked)</span>'
             ),

@@ -1535,10 +1535,119 @@ async def test_es_module_bundle_registers_explicit_exports_and_encapsulates_priv
         };
     }""")
 
-    assert result["moduleCount"] == 19
+    assert result["moduleCount"] == 20
     assert result["hasPriorityModules"] is True
     assert result["apiExportsValid"] is True
     assert result["incognitoExportsValid"] is True
     assert result["settingsExportsValid"] is True
     assert result["commandPaletteExportsValid"] is True
     assert result["leakedPrivate"] == []
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_shared_ui_primitives_manage_modals_banners_selection_search_and_pagination(
+    admin_dashboard_page: Page,
+) -> None:
+    """CQ-032: Verify unified ui.js modal registry (incl. Incognito), banners, selection, search, and pagination."""
+    page = admin_dashboard_page
+    result = await page.evaluate("""() => {
+        const ui = window.OmniscrobbleUi;
+
+        // 1. Unified modal registry open/close + onClose hook.
+        const testOverlay = document.createElement('div');
+        testOverlay.id = 'cq032-probe-modal';
+        testOverlay.className = 'modal';
+        testOverlay.style.display = 'none';
+        document.body.appendChild(testOverlay);
+        let closeHookCount = 0;
+        ui.registerModal('cq032-probe-modal', { onClose: () => { closeHookCount += 1; } });
+        ui.openModal('cq032-probe-modal');
+        const opened = ui.isModalOpen('cq032-probe-modal');
+        ui.closeAllModals();
+        const closed = !ui.isModalOpen('cq032-probe-modal');
+        testOverlay.remove();
+
+        // 2. Status banner helper toggles tones and hides cleanly.
+        const banner = document.createElement('div');
+        ui.setStatusBanner(banner, 'Saved cleanly', { tone: 'success' });
+        const bannerVisible = banner.style.display === 'block' && banner.textContent === 'Saved cleanly';
+        ui.hideStatusBanner(banner);
+        const bannerHidden = banner.style.display === 'none';
+
+        // 3. Selection state sync updates count, button, and master indeterminate state.
+        const countEl = document.createElement('span');
+        countEl.id = 'cq032-sel-count';
+        const btnEl = document.createElement('button');
+        btnEl.id = 'cq032-sel-btn';
+        const masterEl = document.createElement('input');
+        masterEl.type = 'checkbox';
+        masterEl.id = 'cq032-sel-master';
+        document.body.append(countEl, btnEl, masterEl);
+        const selected = new Set(['a']);
+        ui.syncSelectionState({
+            totalCount: 2,
+            selectedIds: selected,
+            masterCheckboxId: 'cq032-sel-master',
+            countElementId: 'cq032-sel-count',
+            actionButtonId: 'cq032-sel-btn',
+            actionButtonLabel: (n) => `Sync (${n})`,
+        });
+        const selSummary = {
+            countText: countEl.textContent,
+            btnText: btnEl.textContent,
+            btnDisabled: btnEl.disabled,
+            masterIndeterminate: masterEl.indeterminate,
+        };
+        countEl.remove();
+        btnEl.remove();
+        masterEl.remove();
+
+        // 4. DOM search filter and pagination helpers.
+        const wrap = document.createElement('div');
+        wrap.innerHTML = '<span class="cq032-chip" data-title="severance">Severance</span>'
+            + '<span class="cq032-chip" data-title="fallout">Fallout</span>';
+        document.body.appendChild(wrap);
+        const matchedCount = ui.filterElementsByQuery('.cq032-chip', 'sev');
+        wrap.remove();
+
+        const page2 = ui.paginateList([1, 2, 3, 4, 5], 2, 2);
+        const clamped = ui.paginateList([1, 2, 3], 99, 2);
+        const allMode = ui.paginateList([1, 2, 3], 1, 'all');
+
+        return {
+            opened,
+            closed,
+            closeHookCount,
+            bannerVisible,
+            bannerHidden,
+            selSummary,
+            matchedCount,
+            page2,
+            clampedPage: clamped.page,
+            allCount: allMode.items.length,
+        };
+    }""")
+
+    assert result["opened"] is True
+    assert result["closed"] is True
+    assert result["closeHookCount"] == 1
+    assert result["bannerVisible"] is True
+    assert result["bannerHidden"] is True
+    assert result["selSummary"] == {
+        "countText": "1",
+        "btnText": "Sync (1)",
+        "btnDisabled": False,
+        "masterIndeterminate": True,
+    }
+    assert result["matchedCount"] == 1
+    assert result["page2"]["items"] == [3, 4]
+    assert result["page2"]["totalPages"] == 3
+    assert result["clampedPage"] == 2
+    assert result["allCount"] == 3
+
+    # Verify Escape closes the Incognito modal through the unified modal registry.
+    await page.locator("#incognito-status-button").click()
+    dialog = page.get_by_role("dialog", name="Incognito", exact=True)
+    await dialog.wait_for(state="visible")
+    await page.keyboard.press("Escape")
+    await dialog.wait_for(state="hidden")

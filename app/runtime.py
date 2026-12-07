@@ -201,19 +201,38 @@ AUTH_ANILIST_HTML = (TEMPLATES_DIR / "auth_anilist.html").read_text(encoding="ut
 AUTH_MAL_HTML = (TEMPLATES_DIR / "auth_mal.html").read_text(encoding="utf-8")
 
 
-def load_dashboard_template() -> str:
-    """Assemble dashboard HTML from its shell and reusable template components."""
-    rendered = (TEMPLATES_DIR / "dashboard.html").read_text(encoding="utf-8")
+def load_dashboard_template(
+    *,
+    templates_dir: Path | None = None,
+    components_dir: Path | None = None,
+) -> str:
+    """Assemble dashboard HTML from its shell and reusable feature template components."""
+    root_templates = templates_dir or TEMPLATES_DIR
+    root_components = (components_dir or COMPONENTS_DIR).resolve()
     marker_start = "<!-- COMPONENT:"
-    while marker_start in rendered:
-        start = rendered.index(marker_start)
-        end = rendered.index("-->", start) + 3
-        component_name = rendered[start + len(marker_start) : end - 3].strip()
-        component_path = COMPONENTS_DIR / f"{component_name}.html"
-        if not component_path.is_file():
-            raise FileNotFoundError(f"Dashboard template component not found: {component_path}")
-        rendered = rendered[:start] + component_path.read_text(encoding="utf-8") + rendered[end:]
-    return rendered
+
+    def _expand(content: str, stack: tuple[str, ...]) -> str:
+        rendered = content
+        while marker_start in rendered:
+            start = rendered.index(marker_start)
+            end = rendered.index("-->", start) + 3
+            component_name = rendered[start + len(marker_start) : end - 3].strip()
+            if not component_name or component_name.startswith("/") or ".." in Path(component_name).parts:
+                raise ValueError(f"Invalid dashboard template component name: {component_name!r}")
+            if component_name in stack:
+                cycle = " -> ".join((*stack, component_name))
+                raise ValueError(f"Cyclic dashboard template component include detected: {cycle}")
+            component_path = (root_components / f"{component_name}.html").resolve()
+            if not component_path.is_relative_to(root_components):
+                raise ValueError(f"Dashboard template component escapes components directory: {component_name!r}")
+            if not component_path.is_file():
+                raise FileNotFoundError(f"Dashboard template component not found: {component_path}")
+            component_html = _expand(component_path.read_text(encoding="utf-8"), (*stack, component_name))
+            rendered = rendered[:start] + component_html + rendered[end:]
+        return rendered
+
+    shell_html = (root_templates / "dashboard.html").read_text(encoding="utf-8")
+    return _expand(shell_html, ("dashboard",))
 
 
 DASHBOARD_HTML = load_dashboard_template()

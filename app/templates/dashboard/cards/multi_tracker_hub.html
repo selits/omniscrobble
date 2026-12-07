@@ -1,0 +1,47 @@
+<div class="card" id="card-multi-tracker">
+    <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-12px u-flex-wrap-wrap u-gap-8px">
+        <h3 class="u-margin-0 u-display-flex u-align-items-center u-gap-8px">
+            <span>🌐</span> Multi-Tracker Hub &bull; Cloud Synchronization
+        </h3>
+        <div class="u-display-flex u-align-items-center u-gap-8px">
+            <span class="u-background-bg-page u-border-1px-solid-334155 u-color-10b981 u-padding-4px-10px u-border-radius-6px u-font-size-12px u-font-weight-600 u-display-inline-flex u-align-items-center u-gap-6px">
+                <span class="u-width-7px u-height-7px u-border-radius-50 u-background-10b981 u-display-inline-block"></span>
+                {{ACTIVE_COUNT}}/9 Trackers Active
+            </span>
+        </div>
+    </div>
+    <p class="u-color-text-muted u-font-size-13px u-margin-bottom-14px u-line-height-1-5">
+        Broadcast playback scrobbles, ratings, and diary entries across universal trackers, dedicated anime services, social diaries, and curated lists in real time.
+    </p>
+    <div class="u-display-flex u-gap-6px u-margin-bottom-14px u-flex-wrap-wrap">
+        <button class="btn-sm hub-cat-tab u-background-accent-color u-border-1px-solid-0284c7 u-color-fff u-font-weight-600 u-padding-5px-12px u-font-size-12px u-border-radius-6px u-cursor-pointer" onclick="filterHubTrackers('all', this)">All Trackers (9)</button>
+        <button class="btn-sm hub-cat-tab u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-5px-12px u-font-size-12px u-border-radius-6px u-cursor-pointer" onclick="filterHubTrackers('universal', this)">Universal (3)</button>
+        <button class="btn-sm hub-cat-tab u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-5px-12px u-font-size-12px u-border-radius-6px u-cursor-pointer" onclick="filterHubTrackers('anime', this)">Anime (3)</button>
+        <button class="btn-sm hub-cat-tab u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-5px-12px u-font-size-12px u-border-radius-6px u-cursor-pointer" onclick="filterHubTrackers('social_diary', this)">Social Diaries (2)</button>
+        <button class="btn-sm hub-cat-tab u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-5px-12px u-font-size-12px u-border-radius-6px u-cursor-pointer" onclick="filterHubTrackers('lists_ratings', this)">Lists &amp; Ratings (1)</button>
+    </div>
+    <div id="hub-trackers-grid" class="u-display-grid u-grid-template-columns-repeat-auto-fit-minmax-260px-1fr u-gap-10px u-margin-bottom-14px">
+        {{HUB_ITEMS_HTML}}
+    </div>
+    <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px-14px u-display-flex u-justify-content-space-between u-align-items-center u-flex-wrap-wrap u-gap-12px">
+        <div class="u-font-size-12px u-color-text-heading u-display-flex u-align-items-center u-gap-10px u-flex-wrap-wrap">
+            <span>Active Trackers: <strong>{{ACTIVE_COUNT}}/9 Connected</strong></span>
+            <span class="u-color-text-muted">&bull;</span>
+            <span>Anime Tracking Engine: <strong>{{ANIME_ENGINE_LABEL}}</strong></span>
+            <span class="u-color-text-muted">&bull;</span>
+            <span>Cross-Tracker Sync: <strong>{{CROSS_SYNC_LABEL}}</strong></span>
+        </div>
+        <div class="u-display-flex u-gap-8px u-align-items-center u-flex-wrap-wrap">
+            {{QUICK_SCROBBLE_BTN}}
+            {{CROSS_SYNC_BTN}}
+            <button onclick="openSettingsModal('trackers')" class="btn-sm u-background-accent-color u-color-fff u-font-weight-600 u-padding-6px-14px u-font-size-12px u-display-inline-flex u-align-items-center u-gap-5px u-white-space-nowrap u-cursor-pointer">⚙️ Configure Trackers</button>
+            <a href="/api/letterboxd/export" download="letterboxd_diary.csv" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-34d399 u-text-decoration-none u-padding-6px-12px u-font-size-12px u-display-inline-flex u-align-items-center u-gap-4px u-white-space-nowrap" title="Export Letterboxd Watch Diary as CSV">📥 Letterboxd CSV</a>
+            <div class="u-display-inline-flex u-gap-4px u-align-items-center u-flex-wrap-wrap">
+                <a href="/auth" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-f87171 u-text-decoration-none u-padding-6px-10px u-font-size-11px u-display-inline-flex u-align-items-center u-gap-3px u-white-space-nowrap" title="Trakt Auth Portal">Trakt ↗</a>
+                <button onclick="openSettingsModal('trackers','simkl')" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-accent-color u-padding-6px-10px u-font-size-11px u-display-inline-flex u-align-items-center u-gap-3px u-white-space-nowrap u-cursor-pointer" title="Configure Simkl">Simkl PIN</button>
+                <button onclick="openSettingsModal('trackers','anilist')" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-60a5fa u-padding-6px-10px u-font-size-11px u-display-inline-flex u-align-items-center u-gap-3px u-white-space-nowrap u-cursor-pointer" title="Configure AniList">AniList ↗</button>
+                <button onclick="openSettingsModal('trackers','mal')" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-818cf8 u-padding-6px-10px u-font-size-11px u-display-inline-flex u-align-items-center u-gap-3px u-white-space-nowrap u-cursor-pointer" title="Configure MyAnimeList">MAL ↗</button>
+            </div>
+        </div>
+    </div>
+</div>

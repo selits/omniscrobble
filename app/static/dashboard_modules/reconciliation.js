@@ -1,6 +1,7 @@
         import { fetchEvents } from './activity.js';
         import { apiFetch, isAdmin, isDemo } from './api.js';
         import { closeScrobbleModal, getSelectedTrackers, isCowatchChecked, openUnlockModal } from './core.js';
+        import { confirmAction, setStatusBanner } from './ui.js';
 
         async function submitDirectUnscrobble(btn) {
             const msgBox = document.getElementById('direct-status-msg');
@@ -39,7 +40,7 @@
                 };
             }
 
-            if (!confirm('Remove / Unscrobble this item across selected trackers?')) return;
+            if (!confirmAction('Remove / Unscrobble this item across selected trackers?')) return;
             btn.disabled = true;
             btn.textContent = 'Removing...';
             msgBox.style.display = 'none';
@@ -57,28 +58,19 @@
                 });
                 if (res.ok) {
                     btn.textContent = '✓ Removed!';
-                    msgBox.style.display = 'block';
-                    msgBox.style.background = 'var(--status-success-bg)';
-                    msgBox.style.color = 'var(--status-success-text)';
-                    msgBox.textContent = '✓ Successfully removed from history across selected trackers!';
+                    setStatusBanner(msgBox, '✓ Successfully removed from history across selected trackers!', { tone: 'success' });
                     fetchEvents();
                     setTimeout(() => closeScrobbleModal(), 1400);
                 } else {
                     const err = await res.json();
                     btn.disabled = false;
                     btn.textContent = '🗑️ Unscrobble';
-                    msgBox.style.display = 'block';
-                    msgBox.style.background = 'var(--status-error-bg)';
-                    msgBox.style.color = 'var(--status-error-text)';
-                    msgBox.textContent = 'Error: ' + (err.detail || 'Failed to remove');
+                    setStatusBanner(msgBox, 'Error: ' + (err.detail || 'Failed to remove'), { tone: 'error' });
                 }
             } catch (e) {
                 btn.disabled = false;
                 btn.textContent = '🗑️ Unscrobble';
-                msgBox.style.display = 'block';
-                msgBox.style.background = 'var(--status-error-bg)';
-                msgBox.style.color = 'var(--status-error-text)';
-                msgBox.textContent = 'Error: ' + e.message;
+                setStatusBanner(msgBox, 'Error: ' + e.message, { tone: 'error' });
             }
         }
 
@@ -87,7 +79,7 @@
                 openUnlockModal();
                 return;
             }
-            if (!confirm('Unscrobble / Remove this item from connected trackers (Trakt, Simkl, AniList, MAL)?')) return;
+            if (!confirmAction('Unscrobble / Remove this item from connected trackers (Trakt, Simkl, AniList, MAL)?')) return;
             try {
                 const payload = JSON.parse(decodeURIComponent(mediaJsonEncoded));
                 btn.disabled = true;

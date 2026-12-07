@@ -1,0 +1,74 @@
+<div class="card" id="card-cowatch">
+    <div class="cowatch-card-heading">
+        <h3 class="cowatch-card-title">
+            <span>👥</span> Watch Together & Household Multi-Tenancy
+        </h3>
+        <span class="cowatch-card-mode">
+            {{MODE_LABEL}}
+        </span>
+    </div>
+    <p class="cowatch-card-description">
+        Dual-scrobble watched shows to your partner's Trakt account and route household playback across arbitrary user profiles.
+    </p>
+    <!-- Top Section: Targeting & Destinations (Accounts & Devices side-by-side) -->
+    <div class="cowatch-grid">
+        <div>
+            <div class="cowatch-subsection-heading">
+                <div class="cowatch-section-title">Linked Trakt Accounts</div>
+                {{LINK_ACCOUNT_BTN}}
+            </div>
+            <div>
+                {{USERS_BADGES_HTML}}
+            </div>
+        </div>
+        <div>
+            <div class="cowatch-subsection-heading">
+                <div class="cowatch-section-title">
+                    <span>Allowed Devices Whitelist</span>
+                    <span id="cowatch-devices-count-badge" class="cowatch-count-badge">{{DEVICES_COUNT_BADGE}}</span>
+                </div>
+            </div>
+            <div id="cowatch-devices-chips-container" class="custom-scroll cowatch-chip-container cowatch-devices-container">
+                {{DEVICE_CHIPS_HTML}}
+            </div>
+            {{DEVICE_FORM_HTML}}
+        </div>
+    </div>
+    {{PARTNER_TRACKERS_HTML}}
+
+    <!-- Bottom Section: Shared Media & Shows Whitelist (Full Width) -->
+    <div class="cowatch-shows-section">
+        <div class="cowatch-subsection-heading">
+            <div class="cowatch-section-title">
+                <span>Shared Shows Whitelist</span>
+                <span id="cowatch-count-badge" class="cowatch-count-badge">{{SHOWS_COUNT}}</span>
+            </div>
+            {{FILTER_INPUT_HTML}}
+        </div>
+        <div id="cowatch-chips-container" class="custom-scroll cowatch-chip-container cowatch-shows-container">
+            {{CHIPS_HTML}}
+        </div>
+        {{SHOW_FORM_HTML}}
+        <div class="cowatch-movies-controls">
+            <span>Movies: <strong id="cowatch-movies-status">{{RULE_MOVIES_STR}}</strong></span>
+            {{TOGGLE_MOVIES_BTN}}
+        </div>
+    </div>
+
+    <!-- Household Multi-Tenant Routing Rules (3+ Profiles) -->
+    <div class="household-section">
+        <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-10px u-flex-wrap-wrap u-gap-8px">
+            <div class="cowatch-section-title">
+                <span>🏡 Household Multi-Tenant Routing Rules</span>
+                <span id="household-rules-count-badge" class="cowatch-count-badge">{{RULES_BADGE}}</span>
+            </div>
+            {{NEW_RULE_BTN}}
+        </div>
+        <p class="household-section-description">
+            Route scrobbles to specific family members or kids profiles based on player devices (e.g. Living Room TV vs Bedroom TV) and media types.
+        </p>
+        <div id="household-rules-container">
+            {{RULES_HTML}}
+        </div>
+    </div>
+</div>

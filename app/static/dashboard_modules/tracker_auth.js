@@ -1,23 +1,29 @@
         import { openAccountModal } from './accounts.js';
         import { apiFetch, escapeHtml, isAdmin, isDemo, isMember } from './api.js';
         import { openUnlockModal } from './core.js';
+        import { closeModal, confirmAction, openModal, registerModal, syncSelectionState } from './ui.js';
 
         let simklPollInterval = null;
 
+        registerModal('simkl-modal', {
+            onClose: () => {
+                if (simklPollInterval) {
+                    clearInterval(simklPollInterval);
+                    simklPollInterval = null;
+                }
+            },
+        });
+        registerModal('anilist-modal');
+        registerModal('mal-modal');
+
         function openSimklModal() {
             if (isMember) { openAccountModal(); return; }
-            const modal = document.getElementById('simkl-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('simkl-modal');
             fetchSimklStatus();
         }
 
         function closeSimklModal() {
-            const modal = document.getElementById('simkl-modal');
-            if (modal) modal.style.display = 'none';
-            if (simklPollInterval) {
-                clearInterval(simklPollInterval);
-                simklPollInterval = null;
-            }
+            closeModal('simkl-modal');
         }
 
         async function fetchSimklStatus() {
@@ -164,7 +170,7 @@ SIMKL_ENABLED=true</pre>
                                 </div>
                             `;
                         }
-                    } catch (e) {}
+                    } catch (_e) {}
                 }, 4000);
             } catch (err) {
                 if (container) {
@@ -173,13 +179,13 @@ SIMKL_ENABLED=true</pre>
             }
         }
 
-        async function disconnectTrakt(btn) {
+        async function disconnectTrakt(_btn) {
             if (isMember) { openAccountModal(); return; }
             if (!isAdmin && !isDemo) {
                 openUnlockModal();
                 return;
             }
-            if (!confirm('Are you sure you want to disconnect your Trakt account? This will remove saved Trakt tokens.')) return;
+            if (!confirmAction('Are you sure you want to disconnect your Trakt account? This will remove saved Trakt tokens.')) return;
             if (isDemo) {
                 alert('Trakt disconnected (Demo simulation)');
                 window.location.reload();
@@ -197,13 +203,13 @@ SIMKL_ENABLED=true</pre>
             }
         }
 
-        async function disconnectSimkl(btn) {
+        async function disconnectSimkl(_btn) {
             if (isMember) { openAccountModal(); return; }
             if (!isAdmin && !isDemo) {
                 openUnlockModal();
                 return;
             }
-            if (!confirm('Are you sure you want to disconnect your Simkl account?')) return;
+            if (!confirmAction('Are you sure you want to disconnect your Simkl account?')) return;
             if (isDemo) {
                 alert('Simkl disconnected (Demo simulation)');
                 fetchSimklStatus();
@@ -225,14 +231,12 @@ SIMKL_ENABLED=true</pre>
         // AniList Integration
         // -------------------------------------------------------------
         function openAnilistModal() {
-            const modal = document.getElementById('anilist-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('anilist-modal');
             fetchAnilistStatus();
         }
 
         function closeAnilistModal() {
-            const modal = document.getElementById('anilist-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('anilist-modal');
         }
 
         async function fetchAnilistStatus() {
@@ -347,12 +351,12 @@ SIMKL_ENABLED=true</pre>
             }
         }
 
-        async function disconnectAnilist(btn) {
+        async function disconnectAnilist(_btn) {
             if (!isAdmin && !isDemo) {
                 openUnlockModal();
                 return;
             }
-            if (!confirm('Are you sure you want to disconnect your AniList account?')) return;
+            if (!confirmAction('Are you sure you want to disconnect your AniList account?')) return;
             if (isDemo) {
                 alert('AniList disconnected (Demo simulation)');
                 fetchAnilistStatus();
@@ -375,14 +379,12 @@ SIMKL_ENABLED=true</pre>
         // -------------------------------------------------------------
         function openMalModal() {
             if (isMember) { openAccountModal(); return; }
-            const modal = document.getElementById('mal-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('mal-modal');
             fetchMalStatus();
         }
 
         function closeMalModal() {
-            const modal = document.getElementById('mal-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('mal-modal');
         }
 
         async function fetchMalStatus() {
@@ -498,13 +500,13 @@ SIMKL_ENABLED=true</pre>
             }
         }
 
-        async function disconnectMal(btn) {
+        async function disconnectMal(_btn) {
             if (isMember) { openAccountModal(); return; }
             if (!isAdmin && !isDemo) {
                 openUnlockModal();
                 return;
             }
-            if (!confirm('Are you sure you want to disconnect your MyAnimeList account?')) return;
+            if (!confirmAction('Are you sure you want to disconnect your MyAnimeList account?')) return;
             if (isDemo) {
                 alert('MyAnimeList disconnected (Demo simulation)');
                 fetchMalStatus();
@@ -530,20 +532,22 @@ SIMKL_ENABLED=true</pre>
         let crossSyncActiveFilter = 'all';
         let crossSyncProgressTimer = null;
 
+        registerModal('cross-sync-modal', {
+            onClose: () => {
+                if (crossSyncProgressTimer) {
+                    clearInterval(crossSyncProgressTimer);
+                    crossSyncProgressTimer = null;
+                }
+            },
+        });
+
         function openCrossSyncModal(force = false) {
-            const modal = document.getElementById('cross-sync-modal');
-            if (!modal) return;
-            modal.style.display = 'flex';
+            if (!openModal('cross-sync-modal')) return;
             fetchCrossSyncDiscrepancies(force);
         }
 
         function closeCrossSyncModal() {
-            const modal = document.getElementById('cross-sync-modal');
-            if (modal) modal.style.display = 'none';
-            if (crossSyncProgressTimer) {
-                clearInterval(crossSyncProgressTimer);
-                crossSyncProgressTimer = null;
-            }
+            closeModal('cross-sync-modal');
         }
 
         async function fetchCrossSyncDiscrepancies(force = false) {
@@ -714,14 +718,13 @@ SIMKL_ENABLED=true</pre>
         }
 
         function updateCrossSyncSelectedCount() {
-            const count = crossSyncSelectedIds.size;
-            const countSpan = document.getElementById('cross-sync-selected-count');
-            const syncBtn = document.getElementById('cross-sync-selected-btn');
-            if (countSpan) countSpan.innerText = count;
-            if (syncBtn) {
-                syncBtn.disabled = count === 0;
-                syncBtn.innerText = `⚡ Sync Selected (${count})`;
-            }
+            syncSelectionState({
+                totalCount: crossSyncDiffItems.length,
+                selectedIds: crossSyncSelectedIds,
+                countElementId: 'cross-sync-selected-count',
+                actionButtonId: 'cross-sync-selected-btn',
+                actionButtonLabel: (count) => `⚡ Sync Selected (${count})`,
+            });
         }
 
         async function executeSelectedCrossSync() {
@@ -806,7 +809,7 @@ SIMKL_ENABLED=true</pre>
                             fetchCrossSyncDiscrepancies(true);
                         }, 1200);
                     }
-                } catch (e) {}
+                } catch (_e) {}
             }, 1000);
         }
 
@@ -887,7 +890,7 @@ SIMKL_ENABLED=true</pre>
                     if (res.ok && data.user_code) {
                         const url = data.verification_url || 'https://simkl.com/pin';
                         window.open(url, '_blank');
-                        const confirmPoll = confirm(`Simkl PIN: ${data.user_code}\n\nAuthorize Omniscrobble on Simkl at ${url} with code ${data.user_code}, then click OK to verify.`);
+                        const confirmPoll = confirmAction(`Simkl PIN: ${data.user_code}\n\nAuthorize Omniscrobble on Simkl at ${url} with code ${data.user_code}, then click OK to verify.`);
                         if (confirmPoll) {
                             const pollRes = await apiFetch('/api/simkl/poll', {
                                 method: 'POST',

@@ -9,10 +9,8 @@
         } from './api.js';
         import { updateSetupChecklist } from './command_palette.js';
         import { openUnlockModal } from './core.js';
-        import { quickAddShow, quickSyncPartner } from './cowatch.js';
-        import { openLogsModal } from './diagnostics.js';
         import { fetchPlayback } from './playback.js';
-        import { quickUnscrobble } from './reconciliation.js';
+        import { confirmAction, paginateList } from './ui.js';
 
         let allEvents = null;
         let eventsCurrentPage = 1;
@@ -219,7 +217,7 @@
                 return;
             }
             const duplicateRisk = ['sync_history', 'scrobble_stop', 'simkl_sync_history'].includes(String(eventType || ''));
-            if (duplicateRisk && !confirm('This retry could create duplicate watch history if the tracker accepted the original request before the connection failed. Retry anyway?')) return;
+            if (duplicateRisk && !confirmAction('This retry could create duplicate watch history if the tracker accepted the original request before the connection failed. Retry anyway?')) return;
             if (button) button.disabled = true;
             try {
                 const response = await apiFetch(`/api/events/${encodeURIComponent(eventId)}/retry`, {
@@ -274,14 +272,9 @@
                 return;
             }
 
-            const effectiveSize = eventsPageSize === 'all' ? total : parseInt(eventsPageSize, 10);
-            const totalPages = Math.max(1, Math.ceil(total / effectiveSize));
-            if (eventsCurrentPage > totalPages) eventsCurrentPage = totalPages;
-            if (eventsCurrentPage < 1) eventsCurrentPage = 1;
-
-            const startIdx = (eventsCurrentPage - 1) * effectiveSize;
-            const endIdx = Math.min(startIdx + effectiveSize, total);
-            const pageEvents = items.slice(startIdx, endIdx);
+            const paged = paginateList(items, eventsCurrentPage, eventsPageSize);
+            eventsCurrentPage = paged.page;
+            const { totalPages, start: startIdx, end: endIdx, items: pageEvents } = paged;
 
             if (pageInfo) pageInfo.textContent = `Showing ${startIdx + 1}–${endIdx} of ${total} events`;
             if (pageNum) pageNum.textContent = `Page ${eventsCurrentPage} of ${totalPages}`;
@@ -443,7 +436,7 @@
                 openUnlockModal();
                 return;
             }
-            if (confirm('Clear all recent activity logs?')) {
+            if (confirmAction('Clear all recent activity logs?')) {
                 const url = isDemo ? '/api/events/clear?demo=true' : '/api/events/clear';
                 await apiFetch(url, { method: 'POST' });
                 allEvents = [];

@@ -265,7 +265,7 @@ __registerModule('./api.js', (__exports, __require, __export) => {
             const { errorMessage = '', expectJson = true, onAuthError = null } = options || {};
             const response = await apiFetch(url, options);
             const rawText = await response.text();
-            let data = null;
+            let data;
             if (rawText) {
                 try {
                     data = JSON.parse(rawText);
@@ -333,12 +333,200 @@ __registerModule('./api.js', (__exports, __require, __export) => {
         });
 });
 
+// ---- ui.js ----
+__registerModule('./ui.js', (__exports, __require, __export) => {
+    __export(__exports, { registerModal: () => registerModal, openModal: () => openModal, closeModal: () => closeModal, isModalOpen: () => isModalOpen, closeAllModals: () => closeAllModals, setStatusBanner: () => setStatusBanner, hideStatusBanner: () => hideStatusBanner, setStatusText: () => setStatusText, confirmAction: () => confirmAction, syncSelectionState: () => syncSelectionState, toggleAllSelection: () => toggleAllSelection, filterElementsByQuery: () => filterElementsByQuery, paginateList: () => paginateList });
+        const modalRegistry = new Map();
+        const closingModals = new Set();
+
+        function resolveElement(target) {
+            if (!target) return null;
+            return typeof target === 'string' ? document.getElementById(target) : target;
+        }
+
+        function registerModal(modalId, options = {}) {
+            if (!modalId) return;
+            modalRegistry.set(modalId, {
+                onClose: typeof options.onClose === 'function' ? options.onClose : null,
+            });
+        }
+
+        function openModal(modalId, options = {}) {
+            const modal = resolveElement(modalId);
+            if (!modal) return null;
+            modal.style.display = options.display || 'flex';
+            return modal;
+        }
+
+        function closeModal(modalId) {
+            const modal = resolveElement(modalId);
+            const id = typeof modalId === 'string' ? modalId : modal?.id || '';
+            if (modal) modal.style.display = 'none';
+            if (!id || closingModals.has(id)) return;
+            const entry = modalRegistry.get(id);
+            if (entry?.onClose) {
+                closingModals.add(id);
+                try {
+                    entry.onClose();
+                } finally {
+                    closingModals.delete(id);
+                }
+            }
+        }
+
+        function isModalOpen(modalId) {
+            const modal = resolveElement(modalId);
+            if (!modal) return false;
+            return modal.style.display !== '' && modal.style.display !== 'none';
+        }
+
+        function closeAllModals() {
+            for (const modalId of modalRegistry.keys()) {
+                if (isModalOpen(modalId)) {
+                    closeModal(modalId);
+                }
+            }
+            document.querySelectorAll('.modal, #command-palette-modal').forEach((overlay) => {
+                if (overlay.id && modalRegistry.has(overlay.id)) return;
+                if (overlay.style.display && overlay.style.display !== 'none') {
+                    overlay.style.display = 'none';
+                }
+            });
+        }
+
+        const STATUS_BANNER_STYLES = {
+            success: { bg: 'var(--status-success-bg)', color: 'var(--status-success-text)' },
+            warning: { bg: '#78350f', color: '#fef3c7' },
+            error: { bg: 'var(--status-error-bg)', color: 'var(--status-error-text)' },
+            info: { bg: 'var(--bg-surface)', color: 'var(--text-muted)' },
+        };
+
+        function setStatusBanner(target, message, options = {}) {
+            const el = resolveElement(target);
+            if (!el) return;
+            const tone = options.tone || 'info';
+            const palette = STATUS_BANNER_STYLES[tone] || STATUS_BANNER_STYLES.info;
+            el.style.display = options.display || 'block';
+            el.style.background = palette.bg;
+            el.style.color = palette.color;
+            el.textContent = String(message ?? '');
+        }
+
+        function hideStatusBanner(target) {
+            const el = resolveElement(target);
+            if (el) el.style.display = 'none';
+        }
+
+        function setStatusText(target, message) {
+            const el = resolveElement(target);
+            if (el) el.textContent = String(message ?? '');
+        }
+
+        function confirmAction(message) {
+            return window.confirm(String(message ?? ''));
+        }
+
+        function syncSelectionState({
+            totalCount = 0,
+            selectedIds,
+            masterCheckboxId = null,
+            countElementId = null,
+            actionButtonId = null,
+            actionButtonLabel = null,
+        }) {
+            const count = selectedIds ? selectedIds.size : 0;
+            const countEl = resolveElement(countElementId);
+            if (countEl) countEl.textContent = String(count);
+
+            const actionBtn = resolveElement(actionButtonId);
+            if (actionBtn) {
+                actionBtn.disabled = count === 0;
+                if (typeof actionButtonLabel === 'function') {
+                    actionBtn.textContent = actionButtonLabel(count);
+                }
+            }
+
+            const masterCb = resolveElement(masterCheckboxId);
+            if (masterCb) {
+                masterCb.checked = totalCount > 0 && count === totalCount;
+                masterCb.indeterminate = count > 0 && count < totalCount;
+            }
+            return count;
+        }
+
+        function toggleAllSelection({ checkboxSelector, checked, selectedIds, getId }) {
+            document.querySelectorAll(checkboxSelector).forEach((cb) => {
+                cb.checked = Boolean(checked);
+                const id = typeof getId === 'function' ? getId(cb) : cb.dataset.id;
+                if (id === undefined || id === null || id === '') return;
+                if (checked) {
+                    selectedIds.add(id);
+                } else {
+                    selectedIds.delete(id);
+                }
+            });
+        }
+
+        function filterElementsByQuery(selector, query, options = {}) {
+            const normalized = String(query || '').toLowerCase().trim();
+            const showDisplay = options.showDisplay ?? 'inline-flex';
+            const getText = typeof options.getText === 'function'
+                ? options.getText
+                : (el) => (el.getAttribute('data-title') || el.textContent || '').toLowerCase();
+            let visibleCount = 0;
+            document.querySelectorAll(selector).forEach((el) => {
+                const matches = !normalized || getText(el).includes(normalized);
+                el.style.display = matches ? showDisplay : 'none';
+                if (matches) visibleCount += 1;
+            });
+            return visibleCount;
+        }
+
+        function paginateList(items, currentPage, pageSize) {
+            const list = Array.isArray(items) ? items : [];
+            const totalItems = list.length;
+            const effectiveSize = pageSize === 'all'
+                ? Math.max(1, totalItems)
+                : Math.max(1, Number.parseInt(pageSize, 10) || 10);
+            const totalPages = Math.max(1, Math.ceil(totalItems / effectiveSize));
+            const page = Math.min(Math.max(1, Number.parseInt(currentPage, 10) || 1), totalPages);
+            const start = (page - 1) * effectiveSize;
+            const end = Math.min(start + effectiveSize, totalItems);
+            return {
+                items: list.slice(start, end),
+                page,
+                totalPages,
+                totalItems,
+                start,
+                end,
+                effectiveSize,
+            };
+        }
+
+        window.OmniscrobbleUi = Object.freeze({
+            registerModal,
+            openModal,
+            closeModal,
+            isModalOpen,
+            closeAllModals,
+            setStatusBanner,
+            hideStatusBanner,
+            setStatusText,
+            confirmAction,
+            syncSelectionState,
+            toggleAllSelection,
+            filterElementsByQuery,
+            paginateList,
+        });
+});
+
 // ---- incognito.js ----
 __registerModule('./incognito.js', (__exports, __require, __export) => {
     __export(__exports, { closeIncognitoControls: () => closeIncognitoControls, enableIncognitoPause: () => enableIncognitoPause, openIncognitoControls: () => openIncognitoControls, resumeIncognitoTracking: () => resumeIncognitoTracking, skipIncognitoSession: () => skipIncognitoSession, updateIncognitoSkipButton: () => updateIncognitoSkipButton });
     const { apiFetch, apiJson, cancelApiRequest, isAbortError } = __require('./api.js');
     const fetchPlayback = (...__args) => __omniExports['./playback.js'].fetchPlayback(...__args);
     const renderPlayback = (...__args) => __omniExports['./playback.js'].renderPlayback(...__args);
+    const { closeModal, isModalOpen, openModal, registerModal, setStatusText } = __require('./ui.js');
 
         let incognitoPauseState = null;
         let incognitoSubmitting = false;
@@ -431,32 +619,33 @@ __registerModule('./incognito.js', (__exports, __require, __export) => {
                 if (isAbortError(error)) return;
                 incognitoPauseState = null;
                 renderIncognitoStatus();
-                const message = document.getElementById('incognito-message');
-                if (message) message.textContent = error.message || 'Incognito status is unavailable.';
+                setStatusText('incognito-message', error.message || 'Incognito status is unavailable.');
             }
         }
 
         async function openIncognitoControls() {
-            const modal = document.getElementById('incognito-modal');
+            const modal = openModal('incognito-modal');
             if (!modal) return;
-            modal.style.display = 'flex';
             const title = document.getElementById('incognito-title');
             if (title) title.textContent = personalIncognito ? 'Personal Incognito' : 'Incognito';
             const explanation = modal.querySelector('.incognito-explanation');
             if (explanation) explanation.textContent = personalIncognito
                 ? 'Pause tracking for your linked media-server profiles. Activity excluded during a pause stays private after resume.'
                 : 'Global pause applies to all viewing accounts. Activity excluded during a pause will stay private after resume. Already delivered tracker history cannot be withdrawn automatically.';
-            const message = document.getElementById('incognito-message');
-            if (message) message.textContent = '';
+            setStatusText('incognito-message', '');
             await refreshIncognitoStatus();
             await refreshIncognitoSessions();
         }
 
+        registerModal('incognito-modal', {
+            onClose: () => {
+                incognitoSessionsRequest++;
+                cancelApiRequest('incognito:sessions');
+            },
+        });
+
         function closeIncognitoControls() {
-            const modal = document.getElementById('incognito-modal');
-            if (modal) modal.style.display = 'none';
-            incognitoSessionsRequest++;
-            cancelApiRequest('incognito:sessions');
+            closeModal('incognito-modal');
         }
 
         async function submitIncognitoRequest(path, body) {
@@ -582,37 +771,22 @@ __registerModule('./incognito.js', (__exports, __require, __export) => {
             refreshIncognitoStatus();
             setInterval(async () => {
                 await refreshIncognitoStatus();
-                if (document.getElementById('incognito-modal')?.style.display === 'flex') {
+                if (isModalOpen('incognito-modal')) {
                     await refreshIncognitoSessions();
                 }
             }, 30000);
             setInterval(renderIncognitoStatus, 1000);
-            document.getElementById('incognito-modal')?.addEventListener('keydown', event => {
-                if (event.key === 'Escape') closeIncognitoControls();
-            });
         }
 });
 
 // ---- core.js ----
 __registerModule('./core.js', (__exports, __require, __export) => {
     __export(__exports, { cancelDisambiguation: () => cancelDisambiguation, closeScrobbleModal: () => closeScrobbleModal, closeUnlockModal: () => closeUnlockModal, copyWebhookUrl: () => copyWebhookUrl, executeTraktSearch: () => executeTraktSearch, getSelectedTrackers: () => getSelectedTrackers, isCowatchChecked: () => isCowatchChecked, lockAdmin: () => lockAdmin, openManualScrobbleModal: () => openManualScrobbleModal, openUnlockModal: () => openUnlockModal, setSearchTypeFilter: () => setSearchTypeFilter, submitAddToWatchlist: () => submitAddToWatchlist, submitDirectScrobble: () => submitDirectScrobble, submitManualScrobble: () => submitManualScrobble, submitSearchUnscrobble: () => submitSearchUnscrobble, submitUnlock: () => submitUnlock, switchScrobbleTab: () => switchScrobbleTab, toggleDirectMediaFields: () => toggleDirectMediaFields });
-    const closeAccountModal = (...__args) => __omniExports['./accounts.js'].closeAccountModal(...__args);
     const fetchEvents = (...__args) => __omniExports['./activity.js'].fetchEvents(...__args);
     const { apiFetch, encodeURIComponentForInlineJs, escapeHtml, isAdmin, isDemo } = __require('./api.js');
-    const closeAddArrModal = (...__args) => __omniExports['./arr.js'].closeAddArrModal(...__args);
-    const closeArrModal = (...__args) => __omniExports['./arr.js'].closeArrModal(...__args);
-    const closeCommandPalette = (...__args) => __omniExports['./command_palette.js'].closeCommandPalette(...__args);
     const toggleCommandPalette = (...__args) => __omniExports['./command_palette.js'].toggleCommandPalette(...__args);
-    const closeLogsModal = (...__args) => __omniExports['./diagnostics.js'].closeLogsModal(...__args);
     const fetchPlayback = (...__args) => __omniExports['./playback.js'].fetchPlayback(...__args);
-    const closeReconcileSettingsModal = (...__args) => __omniExports['./settings.js'].closeReconcileSettingsModal(...__args);
-    const closeSettingsModal = (...__args) => __omniExports['./settings.js'].closeSettingsModal(...__args);
-    const closeAnilistModal = (...__args) => __omniExports['./tracker_auth.js'].closeAnilistModal(...__args);
-    const closeCrossSyncModal = (...__args) => __omniExports['./tracker_auth.js'].closeCrossSyncModal(...__args);
-    const closeMalModal = (...__args) => __omniExports['./tracker_auth.js'].closeMalModal(...__args);
-    const closeSimklModal = (...__args) => __omniExports['./tracker_auth.js'].closeSimklModal(...__args);
-    const closeReconcileModal = (...__args) => __omniExports['./webhook_tests.js'].closeReconcileModal(...__args);
-    const closeTestWebhookModal = (...__args) => __omniExports['./webhook_tests.js'].closeTestWebhookModal(...__args);
+    const { closeAllModals, closeModal, confirmAction, hideStatusBanner, openModal, registerModal, setStatusBanner } = __require('./ui.js');
 
         function copyWebhookUrl() {
             const input = document.getElementById('webhook-url-input');
@@ -646,20 +820,21 @@ __registerModule('./core.js', (__exports, __require, __export) => {
         if (window.location.search && window.location.search.includes('token=')) {
             try {
                 window.history.replaceState({}, document.title, window.location.pathname);
-            } catch (e) {}
+            } catch (_e) {}
         }
 
+        registerModal('unlock-modal');
+
         function openUnlockModal() {
-            const modal = document.getElementById('unlock-modal');
-            modal.style.display = 'flex';
+            openModal('unlock-modal');
             const input = document.getElementById('admin-secret-input');
             input.value = '';
-            document.getElementById('unlock-error').style.display = 'none';
+            hideStatusBanner('unlock-error');
             setTimeout(() => input.focus(), 50);
         }
 
         function closeUnlockModal() {
-            document.getElementById('unlock-modal').style.display = 'none';
+            closeModal('unlock-modal');
         }
 
         async function submitUnlock() {
@@ -706,21 +881,7 @@ __registerModule('./core.js', (__exports, __require, __export) => {
                 return;
             }
             if (e.key === 'Escape') {
-                closeCommandPalette();
-                if (typeof closeAccountModal === "function") closeAccountModal();
-                closeUnlockModal();
-                closeScrobbleModal();
-                closeLogsModal();
-                closeTestWebhookModal();
-                if (typeof closeReconcileModal === 'function') closeReconcileModal();
-                if (typeof closeSettingsModal === 'function') closeSettingsModal();
-                if (typeof closeReconcileSettingsModal === 'function') closeReconcileSettingsModal();
-                if (typeof closeArrModal === 'function') closeArrModal();
-                if (typeof closeAddArrModal === 'function') closeAddArrModal();
-                if (typeof closeSimklModal === 'function') closeSimklModal();
-                if (typeof closeAnilistModal === 'function') closeAnilistModal();
-                if (typeof closeMalModal === 'function') closeMalModal();
-                if (typeof closeCrossSyncModal === 'function') closeCrossSyncModal();
+                closeAllModals();
                 const box = document.getElementById('sonarr-suggestions');
                 if (box) box.style.display = 'none';
             }
@@ -808,12 +969,19 @@ __registerModule('./core.js', (__exports, __require, __export) => {
             if (startBtn) startBtn.style.display = isEp ? 'none' : 'inline-flex';
         }
 
+        registerModal('scrobble-modal', {
+            onClose: () => {
+                hideStatusBanner('direct-status-msg');
+                cancelDisambiguation();
+            },
+        });
+
         function openManualScrobbleModal() {
             if (!isAdmin) {
                 openUnlockModal();
                 return;
             }
-            document.getElementById('scrobble-modal').style.display = 'flex';
+            openModal('scrobble-modal');
             const input = document.getElementById('scrobble-search-input');
             if (input) input.value = '';
             const resBox = document.getElementById('scrobble-search-results');
@@ -843,10 +1011,7 @@ __registerModule('./core.js', (__exports, __require, __export) => {
         }
 
         function closeScrobbleModal() {
-            document.getElementById('scrobble-modal').style.display = 'none';
-            const msg = document.getElementById('direct-status-msg');
-            if (msg) msg.style.display = 'none';
-            cancelDisambiguation();
+            closeModal('scrobble-modal');
         }
 
         let searchTypeFilter = '';
@@ -994,7 +1159,7 @@ __registerModule('./core.js', (__exports, __require, __export) => {
                 });
                 let data = res.ok ? await res.json() : null;
                 if (res.ok && data.override_available && !isStart && !cowatch && trackers.length === 1 && !isDemo
-                    && confirm(`Incognito is holding this saved viewing. Send a one-time manual history write for "${payload.title || payload.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
+                    && confirmAction(`Incognito is holding this saved viewing. Send a one-time manual history write for "${payload.title || payload.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
                     body.incognito_override_confirmed = true;
                     res = await apiFetch(url, {
                         method: 'POST',
@@ -1034,7 +1199,7 @@ __registerModule('./core.js', (__exports, __require, __export) => {
 
         async function submitSearchUnscrobble(mediaJsonEncoded, btn) {
             try {
-                if (!confirm('Remove / Unscrobble this item across selected trackers?')) return;
+                if (!confirmAction('Remove / Unscrobble this item across selected trackers?')) return;
                 const payload = JSON.parse(decodeURIComponent(mediaJsonEncoded));
                 btn.disabled = true;
                 btn.innerHTML = 'Removing...';
@@ -1146,7 +1311,7 @@ __registerModule('./core.js', (__exports, __require, __export) => {
                                 if (cand.ids?.tmdb) ids.tmdb = cand.ids.tmdb;
                             }
                         }
-                    } catch (e) {
+                    } catch (_e) {
                         // Offline or network error: proceed with title
                     }
                 }
@@ -1182,7 +1347,7 @@ __registerModule('./core.js', (__exports, __require, __export) => {
                 });
                 let data = res.ok ? await res.json() : null;
                 if (res.ok && data.override_available && !isStart && !cowatch && trackers.length === 1 && !isDemo
-                    && confirm(`Incognito is holding this saved viewing. Send a one-time manual history write for "${media.title || media.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
+                    && confirmAction(`Incognito is holding this saved viewing. Send a one-time manual history write for "${media.title || media.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
                     body.incognito_override_confirmed = true;
                     res = await apiFetch(url, {
                         method: 'POST',
@@ -1202,10 +1367,7 @@ __registerModule('./core.js', (__exports, __require, __export) => {
                         btn.disabled = !skipped;
                     }
                     if (msgBox) {
-                        msgBox.style.display = 'block';
-                        msgBox.style.background = successful ? 'var(--status-success-bg)' : (queued ? '#78350f' : 'var(--status-error-bg)');
-                        msgBox.style.color = successful ? 'var(--status-success-text)' : (queued ? '#ffedd5' : 'var(--status-error-text)');
-                        msgBox.textContent = (isStart && successful)
+                        const statusText = (isStart && successful)
                             ? `▶️ Playback started for "${media.title}". Visible in Active Sessions!`
                             : (successful
                                 ? `✓ Successfully marked "${media.title}" as watched across selected trackers!`
@@ -1216,6 +1378,7 @@ __registerModule('./core.js', (__exports, __require, __export) => {
                                         : state === 'partial'
                                         ? `Some trackers did not confirm "${media.title}". Check Activity for destination details before retrying.`
                                         : `The tracker did not confirm "${media.title}". Check Activity for the error and safe retry options.`)));
+                        setStatusBanner(msgBox, statusText, { tone: successful ? 'success' : (queued ? 'warning' : 'error') });
                     }
                     fetchEvents();
                     fetchPlayback();
@@ -1226,28 +1389,18 @@ __registerModule('./core.js', (__exports, __require, __export) => {
                         btn.disabled = false;
                         btn.textContent = isStart ? '▶️ Just Started Watching' : '✓ Mark Watched';
                     }
-                    if (msgBox) {
-                        msgBox.style.display = 'block';
-                        msgBox.style.background = 'var(--status-error-bg)';
-                        msgBox.style.color = 'var(--status-error-text)';
-                        msgBox.textContent = 'Error: ' + (err.detail || 'Failed to scrobble');
-                    }
+                    setStatusBanner(msgBox, 'Error: ' + (err.detail || 'Failed to scrobble'), { tone: 'error' });
                 }
             } catch (e) {
                 if (btn) {
                     btn.disabled = false;
                     btn.textContent = isStart ? '▶️ Just Started Watching' : '✓ Mark Watched';
                 }
-                if (msgBox) {
-                    msgBox.style.display = 'block';
-                    msgBox.style.background = 'var(--status-error-bg)';
-                    msgBox.style.color = 'var(--status-error-text)';
-                    msgBox.textContent = 'Error: ' + e.message;
-                }
+                setStatusBanner(msgBox, 'Error: ' + e.message, { tone: 'error' });
             }
         }
 
-        function renderDisambiguationList(results, action, queryTitle) {
+        function renderDisambiguationList(results, action, _queryTitle) {
             const container = document.getElementById('scrobble-disambig-container');
             const list = document.getElementById('scrobble-disambig-list');
             const form = document.getElementById('direct-scrobble-form');
@@ -1292,9 +1445,12 @@ __registerModule('./accounts.js', (__exports, __require, __export) => {
     __export(__exports, { closeAccountModal: () => closeAccountModal, logoutDashboardAccount: () => logoutDashboardAccount, openAccountModal: () => openAccountModal });
     const { apiJson } = __require('./api.js');
     const openPartnerTrackerAuth = (...__args) => __omniExports['./tracker_auth.js'].openPartnerTrackerAuth(...__args);
+    const { closeModal, confirmAction, openModal, registerModal } = __require('./ui.js');
+
+        registerModal('account-modal');
 
         function closeAccountModal() {
-            document.getElementById('account-modal').style.display = 'none';
+            closeModal('account-modal');
         }
 
         async function accountRequest(url, method = 'GET', payload) {
@@ -1351,10 +1507,11 @@ __registerModule('./accounts.js', (__exports, __require, __export) => {
         }
 
         async function openAccountModal() {
-            const modal = document.getElementById('account-modal');
+            const modal = openModal('account-modal');
             const content = document.getElementById('account-modal-content');
             const status = document.getElementById('account-modal-status');
-            modal.style.display = 'flex'; content.replaceChildren(); status.textContent = 'Loading account settings…';
+            if (!modal) return;
+            content.replaceChildren(); status.textContent = 'Loading account settings…';
             try {
                 const me = await accountRequest('/api/account/me');
                 document.getElementById('account-modal-title').textContent = me.role === 'admin' ? 'Household accounts' : 'My account';
@@ -1419,7 +1576,7 @@ __registerModule('./accounts.js', (__exports, __require, __export) => {
                         row.append(name,
                             accountButton('Connect / reconnect', () => openPartnerTrackerAuth(tracker, me.username)),
                             accountButton('Disconnect', async () => {
-                                if (!confirm(`Disconnect ${tracker.toUpperCase()} for your profile?`)) return;
+                                if (!confirmAction(`Disconnect ${tracker.toUpperCase()} for your profile?`)) return;
                                 await accountRequest(`/api/${tracker}/disconnect?user=${encodeURIComponent(me.username)}`, 'POST');
                                 await openAccountModal();
                             }));
@@ -1457,7 +1614,7 @@ __registerModule('./accounts.js', (__exports, __require, __export) => {
                     actions.className = 'account-form-actions';
                     save.classList.add('account-save-button');
                     actions.append(save, accountButton('Delete', async () => {
-                        if (!confirm(`Delete household account ${account.username}?`)) return;
+                        if (!confirmAction(`Delete household account ${account.username}?`)) return;
                         await accountRequest(`/api/admin/accounts/${encodeURIComponent(account.username)}`, 'DELETE');
                         if (me.source === 'local_account' && me.username === account.username) { window.location.href = '/login'; return; }
                         await openAccountModal();
@@ -1503,12 +1660,29 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
     const { openUnlockModal } = __require('./core.js');
     const openSimklModal = (...__args) => __omniExports['./tracker_auth.js'].openSimklModal(...__args);
     const startSimklPinFlow = (...__args) => __omniExports['./tracker_auth.js'].startSimklPinFlow(...__args);
+    const { closeModal, hideStatusBanner, openModal, registerModal, setStatusBanner } = __require('./ui.js');
     const renderCardVisibilityPickers = (...__args) => __omniExports['./webhook_tests.js'].renderCardVisibilityPickers(...__args);
     const renderThemePickers = (...__args) => __omniExports['./webhook_tests.js'].renderThemePickers(...__args);
     const updateAppearanceControls = (...__args) => __omniExports['./webhook_tests.js'].updateAppearanceControls(...__args);
     const updateDensityUI = (...__args) => __omniExports['./webhook_tests.js'].updateDensityUI(...__args);
 
         let activeReconSettingsTab = 'plex';
+
+        registerModal('settings-modal', {
+            onClose: () => {
+                const statusMsg = document.getElementById('settings-modal-status-msg');
+                if (statusMsg) statusMsg.textContent = '';
+            },
+        });
+        registerModal('reconcile-settings-modal', {
+            onClose: () => {
+                hideStatusBanner('recon-settings-msg');
+                ['plex', 'jellyfin', 'emby'].forEach(s => {
+                    const testStatus = document.getElementById(`recon-test-status-${s}`);
+                    if (testStatus) testStatus.innerText = '';
+                });
+            },
+        });
 
         function switchReconSettingsTab(srv) {
             activeReconSettingsTab = srv;
@@ -1540,7 +1714,7 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                 const original = button.textContent;
                 button.textContent = 'Copied';
                 window.setTimeout(() => { button.textContent = original; }, 1400);
-            } catch (error) {
+            } catch (_error) {
                 const status = document.getElementById('settings-modal-status-msg');
                 if (status) status.textContent = 'Clipboard access was unavailable. Select and copy the client ID manually.';
             }
@@ -1585,8 +1759,7 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                 openUnlockModal();
                 return;
             }
-            const modal = document.getElementById('settings-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('settings-modal');
             switchSettingsTab(tab || 'servers');
             if (section) {
                 setTimeout(() => {
@@ -1603,10 +1776,7 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
         }
 
         function closeSettingsModal() {
-            const modal = document.getElementById('settings-modal');
-            if (modal) modal.style.display = 'none';
-            const statusMsg = document.getElementById('settings-modal-status-msg');
-            if (statusMsg) statusMsg.textContent = '';
+            closeModal('settings-modal');
         }
 
         function switchSettingsTab(tabName) {
@@ -1781,8 +1951,8 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                     }
                 }
                 if (simklToggleBtn) {
-                    simklToggleBtn.textContent = Boolean(trackers.simkl) ? 'Pause' : 'Resume';
-                    simklToggleBtn.style.color = Boolean(trackers.simkl) ? 'var(--text-heading)' : 'var(--status-success-text)';
+                    simklToggleBtn.textContent = trackers.simkl ? 'Pause' : 'Resume';
+                    simklToggleBtn.style.color = trackers.simkl ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
                 // AniList
@@ -1807,8 +1977,8 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                     }
                 }
                 if (aniToggleBtn) {
-                    aniToggleBtn.textContent = Boolean(trackers.anilist) ? 'Pause' : 'Resume';
-                    aniToggleBtn.style.color = Boolean(trackers.anilist) ? 'var(--text-heading)' : 'var(--status-success-text)';
+                    aniToggleBtn.textContent = trackers.anilist ? 'Pause' : 'Resume';
+                    aniToggleBtn.style.color = trackers.anilist ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
                 // MyAnimeList (MAL)
@@ -1837,8 +2007,8 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                     }
                 }
                 if (malToggleBtn) {
-                    malToggleBtn.textContent = Boolean(trackers.mal) ? 'Pause' : 'Resume';
-                    malToggleBtn.style.color = Boolean(trackers.mal) ? 'var(--text-heading)' : 'var(--status-success-text)';
+                    malToggleBtn.textContent = trackers.mal ? 'Pause' : 'Resume';
+                    malToggleBtn.style.color = trackers.mal ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
                 // TMDb
@@ -1866,8 +2036,8 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                     }
                 }
                 if (tmdbToggleBtn) {
-                    tmdbToggleBtn.textContent = Boolean(trackers.tmdb) ? 'Pause' : 'Resume';
-                    tmdbToggleBtn.style.color = Boolean(trackers.tmdb) ? 'var(--text-heading)' : 'var(--status-success-text)';
+                    tmdbToggleBtn.textContent = trackers.tmdb ? 'Pause' : 'Resume';
+                    tmdbToggleBtn.style.color = trackers.tmdb ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
                 // Kitsu
@@ -1891,8 +2061,8 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                     }
                 }
                 if (kitsuToggleBtn) {
-                    kitsuToggleBtn.textContent = Boolean(trackers.kitsu) ? 'Pause' : 'Resume';
-                    kitsuToggleBtn.style.color = Boolean(trackers.kitsu) ? 'var(--text-heading)' : 'var(--status-success-text)';
+                    kitsuToggleBtn.textContent = trackers.kitsu ? 'Pause' : 'Resume';
+                    kitsuToggleBtn.style.color = trackers.kitsu ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
                 // Letterboxd
@@ -1916,8 +2086,8 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                     }
                 }
                 if (lbToggleBtn) {
-                    lbToggleBtn.textContent = Boolean(trackers.letterboxd) ? 'Pause' : 'Resume';
-                    lbToggleBtn.style.color = Boolean(trackers.letterboxd) ? 'var(--text-heading)' : 'var(--status-success-text)';
+                    lbToggleBtn.textContent = trackers.letterboxd ? 'Pause' : 'Resume';
+                    lbToggleBtn.style.color = trackers.letterboxd ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
                 // Serializd
@@ -1943,8 +2113,8 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                     }
                 }
                 if (serToggleBtn) {
-                    serToggleBtn.textContent = Boolean(trackers.serializd) ? 'Pause' : 'Resume';
-                    serToggleBtn.style.color = Boolean(trackers.serializd) ? 'var(--text-heading)' : 'var(--status-success-text)';
+                    serToggleBtn.textContent = trackers.serializd ? 'Pause' : 'Resume';
+                    serToggleBtn.style.color = trackers.serializd ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
                 // MDBList
@@ -1968,8 +2138,8 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                     }
                 }
                 if (mdbToggleBtn) {
-                    mdbToggleBtn.textContent = Boolean(trackers.mdblist) ? 'Pause' : 'Resume';
-                    mdbToggleBtn.style.color = Boolean(trackers.mdblist) ? 'var(--text-heading)' : 'var(--status-success-text)';
+                    mdbToggleBtn.textContent = trackers.mdblist ? 'Pause' : 'Resume';
+                    mdbToggleBtn.style.color = trackers.mdblist ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
                 // 4. Automation & Arrs
@@ -2775,22 +2945,14 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                 openUnlockModal();
                 return;
             }
-            const modal = document.getElementById('reconcile-settings-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('reconcile-settings-modal');
             const srv = (server && ['plex', 'jellyfin', 'emby'].includes(String(server).toLowerCase())) ? String(server).toLowerCase() : 'plex';
             switchReconSettingsTab(srv);
             fetchReconcileSettings();
         }
 
         function closeReconcileSettingsModal() {
-            const modal = document.getElementById('reconcile-settings-modal');
-            if (modal) modal.style.display = 'none';
-            const msg = document.getElementById('recon-settings-msg');
-            if (msg) msg.style.display = 'none';
-            ['plex', 'jellyfin', 'emby'].forEach(s => {
-                const testStatus = document.getElementById(`recon-test-status-${s}`);
-                if (testStatus) testStatus.innerText = '';
-            });
+            closeModal('reconcile-settings-modal');
         }
 
         async function fetchReconcileSettings() {
@@ -2997,12 +3159,7 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                         saveBtn.innerText = '✓ Saved!';
                         saveBtn.style.background = 'var(--status-playing)';
                     }
-                    if (msgBox) {
-                        msgBox.style.display = 'block';
-                        msgBox.style.background = 'var(--status-success-bg)';
-                        msgBox.style.color = 'var(--status-success-text)';
-                        msgBox.innerText = '✓ Reconciliation settings saved successfully!';
-                    }
+                    setStatusBanner(msgBox, '✓ Reconciliation settings saved successfully!', { tone: 'success' });
                     setTimeout(() => {
                         closeReconcileSettingsModal();
                         window.location.reload();
@@ -3013,24 +3170,14 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                         saveBtn.disabled = false;
                         saveBtn.innerText = '💾 Save Settings';
                     }
-                    if (msgBox) {
-                        msgBox.style.display = 'block';
-                        msgBox.style.background = 'var(--status-error-bg)';
-                        msgBox.style.color = 'var(--status-error-text)';
-                        msgBox.innerText = 'Error: ' + (err.detail || 'Failed to save settings');
-                    }
+                    setStatusBanner(msgBox, 'Error: ' + (err.detail || 'Failed to save settings'), { tone: 'error' });
                 }
             } catch (err) {
                 if (saveBtn) {
                     saveBtn.disabled = false;
                     saveBtn.innerText = '💾 Save Settings';
                 }
-                if (msgBox) {
-                    msgBox.style.display = 'block';
-                    msgBox.style.background = 'var(--status-error-bg)';
-                    msgBox.style.color = 'var(--status-error-text)';
-                    msgBox.innerText = 'Error: ' + err.message;
-                }
+                setStatusBanner(msgBox, 'Error: ' + err.message, { tone: 'error' });
             }
         }
 });
@@ -3041,6 +3188,7 @@ __registerModule('./reconciliation.js', (__exports, __require, __export) => {
     const fetchEvents = (...__args) => __omniExports['./activity.js'].fetchEvents(...__args);
     const { apiFetch, isAdmin, isDemo } = __require('./api.js');
     const { closeScrobbleModal, getSelectedTrackers, isCowatchChecked, openUnlockModal } = __require('./core.js');
+    const { confirmAction, setStatusBanner } = __require('./ui.js');
 
         async function submitDirectUnscrobble(btn) {
             const msgBox = document.getElementById('direct-status-msg');
@@ -3079,7 +3227,7 @@ __registerModule('./reconciliation.js', (__exports, __require, __export) => {
                 };
             }
 
-            if (!confirm('Remove / Unscrobble this item across selected trackers?')) return;
+            if (!confirmAction('Remove / Unscrobble this item across selected trackers?')) return;
             btn.disabled = true;
             btn.textContent = 'Removing...';
             msgBox.style.display = 'none';
@@ -3097,28 +3245,19 @@ __registerModule('./reconciliation.js', (__exports, __require, __export) => {
                 });
                 if (res.ok) {
                     btn.textContent = '✓ Removed!';
-                    msgBox.style.display = 'block';
-                    msgBox.style.background = 'var(--status-success-bg)';
-                    msgBox.style.color = 'var(--status-success-text)';
-                    msgBox.textContent = '✓ Successfully removed from history across selected trackers!';
+                    setStatusBanner(msgBox, '✓ Successfully removed from history across selected trackers!', { tone: 'success' });
                     fetchEvents();
                     setTimeout(() => closeScrobbleModal(), 1400);
                 } else {
                     const err = await res.json();
                     btn.disabled = false;
                     btn.textContent = '🗑️ Unscrobble';
-                    msgBox.style.display = 'block';
-                    msgBox.style.background = 'var(--status-error-bg)';
-                    msgBox.style.color = 'var(--status-error-text)';
-                    msgBox.textContent = 'Error: ' + (err.detail || 'Failed to remove');
+                    setStatusBanner(msgBox, 'Error: ' + (err.detail || 'Failed to remove'), { tone: 'error' });
                 }
             } catch (e) {
                 btn.disabled = false;
                 btn.textContent = '🗑️ Unscrobble';
-                msgBox.style.display = 'block';
-                msgBox.style.background = 'var(--status-error-bg)';
-                msgBox.style.color = 'var(--status-error-text)';
-                msgBox.textContent = 'Error: ' + e.message;
+                setStatusBanner(msgBox, 'Error: ' + e.message, { tone: 'error' });
             }
         }
 
@@ -3127,7 +3266,7 @@ __registerModule('./reconciliation.js', (__exports, __require, __export) => {
                 openUnlockModal();
                 return;
             }
-            if (!confirm('Unscrobble / Remove this item from connected trackers (Trakt, Simkl, AniList, MAL)?')) return;
+            if (!confirmAction('Unscrobble / Remove this item from connected trackers (Trakt, Simkl, AniList, MAL)?')) return;
             try {
                 const payload = JSON.parse(decodeURIComponent(mediaJsonEncoded));
                 btn.disabled = true;
@@ -3367,11 +3506,8 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
     const { apiFetch, apiJson, encodeURIComponentForInlineJs, escapeHtml, isAbortError, isAdmin, isDemo } = __require('./api.js');
     const updateSetupChecklist = (...__args) => __omniExports['./command_palette.js'].updateSetupChecklist(...__args);
     const { openUnlockModal } = __require('./core.js');
-    const quickAddShow = (...__args) => __omniExports['./cowatch.js'].quickAddShow(...__args);
-    const quickSyncPartner = (...__args) => __omniExports['./cowatch.js'].quickSyncPartner(...__args);
-    const openLogsModal = (...__args) => __omniExports['./diagnostics.js'].openLogsModal(...__args);
     const { fetchPlayback } = __require('./playback.js');
-    const { quickUnscrobble } = __require('./reconciliation.js');
+    const { confirmAction, paginateList } = __require('./ui.js');
 
         let allEvents = null;
         let eventsCurrentPage = 1;
@@ -3578,7 +3714,7 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                 return;
             }
             const duplicateRisk = ['sync_history', 'scrobble_stop', 'simkl_sync_history'].includes(String(eventType || ''));
-            if (duplicateRisk && !confirm('This retry could create duplicate watch history if the tracker accepted the original request before the connection failed. Retry anyway?')) return;
+            if (duplicateRisk && !confirmAction('This retry could create duplicate watch history if the tracker accepted the original request before the connection failed. Retry anyway?')) return;
             if (button) button.disabled = true;
             try {
                 const response = await apiFetch(`/api/events/${encodeURIComponent(eventId)}/retry`, {
@@ -3633,14 +3769,9 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                 return;
             }
 
-            const effectiveSize = eventsPageSize === 'all' ? total : parseInt(eventsPageSize, 10);
-            const totalPages = Math.max(1, Math.ceil(total / effectiveSize));
-            if (eventsCurrentPage > totalPages) eventsCurrentPage = totalPages;
-            if (eventsCurrentPage < 1) eventsCurrentPage = 1;
-
-            const startIdx = (eventsCurrentPage - 1) * effectiveSize;
-            const endIdx = Math.min(startIdx + effectiveSize, total);
-            const pageEvents = items.slice(startIdx, endIdx);
+            const paged = paginateList(items, eventsCurrentPage, eventsPageSize);
+            eventsCurrentPage = paged.page;
+            const { totalPages, start: startIdx, end: endIdx, items: pageEvents } = paged;
 
             if (pageInfo) pageInfo.textContent = `Showing ${startIdx + 1}–${endIdx} of ${total} events`;
             if (pageNum) pageNum.textContent = `Page ${eventsCurrentPage} of ${totalPages}`;
@@ -3802,7 +3933,7 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                 openUnlockModal();
                 return;
             }
-            if (confirm('Clear all recent activity logs?')) {
+            if (confirmAction('Clear all recent activity logs?')) {
                 const url = isDemo ? '/api/events/clear?demo=true' : '/api/events/clear';
                 await apiFetch(url, { method: 'POST' });
                 allEvents = [];
@@ -3836,6 +3967,9 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
     __export(__exports, { addCowatchDevice: () => addCowatchDevice, addCowatchShow: () => addCowatchShow, closeHouseholdRuleModal: () => closeHouseholdRuleModal, createBackupSnapshot: () => createBackupSnapshot, deleteHouseholdRule: () => deleteHouseholdRule, downloadBackup: () => downloadBackup, filterCowatchChips: () => filterCowatchChips, onCowatchShowInput: () => onCowatchShowInput, openHouseholdRuleModal: () => openHouseholdRuleModal, promptLinkAccount: () => promptLinkAccount, quickAddShow: () => quickAddShow, quickSyncPartner: () => quickSyncPartner, removeCowatchDevice: () => removeCowatchDevice, removeCowatchShow: () => removeCowatchShow, selectSonarrShow: () => selectSonarrShow, submitHouseholdRule: () => submitHouseholdRule, toggleHouseholdRule: () => toggleHouseholdRule, uploadBackup: () => uploadBackup });
     const { apiFetch, encodeURIComponentForInlineJs, escapeHtml, isAdmin, isDemo } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
+    const { closeModal, confirmAction, filterElementsByQuery, openModal, registerModal } = __require('./ui.js');
+
+        registerModal('household-rule-modal');
 
         let sonarrDebounceTimer = null;
         async function onCowatchShowInput(val) {
@@ -3867,18 +4001,16 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
                         </div>`;
                     }).join('');
                     box.style.display = 'block';
-                } catch (e) {
+                } catch (_e) {
                     box.style.display = 'none';
                 }
             }, 200);
         }
 
         function filterCowatchChips(query) {
-            const q = (query || '').toLowerCase().trim();
-            const chips = document.querySelectorAll('.cowatch-chip');
-            chips.forEach(chip => {
-                const title = chip.getAttribute('data-title') || '';
-                chip.style.display = (!q || title.includes(q)) ? 'inline-flex' : 'none';
+            filterElementsByQuery('.cowatch-chip', query, {
+                showDisplay: 'inline-flex',
+                getText: (chip) => (chip.getAttribute('data-title') || '').toLowerCase(),
             });
         }
 
@@ -3949,7 +4081,7 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
 
         async function removeCowatchShow(showName) {
             if (!isAdmin) { openUnlockModal(); return; }
-            if (!confirm(`Remove "${showName}" from shared shows?`)) return;
+            if (!confirmAction(`Remove "${showName}" from shared shows?`)) return;
             try {
                 const url = isDemo ? '/api/cowatch/shows?demo=true&show=' + encodeURIComponent(showName) : '/api/cowatch/shows?show=' + encodeURIComponent(showName);
                 const res = await apiFetch(url, {
@@ -4018,7 +4150,7 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
 
         async function removeCowatchDevice(devName) {
             if (!isAdmin) { openUnlockModal(); return; }
-            if (!confirm(`Remove "${devName}" from allowed co-watch devices?`)) return;
+            if (!confirmAction(`Remove "${devName}" from allowed co-watch devices?`)) return;
             try {
                 const url = isDemo ? '/api/cowatch/devices?demo=true&device=' + encodeURIComponent(devName) : '/api/cowatch/devices?device=' + encodeURIComponent(devName);
                 const res = await apiFetch(url, {
@@ -4056,7 +4188,7 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
                     btn.textContent = 'Error';
                     btn.disabled = false;
                 }
-            } catch (e) {
+            } catch (_e) {
                 btn.textContent = 'Error';
                 btn.disabled = false;
             }
@@ -4107,13 +4239,11 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
 
         function openHouseholdRuleModal() {
             if (!isAdmin) { openUnlockModal(); return; }
-            const modal = document.getElementById('household-rule-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('household-rule-modal');
         }
 
         function closeHouseholdRuleModal() {
-            const modal = document.getElementById('household-rule-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('household-rule-modal');
         }
 
         async function submitHouseholdRule() {
@@ -4165,7 +4295,7 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
 
         async function deleteHouseholdRule(ruleId) {
             if (!isAdmin) { openUnlockModal(); return; }
-            if (!confirm('Are you sure you want to delete this household routing rule?')) return;
+            if (!confirmAction('Are you sure you want to delete this household routing rule?')) return;
             try {
                 const url = isDemo ? `/api/household/rules/${encodeURIComponent(ruleId)}?demo=true` : `/api/household/rules/${encodeURIComponent(ruleId)}`;
                 const res = await apiFetch(url, { method: 'DELETE' });
@@ -4221,7 +4351,6 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
             }
 
             container.innerHTML = rules.map(r => {
-                const rid = escapeHtml(r.id || '');
                 const rname = escapeHtml(r.name || 'Rule');
                 const renabled = r.enabled !== false;
                 const targetsStr = escapeHtml((r.targets || []).map(t => '@' + t).join(', ') || 'None');
@@ -4333,7 +4462,7 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
                     warningSummary,
                     'Apply this restore now?'
                 ].filter(Boolean).join('\n\n');
-                if (!confirm(confirmation)) {
+                if (!confirmAction(confirmation)) {
                     if (status) status.textContent = 'Preview complete. No files were changed.';
                     input.value = '';
                     return;
@@ -4366,6 +4495,7 @@ __registerModule('./diagnostics.js', (__exports, __require, __export) => {
     __export(__exports, { closeDiagnosticsDrawer: () => closeDiagnosticsDrawer, closeLogsModal: () => closeLogsModal, copyLogsToClipboard: () => copyLogsToClipboard, fetchLogs: () => fetchLogs, filterLogs: () => filterLogs, openDiagnosticsDrawer: () => openDiagnosticsDrawer, openLogsModal: () => openLogsModal, saveLogArchiveSettings: () => saveLogArchiveSettings, setLogAutoRefresh: () => setLogAutoRefresh, switchDiagnosticsTab: () => switchDiagnosticsTab, updateLogArchiveEstimate: () => updateLogArchiveEstimate });
     const { apiFetch, apiJson, cancelApiRequest, escapeHtml, isAbortError, isAdmin, isDemo } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
+    const { closeModal, openModal, registerModal } = __require('./ui.js');
     const loadDebugWebhooks = (...__args) => __omniExports['./webhook_inspector.js'].loadDebugWebhooks(...__args);
 
         let allRawLogs = [];
@@ -4454,9 +4584,17 @@ __registerModule('./diagnostics.js', (__exports, __require, __export) => {
             closeDiagnosticsDrawer();
         }
 
+        registerModal('diagnostics-modal', {
+            onClose: () => {
+                if (logRefreshTimer) clearInterval(logRefreshTimer);
+                logRefreshTimer = null;
+                cancelApiRequest('logs:poll');
+                cancelApiRequest('webhook_inspector:load');
+            },
+        });
+
         function openDiagnosticsDrawer(tab = 'logs') {
-            const drawer = document.getElementById('diagnostics-modal');
-            if (drawer) drawer.style.display = 'flex';
+            openModal('diagnostics-modal');
             switchDiagnosticsTab(tab);
         }
 
@@ -4472,12 +4610,7 @@ __registerModule('./diagnostics.js', (__exports, __require, __export) => {
         }
 
         function closeDiagnosticsDrawer() {
-            const drawer = document.getElementById('diagnostics-modal');
-            if (drawer) drawer.style.display = 'none';
-            if (logRefreshTimer) clearInterval(logRefreshTimer);
-            logRefreshTimer = null;
-            cancelApiRequest('logs:poll');
-            cancelApiRequest('webhook_inspector:load');
+            closeModal('diagnostics-modal');
         }
 
         async function fetchLogs() {
@@ -4610,25 +4743,23 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
     __export(__exports, { workspaceCards: () => workspaceCards, applyCardVisibility: () => applyCardVisibility, applyDashboardCardLayout: () => applyDashboardCardLayout, closeReconcileModal: () => closeReconcileModal, closeShortcutsModal: () => closeShortcutsModal, closeTestWebhookModal: () => closeTestWebhookModal, closeThemeModal: () => closeThemeModal, cycleTheme: () => cycleTheme, executeAllReconcile: () => executeAllReconcile, executeSelectedReconcile: () => executeSelectedReconcile, fetchDiscrepancies: () => fetchDiscrepancies, filterReconcile: () => filterReconcile, getDensity: () => getDensity, getHiddenCards: () => getHiddenCards, initAppearance: () => initAppearance, moveDashboardCard: () => moveDashboardCard, onReconcileItemCheckboxChange: () => onReconcileItemCheckboxChange, openReconcileModal: () => openReconcileModal, openShortcutsModal: () => openShortcutsModal, openTestWebhookModal: () => openTestWebhookModal, openThemeModal: () => openThemeModal, quickReconcileTraktToPlex: () => quickReconcileTraktToPlex, renderCardVisibilityPickers: () => renderCardVisibilityPickers, renderThemePickers: () => renderThemePickers, resetCardVisibility: () => resetCardVisibility, resetDashboardCardLayout: () => resetDashboardCardLayout, setAccent: () => setAccent, setAppearancePreference: () => setAppearancePreference, setCardVisibility: () => setCardVisibility, setDashboardCardPinned: () => setDashboardCardPinned, setDensity: () => setDensity, setTextSize: () => setTextSize, setTheme: () => setTheme, submitTestWebhook: () => submitTestWebhook, switchReconcileServer: () => switchReconcileServer, switchWebhookTab: () => switchWebhookTab, toggleCowatchMovies: () => toggleCowatchMovies, toggleSelectAllReconcile: () => toggleSelectAllReconcile, toggleTestMediaFields: () => toggleTestMediaFields, toggleTheme: () => toggleTheme, updateAppearanceControls: () => updateAppearanceControls, updateDensityUI: () => updateDensityUI, updateThemeUI: () => updateThemeUI });
     const { fetchEvents } = __require('./activity.js');
     const { apiFetch, escapeHtml, isAdmin, isDemo } = __require('./api.js');
-    const closeAddArrModal = (...__args) => __omniExports['./arr.js'].closeAddArrModal(...__args);
-    const closeArrModal = (...__args) => __omniExports['./arr.js'].closeArrModal(...__args);
-    const { closeScrobbleModal, closeUnlockModal, openUnlockModal } = __require('./core.js');
-    const { closeLogsModal, openLogsModal } = __require('./diagnostics.js');
-    const { closeReconcileSettingsModal, closeSettingsModal, openSettingsModal } = __require('./settings.js');
-    const closeAnilistModal = (...__args) => __omniExports['./tracker_auth.js'].closeAnilistModal(...__args);
-    const closeCrossSyncModal = (...__args) => __omniExports['./tracker_auth.js'].closeCrossSyncModal(...__args);
-    const closeMalModal = (...__args) => __omniExports['./tracker_auth.js'].closeMalModal(...__args);
-    const closeSimklModal = (...__args) => __omniExports['./tracker_auth.js'].closeSimklModal(...__args);
+    const { openUnlockModal } = __require('./core.js');
+    const { openLogsModal } = __require('./diagnostics.js');
+    const { openSettingsModal } = __require('./settings.js');
+    const { closeAllModals, closeModal, confirmAction, openModal, registerModal, syncSelectionState } = __require('./ui.js');
+
+        registerModal('test-modal');
+        registerModal('theme-modal');
+        registerModal('shortcuts-modal');
+        registerModal('reconcile-modal');
 
         function openTestWebhookModal() {
             if (!isAdmin && !isDemo) { openUnlockModal(); return; }
-            const modal = document.getElementById('test-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('test-modal');
         }
 
         function closeTestWebhookModal() {
-            const modal = document.getElementById('test-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('test-modal');
         }
 
         function toggleTestMediaFields(type) {
@@ -4983,7 +5114,7 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
                 const parsed = JSON.parse(localStorage.getItem(key) || 'null');
                 if (Array.isArray(fallback)) return Array.isArray(parsed) ? parsed : fallback;
                 return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : fallback;
-            } catch (e) { return fallback; }
+            } catch (_e) { return fallback; }
         }
 
         function orderedDashboardCards(workspace, ids) {
@@ -5055,7 +5186,7 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
             try {
                 const stored = localStorage.getItem('omniscrobble_hidden_cards');
                 return stored ? JSON.parse(stored) : [];
-            } catch (e) {
+            } catch (_e) {
                 return [];
             }
         }
@@ -5139,26 +5270,21 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
         }
 
         function openThemeModal() {
-            const modal = document.getElementById('theme-modal');
-            if (modal) {
-                modal.style.display = 'flex';
+            if (openModal('theme-modal')) {
                 renderThemePickers();
             }
         }
 
         function closeThemeModal() {
-            const modal = document.getElementById('theme-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('theme-modal');
         }
 
         function openShortcutsModal() {
-            const modal = document.getElementById('shortcuts-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('shortcuts-modal');
         }
 
         function closeShortcutsModal() {
-            const modal = document.getElementById('shortcuts-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('shortcuts-modal');
         }
 
         // Global Keyboard Shortcuts
@@ -5170,21 +5296,7 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
             }
 
             if (e.key === 'Escape') {
-                if (typeof closeThemeModal === 'function') closeThemeModal();
-                if (typeof closeShortcutsModal === 'function') closeShortcutsModal();
-                if (typeof closeSettingsModal === 'function') closeSettingsModal();
-                if (typeof closeLogsModal === 'function') closeLogsModal();
-                if (typeof closeScrobbleModal === 'function') closeScrobbleModal();
-                if (typeof closeArrModal === 'function') closeArrModal();
-                if (typeof closeAddArrModal === 'function') closeAddArrModal();
-                if (typeof closeSimklModal === 'function') closeSimklModal();
-                if (typeof closeCrossSyncModal === 'function') closeCrossSyncModal();
-                if (typeof closeAnilistModal === 'function') closeAnilistModal();
-                if (typeof closeMalModal === 'function') closeMalModal();
-                if (typeof closeReconcileModal === 'function') closeReconcileModal();
-                if (typeof closeReconcileSettingsModal === 'function') closeReconcileSettingsModal();
-                if (typeof closeTestWebhookModal === 'function') closeTestWebhookModal();
-                if (typeof closeUnlockModal === 'function') closeUnlockModal();
+                closeAllModals();
                 return;
             }
 
@@ -5291,9 +5403,7 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
         }
 
         function openReconcileModal(force = false, server = null) {
-            const modal = document.getElementById('reconcile-modal');
-            if (!modal) return;
-            modal.style.display = 'flex';
+            if (!openModal('reconcile-modal')) return;
             if (server && ['plex', 'jellyfin', 'emby'].includes(String(server).toLowerCase())) {
                 switchReconcileServer(String(server).toLowerCase());
             } else {
@@ -5302,8 +5412,7 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
         }
 
         function closeReconcileModal() {
-            const modal = document.getElementById('reconcile-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('reconcile-modal');
         }
 
         async function fetchDiscrepancies(force = false, srv = null) {
@@ -5400,29 +5509,23 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
                 const srvWatched = item.server_watched !== undefined ? item.server_watched : item.plex_watched;
                 const srvRating = item.server_rating !== undefined ? item.server_rating : item.plex_rating;
 
-                let srvStatusHtml = '';
-                if (srvWatched) {
-                    srvStatusHtml = '<span class="u-color-10b981 u-font-weight-600">✓ Watched</span>';
-                } else {
-                    srvStatusHtml = '<span class="u-color-text-muted">Unwatched</span>';
-                }
+                let srvStatusHtml = srvWatched
+                    ? '<span class="u-color-10b981 u-font-weight-600">✓ Watched</span>'
+                    : '<span class="u-color-text-muted">Unwatched</span>';
                 if (srvRating !== null && srvRating !== undefined) {
                     srvStatusHtml += ` <span class="u-background-bg-surface u-border-1px-solid-var-border-color u-color-facc15 u-padding-1px-5px u-border-radius-4px u-font-size-11px">★ ${escapeHtml(srvRating)}</span>`;
                 }
 
-                let traktStatusHtml = '';
-                if (item.trakt_watched) {
-                    traktStatusHtml = '<span class="u-color-10b981 u-font-weight-600">✓ Watched</span>';
-                } else {
-                    traktStatusHtml = '<span class="u-color-text-muted">Unwatched</span>';
-                }
+                let traktStatusHtml = item.trakt_watched
+                    ? '<span class="u-color-10b981 u-font-weight-600">✓ Watched</span>'
+                    : '<span class="u-color-text-muted">Unwatched</span>';
                 if (item.trakt_rating !== null && item.trakt_rating !== undefined) {
                     traktStatusHtml += ` <span class="u-background-bg-surface u-border-1px-solid-var-border-color u-color-facc15 u-padding-1px-5px u-border-radius-4px u-font-size-11px">★ ${escapeHtml(item.trakt_rating)}</span>`;
                 }
 
-                let actionBadge = '';
                 const itemSrvName = (item.server || activeReconcileServer || 'Plex');
                 const capSrv = escapeHtml(itemSrvName.charAt(0).toUpperCase() + itemSrvName.slice(1));
+                let actionBadge;
                 if (item.action_recommended && item.action_recommended.startsWith('mark_')) {
                     actionBadge = `<span class="u-background-065f46 u-color-a7f3d0 u-border-1px-solid-059669 u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">&rarr; Mark ${capSrv}</span>`;
                 } else if (item.action_recommended === 'sync_to_trakt') {
@@ -5472,14 +5575,13 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
         }
 
         function updateSelectedCount() {
-            const countEl = document.getElementById('reconcile-selected-count');
-            const syncBtn = document.getElementById('reconcile-selected-btn');
-            const count = reconcileSelectedIds.size;
-            if (countEl) countEl.innerText = count;
-            if (syncBtn) {
-                syncBtn.disabled = count === 0;
-                syncBtn.innerText = `⚡ Sync Selected (${count})`;
-            }
+            syncSelectionState({
+                totalCount: reconcileDiffItems.length,
+                selectedIds: reconcileSelectedIds,
+                countElementId: 'reconcile-selected-count',
+                actionButtonId: 'reconcile-selected-btn',
+                actionButtonLabel: (count) => `⚡ Sync Selected (${count})`,
+            });
         }
 
         async function executeSelectedReconcile() {
@@ -5494,7 +5596,7 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
                 return;
             }
             const srvDisplayName = activeReconcileServer.charAt(0).toUpperCase() + activeReconcileServer.slice(1);
-            if (!confirm(`Reconcile all ${reconcileDiffItems.length} discrepancies between ${srvDisplayName} and Trakt?`)) return;
+            if (!confirmAction(`Reconcile all ${reconcileDiffItems.length} discrepancies between ${srvDisplayName} and Trakt?`)) return;
             await runReconciliation({ direction: 'all', server: activeReconcileServer });
         }
 
@@ -5577,7 +5679,7 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
                 const actionSummary = Object.entries(preview.actions || {}).map(([action, count]) => `${count} ${action.replaceAll('_', ' ')}`).join(', ');
                 const uncertain = (preview.warnings || []).map(item => item.title).filter(Boolean);
                 const caution = uncertain.length ? `\n\n${uncertain.length} item(s) rely on title matching and need careful review: ${uncertain.slice(0, 5).join(', ')}${uncertain.length > 5 ? ', …' : ''}.` : '';
-                if (!confirm(`Review ${preview.total} proposed reconciliation change(s): ${actionSummary}.${caution}\n\nApply this exact preview?`)) {
+                if (!confirmAction(`Review ${preview.total} proposed reconciliation change(s): ${actionSummary}.${caution}\n\nApply this exact preview?`)) {
                     if (pMsg) pMsg.innerText = 'Preview reviewed; no changes applied.';
                     if (pBar) pBar.style.width = '100%';
                     return;
@@ -5616,11 +5718,14 @@ __registerModule('./arr.js', (__exports, __require, __export) => {
     __export(__exports, { openArrModal: () => openArrModal, loadArrAddConfig: () => loadArrAddConfig, closeAddArrModal: () => closeAddArrModal, closeArrModal: () => closeArrModal, openAddArrModal: () => openAddArrModal, scheduleArrLookup: () => scheduleArrLookup, selectArrCandidate: () => selectArrCandidate, setArrAddType: () => setArrAddType, submitArrAdd: () => submitArrAdd, triggerArrWatchlistSync: () => triggerArrWatchlistSync });
     const { apiFetch, escapeHtml, isAdmin, isDemo } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
+    const { closeModal, openModal, registerModal } = __require('./ui.js');
+
+        registerModal('arr-modal');
+        registerModal('add-arr-modal');
 
         // Arr Watchlist Automation & Ecosystem
         function openArrModal() {
-            const modal = document.getElementById('arr-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('arr-modal');
             fetchArrStatus();
         }
 
@@ -5654,8 +5759,7 @@ __registerModule('./arr.js', (__exports, __require, __export) => {
         }
         function openAddArrModal(mediaType, initialTerm) {
             if (!isAdmin && !isDemo) { openUnlockModal(); return; }
-            const modal = document.getElementById('add-arr-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('add-arr-modal');
             const searchInput = document.getElementById('arr-add-search');
             if (mediaType === 'series' || mediaType === 'movie') setArrAddType(mediaType);
             if (initialTerm) searchInput.value = initialTerm;
@@ -5668,7 +5772,7 @@ __registerModule('./arr.js', (__exports, __require, __export) => {
             if (!mediaType) setArrAddType('series');
             if (initialTerm) scheduleArrLookup();
         }
-        function closeAddArrModal() { const modal = document.getElementById('add-arr-modal'); if (modal) modal.style.display = 'none'; }
+        function closeAddArrModal() { closeModal('add-arr-modal'); }
         function setArrAddType(type) {
             arrAddType = type; arrAddCandidate = null;
             document.getElementById('arr-kind-series').style.background = type === 'series' ? 'var(--accent-hover)' : 'var(--bg-surface)';
@@ -5731,8 +5835,7 @@ __registerModule('./arr.js', (__exports, __require, __export) => {
         }
 
         function closeArrModal() {
-            const modal = document.getElementById('arr-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('arr-modal');
         }
 
         async function fetchArrStatus() {
@@ -5808,7 +5911,7 @@ __registerModule('./arr.js', (__exports, __require, __export) => {
                     openUnlockModal();
                     return;
                 }
-                const data = await res.json();
+                await res.json();
                 if (targetBtn) {
                     targetBtn.innerHTML = '✓ Synced!';
                     targetBtn.style.background = 'var(--status-playing)';
@@ -5837,23 +5940,29 @@ __registerModule('./tracker_auth.js', (__exports, __require, __export) => {
     const { openAccountModal } = __require('./accounts.js');
     const { apiFetch, escapeHtml, isAdmin, isDemo, isMember } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
+    const { closeModal, confirmAction, openModal, registerModal, syncSelectionState } = __require('./ui.js');
 
         let simklPollInterval = null;
 
+        registerModal('simkl-modal', {
+            onClose: () => {
+                if (simklPollInterval) {
+                    clearInterval(simklPollInterval);
+                    simklPollInterval = null;
+                }
+            },
+        });
+        registerModal('anilist-modal');
+        registerModal('mal-modal');
+
         function openSimklModal() {
             if (isMember) { openAccountModal(); return; }
-            const modal = document.getElementById('simkl-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('simkl-modal');
             fetchSimklStatus();
         }
 
         function closeSimklModal() {
-            const modal = document.getElementById('simkl-modal');
-            if (modal) modal.style.display = 'none';
-            if (simklPollInterval) {
-                clearInterval(simklPollInterval);
-                simklPollInterval = null;
-            }
+            closeModal('simkl-modal');
         }
 
         async function fetchSimklStatus() {
@@ -6000,7 +6109,7 @@ SIMKL_ENABLED=true</pre>
                                 </div>
                             `;
                         }
-                    } catch (e) {}
+                    } catch (_e) {}
                 }, 4000);
             } catch (err) {
                 if (container) {
@@ -6009,13 +6118,13 @@ SIMKL_ENABLED=true</pre>
             }
         }
 
-        async function disconnectTrakt(btn) {
+        async function disconnectTrakt(_btn) {
             if (isMember) { openAccountModal(); return; }
             if (!isAdmin && !isDemo) {
                 openUnlockModal();
                 return;
             }
-            if (!confirm('Are you sure you want to disconnect your Trakt account? This will remove saved Trakt tokens.')) return;
+            if (!confirmAction('Are you sure you want to disconnect your Trakt account? This will remove saved Trakt tokens.')) return;
             if (isDemo) {
                 alert('Trakt disconnected (Demo simulation)');
                 window.location.reload();
@@ -6033,13 +6142,13 @@ SIMKL_ENABLED=true</pre>
             }
         }
 
-        async function disconnectSimkl(btn) {
+        async function disconnectSimkl(_btn) {
             if (isMember) { openAccountModal(); return; }
             if (!isAdmin && !isDemo) {
                 openUnlockModal();
                 return;
             }
-            if (!confirm('Are you sure you want to disconnect your Simkl account?')) return;
+            if (!confirmAction('Are you sure you want to disconnect your Simkl account?')) return;
             if (isDemo) {
                 alert('Simkl disconnected (Demo simulation)');
                 fetchSimklStatus();
@@ -6061,14 +6170,12 @@ SIMKL_ENABLED=true</pre>
         // AniList Integration
         // -------------------------------------------------------------
         function openAnilistModal() {
-            const modal = document.getElementById('anilist-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('anilist-modal');
             fetchAnilistStatus();
         }
 
         function closeAnilistModal() {
-            const modal = document.getElementById('anilist-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('anilist-modal');
         }
 
         async function fetchAnilistStatus() {
@@ -6183,12 +6290,12 @@ SIMKL_ENABLED=true</pre>
             }
         }
 
-        async function disconnectAnilist(btn) {
+        async function disconnectAnilist(_btn) {
             if (!isAdmin && !isDemo) {
                 openUnlockModal();
                 return;
             }
-            if (!confirm('Are you sure you want to disconnect your AniList account?')) return;
+            if (!confirmAction('Are you sure you want to disconnect your AniList account?')) return;
             if (isDemo) {
                 alert('AniList disconnected (Demo simulation)');
                 fetchAnilistStatus();
@@ -6211,14 +6318,12 @@ SIMKL_ENABLED=true</pre>
         // -------------------------------------------------------------
         function openMalModal() {
             if (isMember) { openAccountModal(); return; }
-            const modal = document.getElementById('mal-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('mal-modal');
             fetchMalStatus();
         }
 
         function closeMalModal() {
-            const modal = document.getElementById('mal-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('mal-modal');
         }
 
         async function fetchMalStatus() {
@@ -6334,13 +6439,13 @@ SIMKL_ENABLED=true</pre>
             }
         }
 
-        async function disconnectMal(btn) {
+        async function disconnectMal(_btn) {
             if (isMember) { openAccountModal(); return; }
             if (!isAdmin && !isDemo) {
                 openUnlockModal();
                 return;
             }
-            if (!confirm('Are you sure you want to disconnect your MyAnimeList account?')) return;
+            if (!confirmAction('Are you sure you want to disconnect your MyAnimeList account?')) return;
             if (isDemo) {
                 alert('MyAnimeList disconnected (Demo simulation)');
                 fetchMalStatus();
@@ -6366,20 +6471,22 @@ SIMKL_ENABLED=true</pre>
         let crossSyncActiveFilter = 'all';
         let crossSyncProgressTimer = null;
 
+        registerModal('cross-sync-modal', {
+            onClose: () => {
+                if (crossSyncProgressTimer) {
+                    clearInterval(crossSyncProgressTimer);
+                    crossSyncProgressTimer = null;
+                }
+            },
+        });
+
         function openCrossSyncModal(force = false) {
-            const modal = document.getElementById('cross-sync-modal');
-            if (!modal) return;
-            modal.style.display = 'flex';
+            if (!openModal('cross-sync-modal')) return;
             fetchCrossSyncDiscrepancies(force);
         }
 
         function closeCrossSyncModal() {
-            const modal = document.getElementById('cross-sync-modal');
-            if (modal) modal.style.display = 'none';
-            if (crossSyncProgressTimer) {
-                clearInterval(crossSyncProgressTimer);
-                crossSyncProgressTimer = null;
-            }
+            closeModal('cross-sync-modal');
         }
 
         async function fetchCrossSyncDiscrepancies(force = false) {
@@ -6550,14 +6657,13 @@ SIMKL_ENABLED=true</pre>
         }
 
         function updateCrossSyncSelectedCount() {
-            const count = crossSyncSelectedIds.size;
-            const countSpan = document.getElementById('cross-sync-selected-count');
-            const syncBtn = document.getElementById('cross-sync-selected-btn');
-            if (countSpan) countSpan.innerText = count;
-            if (syncBtn) {
-                syncBtn.disabled = count === 0;
-                syncBtn.innerText = `⚡ Sync Selected (${count})`;
-            }
+            syncSelectionState({
+                totalCount: crossSyncDiffItems.length,
+                selectedIds: crossSyncSelectedIds,
+                countElementId: 'cross-sync-selected-count',
+                actionButtonId: 'cross-sync-selected-btn',
+                actionButtonLabel: (count) => `⚡ Sync Selected (${count})`,
+            });
         }
 
         async function executeSelectedCrossSync() {
@@ -6642,7 +6748,7 @@ SIMKL_ENABLED=true</pre>
                             fetchCrossSyncDiscrepancies(true);
                         }, 1200);
                     }
-                } catch (e) {}
+                } catch (_e) {}
             }, 1000);
         }
 
@@ -6723,7 +6829,7 @@ SIMKL_ENABLED=true</pre>
                     if (res.ok && data.user_code) {
                         const url = data.verification_url || 'https://simkl.com/pin';
                         window.open(url, '_blank');
-                        const confirmPoll = confirm(`Simkl PIN: ${data.user_code}\n\nAuthorize Omniscrobble on Simkl at ${url} with code ${data.user_code}, then click OK to verify.`);
+                        const confirmPoll = confirmAction(`Simkl PIN: ${data.user_code}\n\nAuthorize Omniscrobble on Simkl at ${url} with code ${data.user_code}, then click OK to verify.`);
                         if (confirmPoll) {
                             const pollRes = await apiFetch('/api/simkl/poll', {
                                 method: 'POST',
@@ -6797,6 +6903,7 @@ __registerModule('./webhook_inspector.js', (__exports, __require, __export) => {
     const { apiFetch, apiJson, encodeURIComponentForInlineJs, escapeHtml, isAbortError, isAdmin, isDemo } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
     const { closeDiagnosticsDrawer, openDiagnosticsDrawer } = __require('./diagnostics.js');
+    const { confirmAction } = __require('./ui.js');
     const { openTestWebhookModal } = __require('./webhook_tests.js');
 
         let currentDebugWebhooks = [];
@@ -6853,7 +6960,7 @@ __registerModule('./webhook_inspector.js', (__exports, __require, __export) => {
 
         async function clearDebugWebhooks() {
             if (!isAdmin && !isDemo) { openUnlockModal(); return; }
-            if (!confirm('Are you sure you want to clear the captured webhook history?')) return;
+            if (!confirmAction('Are you sure you want to clear the captured webhook history?')) return;
             try {
                 const url = isDemo ? '/api/debug/webhooks?demo=true' : '/api/debug/webhooks';
                 const res = await apiFetch(url, { method: 'DELETE' });
@@ -6994,16 +7101,19 @@ __registerModule('./webhook_inspector.js', (__exports, __require, __export) => {
 __registerModule('./wrapped.js', (__exports, __require, __export) => {
     __export(__exports, { closeOmniWrappedModal: () => closeOmniWrappedModal, downloadOmniWrappedJson: () => downloadOmniWrappedJson, openOmniWrappedModal: () => openOmniWrappedModal });
     const { apiFetch, isDemo } = __require('./api.js');
+    const { closeModal, openModal, registerModal } = __require('./ui.js');
 
         let currentOmniWrappedData = null;
 
+        registerModal('omniwrapped-modal');
+
         function openOmniWrappedModal() {
-            document.getElementById('omniwrapped-modal').style.display = 'flex';
+            openModal('omniwrapped-modal');
             loadOmniWrapped();
         }
 
         function closeOmniWrappedModal() {
-            document.getElementById('omniwrapped-modal').style.display = 'none';
+            closeModal('omniwrapped-modal');
         }
 
         async function loadOmniWrapped(year = 2026) {
@@ -7098,7 +7208,7 @@ __registerModule('./analytics_export.js', (__exports, __require, __export) => {
                 const response = await apiFetch(`/api/analytics/export?${params.toString()}`);
                 if (!response.ok) {
                     let message = 'Export failed.';
-                    try { message = (await response.json()).detail || message; } catch (error) {}
+                    try { message = (await response.json()).detail || message; } catch (_error) {}
                     throw new Error(message);
                 }
                 const blob = await response.blob();
@@ -7330,7 +7440,6 @@ __registerModule('./watch_lists.js', (__exports, __require, __export) => {
         async function searchWatchListCatalog() {
             const title = document.getElementById('watch-item-title').value.trim();
             const mediaType = document.getElementById('watch-item-type').value;
-            const year = document.getElementById('watch-item-year').value;
             const box = document.getElementById('watch-list-search-results');
             if (!title) { watchListMessage('Enter a title to search.', true); return; }
             if (mediaType === 'anime') { watchListMessage('Use the AniList search for anime, or add the title manually.'); return; }
@@ -7471,6 +7580,7 @@ __registerModule('./automation_rules.js', (__exports, __require, __export) => {
     __export(__exports, { addAutomationRuleDraft: () => addAutomationRuleDraft, evaluateAutomationSample: () => evaluateAutomationSample, loadAutomationReviewQueue: () => loadAutomationReviewQueue, loadAutomationRules: () => loadAutomationRules, saveAutomationRules: () => saveAutomationRules });
     const { fetchEvents } = __require('./activity.js');
     const { apiFetch, isAdmin, isDemo } = __require('./api.js');
+    const { confirmAction } = __require('./ui.js');
 
         let automationRuleDrafts = [];
 
@@ -7696,7 +7806,7 @@ __registerModule('./automation_rules.js', (__exports, __require, __export) => {
 
         async function decideAutomationReview(eventId, decision, actions) {
             const verb = decision === 'approve' ? 'dispatch this held event' : 'reject this held event';
-            if (!confirm(`Are you sure you want to ${verb}?`)) return;
+            if (!confirmAction(`Are you sure you want to ${verb}?`)) return;
             const buttons = actions ? [...actions.querySelectorAll("button")] : [];
             buttons.forEach(button => { button.disabled = true; });
             try {
@@ -7728,6 +7838,7 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
     const { openIncognitoControls } = __require('./incognito.js');
     const { openSettingsModal } = __require('./settings.js');
     const { updateDynamicSubtitle } = __require('./tracker_auth.js');
+    const { closeModal, isModalOpen, openModal, registerModal } = __require('./ui.js');
     const { openWebhookDebuggerModal } = __require('./webhook_inspector.js');
     const { applyDashboardCardLayout, openReconcileModal, openThemeModal, workspaceCards } = __require('./webhook_tests.js');
 
@@ -7748,7 +7859,7 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
             document.querySelectorAll('.workspace-panel').forEach((panel) => {
                 panel.hidden = panel.id !== `view-${name}`;
             });
-            try { localStorage.setItem('omniscrobble_workspace', name); } catch (e) {}
+            try { localStorage.setItem('omniscrobble_workspace', name); } catch (_e) {}
             if (name === 'diagnostics' && isAdmin && !document.getElementById('recovery-checks-list')?.dataset.loaded) refreshRecoveryChecks();
             if (name === 'automation') loadAutomationRules();
         }
@@ -8105,23 +8216,21 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
         ];
         let commandPaletteMatches = [];
         let commandPaletteIndex = 0;
+        registerModal('command-palette-modal');
+
         function openCommandPalette() {
-            const modal = document.getElementById('command-palette-modal');
-            if (!modal) return;
-            modal.style.display = 'flex';
+            if (!openModal('command-palette-modal')) return;
             const input = document.getElementById('command-palette-search');
             input.value = '';
             renderCommandPalette('');
             window.setTimeout(() => input.focus(), 20);
         }
         function closeCommandPalette() {
-            const modal = document.getElementById('command-palette-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('command-palette-modal');
         }
         function toggleCommandPalette() {
-            const modal = document.getElementById('command-palette-modal');
-            if (!modal) return;
-            if (modal.style.display === 'flex') closeCommandPalette();
+            if (!document.getElementById('command-palette-modal')) return;
+            if (isModalOpen('command-palette-modal')) closeCommandPalette();
             else openCommandPalette();
         }
         function renderCommandPalette(query) {
@@ -8205,7 +8314,7 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
                 switchWorkspace(tabs[next].id.replace('tab-', ''), true);
             });
             let saved = 'operations';
-            try { saved = localStorage.getItem('omniscrobble_workspace') || saved; } catch (e) {}
+            try { saved = localStorage.getItem('omniscrobble_workspace') || saved; } catch (_e) {}
             switchWorkspace(saved);
             updateSetupChecklist();
             const serverCard = document.getElementById('card-server-config');
@@ -8292,6 +8401,7 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
 
     // Initialize ES modules in declared order and publish explicit DOM/public function exports.
     __exposeModuleFunctions(__require('./api.js'));
+    __exposeModuleFunctions(__require('./ui.js'));
     __exposeModuleFunctions(__require('./incognito.js'));
     __exposeModuleFunctions(__require('./core.js'));
     __exposeModuleFunctions(__require('./accounts.js'));

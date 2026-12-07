@@ -206,7 +206,6 @@
         async function searchWatchListCatalog() {
             const title = document.getElementById('watch-item-title').value.trim();
             const mediaType = document.getElementById('watch-item-type').value;
-            const year = document.getElementById('watch-item-year').value;
             const box = document.getElementById('watch-list-search-results');
             if (!title) { watchListMessage('Enter a title to search.', true); return; }
             if (mediaType === 'anime') { watchListMessage('Use the AniList search for anime, or add the title manually.'); return; }

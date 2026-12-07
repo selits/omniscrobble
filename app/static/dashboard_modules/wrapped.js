@@ -1,14 +1,17 @@
         import { apiFetch, isDemo } from './api.js';
+        import { closeModal, openModal, registerModal } from './ui.js';
 
         let currentOmniWrappedData = null;
 
+        registerModal('omniwrapped-modal');
+
         function openOmniWrappedModal() {
-            document.getElementById('omniwrapped-modal').style.display = 'flex';
+            openModal('omniwrapped-modal');
             loadOmniWrapped();
         }
 
         function closeOmniWrappedModal() {
-            document.getElementById('omniwrapped-modal').style.display = 'none';
+            closeModal('omniwrapped-modal');
         }
 
         async function loadOmniWrapped(year = 2026) {

@@ -2,6 +2,7 @@
         import { apiFetch, isAdmin, isDemo, isMember } from './api.js';
         import { openUnlockModal } from './core.js';
         import { openSimklModal, startSimklPinFlow } from './tracker_auth.js';
+        import { closeModal, hideStatusBanner, openModal, registerModal, setStatusBanner } from './ui.js';
         import {
             renderCardVisibilityPickers,
             renderThemePickers,
@@ -10,6 +11,22 @@
         } from './webhook_tests.js';
 
         let activeReconSettingsTab = 'plex';
+
+        registerModal('settings-modal', {
+            onClose: () => {
+                const statusMsg = document.getElementById('settings-modal-status-msg');
+                if (statusMsg) statusMsg.textContent = '';
+            },
+        });
+        registerModal('reconcile-settings-modal', {
+            onClose: () => {
+                hideStatusBanner('recon-settings-msg');
+                ['plex', 'jellyfin', 'emby'].forEach(s => {
+                    const testStatus = document.getElementById(`recon-test-status-${s}`);
+                    if (testStatus) testStatus.innerText = '';
+                });
+            },
+        });
 
         function switchReconSettingsTab(srv) {
             activeReconSettingsTab = srv;
@@ -41,7 +58,7 @@
                 const original = button.textContent;
                 button.textContent = 'Copied';
                 window.setTimeout(() => { button.textContent = original; }, 1400);
-            } catch (error) {
+            } catch (_error) {
                 const status = document.getElementById('settings-modal-status-msg');
                 if (status) status.textContent = 'Clipboard access was unavailable. Select and copy the client ID manually.';
             }
@@ -86,8 +103,7 @@
                 openUnlockModal();
                 return;
             }
-            const modal = document.getElementById('settings-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('settings-modal');
             switchSettingsTab(tab || 'servers');
             if (section) {
                 setTimeout(() => {
@@ -104,10 +120,7 @@
         }
 
         function closeSettingsModal() {
-            const modal = document.getElementById('settings-modal');
-            if (modal) modal.style.display = 'none';
-            const statusMsg = document.getElementById('settings-modal-status-msg');
-            if (statusMsg) statusMsg.textContent = '';
+            closeModal('settings-modal');
         }
 
         function switchSettingsTab(tabName) {
@@ -282,8 +295,8 @@
                     }
                 }
                 if (simklToggleBtn) {
-                    simklToggleBtn.textContent = Boolean(trackers.simkl) ? 'Pause' : 'Resume';
-                    simklToggleBtn.style.color = Boolean(trackers.simkl) ? 'var(--text-heading)' : 'var(--status-success-text)';
+                    simklToggleBtn.textContent = trackers.simkl ? 'Pause' : 'Resume';
+                    simklToggleBtn.style.color = trackers.simkl ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
                 // AniList
@@ -308,8 +321,8 @@
                     }
                 }
                 if (aniToggleBtn) {
-                    aniToggleBtn.textContent = Boolean(trackers.anilist) ? 'Pause' : 'Resume';
-                    aniToggleBtn.style.color = Boolean(trackers.anilist) ? 'var(--text-heading)' : 'var(--status-success-text)';
+                    aniToggleBtn.textContent = trackers.anilist ? 'Pause' : 'Resume';
+                    aniToggleBtn.style.color = trackers.anilist ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
                 // MyAnimeList (MAL)
@@ -338,8 +351,8 @@
                     }
                 }
                 if (malToggleBtn) {
-                    malToggleBtn.textContent = Boolean(trackers.mal) ? 'Pause' : 'Resume';
-                    malToggleBtn.style.color = Boolean(trackers.mal) ? 'var(--text-heading)' : 'var(--status-success-text)';
+                    malToggleBtn.textContent = trackers.mal ? 'Pause' : 'Resume';
+                    malToggleBtn.style.color = trackers.mal ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
                 // TMDb
@@ -367,8 +380,8 @@
                     }
                 }
                 if (tmdbToggleBtn) {
-                    tmdbToggleBtn.textContent = Boolean(trackers.tmdb) ? 'Pause' : 'Resume';
-                    tmdbToggleBtn.style.color = Boolean(trackers.tmdb) ? 'var(--text-heading)' : 'var(--status-success-text)';
+                    tmdbToggleBtn.textContent = trackers.tmdb ? 'Pause' : 'Resume';
+                    tmdbToggleBtn.style.color = trackers.tmdb ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
                 // Kitsu
@@ -392,8 +405,8 @@
                     }
                 }
                 if (kitsuToggleBtn) {
-                    kitsuToggleBtn.textContent = Boolean(trackers.kitsu) ? 'Pause' : 'Resume';
-                    kitsuToggleBtn.style.color = Boolean(trackers.kitsu) ? 'var(--text-heading)' : 'var(--status-success-text)';
+                    kitsuToggleBtn.textContent = trackers.kitsu ? 'Pause' : 'Resume';
+                    kitsuToggleBtn.style.color = trackers.kitsu ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
                 // Letterboxd
@@ -417,8 +430,8 @@
                     }
                 }
                 if (lbToggleBtn) {
-                    lbToggleBtn.textContent = Boolean(trackers.letterboxd) ? 'Pause' : 'Resume';
-                    lbToggleBtn.style.color = Boolean(trackers.letterboxd) ? 'var(--text-heading)' : 'var(--status-success-text)';
+                    lbToggleBtn.textContent = trackers.letterboxd ? 'Pause' : 'Resume';
+                    lbToggleBtn.style.color = trackers.letterboxd ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
                 // Serializd
@@ -444,8 +457,8 @@
                     }
                 }
                 if (serToggleBtn) {
-                    serToggleBtn.textContent = Boolean(trackers.serializd) ? 'Pause' : 'Resume';
-                    serToggleBtn.style.color = Boolean(trackers.serializd) ? 'var(--text-heading)' : 'var(--status-success-text)';
+                    serToggleBtn.textContent = trackers.serializd ? 'Pause' : 'Resume';
+                    serToggleBtn.style.color = trackers.serializd ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
                 // MDBList
@@ -469,8 +482,8 @@
                     }
                 }
                 if (mdbToggleBtn) {
-                    mdbToggleBtn.textContent = Boolean(trackers.mdblist) ? 'Pause' : 'Resume';
-                    mdbToggleBtn.style.color = Boolean(trackers.mdblist) ? 'var(--text-heading)' : 'var(--status-success-text)';
+                    mdbToggleBtn.textContent = trackers.mdblist ? 'Pause' : 'Resume';
+                    mdbToggleBtn.style.color = trackers.mdblist ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
                 // 4. Automation & Arrs
@@ -1276,22 +1289,14 @@
                 openUnlockModal();
                 return;
             }
-            const modal = document.getElementById('reconcile-settings-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('reconcile-settings-modal');
             const srv = (server && ['plex', 'jellyfin', 'emby'].includes(String(server).toLowerCase())) ? String(server).toLowerCase() : 'plex';
             switchReconSettingsTab(srv);
             fetchReconcileSettings();
         }
 
         function closeReconcileSettingsModal() {
-            const modal = document.getElementById('reconcile-settings-modal');
-            if (modal) modal.style.display = 'none';
-            const msg = document.getElementById('recon-settings-msg');
-            if (msg) msg.style.display = 'none';
-            ['plex', 'jellyfin', 'emby'].forEach(s => {
-                const testStatus = document.getElementById(`recon-test-status-${s}`);
-                if (testStatus) testStatus.innerText = '';
-            });
+            closeModal('reconcile-settings-modal');
         }
 
         async function fetchReconcileSettings() {
@@ -1498,12 +1503,7 @@
                         saveBtn.innerText = '✓ Saved!';
                         saveBtn.style.background = 'var(--status-playing)';
                     }
-                    if (msgBox) {
-                        msgBox.style.display = 'block';
-                        msgBox.style.background = 'var(--status-success-bg)';
-                        msgBox.style.color = 'var(--status-success-text)';
-                        msgBox.innerText = '✓ Reconciliation settings saved successfully!';
-                    }
+                    setStatusBanner(msgBox, '✓ Reconciliation settings saved successfully!', { tone: 'success' });
                     setTimeout(() => {
                         closeReconcileSettingsModal();
                         window.location.reload();
@@ -1514,24 +1514,14 @@
                         saveBtn.disabled = false;
                         saveBtn.innerText = '💾 Save Settings';
                     }
-                    if (msgBox) {
-                        msgBox.style.display = 'block';
-                        msgBox.style.background = 'var(--status-error-bg)';
-                        msgBox.style.color = 'var(--status-error-text)';
-                        msgBox.innerText = 'Error: ' + (err.detail || 'Failed to save settings');
-                    }
+                    setStatusBanner(msgBox, 'Error: ' + (err.detail || 'Failed to save settings'), { tone: 'error' });
                 }
             } catch (err) {
                 if (saveBtn) {
                     saveBtn.disabled = false;
                     saveBtn.innerText = '💾 Save Settings';
                 }
-                if (msgBox) {
-                    msgBox.style.display = 'block';
-                    msgBox.style.background = 'var(--status-error-bg)';
-                    msgBox.style.color = 'var(--status-error-text)';
-                    msgBox.innerText = 'Error: ' + err.message;
-                }
+                setStatusBanner(msgBox, 'Error: ' + err.message, { tone: 'error' });
             }
         }
 
