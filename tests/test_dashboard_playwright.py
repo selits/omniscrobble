@@ -559,8 +559,9 @@ async def test_member_can_resume_incognito_after_unlinking_last_profile(
             {"name": "csrf_token", "value": session.csrf_token, "url": "http://dashboard.test"},
         ]
     )
-    await page.reload(wait_until="domcontentloaded")
+    await page.reload(wait_until="networkidle")
     opener = page.locator("#incognito-status-button")
+    await opener.wait_for(state="visible")
     await opener.click()
     dialog = page.get_by_role("dialog", name="Personal Incognito", exact=True)
     await dialog.get_by_label("Pause duration").select_option("indefinite")
@@ -595,8 +596,6 @@ async def test_admin_can_skip_eligible_playback_during_another_members_pause(
     admin_dashboard_page: Page, runtime, refresh_method: str
 ) -> None:
     page = admin_dashboard_page
-    await page.clock.install()
-    await page.reload(wait_until="domcontentloaded")
     auth = runtime.dashboard_auth_mgr
     auth.create_account("eligible-member", "synthetic-password")
     auth.bind_media_account("eligible-member", "jellyfin", "fixture-server", "fixture-user")
@@ -614,7 +613,11 @@ async def test_admin_can_skip_eligible_playback_during_another_members_pause(
     assert runtime.incognito_mgr.allows_operation(context)
     runtime.playback_mgr.update_playback(media)
 
-    await page.locator("#incognito-status-button").click()
+    await page.clock.install()
+    await page.reload(wait_until="networkidle")
+    opener = page.locator("#incognito-status-button")
+    await opener.filter(has_text="Incognito · Some viewing held").wait_for(state="visible")
+    await opener.click()
     await page.get_by_text("Some viewing is held while global tracking is active.", exact=True).wait_for()
     skip = page.get_by_role("button", name="Skip this session")
     await skip.wait_for(state="visible")

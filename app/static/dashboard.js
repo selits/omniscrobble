@@ -91,8 +91,9 @@
                     : `${personalIncognito ? 'Your personal' : 'Global'} tracking is active.`;
             }
             if (button) {
-                button.textContent = label;
-                button.setAttribute('aria-label', `${detail} Open Incognito controls.`);
+                if (button.textContent !== label) button.textContent = label;
+                const ariaLabel = `${detail} Open Incognito controls.`;
+                if (button.getAttribute('aria-label') !== ariaLabel) button.setAttribute('aria-label', ariaLabel);
             }
             if (status && status.textContent !== detail) status.textContent = detail;
             const enable = document.getElementById('incognito-enable-button');
