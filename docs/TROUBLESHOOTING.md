@@ -110,7 +110,7 @@ curl http://localhost:8080/health
 {
   "status": "healthy",
   "app_name": "Omniscrobble",
-  "version": "3.5.0",
+  "version": "4.0.0",
   "authenticated": true,
   "trakt_user": "yo***",
   "servers_supported": ["plex", "jellyfin", "emby"],
