@@ -13,6 +13,7 @@ from typing import Any, Optional
 import httpx
 
 from app.config import Config
+from app.services.eligibility import blocked_media_send
 from app.transports import TransportFactory, create_http_client
 
 logger = logging.getLogger("omniscrobble.anilist")
@@ -385,6 +386,8 @@ class AniListClient:
             "progress": episode,
             "status": status_val,
         }
+        if denied := blocked_media_send():
+            return denied
         res = await self.execute_query(mutation, variables=variables, auth=True)
         if "errors" in res:
             logger.error("AniList progress update error: %s", res["errors"])

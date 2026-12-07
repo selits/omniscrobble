@@ -101,6 +101,7 @@ def dashboard(events, monkeypatch):
             "{{RECONCILIATION_CARD}}",
             "{{SIMKL_CARD}}",
             "{{ADMIN_BTN}}",
+            "{{INCOGNITO_BTN}}",
             "{{IS_ADMIN_JS}}",
             "{{IS_DEMO_JS}}",
             "{{IS_MEMBER_JS}}",
@@ -145,6 +146,7 @@ async def test_typed_view_matches_scope_and_keeps_replacement_values_strings(das
     assert all(isinstance(key, str) and isinstance(value, str) for key, value in view.replacements.items())
     assert view.replacements["{{APP_VERSION}}"] == "3.5.0"
     assert view.replacements["{{REPO_URL}}"] == "https://github.com/selits/omniscrobble"
+    assert bool(view.replacements["{{INCOGNITO_BTN}}"]) is (role in {"admin", "member"})
     if role == "member":
         assert view.stats.total == 1 and view.stats.collections == 0
     elif role != "demo":

@@ -37,6 +37,7 @@ A lightweight, high-performance Python service that receives media server webhoo
 - **🎯 Multi-Tracker & Anime Engine**: Broadcast playback scrobbles and ratings across **Trakt.tv**, **Simkl**, **AniList (GraphQL)**, and **MyAnimeList (REST v2)** simultaneously. Features automated anime detection heuristics, negative caching (`data/anime_cache.json`), individual runtime tracker pause toggles, and per-event tracker delivery indicators.
 - **🔄 Two-Way Library Reconciliation**: Bi-directional matching of watched history and star ratings between media servers and cloud trackers (`/api/sync/*`). Includes interactive discrepancy diff modals, selective batch syncing, and automated echo loop suppression (`LoopPreventionManager`).
 - **🏠 Household Accounts**: Admin account management, member-scoped activity and analytics, personal tracker connections, and account backups with session revocation on restore.
+- **Incognito**: Pause viewing history globally or for a verified household profile, or skip one active playback. Protection persists after tracking resumes. [Incognito guide](./docs/FEATURES.md#review-safeguards-and-household-controls)
 - **👥 Watch Together (Co-Watching)**: Dual-scrobble shared TV shows and movies to your partner's Trakt profile automatically, with dynamic show whitelists, living room hardware player filters (`CO_WATCH_PLAYERS`), and live Sonarr autocomplete.
 - **⚡ Content Bridge & *Arr Automation**: Connect your Trakt Watchlist (`/sync/watchlist`) directly to **Sonarr** and **Radarr**, or search and add media from the dashboard and `Cmd+K`. Interactive additions support quality/root-folder options and optional Co-Watch enrollment that defaults off.
 - **🛡️ Resilience & Homelab Observability**: Persistent SQLite offline retry queue (`data/queue.db`), thread-safe Prometheus metrics (`/metrics`), real-time terminal log viewer with secret redaction and bounded rotating archives, backup preview and restore with bounded local snapshots, and a responsive dashboard with six workspaces, searchable activity filters, a command palette, a shared Logs and Webhook Inspector drawer, mobile bottom navigation, per-browser card visibility and ordering, pinned cards, 8 curated dark palettes plus light/system modes, 9 accent highlights, text scaling, reduced motion, and high contrast.
@@ -157,7 +158,7 @@ For in-depth guides, variable references, and operational walk-throughs, explore
 | [**Deployment Guide**](./DEPLOYMENT.md) | systemd user service setup, Docker Compose, Unraid/TrueNAS, lingering, and reverse proxies. |
 | [**Feature Guides**](./docs/FEATURES.md) | Deep dives for household roles and shared watch lists, Co-Watching, Two-Way Reconciliation, Content Bridge, Queue, and Notifications. |
 | [**Architecture Blueprint**](./docs/ARCHITECTURE.md) | Complete component layers, data flows, and file-by-file directory manifest. |
-| [**REST API Specification**](./docs/API.md) | Documentation for 163 registered method/path operations across 140 paths, webhook payloads, and Prometheus scrape metrics. |
+| [**REST API Specification**](./docs/API.md) | Documentation for 178 registered method/path operations across 154 paths, webhook payloads, and Prometheus scrape metrics. |
 | [**Troubleshooting & FAQ**](./docs/TROUBLESHOOTING.md) | Solutions for common errors (422, 409, 80%), health diagnostics, and networking setup. |
 
 ---

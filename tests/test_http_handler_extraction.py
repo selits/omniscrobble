@@ -51,6 +51,7 @@ def handlers(events, tmp_path, monkeypatch):
     values = dict(
         config=p.config,
         recent_events=records,
+        project_activity=services.incognito.visible_activity,
         scrobble_stats={"total": 2, "movies": 2, "collections": 0},
         settings_mgr=services.settings,
         queue_mgr=services.queue,

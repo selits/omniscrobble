@@ -108,6 +108,7 @@ class DashboardViewBuilder:
     mask_username: Callable[[str | None], str]
     APP_VERSION: str
     repo_url: str
+    project_activity: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] = list
 
     async def gather(self, scope: DashboardScope) -> DashboardViewData:
         is_demo = scope.is_demo
@@ -362,7 +363,8 @@ class DashboardViewBuilder:
                 admin_btn += '<button onclick="logoutDashboardAccount()" class="btn-sm">Sign out</button>'
 
         # Events rows & pagination metadata
-        events_list = self.demo_mgr.get_demo_events() if is_demo else list(self.recent_events)
+        events_list = self.demo_mgr.get_demo_events() if is_demo else self.project_activity(list(self.recent_events))
+        activity_filtered = not is_demo and len(events_list) != len(self.recent_events)
         if member_profile:
             events_list = [
                 ev for ev in events_list if str(ev.get("user") or "").strip().lower() == member_profile.lower()
@@ -562,7 +564,7 @@ class DashboardViewBuilder:
         mal_auth = mal_status.get("authenticated", False)
 
         stats_data = self.demo_mgr.get_demo_stats() if is_demo else self.scrobble_stats
-        if member_profile:
+        if member_profile or activity_filtered:
             stats_data = {
                 "total": analytics_data.get("total_scrobbles", 0),
                 "movies": analytics_data.get("movies_watched", 0),
@@ -612,6 +614,12 @@ class DashboardViewBuilder:
         cowatch_user = "" if member_profile else self.config.CO_WATCH_USER
         cowatch_disp = (cowatch_user if is_admin else self.mask_username(cowatch_user)) if cowatch_user else ""
         has_cowatch_partner = bool(cowatch_user and (is_demo or self.user_mgr.is_user_authenticated(cowatch_user)))
+        incognito_header_btn = (
+            '<button type="button" id="incognito-status-button" class="btn-sm" '
+            'onclick="openIncognitoControls()" aria-label="Open Incognito controls">Incognito</button>'
+            if (is_admin or member_profile) and not is_demo
+            else ""
+        )
 
         replacements = {
             "{{DEMO_BANNER}}": demo_banner,
@@ -620,6 +628,7 @@ class DashboardViewBuilder:
             "{{DEMO_FOOTER_LINK}}": demo_footer_link,
             "{{STATUS_BADGE}}": status_badge,
             "{{ADMIN_BTN}}": admin_btn,
+            "{{INCOGNITO_BTN}}": incognito_header_btn,
             "{{ACTIVE_PLAYBACK_CARD}}": active_playback_card_html,
             "{{ACCOUNT_DISPLAY}}": (
                 "@" + display_username if display_username else "Connected" if auth_status else "Not Connected"

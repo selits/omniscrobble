@@ -11,6 +11,7 @@ from typing import Any, Optional
 import httpx
 
 from app.clocks import Sleep, resolve_sleep
+from app.services.eligibility import blocked_media_send
 from app.transports import TransportFactory, create_http_client
 
 try:
@@ -176,6 +177,8 @@ class TMDbClient:
         client = self.get_client()
 
         try:
+            if denied := blocked_media_send():
+                return denied
             resp = await client.post(
                 url,
                 headers=self._get_headers(),
@@ -245,6 +248,8 @@ class TMDbClient:
         }
 
         try:
+            if denied := blocked_media_send():
+                return denied
             resp = await client.post(
                 url,
                 headers=self._get_headers(),

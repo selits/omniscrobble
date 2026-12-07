@@ -10,10 +10,12 @@ from datetime import datetime, timezone, tzinfo
 from typing import TYPE_CHECKING, Any, Optional
 
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from app.plex_parser import ParsedMedia
 from app.services.media_events import EventLog
 from app.services.result_normalizer import RetryDisposition, delivery_outcome
+from app.services.tracker_capabilities import capability_skip_reason
 
 if TYPE_CHECKING:
     from app.clients.trakt_client import TraktClient
@@ -42,9 +44,20 @@ class ManualScrobbleRequest(BaseModel):
     duration_ms: Optional[int] = None
     trackers: Optional[list[str]] = None
     cowatch: Optional[bool] = False
+    incognito_override_confirmed: bool = False
     media: Optional[dict[str, Any]] = None
 
     model_config = {"extra": "ignore"}
+
+    def incognito_override_target(self) -> str | None:
+        trackers = self.trackers or []
+        if (self.action or "watched").strip().lower() != "watched" or self.cowatch or len(trackers) != 1:
+            return None
+        target = trackers[0].strip().lower()
+        if target == "letterboxd":
+            return None
+        media_type = self.media_type or (self.media or {}).get("media_type") or "movie"
+        return target if capability_skip_reason(target, "history", media_type) is None else None
 
 
 class RemoveHistoryRequest(BaseModel):
@@ -87,7 +100,9 @@ class ManualScrobbleWorkflow:
     _aggregate_delivery_status: Callable[[dict[str, str]], str]
     _tracker_delivery_from_result: Callable[[dict[str, Any], str], dict[str, str]]
 
-    async def scrobble(self, payload: ManualScrobbleRequest, admin_user: str) -> dict[str, Any]:
+    async def scrobble(
+        self, payload: ManualScrobbleRequest, admin_user: str, *, audit_override: Callable[[], None] | None = None
+    ) -> dict[str, Any]:
         req_action = (payload.action or "watched").lower().strip()
         is_start = req_action == "start"
         m_dict = payload.media or {}
@@ -118,6 +133,9 @@ class ManualScrobbleWorkflow:
             )
             # Register in active streaming sessions widget
             media_obj._explicit_viewing = True
+            incognito = self.multi_tracker.eligibility.live_viewing(media_obj)
+            if not incognito.eligible:
+                return {"status": "skipped", "action": "start", "reason": incognito.reason}
             self.playback_mgr.update_playback(media_obj, state="playing")
 
             dispatch_res = await self.multi_tracker.dispatch_scrobble(
@@ -193,12 +211,34 @@ class ManualScrobbleWorkflow:
             )
             # Clear any active playback session for this item
             media_obj._explicit_viewing = True
+            media_obj._manual_history_action = True
+            override_target = payload.incognito_override_target()
+            incognito = self.multi_tracker.eligibility.live_viewing(media_obj)
+            if (
+                incognito.code == "manual_override_available"
+                and override_target is not None
+                and payload.incognito_override_confirmed
+                and audit_override is not None
+            ):
+                media_obj._incognito_override_confirmed = True
+                incognito = self.multi_tracker.eligibility.live_viewing(media_obj)
+                if incognito.eligible:
+                    await run_in_threadpool(audit_override)
+            if not incognito.eligible:
+                return {
+                    "status": "skipped",
+                    "action": "watched",
+                    "reason": incognito.reason,
+                    "override_available": override_target is not None and incognito.code == "manual_override_available",
+                }
             self.playback_mgr.stop_playback(media_obj)
 
             dispatch_res = await self.multi_tracker.dispatch_manual_scrobble(
                 media=media_obj,
                 trakt_client=self.trakt,
-                selected_trackers=payload.trackers,
+                selected_trackers=[override_target]
+                if media_obj._incognito_override_confirmed and override_target
+                else payload.trackers,
                 watched_at=watched_at,
             )
 
@@ -213,8 +253,6 @@ class ManualScrobbleWorkflow:
             dispatch_res["status"] = self._aggregate_delivery_status(
                 self._tracker_delivery_from_result(dispatch_res, "manual_scrobble")
             )
-
-            self.record_watch_stat(media_obj)
 
             cowatch_synced = False
             partner_user = self.config.CO_WATCH_USER
@@ -246,6 +284,10 @@ class ManualScrobbleWorkflow:
                             self.metrics_registry.record_cowatch("success")
                 except Exception as e:
                     self.logger.error(f"Error dual-scrobbling manual watch for co-watch partner @{partner_user}: {e}")
+
+            all_skipped = dispatch_res.get("status") == "skipped" and not cowatch_synced
+            if not all_skipped:
+                self.record_watch_stat(media_obj)
 
             cowatch_status = {"synced": cowatch_synced, "target": partner_user} if cowatch_synced else None
             event_id = self.log_event(media_obj, "manual_scrobble", dispatch_res, cowatch_status=cowatch_status)
@@ -286,15 +328,15 @@ class ManualScrobbleWorkflow:
                     1,
                 )
 
-            synced_list = dispatch_res.get("synced_trackers", ["trakt"])
-            self.create_task(
-                self.notifier.dispatch(
-                    media_obj,
-                    "mark_watched",
-                    cowatch_partner=partner_user if cowatch_synced else None,
-                    trackers=synced_list,
+            if not media_obj._incognito_override_confirmed and not all_skipped:
+                self.create_task(
+                    self.notifier.dispatch(
+                        media_obj,
+                        "mark_watched",
+                        cowatch_partner=partner_user if cowatch_synced else None,
+                        trackers=dispatch_res.get("synced_trackers", ["trakt"]),
+                    )
                 )
-            )
             return {
                 "status": dispatch_res.get("status", "success"),
                 "action": "watched",

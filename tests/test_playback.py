@@ -100,6 +100,37 @@ def test_playback_manager_lifecycle():
     assert pm.get_recently_finished() is None
 
 
+def test_recently_finished_rechecks_incognito_visibility_and_keeps_evidence_private():
+    visible = True
+    seen = []
+
+    def visibility_guard(media, first_observed_at):
+        seen.append((media, first_observed_at))
+        return visible
+
+    pm = PlaybackManager(clock=lambda: 1234.0, visibility_guard=visibility_guard)
+    media = ParsedMedia(
+        event="media.play", username="casey", media_type="movie", title="Arrival",
+        year=2016, rating_key="movie-1", server_type="jellyfin", progress=75,
+        raw_payload={"ServerId": "server-1", "UserId": "viewer-1", "PlaySessionId": "session-1"},
+    )
+    pm.update_playback(media)
+    stop = media.model_copy(
+        update={"event": "media.stop", "raw_payload": {"ServerId": "server-1", "UserId": "viewer-1"}}
+    )
+    pm.stop_playback(stop)
+
+    visible_entry = pm.get_recently_finished()
+    assert visible_entry is not None
+    assert "_parsed_media" not in visible_entry
+    assert "_first_observed_at" not in visible_entry
+    assert seen[-1] == (media, 1234.0)
+
+    visible = False
+    assert pm.get_recently_finished() is None
+    assert pm.recently_finished is not None  # retain the private snapshot for recovery/recheck
+
+
 @pytest.mark.asyncio
 async def test_api_playback_endpoint(runtime):
     client = make_async_test_client(runtime.app)

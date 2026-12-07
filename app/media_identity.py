@@ -178,10 +178,12 @@ def playback_source(
     else:
         instance = identifier(raw.get("ServerId") or mapping(raw.get("Server")).get("Id"))
         account = identifier(raw.get("UserId") or mapping(raw.get("User")).get("Id"))
-        device_id = identifier(raw.get("DeviceId"))
-        session_id = identifier(raw.get("PlaySessionId"))
+        device_id = identifier(raw.get("DeviceId") or mapping(raw.get("Session")).get("DeviceId"))
+        session_id = identifier(raw.get("PlaySessionId") or mapping(raw.get("PlaybackInfo")).get("PlaySessionId"))
     source = EndpointReference(server, account, instance)
-    return PlaybackSource(PlaybackSessionReference(session_id, source, player, device), username, device_id)
+    return PlaybackSource(
+        PlaybackSessionReference(session_id, source, player, device, player_id=device_id), username, device_id
+    )
 
 
 def movie_identity(kind: str, record: Mapping[str, object]) -> MatchIdentity:

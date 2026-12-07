@@ -13,7 +13,7 @@ import json
 import logging
 import urllib.parse
 from functools import lru_cache
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import httpx
 
@@ -37,12 +37,14 @@ class DigestManager:
         notifier_service=None,
         clock: Clock | None = None,
         sleep: Sleep | None = None,
+        project_activity: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] = list,
     ):
         self._sleep = resolve_sleep(sleep)
         self._clock = resolve_clock(clock)
         self.config = config
         self._notifier = notifier_service
         self.events_file = events_file or (self.config.BASE_DIR / "data" / "events.json")
+        self._project_activity = project_activity
         self._last_digest_sent: float = 0.0
 
     @property
@@ -86,7 +88,7 @@ class DigestManager:
         if self.events_file and self.events_file.exists():
             try:
                 with open(self.events_file, "r", encoding="utf-8") as f:
-                    events = visible_activity_rows(json.load(f))
+                    events = self._project_activity(visible_activity_rows(json.load(f)))
             except Exception as e:
                 logger.warning(f"Could not load events for weekly digest: {e}")
 

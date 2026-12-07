@@ -14,6 +14,26 @@ from app.services.queue_manager import QueueManager, process_queue
 
 
 @pytest.mark.asyncio
+async def test_queue_item_held_during_incognito_stays_held_after_resume(runtime):
+    media = ParsedMedia(event="media.scrobble", username="viewer", media_type="movie", title="Private queue item")
+    item_id = runtime.queue_mgr.enqueue("sync_history", {"movies": [{"ids": {"tmdb": 42}}]}, eligibility_media=media)
+    tracker = MagicMock(spec=TraktClient)
+    tracker.is_authenticated.return_value = True
+    tracker.sync_history = AsyncMock(return_value={"added": {"movies": 1}})
+    runtime.incognito_mgr.activate_pause("global")
+
+    held = await process_queue(tracker, runtime.queue_mgr, eligibility_policy=runtime.multi_tracker.eligibility)
+    assert held == {"processed": 0, "succeeded": 0, "failed": 0}
+    assert runtime.queue_mgr.get_item(item_id)["status"] == "pending"
+
+    runtime.incognito_mgr.resume_pause("global")
+    retried = await process_queue(tracker, runtime.queue_mgr, eligibility_policy=runtime.multi_tracker.eligibility)
+    assert retried == {"processed": 0, "succeeded": 0, "failed": 0}
+    assert runtime.queue_mgr.get_item(item_id)["status"] == "pending"
+    tracker.sync_history.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_queue_redacts_errors_before_storage_and_when_reading_legacy_rows(runtime, monkeypatch):
     monkeypatch.setattr(runtime.config, "WEBHOOK_SECRET", "isolated-webhook-secret")
     queue = runtime.queue_mgr
@@ -396,3 +416,85 @@ def test_legacy_queue_migration_preserves_retry_state_without_guessing_provenanc
     assert operation.context.source.service is None
     assert operation.context.playback is None
     assert operation.context.timing.occurred_at is None
+
+
+@pytest.mark.asyncio
+async def test_queue_retries_unrelated_and_confirmed_allowed_items_when_saved_exclusions_exist(runtime):
+    from app.services.incognito_manager import PlaybackSessionIdentity
+
+    manager = runtime.incognito_mgr
+    now = manager._clock()
+    skipped = manager.decide_viewing(
+        PlaybackSessionIdentity("jellyfin", "server-a", "acct-a", "skipped-sess", native_item_id="item-42"),
+        owner_id=None,
+        started_at=now - 20,
+        media_type="movie",
+        canonical_ids={"tmdb": 42},
+    )
+    assert manager.skip_session(skipped.decision_id)
+
+    # 1. Unrelated movie queued from Plex (no confirmed session ID) must retry
+    #    despite an existing saved movie exclusion.
+    unrelated = ParsedMedia(
+        event="media.scrobble",
+        username="viewer",
+        media_type="movie",
+        title="Unrelated Movie",
+        server_type="plex",
+        ids={"tmdb": 999},
+        duration_ms=5_400_000,
+    )
+    unrelated_id = runtime.queue_mgr.enqueue(
+        "sync_history", {"movies": [{"ids": {"tmdb": 999}}]}, eligibility_media=unrelated
+    )
+
+    # 2. Confirmed allowed rewatch of movie 42 on Jellyfin must retry.
+    rewatch_id = PlaybackSessionIdentity("jellyfin", "server-a", "acct-a", "rewatch-sess", native_item_id="item-42")
+    assert (
+        manager.decide_viewing(
+            rewatch_id,
+            owner_id=None,
+            started_at=now + 10,
+            media_type="movie",
+            canonical_ids={"tmdb": 42},
+        ).decision
+        == "allowed"
+    )
+    rewatch = ParsedMedia(
+        event="media.scrobble",
+        username="viewer",
+        media_type="movie",
+        title="Rewatched Movie",
+        server_type="jellyfin",
+        rating_key="item-42",
+        ids={"tmdb": 42},
+        duration_ms=5_400_000,
+        raw_payload={"ServerId": "server-a", "UserId": "acct-a", "PlaySessionId": "rewatch-sess"},
+    )
+    rewatch_queue_id = runtime.queue_mgr.enqueue(
+        "sync_history", {"movies": [{"ids": {"tmdb": 42}}]}, eligibility_media=rewatch
+    )
+
+    # 3. Unconfirmed retry for excluded movie 42 must remain held.
+    ambiguous = ParsedMedia(
+        event="media.scrobble",
+        username="viewer",
+        media_type="movie",
+        title="Private Movie",
+        server_type="plex",
+        ids={"tmdb": 42},
+        duration_ms=5_400_000,
+    )
+    ambiguous_id = runtime.queue_mgr.enqueue(
+        "sync_history", {"movies": [{"ids": {"tmdb": 42}}]}, eligibility_media=ambiguous
+    )
+
+    tracker = MagicMock(spec=TraktClient)
+    tracker.is_authenticated.return_value = True
+    tracker.sync_history = AsyncMock(return_value={"added": {"movies": 1}})
+
+    result = await process_queue(tracker, runtime.queue_mgr, eligibility_policy=runtime.multi_tracker.eligibility)
+    assert result == {"processed": 2, "succeeded": 2, "failed": 0}
+    assert runtime.queue_mgr.get_item(unrelated_id)["status"] == "completed"
+    assert runtime.queue_mgr.get_item(rewatch_queue_id)["status"] == "completed"
+    assert runtime.queue_mgr.get_item(ambiguous_id)["status"] == "pending"

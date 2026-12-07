@@ -431,7 +431,9 @@ class ReverseSyncManager:
                 # The library and path describe the destination copy, not the Trakt viewing's source.
                 media.library_section_title = None
                 media.file_path = None
-            decision = self.eligibility.saved_viewing(media)
+            decision = self.eligibility.saved_viewing(
+                media, occurred_at=item.get("watched_at") or item.get("last_watched_at") or item.get("viewed_at")
+            )
             if not decision.eligible:
                 return decision
         if action in _TRAKT_ACTIONS:
@@ -650,6 +652,10 @@ class ReverseSyncManager:
 
         for srv_name, client in potential_targets:
             try:
+                initial_eligibility = self.eligibility.live_viewing(media)
+                if not initial_eligibility.eligible:
+                    results["skipped"].append({"server": srv_name, "reason": initial_eligibility.reason})
+                    continue
                 item = await client.find_item(media)
                 if not item or not item.get("rating_key"):
                     logger.debug(f"Mirroring: Item '{getattr(media, 'title', '')}' not found on {srv_name}")

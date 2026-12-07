@@ -135,6 +135,8 @@ def build_services(
     from app.services.digest_manager import DigestManager
     from app.services.eligibility import EligibilityPolicy, is_viewing_observation
     from app.services.household_manager import HouseholdManager
+    from app.services.incognito_manager import IncognitoManager
+    from app.services.incognito_store import IncognitoStore
     from app.services.log_manager import LogManager
     from app.services.loop_prevention import LoopPreventionManager
     from app.services.multi_tracker import MultiTrackerManager
@@ -151,7 +153,17 @@ def build_services(
         data = config.BASE_DIR / "data"
         crypto = CryptoManager(config.CONFIG_ENCRYPTION_KEY)
         settings = SettingsManager(config, crypto=crypto)
-        notifications = Notifier(config, settings=settings, clock=clock, transport_factory=transport_factory)
+        auth = DashboardAuthManager(data / "dashboard_accounts.json", clock=clock)
+        incognito = IncognitoManager(
+            IncognitoStore(data / "incognito.db"),
+            clock=clock,
+            owner_resolver=auth.resolve_media_owner,
+        )
+        playback = PlaybackManager(
+            clock=clock,
+            visibility_guard=incognito.allows_active_playback,
+            finished_visibility_guard=incognito.allows_finished_playback,
+        )
         trakt = TraktClient(
             config, settings=settings, crypto=crypto, clock=clock, transport_factory=transport_factory, sleep=sleep
         )
@@ -173,6 +185,19 @@ def build_services(
             tracker_enabled=lambda tracker: settings.is_tracker_enabled(tracker),
             observation_guard=admit_observation,
             viewing_guard=viewing_guard,
+            incognito_guard=incognito.allows_operation,
+            readonly_incognito_guard=incognito.permits_operation_readonly,
+            saved_viewing_guard=incognito.allows_saved_media,
+            manual_override_guard=incognito.allows_manual_history_override,
+            active_playback_guard=playback.admits_active_observation,
+            anime_progress_guard=incognito.allows_anime_progress,
+        )
+        notifications = Notifier(
+            config,
+            settings=settings,
+            clock=clock,
+            transport_factory=transport_factory,
+            viewing_guard=tracker_eligibility.live_viewing,
         )
         letterboxd = LetterboxdClient(
             config,
@@ -205,13 +230,13 @@ def build_services(
             transport_factory=transport_factory,
             sleep=sleep,
         )
-        logs = LogManager(config=config, attach=False)
+        logs = LogManager(config=config, attach=False, log_disclosure=incognito.log_disclosure)
         resources.callback(logs.close)
         return ProductionServices(
             settings=settings,
             transport_factory=transport_factory,
             sleep=resolve_sleep(sleep),
-            playback=PlaybackManager(clock=clock),
+            playback=playback,
             queue=QueueManager(config.QUEUE_DB_FILE, clock=clock, sanitize_error=logs.sanitize_line),
             users=UserClientManager(
                 config,
@@ -226,7 +251,8 @@ def build_services(
             reconciliation=reconciliation,
             notifications=notifications,
             trackers=TrackerClients(trakt, simkl, anilist, mal, kitsu, tmdb, letterboxd, serializd, mdblist),
-            auth=DashboardAuthManager(data / "dashboard_accounts.json", clock=clock),
+            auth=auth,
+            incognito=incognito,
             acquisition=acquisition,
             cloud_sync=CloudSyncManager(config, settings=settings, clock=clock, sanitize_text=logs.sanitize_line),
             cross_sync=CrossTrackerSyncManager(
@@ -261,16 +287,30 @@ def build_services(
             automation_rules=AutomationRulesManager(data / "automation_rules.json", clock=clock),
             compatibility=CompatibilityManager(clock=clock),
             digest=DigestManager(
-                data / "events.json", config=config, notifier_service=notifications, clock=clock, sleep=sleep
+                data / "events.json",
+                config=config,
+                notifier_service=notifications,
+                clock=clock,
+                sleep=sleep,
+                project_activity=incognito.visible_activity,
             ),
             # Root capture remains the default application's responsibility. Additional
             # graphs must not install process-wide capture handlers on construction.
             logs=logs,
             loop_prevention=loops,
             analytics=AnalyticsManager(
-                events_file=data / "events.json", stats_file=data / "stats.json", config=config, clock=clock
+                events_file=data / "events.json",
+                stats_file=data / "stats.json",
+                config=config,
+                clock=clock,
+                project_activity=incognito.visible_activity,
             ),
-            webhook_debugger=WebhookDebugger(clock=clock, sanitize_text=logs.sanitize_line),
+            webhook_debugger=WebhookDebugger(
+                clock=clock,
+                sanitize_text=logs.sanitize_line,
+                project_activity=incognito.visible_activity,
+                activity_session_key=incognito.activity_session_key,
+            ),
             sonarr=SonarrClient(
                 base_url=config.SONARR_URL,
                 api_key=config.SONARR_API_KEY,

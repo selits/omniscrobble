@@ -1,10 +1,12 @@
+        let playbackRequest = 0;
         async function fetchPlayback() {
+            const request = ++playbackRequest;
             try {
                 const url = isDemo ? '/api/playback?demo=true' : '/api/playback';
                 const res = await fetch(url);
                 if (res.ok) {
                     const data = await res.json();
-                    renderPlayback(data);
+                    if (request === playbackRequest) renderPlayback(data);
                 }
             } catch (e) {
                 console.error('Error fetching playback:', e);

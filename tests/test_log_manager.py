@@ -77,7 +77,11 @@ async def test_journal_fallback_checks_current_systemd_unit(monkeypatch: pytest.
             "Rules filter: bypassing event 'media.scrobble' for 'Excluded journal title' (minimum duration)"
         ),
     }
-    stdout = "\n".join(json.dumps(record) for record in (excluded, payload)).encode()
+    protected = {**payload, "MESSAGE": "Protected journal record", "__REALTIME_TIMESTAMP": "1791680401000000"}
+    monkeypatch.setattr(
+        manager, "_log_disclosure", lambda: lambda timestamp: timestamp == "2026-10-11T01:00:00+00:00", raising=False
+    )
+    stdout = "\n".join(json.dumps(record) for record in (excluded, protected, payload)).encode()
     process.communicate = AsyncMock(return_value=(stdout, b""))
     create_process = AsyncMock(return_value=process)
     monkeypatch.setattr(log_manager_module.shutil, "which", lambda _name: "/usr/bin/journalctl")

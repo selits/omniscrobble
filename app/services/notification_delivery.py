@@ -7,7 +7,8 @@ import datetime
 import html
 import logging
 import urllib.parse
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import Any, Optional, Union
 
 import httpx
@@ -15,6 +16,7 @@ import httpx
 from app.config import Config
 from app.plex_parser import ParsedMedia
 from app.services.connection_target import ConnectionTargetError, connection_target
+from app.services.eligibility import blocked_media_send
 from app.services.notification_preferences import NotificationPreferences, Severity
 from app.transports import TransportFactory, create_http_client
 
@@ -365,6 +367,8 @@ class NotificationDelivery:
         http = client or self.get_client()
 
         try:
+            if blocked_media_send() is not None:
+                return False
             res = await http.post(webhook_url, json=payload)
             if 200 <= res.status_code < 300:
                 logger.debug("Discord notification sent successfully")
@@ -398,6 +402,8 @@ class NotificationDelivery:
         http = client or self.get_client()
 
         try:
+            if blocked_media_send() is not None:
+                return False
             res = await http.post(url, json=payload)
             if 200 <= res.status_code < 300:
                 logger.debug("Telegram notification sent successfully")
@@ -451,6 +457,8 @@ class NotificationDelivery:
 
         http = client or self.get_client()
         try:
+            if blocked_media_send() is not None:
+                return False
             res = await http.post(url, content=msg.encode("utf-8"), headers=headers)
             return 200 <= res.status_code < 300
         except Exception:
@@ -499,6 +507,8 @@ class NotificationDelivery:
 
         http = client or self.get_client()
         try:
+            if blocked_media_send() is not None:
+                return False
             res = await http.post("https://api.pushover.net/1/messages.json", data=payload)
             return 200 <= res.status_code < 300
         except Exception:
@@ -577,6 +587,8 @@ class NotificationDelivery:
         try:
             url = f"{base_url}/message"
             headers = {"X-Gotify-Key": token}
+            if blocked_media_send() is not None:
+                return False
             res = await http.post(url, json=payload, headers=headers)
             return 200 <= res.status_code < 300
         except Exception:
@@ -677,6 +689,8 @@ class NotificationDelivery:
             "Content-Type": "application/json",
         }
         try:
+            if blocked_media_send() is not None:
+                return False
             res = await http.put(url, json=payload, headers=headers)
             return 200 <= res.status_code < 300
         except Exception:
@@ -696,17 +710,20 @@ class NotificationDelivery:
         color = DISCORD_COLOR_FAILURE if severity in {"high", "critical"} else 0xF59E0B
         priority = PUSHOVER_PRIORITIES[severity]
         gotify_priority = GOTIFY_PRIORITIES[severity]
-        tasks = []
+        tasks: list[Callable[[], Awaitable[httpx.Response]]] = []
         if "discord" in destinations and self._get_discord_url():
             tasks.append(
-                http.post(
-                    self._get_discord_url(), json={"embeds": [{"title": title, "description": message, "color": color}]}
+                partial(
+                    http.post,
+                    self._get_discord_url(),
+                    json={"embeds": [{"title": title, "description": message, "color": color}]},
                 )
             )
         if "telegram" in destinations and self._get_telegram_token() and self._get_telegram_chat_id():
             url = f"https://api.telegram.org/bot{self._get_telegram_token()}/sendMessage"
             tasks.append(
-                http.post(
+                partial(
+                    http.post,
                     url,
                     json={
                         "chat_id": self._get_telegram_chat_id(),
@@ -719,10 +736,11 @@ class NotificationDelivery:
             headers = {"Title": title[:120], "Priority": NTFY_PRIORITIES[severity]}
             if self._get_ntfy_auth_token():
                 headers["Authorization"] = f"Bearer {self._get_ntfy_auth_token()}"
-            tasks.append(http.post(self._get_ntfy_url(), content=message.encode(), headers=headers))
+            tasks.append(partial(http.post, self._get_ntfy_url(), content=message.encode(), headers=headers))
         if "pushover" in destinations and self._get_pushover_user_key() and self._get_pushover_api_token():
             tasks.append(
-                http.post(
+                partial(
+                    http.post,
                     "https://api.pushover.net/1/messages.json",
                     data={
                         "token": self._get_pushover_api_token(),
@@ -735,7 +753,8 @@ class NotificationDelivery:
             )
         if "gotify" in destinations and self._get_gotify_url() and self._get_gotify_token():
             tasks.append(
-                http.post(
+                partial(
+                    http.post,
                     f"{self._get_gotify_url()}/message",
                     json={"title": title, "message": message, "priority": gotify_priority},
                     headers={"X-Gotify-Key": self._get_gotify_token()},
@@ -750,7 +769,8 @@ class NotificationDelivery:
             room = urllib.parse.quote(self._get_matrix_room_id(), safe="")
             txn = f"event_{int(self._clock() * 1000)}"
             tasks.append(
-                http.put(
+                partial(
+                    http.put,
                     f"{self._get_matrix_homeserver_url()}/_matrix/client/v3/rooms/{room}/send/m.room.message/{txn}",
                     json={"msgtype": "m.text", "body": f"{title}\n{message}"},
                     headers={"Authorization": f"Bearer {self._get_matrix_access_token()}"},
@@ -758,8 +778,17 @@ class NotificationDelivery:
             )
         if not tasks:
             return False
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-        return any(not isinstance(result, BaseException) and 200 <= result.status_code < 300 for result in results)
+
+        async def send(request: Callable[[], Awaitable[httpx.Response]]) -> httpx.Response | None:
+            if blocked_media_send() is not None:
+                return None
+            return await request()
+
+        results = await asyncio.gather(*(send(task) for task in tasks), return_exceptions=True)
+        return any(
+            result is not None and not isinstance(result, BaseException) and 200 <= result.status_code < 300
+            for result in results
+        )
 
     async def send_test_notification(
         self,

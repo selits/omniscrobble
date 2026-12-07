@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from fastapi import APIRouter, HTTPException, Request
 
 from app.services.automation_review import REVIEW_EVIDENCE_KEY, REVIEW_MEDIA_EXCLUDED_FIELDS
+from app.services.retained_activity import ACTIVITY_SESSION_KEY
 
 if TYPE_CHECKING:
     from app.services.dashboard_auth_manager import DashboardPrincipal
@@ -32,6 +33,7 @@ class ActivityHandlers:
     mask_username: Callable[[str | None], str]
     save_recent_events: Callable[[], None]
     save_scrobble_stats: Callable[[], None]
+    project_activity: Callable[[list[dict[str, Any]]], list[dict[str, Any]]]
 
     def get_events(self, request: Request, limit: Optional[int] = None, offset: int = 0) -> dict[str, Any]:
         if request.query_params.get("demo") == "true":
@@ -41,7 +43,7 @@ class ActivityHandlers:
             return {"events": paged_demo, "total": total_demo}
         principal = self.get_dashboard_principal(request)
         is_admin = bool(principal and principal.role == "admin")
-        raw_events = list(self.recent_events)
+        raw_events = self.project_activity(list(self.recent_events))
         if principal and principal.role == "member":
             raw_events = [
                 event
@@ -104,7 +106,8 @@ class ActivityHandlers:
             ]
         else:
             events = [
-                {key: value for key, value in event.items() if key != REVIEW_EVIDENCE_KEY} for event in raw_events
+                {key: value for key, value in event.items() if key not in {REVIEW_EVIDENCE_KEY, ACTIVITY_SESSION_KEY}}
+                for event in raw_events
             ]
             for ev in events:
                 review = ev.get("review_payload")

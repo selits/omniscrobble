@@ -10,8 +10,10 @@ from fastapi.testclient import TestClient
 from playwright.async_api import Browser, Page, Route, async_playwright
 from playwright.async_api import Error as PlaywrightError
 
+from app.plex_parser import ParsedMedia
 from app.services.automation_rules import AutomationRulesManager
 from app.services.dashboard_auth_manager import DashboardAuthManager
+from app.services.operation_conversion import saved_observation_context, source_facts_from_media
 from app.services.watch_list_manager import WatchListManager
 
 
@@ -103,6 +105,16 @@ async def admin_dashboard_page(browser: Browser, tmp_path: Path, monkeypatch: py
             "content-type": route.request.headers.get("content-type", "application/json"),
             "x-webhook-secret": route.request.headers.get("x-webhook-secret", ""),
         }
+        browser_headers = await route.request.all_headers()
+        for header in ("cookie", "x-csrf-token"):
+            if header in browser_headers:
+                headers[header] = browser_headers[header]
+        if "cookie" not in headers:
+            # WebKit can omit cookies from intercepted requests. Mirror the
+            # browser's cookies for this URL into the in-process ASGI request.
+            cookies = await page.context.cookies(route.request.url)
+            if cookies:
+                headers["cookie"] = "; ".join(f"{cookie['name']}={cookie['value']}" for cookie in cookies)
         if path == "/" or path.startswith("/static/") or path == "/manifest.json":
             response = client.get(path + query, headers=headers)
         elif path.startswith("/api/"):
@@ -409,6 +421,294 @@ async def test_automation_workspace_saves_rules_and_previews_sample_events(
     await page.wait_for_function(
         "document.querySelector('#automation-rules-preview-result').textContent.includes('suppress')"
     )
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_plex_authorization_restart_reuses_controls(admin_dashboard_page: Page) -> None:
+    page = admin_dashboard_page
+    await page.route(
+        "**/api/account/me",
+        lambda route: route.fulfill(json={"username": "viewer", "role": "member", "source": "local_account"}),
+    )
+    await page.route("**/api/account/media-bindings", lambda route: route.fulfill(json={"bindings": []}))
+    starts = 0
+
+    async def start_authorization(route: Route) -> None:
+        nonlocal starts
+        starts += 1
+        await route.fulfill(json={"authorization_url": f"https://app.plex.tv/auth#request-{starts}"})
+
+    await page.route("**/api/account/media-bindings/plex/pin", start_authorization)
+    await page.route(
+        "**/api/account/media-bindings/plex/complete", lambda route: route.fulfill(json={"status": "pending"})
+    )
+    await page.evaluate("openAccountModal()")
+    dialog = page.get_by_role("dialog", name="My account")
+    start = dialog.get_by_role("button", name="Start Plex authorization")
+    link = dialog.get_by_role("link", name="Authorize with Plex")
+    finish = dialog.get_by_role("button", name="I authorized Plex")
+    await start.click()
+    await link.wait_for()
+    assert await link.get_attribute("href") == "https://app.plex.tv/auth#request-1"
+    await start.click()
+    await page.wait_for_function(
+        "document.querySelector('#account-modal a[href$=\"request-2\"]') !== null"
+    )
+    assert await link.count() == await finish.count() == 1
+    await finish.click()
+    await page.wait_for_function(
+        "document.querySelector('#account-modal-status').textContent.includes('has not finished authorization')"
+    )
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_incognito_pause_and_resume_on_mobile(admin_dashboard_page: Page, runtime) -> None:
+    """Exercise the real dashboard controls and API from a narrow viewport."""
+    page = admin_dashboard_page
+    runtime.playback_mgr.update_playback(
+        ParsedMedia(event="media.play", username="viewer", media_type="movie", title="Visible before pause")
+    )
+    await page.evaluate("fetchPlayback()")
+    playback_card = page.locator("#active-playback-card")
+    await playback_card.wait_for(state="visible")
+    await page.set_viewport_size({"width": 320, "height": 740})
+    opener = page.locator("#incognito-status-button")
+    await opener.click()
+    dialog = page.get_by_role("dialog", name="Incognito", exact=True)
+    await dialog.wait_for(state="visible")
+    bounds = await dialog.bounding_box()
+    assert bounds is not None
+    assert bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= 320
+    await page.wait_for_function(
+        "document.querySelector('#incognito-disable-button').disabled && "
+        "!document.querySelector('#incognito-enable-button').disabled"
+    )
+    close = dialog.get_by_role("button", name="Close Incognito controls")
+    await close.focus()
+    await page.keyboard.press("Shift+Tab")
+    pause = dialog.get_by_role("button", name="Pause tracking")
+    assert await pause.evaluate("element => element === document.activeElement")
+
+    await dialog.get_by_label("Pause duration").select_option("indefinite")
+    async def proxy_error(route: Route) -> None:
+        await route.fulfill(status=502, content_type="text/html", body="<html>Bad Gateway</html>")
+
+    await page.route("**/api/incognito/enable", proxy_error)
+    await pause.click()
+    await page.wait_for_function(
+        "document.querySelector('#incognito-message').textContent === 'Could not update Incognito status (HTTP 502).'"
+    )
+    assert await playback_card.is_visible()
+    await page.unroute("**/api/incognito/enable", proxy_error)
+
+    release = asyncio.Event()
+    requests = 0
+
+    async def delay_pause(route: Route) -> None:
+        nonlocal requests
+        requests += 1
+        await release.wait()
+        await route.fallback()
+
+    await page.route("**/api/incognito/enable", delay_pause)
+    try:
+        async with page.expect_request("**/api/incognito/enable"):
+            await pause.click()
+        assert await pause.is_disabled()
+        assert await dialog.get_by_role("button", name="Resume tracking").is_disabled()
+        await page.evaluate("enableIncognitoPause()")
+    finally:
+        release.set()
+    await page.wait_for_function(
+        "document.querySelector('#incognito-current-status').textContent.includes('active until resumed')"
+    )
+    assert "Until resumed" in await opener.inner_text()
+    await playback_card.wait_for(state="hidden", timeout=4000)
+    assert requests == 1
+    await dialog.get_by_role("button", name="Resume tracking").click()
+    await page.wait_for_function(
+        "document.querySelector('#incognito-current-status').textContent === 'Global tracking is active.'"
+    )
+    await close.focus()
+    await page.keyboard.press("Escape")
+    await dialog.wait_for(state="hidden")
+    await page.wait_for_function("document.activeElement === document.querySelector('#incognito-status-button')")
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_member_can_resume_incognito_after_unlinking_last_profile(
+    admin_dashboard_page: Page, runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = admin_dashboard_page
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "fixture-member-incognito-secret")
+    monkeypatch.setattr(runtime.Config, "ALLOW_OPEN_ADMIN", False)
+    auth = runtime.dashboard_auth_mgr
+    auth.create_account("personal-member", "synthetic-password")
+    auth.bind_media_account("personal-member", "jellyfin", "fixture-server", "fixture-user")
+    session = auth.authenticate("personal-member", "synthetic-password")
+    assert session is not None
+    await page.set_extra_http_headers({})
+    await page.context.add_cookies(
+        [
+            {
+                "name": "dashboard_session",
+                "value": session.session_token,
+                "url": "http://dashboard.test",
+                "httpOnly": True,
+            },
+            {"name": "csrf_token", "value": session.csrf_token, "url": "http://dashboard.test"},
+        ]
+    )
+    await page.reload(wait_until="networkidle")
+    opener = page.locator("#incognito-status-button")
+    await opener.wait_for(state="visible")
+    await opener.click()
+    dialog = page.get_by_role("dialog", name="Personal Incognito", exact=True)
+    await dialog.get_by_label("Pause duration").select_option("indefinite")
+    pause = dialog.get_by_role("button", name="Pause tracking")
+    resume = dialog.get_by_role("button", name="Resume tracking")
+    async with page.expect_response("**/api/incognito/personal/enable") as activated:
+        await pause.click()
+    assert (await activated.value).ok
+    await dialog.get_by_text("Personal Incognito is active until resumed.", exact=True).wait_for()
+    assert runtime.incognito_mgr.global_status().pause is None
+
+    assert await page.evaluate(
+        "async () => (await fetch('/api/account/media-bindings/jellyfin', {method: 'DELETE'})).ok"
+    )
+    await dialog.get_by_role("button", name="Close Incognito controls").click()
+    async with page.expect_response("**/api/incognito/personal/status") as unbound:
+        await opener.click()
+    unbound_status = await unbound.value
+    assert (await unbound_status.json())["binding_required"] is True
+    async with page.expect_response("**/api/incognito/personal/disable") as resumed:
+        await resume.click()
+    assert (await resumed.value).ok
+    await dialog.get_by_text("Link a verified media-server profile in My account", exact=False).wait_for()
+    assert await pause.is_disabled()
+    assert await resume.is_disabled()
+    assert not runtime.incognito_mgr.active_pauses("personal-member")
+
+
+@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.parametrize("refresh_method", ["poll", "stale-skip"])
+async def test_admin_can_skip_eligible_playback_during_another_members_pause(
+    admin_dashboard_page: Page, runtime, refresh_method: str
+) -> None:
+    page = admin_dashboard_page
+    auth = runtime.dashboard_auth_mgr
+    auth.create_account("eligible-member", "synthetic-password")
+    auth.bind_media_account("eligible-member", "jellyfin", "fixture-server", "fixture-user")
+    runtime.incognito_mgr.activate_pause("personal", "other-member")
+    media = ParsedMedia(
+        event="media.play",
+        username="eligible-member",
+        title="Eligible playback",
+        media_type="movie",
+        server_type="jellyfin",
+        rating_key="fixture-item",
+        raw_payload={"ServerId": "fixture-server", "UserId": "fixture-user", "PlaySessionId": "fixture-session"},
+    )
+    context = saved_observation_context(media, source_facts_from_media(media))
+    assert runtime.incognito_mgr.allows_operation(context)
+    runtime.playback_mgr.update_playback(media)
+
+    await page.clock.install()
+    await page.reload(wait_until="networkidle")
+    opener = page.locator("#incognito-status-button")
+    await opener.filter(has_text="Incognito · Some viewing held").wait_for(state="visible")
+    await opener.click()
+    await page.get_by_text("Some viewing is held while global tracking is active.", exact=True).wait_for()
+    skip = page.get_by_role("button", name="Skip this session")
+    await skip.wait_for(state="visible")
+    picker = page.get_by_label("Active playback", exact=True)
+    await picker.locator("option").filter(has_text="Eligible playback").wait_for(state="attached")
+    runtime.playback_mgr.stop_playback(media)
+    replacement = media.model_copy(
+        update={
+            "title": "Replacement playback",
+            "raw_payload": {**media.raw_payload, "PlaySessionId": "replacement-session"},
+        }
+    )
+    replacement_context = saved_observation_context(replacement, source_facts_from_media(replacement))
+    assert runtime.incognito_mgr.allows_operation(replacement_context)
+    runtime.playback_mgr.update_playback(replacement)
+    if refresh_method == "poll":
+        await page.clock.fast_forward(30_000)
+    else:
+        async with page.expect_response("**/api/incognito/skip-session") as stale:
+            await skip.click()
+        assert (await stale.value).status == 409
+        await page.get_by_text("That playback is no longer available to skip.", exact=False).wait_for()
+        assert runtime.incognito_mgr.allows_operation(replacement_context)
+    replacement_option = picker.locator("option").filter(has_text="Replacement playback")
+    await replacement_option.wait_for(state="attached")
+    assert await picker.input_value() == ""
+    assert await skip.is_disabled()
+    await picker.select_option(value=await replacement_option.get_attribute("value"))
+    await skip.click()
+    await page.get_by_text("This session is private. Tracker writes already sent may still complete.").wait_for()
+    assert runtime.incognito_mgr.allows_operation(context)
+    assert not runtime.incognito_mgr.allows_operation(replacement_context)
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_incognito_recovery_keeps_restore_hold_visible_after_resume(admin_dashboard_page: Page, runtime) -> None:
+    page = admin_dashboard_page
+    runtime.incognito_mgr.activate_pause("global")
+    runtime.incognito_mgr.mark_restore_incomplete()
+    await page.locator("#tab-diagnostics").click()
+    check = page.locator('#recovery-checks-list .recovery-check[data-check-id="incognito"]')
+    await check.get_by_role("button", name="Open Incognito").click()
+
+    dialog = page.get_by_role("dialog", name="Incognito", exact=True)
+    resume = dialog.get_by_role("button", name="Resume tracking")
+    await resume.click()
+    await page.wait_for_function(
+        "document.querySelector('#incognito-message').textContent.includes('Viewing writes are still held')"
+    )
+    assert (
+        "restored protection coverage is incomplete" in await dialog.locator("#incognito-current-status").inner_text()
+    )
+    assert "Viewing held" in await page.locator("#incognito-status-button").inner_text()
+    assert await resume.is_disabled()
+    assert await dialog.get_by_role("button", name="Pause tracking").is_enabled()
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_webhook_inspector_revalidates_a_cached_payload_before_opening(admin_dashboard_page: Page) -> None:
+    page = admin_dashboard_page
+    available = True
+    calls = 0
+
+    async def serve_inspector(route: Route) -> None:
+        nonlocal calls
+        calls += 1
+        entries = (
+            [
+                {
+                    "id": "wh_fixture",
+                    "source": "jellyfin",
+                    "event": "PlaybackStart",
+                    "media_title": "Previously visible fixture",
+                    "payload": {"title": "Previously visible fixture"},
+                }
+            ]
+            if available
+            else []
+        )
+        await route.fulfill(json={"webhooks": entries})
+
+    await page.route("**/api/debug/webhooks", serve_inspector)
+    await page.evaluate("openWebhookDebuggerModal()")
+    view_payload = page.get_by_role("button", name="View Payload")
+    await view_payload.wait_for(state="visible")
+    available = False
+    await view_payload.click()
+    await page.get_by_text("No webhook events to show.", exact=True).wait_for(state="visible")
+    assert calls == 2
+    assert "Previously visible fixture" not in await page.locator("#webhook-debugger-list").inner_text()
+    assert await page.locator("#payload-viewer-wh_fixture").count() == 0
 
 
 @pytest.mark.asyncio(loop_scope="function")

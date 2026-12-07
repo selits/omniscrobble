@@ -283,7 +283,9 @@ class MediaEventProcessor:
                         )
                         result["queued"] = True
                     result["trakt_history"] = history_result
-            if event == "media.scrobble" or (action == "stop" and parsed.progress >= threshold):
+            if (
+                event == "media.scrobble" or (action == "stop" and parsed.progress >= threshold)
+            ) and self.multi_tracker.eligibility.live_viewing(parsed).eligible:
                 self.record_watch_stat(parsed)
         elif event == "media.rate":
             if selected:
@@ -633,7 +635,8 @@ class MediaEventProcessor:
                 history_res = await send_history_write("sync_history", history_payload)
                 result = {"scrobble": scrobble_res, "history": history_res}
 
-                self.record_watch_stat(parsed)
+                if self.multi_tracker.eligibility.live_viewing(parsed).eligible:
+                    self.record_watch_stat(parsed)
 
             elif event == "media.rate":
                 action_taken = "rate"
@@ -676,8 +679,9 @@ class MediaEventProcessor:
                             )
                         )
                         result = await send_history_write("scrobble_stop", scrobble_payload)
-                        self.record_watch_stat(parsed)
-                        self.playback_mgr.mark_scrobbled(parsed)
+                        if self.multi_tracker.eligibility.live_viewing(parsed).eligible:
+                            self.record_watch_stat(parsed)
+                            self.playback_mgr.mark_scrobbled(parsed)
                     else:
                         action_taken = "scrobble_pause"
                         self.logger.info(f"Scrobble pause: {parsed.title} ({parsed.progress:.1f}%)")
@@ -714,7 +718,8 @@ class MediaEventProcessor:
                             )
                         )
                         result = await send_history_write("scrobble_stop", scrobble_payload)
-                        self.record_watch_stat(parsed)
+                        if self.multi_tracker.eligibility.live_viewing(parsed).eligible:
+                            self.record_watch_stat(parsed)
                     else:
                         action_taken = "playback_stopped"
                         self.logger.info(

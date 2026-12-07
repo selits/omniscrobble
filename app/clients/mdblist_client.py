@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 import httpx
 
+from app.services.eligibility import blocked_media_send
 from app.transports import TransportFactory, create_http_client
 
 try:
@@ -194,6 +195,8 @@ class MDBListClient:
             payload["tmdb_id"] = int(tmdb_id)
 
         try:
+            if denied := blocked_media_send():
+                return denied
             resp = await client.post(url, params={"apikey": self.api_key}, json=payload)
             if resp.status_code in (200, 201):
                 return {"status": "success", "data": resp.json()}

@@ -79,7 +79,17 @@ class TraktLibrary:
                 continue
             played = watched.value is not None and int(watched.value.get("plays", 0)) > 0
             discrepancy = classify(
-                server_name, kind, row, server_title, series, season, episode, played, rating.value, ratings
+                server_name,
+                kind,
+                row,
+                server_title,
+                series,
+                season,
+                episode,
+                played,
+                rating.value,
+                ratings,
+                trakt_watched_at=watched.value.get("last_watched_at") if watched.value else None,
             )
             if discrepancy is not None:
                 if discrepancy["status"] == "trakt_only" and watched.value is not None:
@@ -100,6 +110,8 @@ def classify(
     trakt_watched: bool,
     trakt_rating: int | None,
     ratings_enabled: bool,
+    *,
+    trakt_watched_at: object | None = None,
 ) -> Record | None:
     server_watched = row.get("is_watched", False)
     server_rating = row.get("user_rating")
@@ -134,6 +146,7 @@ def classify(
         "plex_rating": server_rating,
         "trakt_rating": trakt_rating,
         "action_recommended": action,
+        "watched_at": trakt_watched_at if status == "trakt_only" else row.get("last_viewed_at"),
         **{
             key: row[key]
             for key in ("series_ids", "series_year", "library_section_title", "duration_ms", "file_path")

@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Request
 
 from app.services.manual_scrobble import ManualScrobbleRequest, ManualScrobbleWorkflow, RemoveHistoryRequest
+
+if TYPE_CHECKING:
+    from app.services.dashboard_auth_manager import DashboardPrincipal
 
 
 @dataclass(kw_only=True)
@@ -16,6 +19,8 @@ class ManualScrobbleHandlers:
     workflow: ManualScrobbleWorkflow
     is_admin_request: Callable[[Request], bool]
     get_cached_trakt_profile: Callable[[], Awaitable[dict[str, Any] | None]]
+    record_audit: Callable[[str, str, str], None]
+    get_dashboard_principal: Callable[[Request], DashboardPrincipal | None]
 
     async def manual_scrobble(self, payload: ManualScrobbleRequest, request: Request) -> dict[str, Any]:
         """Manually scrobble or start playback for a movie or episode across selected/all trackers."""
@@ -32,9 +37,29 @@ class ManualScrobbleHandlers:
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
 
+        if payload.incognito_override_confirmed and payload.incognito_override_target() is None:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Incognito override requires one manual watched action, one direct history destination, "
+                    "and Co-Watch disabled. Letterboxd CSV exports are ineligible."
+                ),
+            )
+
         profile = await self.get_cached_trakt_profile()
         admin_user = (profile.get("username") if profile else None) or "admin"
 
+        if payload.incognito_override_confirmed:
+            principal = self.get_dashboard_principal(request)
+            if principal is None or not self.is_admin_request(request):
+                raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+
+            def audit_override() -> None:
+                self.record_audit(
+                    principal.username, "incognito_manual_history_override", "single-tracker-manual-history"
+                )
+
+            return await self.workflow.scrobble(payload, admin_user, audit_override=audit_override)
         return await self.workflow.scrobble(payload, admin_user)
 
     async def remove_history_endpoint(self, payload: RemoveHistoryRequest, request: Request) -> dict[str, Any]:

@@ -385,3 +385,7 @@ To upgrade anytime:
 ```
 
 *(For Docker setups, pull the latest code and rebuild: `git pull origin main && docker compose build && docker compose up -d`)*.
+
+If the data volume contains Incognito protection state, follow the
+[Incognito rollback and recovery procedure](docs/INCOGNITO_CONTRACT.md#rollback-and-recovery)
+before switching to an older build.

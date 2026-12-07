@@ -1,6 +1,7 @@
 import hashlib
 import json
 import time
+from collections.abc import Callable
 from functools import lru_cache
 from typing import Any, Optional
 
@@ -35,9 +36,20 @@ def mask_username_simple(username: Optional[str]) -> str:
 class PlaybackManager:
     """Tracks active Plex streaming sessions and recently finished playback."""
 
-    def __init__(self, stale_timeout_seconds: int = 21600, clock=None):
+    def __init__(
+        self,
+        stale_timeout_seconds: int = 21600,
+        clock=None,
+        *,
+        visibility_guard: Callable[[ParsedMedia, float], bool] | None = None,
+        finished_visibility_guard: Callable[[ParsedMedia, float], bool] | None = None,
+    ):
         self._clock = clock or (lambda: time.time())
         self.stale_timeout_seconds = stale_timeout_seconds
+        self._visibility_guard = visibility_guard
+        self._finished_visibility_guard = (
+            finished_visibility_guard if finished_visibility_guard is not None else visibility_guard
+        )
         self.sessions: dict[str, dict[str, Any]] = {}
         self.recently_finished: Optional[dict[str, Any]] = None
 
@@ -142,6 +154,7 @@ class PlaybackManager:
             "backdrop_url": media.backdrop_url,
             "ids": media.ids,
             "parsed_media": media,
+            "_first_observed_at": existing_session.get("_first_observed_at", now) if same_media else now,
             # Preserve completion across pause/resume updates so a later stop or
             # server scrobble notification cannot count the same session twice.
             "scrobbled": bool(same_media and existing_session.get("scrobbled")),
@@ -211,7 +224,22 @@ class PlaybackManager:
             "remaining_str": "Finished",
             "scrobbled": bool(existing and existing.get("scrobbled")),
         }
-        self.recently_finished = finished_entry
+        # Keep the source observation only in the manager's private snapshot so
+        # later skips or coverage changes can retract this dashboard card.
+        visibility_media = (
+            existing.get("parsed_media")
+            if existing and isinstance(existing.get("parsed_media"), ParsedMedia)
+            else media
+        )
+        self.recently_finished = {
+            **finished_entry,
+            "_parsed_media": visibility_media,
+            "_first_observed_at": (
+                existing.get("_first_observed_at", finished_entry["finished_at"])
+                if existing
+                else finished_entry["finished_at"]
+            ),
+        }
         return finished_entry
 
     def get_active_sessions(self, is_admin: bool = True, profile_username: Optional[str] = None) -> list[dict[str, Any]]:
@@ -224,8 +252,11 @@ class PlaybackManager:
                 continue
             if profile_username is not None and str(s.get("username") or "").strip().lower() != profile_username.lower():
                 continue
+            if not self._allows_active_snapshot(s):
+                continue
             item = dict(s)
             item.pop("parsed_media", None)
+            item.pop("_first_observed_at", None)
 
             # Estimate real-time playback progress when streaming
             pos = self.estimate_position(s, now)
@@ -249,6 +280,26 @@ class PlaybackManager:
         active.sort(key=lambda x: x.get("updated_at", 0), reverse=True)
         return active
 
+    def _allows_active_snapshot(self, session: dict[str, Any]) -> bool:
+        if self._visibility_guard is None:
+            return True
+        media = session.get("parsed_media")
+        if not isinstance(media, ParsedMedia):
+            return False
+        try:
+            return self._visibility_guard(media, session.get("_first_observed_at", session["updated_at"]))
+        except Exception:
+            return False
+
+    def admits_active_observation(self, media: ParsedMedia) -> bool:
+        """Keep a matching hidden playback slot from dispatching after resume."""
+        session = self.sessions.get(self._get_key(media))
+        if session is None or not self._matches_session(media, session):
+            return True
+        if self._clock() - session["updated_at"] > self.stale_timeout_seconds:
+            return True
+        return self._allows_active_snapshot(session)
+
     def get_heartbeat_candidates(self, interval_seconds: int = 600) -> list[dict[str, Any]]:
         """Return active streaming sessions in playing state that need keep-alive heartbeats."""
         now = self._clock()
@@ -264,6 +315,7 @@ class PlaybackManager:
             session.get("state") == "playing"
             and now - updated_at <= self.stale_timeout_seconds
             and now - session.get("last_heartbeat_at", updated_at) >= interval_seconds
+            and self._allows_active_snapshot(session)
         )
 
     def heartbeat_is_current(self, session: dict[str, Any], interval_seconds: int = 600) -> bool:
@@ -295,12 +347,27 @@ class PlaybackManager:
 
         if profile_username is not None and str(self.recently_finished.get("username") or "").strip().lower() != profile_username.lower():
             return None
+        if not self._allows_finished_snapshot(self.recently_finished):
+            return None
         entry = dict(self.recently_finished)
+        entry.pop("_parsed_media", None)
+        entry.pop("_first_observed_at", None)
         if not is_admin:
             entry["username"] = mask_username_simple(entry["username"])
             entry["player"] = ""
             entry["device"] = ""
         return entry
+
+    def _allows_finished_snapshot(self, entry: dict[str, Any]) -> bool:
+        if self._finished_visibility_guard is None:
+            return True
+        media = entry.get("_parsed_media")
+        if not isinstance(media, ParsedMedia):
+            return False
+        try:
+            return self._finished_visibility_guard(media, entry.get("_first_observed_at", entry["finished_at"]))
+        except Exception:
+            return False
 
     def clear(self) -> None:
         """Clear all active and finished playback history."""

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias, cast
 
 from app.media_identity import playback_source
@@ -36,6 +38,18 @@ from app.operations import (
 
 if TYPE_CHECKING:
     from app.plex_parser import ParsedMedia
+
+_ISO_FRACTION_RE = re.compile(r"\.(\d+)(?=[+-]\d{2}:?\d{2}$|[Zz]$|$)")
+
+
+def normalize_iso_timestamp(value: str) -> str:
+    """Normalize ISO-8601 timestamps (including 7-digit .NET ticks) for Python 3.10+."""
+    cleaned = value.strip()
+    cleaned = _ISO_FRACTION_RE.sub(lambda match: f".{match.group(1)[:6].ljust(6, '0')}", cleaned)
+    if cleaned.endswith(("Z", "z")):
+        cleaned = f"{cleaned[:-1]}+00:00"
+    return cleaned
+
 
 JsonValue: TypeAlias = str | int | float | bool | None | list["JsonValue"] | dict[str, "JsonValue"]
 
@@ -156,7 +170,9 @@ def observation_from_media(
     endpoint = source or EndpointReference(media.server_type, media.username, reported.reference.source.instance)
     # Local tracker routing continues to use the parsed profile name. Keep the
     # optional upstream account and session in their own reference.
-    if playback is None and reported.reference.scoped_key is not None:
+    source = reported.reference.source
+    has_scoped_source = bool(source.service and source.instance and source.account)
+    if playback is None and (reported.reference.scoped_key is not None or has_scoped_source):
         playback = reported.reference
     identity = _media(
         {
@@ -316,6 +332,8 @@ def source_facts_from_media(
         "account": endpoint.account,
         "instance": endpoint.instance,
         "session_id": session_id,
+        "player_id": reported.device_id if service in {"plex", "jellyfin", "emby"} else None,
+        "native_item_id": _identifier(media.rating_key) if service in {"plex", "jellyfin", "emby"} else None,
         "occurred_at": occurred_at,
         "original_event": media.event,
         "source_profile": media.username if service in {"plex", "jellyfin", "emby", "standalone"} else None,
@@ -329,14 +347,80 @@ def source_from_facts(saved: Mapping[str, Any]) -> EndpointReference:
     )
 
 
-def saved_observation_context(media: ParsedMedia, saved: Mapping[str, Any]) -> OperationContext:
+def saved_observation_context(
+    media: ParsedMedia,
+    saved: Mapping[str, Any],
+    *,
+    origin: OperationOrigin = OperationOrigin.ACTIVITY,
+) -> OperationContext:
     source = source_from_facts(saved)
+    raw = media.raw_payload
+    start_time = None
+    end_time = None
+    explicit_start = False
+    if source.service == "jellyfin":
+        raw_event = _text(raw.get("NotificationType") or raw.get("Event"))
+        event = (raw_event or "").strip().lower()
+        playback_ended = event == "playbackstop"
+        explicit_start = event == "playbackstart"
+        if explicit_start:
+            start_time = _text(raw.get("UtcTimestamp") or raw.get("Timestamp"))
+        elif playback_ended:
+            end_time = _text(raw.get("UtcTimestamp") or raw.get("Timestamp"))
+    elif source.service == "emby":
+        raw_event = _text(raw.get("Event") or raw.get("event"))
+        event = (raw_event or "").strip().lower()
+        playback_ended = event == "playback.stop"
+        explicit_start = event == "playback.start"
+        if explicit_start:
+            start_time = _text(raw.get("Date"))
+        elif playback_ended:
+            end_time = _text(raw.get("Date"))
+    else:
+        raw_event = _text(raw.get("event"))
+        playback_ended = source.service == "plex" and raw_event == "media.stop"
+        explicit_start = source.service == "plex" and raw_event == "media.play"
+    occurred_at = _time(saved.get("occurred_at"))
+    if occurred_at is None and start_time:
+        try:
+            timestamp = datetime.fromisoformat(normalize_iso_timestamp(start_time))
+        except ValueError:
+            pass
+        else:
+            if timestamp.tzinfo is not None:
+                occurred_at = timestamp.isoformat()
+    explicit_end: str | None = None
+    if end_time:
+        try:
+            end_timestamp = datetime.fromisoformat(normalize_iso_timestamp(end_time))
+        except ValueError:
+            pass
+        else:
+            if end_timestamp.tzinfo is not None:
+                explicit_end = end_timestamp.isoformat()
     return observation_from_media(
         media,
         source=source,
-        playback=PlaybackSessionReference(_identifier(saved.get("session_id")), source),
-        occurred_at=_time(saved.get("occurred_at")),
-        provenance=OperationProvenance(OperationOrigin.ACTIVITY, _text(saved.get("original_event"))),
+        playback=PlaybackSessionReference(
+            _identifier(saved.get("session_id")),
+            source,
+            player_id=_identifier(saved.get("player_id")),
+            native_item_id=_identifier(saved.get("native_item_id")),
+        ),
+        occurred_at=occurred_at,
+        provenance=OperationProvenance(
+            origin,
+            _text(saved.get("original_event")),
+            playback_ended=playback_ended,
+            explicit_playback_start=explicit_start,
+            explicit_playback_end=explicit_end,
+            observed_playback_start=(
+                media._live_webhook
+                and explicit_start
+                and not start_time
+                and (media.view_offset_ms is None or 0 <= media.view_offset_ms <= 5000)
+            ),
+        ),
     )
 
 
@@ -371,8 +455,11 @@ def from_queue_record(
     saved = source_context or {}
     saved_source = source_from_facts(saved)
     session_id = _identifier(saved.get("session_id"))
-    if playback is None and session_id:
-        playback = PlaybackSessionReference(session_id, saved_source)
+    player_id = _identifier(saved.get("player_id"))
+    if playback is None and (session_id or player_id):
+        playback = PlaybackSessionReference(
+            session_id, saved_source, player_id=player_id, native_item_id=_identifier(saved.get("native_item_id"))
+        )
     context = OperationContext(
         identity=OperationIdentity(
             operation_id or event_id, event_id, RecordReference("queue", _identifier(row.get("id")), namespace)

@@ -4,16 +4,20 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
 from app.services.eligibility import is_viewing_observation
+
+ACTIVITY_SESSION_KEY = "_incognito_session"
+ActivityProjection = Callable[[list[dict[str, Any]]], list[dict[str, Any]]]
+LogTimeFilter = Callable[[str | None], bool]
 
 _FILTER_LOG = re.compile(
     r"^(?:\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} \[\w+\] plex_trakt_scrobbler: )?"
     r"Rules filter: bypassing event '([^'\r\n]*)' for '"
 )
-_ARCHIVE_HEADER = re.compile(rb"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z \[\w+\] [^:]+: ")
+_ARCHIVE_HEADER = re.compile(rb"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z) \[\w+\] [^:]+: ")
 
 
 def visible_activity_rows(document: object) -> list[dict[str, Any]]:
@@ -27,10 +31,24 @@ def visible_activity_rows(document: object) -> list[dict[str, Any]]:
     ]
 
 
-def visible_activity_json(payload: bytes) -> bytes:
+def visible_activity_json(
+    payload: bytes,
+    project: ActivityProjection | None = None,
+    *,
+    session_keys: Mapping[str, str] | None = None,
+) -> bytes:
     """Project an activity file into a backup or a restored activity file."""
     document = json.loads(payload)
     visible = visible_activity_rows(document)
+    if session_keys:
+        visible = [
+            {**row, ACTIVITY_SESSION_KEY: session_keys[key]}
+            if isinstance(key := row.get(ACTIVITY_SESSION_KEY), str) and key in session_keys
+            else row
+            for row in visible
+        ]
+    if project is not None:
+        visible = project(visible)
     return payload if visible == document else json.dumps(visible, ensure_ascii=False).encode("utf-8")
 
 
@@ -40,13 +58,15 @@ def is_excluded_activity_log(message: str) -> bool:
     return matched is not None and is_viewing_observation(matched[1])
 
 
-def visible_log_lines(lines: Iterable[bytes]) -> Iterator[bytes]:
+def visible_log_lines(lines: Iterable[bytes], permits_time: LogTimeFilter | None = None) -> Iterator[bytes]:
     """Omit excluded archive records and their continuation lines."""
-    excluded = False
+    excluded = permits_time is not None and not permits_time(None)
     for line in lines:
         header = _ARCHIVE_HEADER.match(line)
         if header:
-            excluded = is_excluded_activity_log(line[header.end() :].decode("utf-8", errors="replace"))
+            excluded = (
+                permits_time is not None and not permits_time(header[1].decode("ascii"))
+            ) or is_excluded_activity_log(line[header.end() :].decode("utf-8", errors="replace"))
         elif is_excluded_activity_log(line.decode("utf-8", errors="replace")):
             excluded = True
         if not excluded:

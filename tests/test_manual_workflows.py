@@ -325,7 +325,14 @@ async def test_http_denial_precedes_profile_resolution_and_domain_workflow(manua
     h = manual
     profile = AsyncMock(side_effect=AssertionError("denied request fetched profile"))
     auth = Mock(return_value=False)
-    handlers = ManualScrobbleHandlers(workflow=h.workflow, is_admin_request=auth, get_cached_trakt_profile=profile)
+    audit = Mock()
+    handlers = ManualScrobbleHandlers(
+        workflow=h.workflow,
+        is_admin_request=auth,
+        get_cached_trakt_profile=profile,
+        record_audit=audit,
+        get_dashboard_principal=Mock(),
+    )
     app = FastAPI()
     handler = handlers.manual_scrobble if operation == "scrobble" else handlers.remove_history_endpoint
     app.post("/manual")(handler)
@@ -334,6 +341,7 @@ async def test_http_denial_precedes_profile_resolution_and_domain_workflow(manua
     assert response.status_code == 401 and response.json()["detail"] == "Unauthorized: Admin access required"
     auth.assert_called_once()
     profile.assert_not_awaited()
+    audit.assert_not_called()
     assert not h.records
 
 
@@ -343,7 +351,14 @@ async def test_demo_shortcut_avoids_auth_profile_and_persistence(manual, operati
     h = manual
     profile = AsyncMock(side_effect=AssertionError("demo fetched profile"))
     auth = Mock(side_effect=AssertionError("demo requested authorization"))
-    handlers = ManualScrobbleHandlers(workflow=h.workflow, is_admin_request=auth, get_cached_trakt_profile=profile)
+    audit = Mock()
+    handlers = ManualScrobbleHandlers(
+        workflow=h.workflow,
+        is_admin_request=auth,
+        get_cached_trakt_profile=profile,
+        record_audit=audit,
+        get_dashboard_principal=Mock(),
+    )
     app = FastAPI()
     app.post("/manual")(handlers.manual_scrobble if operation == "scrobble" else handlers.remove_history_endpoint)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
@@ -351,6 +366,7 @@ async def test_demo_shortcut_avoids_auth_profile_and_persistence(manual, operati
     assert response.status_code == 200 and response.json()["status"] == "success"
     key = "synced_trackers" if operation == "scrobble" else "removed_trackers"
     assert response.json()["result"][key] == ["trakt", "simkl"]
+    audit.assert_not_called()
     assert not h.records and h.workflow.queue_mgr.get_pending_count() == 0
 
 
@@ -364,6 +380,8 @@ async def test_http_actor_resolution_and_field_validation_remain_compatible(manu
         workflow=h.workflow,
         is_admin_request=lambda request: True,
         get_cached_trakt_profile=AsyncMock(return_value=profile),
+        record_audit=Mock(),
+        get_dashboard_principal=Mock(),
     )
     app = FastAPI()
     app.post("/manual")(handlers.manual_scrobble)
@@ -374,6 +392,7 @@ async def test_http_actor_resolution_and_field_validation_remain_compatible(manu
     await h.events.drain()
     assert response.status_code == 200 and h.records[0][0].username == actor
     handlers.get_cached_trakt_profile.assert_awaited_once()
+    handlers.record_audit.assert_not_called()
 
 
 @pytest.mark.parametrize("failure", [429, 503])

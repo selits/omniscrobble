@@ -644,7 +644,42 @@ For existing Trakt–Simkl movie rating mismatches, choose **Manual selection**,
 
 ### Review safeguards and household controls
 
-The header's Accounts modal lets administrators create household accounts, change roles and passwords, disable access, and delete accounts. Members use My account to connect or disconnect their own Trakt, Simkl, AniList, and MyAnimeList profiles. Local account sessions have a Sign out action. Member dashboard HTML, playback polling, activity, and analytics use the same profile scope; global household configuration remains restricted to administrators.
+The header's Accounts modal lets administrators create household accounts, change roles and passwords, disable access, and delete accounts. Members use My account to connect or disconnect their own Trakt, Simkl, AniList, and MyAnimeList profiles. They can also verify and link Jellyfin or Emby by signing in to the administrator-configured server, or link Plex through Plex's PIN authorization page. Jellyfin and Emby linking limits sign-in attempts and closes the temporary session before saving a binding. Plex linking checks that the authorized account can access the configured server and asks for a new authorization if the PIN expires. The app stores only the server/user identity and verification time. Members can unlink their own identity. Local account sessions have a Sign out action. Member dashboard HTML, playback polling, activity, and analytics use the same profile scope. Administrators manage global household configuration.
+
+The Incognito header control lets admins pause viewing sync for everyone and
+lets signed-in members pause only their verified media-server identities.
+Members can skip their own active Jellyfin or Emby session when its identity
+is confirmed. Plex can be skipped using a possible current player/item match;
+because Plex has no webhook session ID, that private decision can also hold a
+later replay of the same item on that player. Skipping applies to future
+writes. Requests already sent to a tracker may still complete. Retained viewing
+activity and active or recently finished playback are checked against current
+protection before they appear in the dashboard, analytics, weekly digests,
+activity exports, the Webhook Inspector, or the automation review queue. A confirmed
+eligible rewatch can appear independently. See the
+[Incognito contract](INCOGNITO_CONTRACT.md) for rollout and provider limitations.
+
+Incognito preserves a completed Jellyfin or Emby viewing through a later
+pause when it received a stop for the confirmed playback session and item.
+
+An anime tracker can treat episode 5 as a claim that episodes 1–4 were
+watched. Incognito holds the cumulative progress update when it could
+include a protected episode. Ratings and independent episode history keep
+their usual eligibility checks.
+
+Dashboard logs and backup archives omit records within known protected
+intervals. Plain-text timestamps can place unrelated diagnostics in the same
+interval, so those diagnostics are withheld as well. Local archives remain
+available to the operator.
+
+Diagnostics shows Incognito protection coverage. If restored coverage is
+incomplete or the database is unavailable, the Incognito dialog explains
+why viewing writes are held. Resuming a global pause leaves that hold in
+effect.
+
+An initialized data volume keeps Incognito held across a restart if the
+protection database goes missing. Keep the initialization marker with the
+data volume when recovering its database.
 
 Review approvals recheck current media rules before claiming the event. The review stays pending if a rule denies the event or needs facts the saved event lacks. New review records retain the original path and available upstream session IDs privately. Concurrent decisions can claim an event once, and a dispatch exception returns it to pending. Queue retries retain the selected Trakt account, including default-account fallback, while explicit household targets continue waiting for their own authentication.
 

@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from app.plex_parser import ParsedMedia
+from app.services.incognito_manager import PlaybackSessionIdentity
 from tests.helpers import (
     _ensure_servers_enabled_for_tests,  # noqa: F401
     make_async_test_client,
@@ -526,8 +527,11 @@ async def test_restored_letterboxd_provenance_applies_to_open_client(runtime, tm
     snapshot = runtime.cloud_sync_mgr.exports_dir / "letterboxd_diary.csv"
     snapshot.write_text("Old Film\nFiltered Film\n", encoding="utf-8")
     archive = io.BytesIO()
+    incognito_snapshot = runtime.incognito_mgr.store.backup_snapshot()
+    assert incognito_snapshot is not None
     with zipfile.ZipFile(archive, "w") as backup:
         backup.writestr("data/letterboxd_diary.json", json.dumps(records))
+        backup.writestr("data/incognito.db", incognito_snapshot)
     files = {"backup_file": ("diary.zip", archive.getvalue(), "application/zip")}
     async with make_async_test_client(runtime.app) as client:
         demo_response = await client.post("/api/settings/rules?demo=true", json={"ignore_libraries": ["Shared"]})
@@ -948,3 +952,55 @@ async def test_background_sync_limits_public_details_and_redacts_saved_diagnosti
     assert "media.example.test" not in public.text and "Private watchlist title" not in public.text
     assert admin.json()["errors"] == [error]
     assert admin.json()["tasks"]["arr_watchlist"]["result"]["items"] == [arr_item]
+
+
+@pytest.mark.asyncio
+async def test_scheduled_cloud_sync_holds_saved_incognito_history(runtime, monkeypatch):
+    incognito = runtime.incognito_mgr
+    now = incognito._clock()
+    incognito.activate_pause("global")
+    incognito.decide_viewing(
+        PlaybackSessionIdentity("jellyfin", "source-server", "source-account", "private-session"),
+        owner_id=None,
+        started_at=now + 10,
+        ended_at=now + 20,
+        media_type="movie",
+        canonical_ids={"tmdb": 42},
+    )
+    incognito.resume_pause("global")
+
+    item = {
+        "id": "plex:movie:42",
+        "server": "plex",
+        "type": "movie",
+        "title": "Private Catalog Film",
+        "ids": {"tmdb": 42},
+        "action_recommended": "mark_plex_watched",
+        "rating_key": "42",
+    }
+    reverse = runtime.reverse_sync_mgr
+    monkeypatch.setattr(reverse.plex, "is_configured", lambda: True)
+    monkeypatch.setattr(reverse, "scan_discrepancies", AsyncMock(return_value=[item]))
+    mark_watched = AsyncMock(return_value=True)
+    monkeypatch.setattr(reverse.plex, "mark_as_watched", mark_watched)
+    arr = MagicMock()
+    arr.sonarr.is_configured = False
+    arr.radarr.is_configured = False
+
+    with patch.object(
+        runtime.settings_mgr,
+        "get_reconciliation_settings",
+        return_value={"server_type": "plex", "direction_default": "all"},
+    ):
+        result = await runtime.cloud_sync_mgr.run_sync_cycle(
+            trigger="scheduled",
+            letterboxd_client=runtime.letterboxd,
+            reverse_sync_mgr=reverse,
+            cross_tracker_sync=runtime.cross_tracker_sync,
+            arr_bridge=arr,
+        )
+
+    assert result["last_run_status"] in {"success", "partial_error"}
+    assert result["tasks"]["server_reconciliation"]["items_reconciled"] == 0
+    assert result["tasks"]["server_reconciliation"]["items_skipped"] == 1
+    mark_watched.assert_not_awaited()

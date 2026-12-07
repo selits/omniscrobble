@@ -2,12 +2,15 @@
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 
 from app.clients.anilist_client import AniListClient
+from app.clients.kitsu_client import KitsuClient
 from app.clients.mal_client import MyAnimeListClient
 from app.plex_parser import ParsedMedia
 from app.services.anime_resolver import AnimeResolver
+from app.services.incognito_manager import PlaybackSessionIdentity
 from app.services.multi_tracker import MultiTrackerManager
 from tests.helpers import (
     _ensure_servers_enabled_for_tests,  # noqa: F401
@@ -70,6 +73,157 @@ async def test_anime_progress_rechecks_policy_after_lookup_and_between_writes(ru
         anilist_write.assert_not_awaited()
     else:
         anilist_write.assert_awaited_once()
+
+
+def protect_anime_episode(manager, catalog_ids):
+    pause = manager.activate_pause("global")
+    private = manager.decide_viewing(
+        PlaybackSessionIdentity("jellyfin", "server", "account", "protected-episode"),
+        owner_id=None,
+        started_at=pause.started_at + 1,
+        ended_at=pause.started_at + 2,
+        media_type="episode",
+        canonical_ids=catalog_ids,
+        season_number=1,
+        episode_number=2,
+    )
+    assert private.decision == "private"
+    assert manager.resume_pause("global")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dispatch", ["live", "household", "selected", "coordinator"])
+@pytest.mark.parametrize(
+    "private_catalog_id,episode,should_send",
+    [(11, 3, False), (11, 1, True), (99, 3, True), (None, 3, False)],
+)
+async def test_anime_progress_does_not_imply_private_episode(
+    runtime, monkeypatch, dispatch, private_catalog_id, episode, should_send
+):
+    private_ids = {"anilist": private_catalog_id} if private_catalog_id is not None else {"tvdb": 800}
+    manager = runtime.incognito_mgr
+    protect_anime_episode(manager, private_ids)
+    current = PlaybackSessionIdentity("jellyfin", "server", "account", "later-episode", native_item_id="episode-item")
+    assert manager.decide_viewing(current, owner_id=None, started_at=manager._clock()).decision == "allowed"
+    media = ParsedMedia(
+        event="media.scrobble",
+        username="viewer",
+        media_type="episode",
+        title="Example Episode",
+        show_title="Example Show",
+        season=1,
+        episode=episode,
+        progress=100,
+        server_type="jellyfin",
+        rating_key="episode-item",
+        raw_payload={"ServerId": "server", "UserId": "account", "PlaySessionId": "later-episode"},
+    )
+    clients = {"anilist": runtime.anilist, "mal": runtime.mal, "kitsu": runtime.kitsu}
+    writes = {tracker: AsyncMock(return_value={"status": "success"}) for tracker in clients}
+    for tracker, client in clients.items():
+        runtime.settings_mgr.set_tracker_enabled(tracker, True)
+        monkeypatch.setattr(client, "is_enabled", lambda: True)
+        monkeypatch.setattr(client, "is_authenticated", lambda: True)
+        monkeypatch.setattr(client, "update_progress", writes[tracker])
+    monkeypatch.setattr(runtime.kitsu, "is_configured", lambda: True)
+    monkeypatch.setattr(runtime.user_mgr, "get_tracker_client", lambda _user, tracker: clients.get(tracker))
+    monkeypatch.setattr(
+        runtime.anime_resolver,
+        "resolve",
+        AsyncMock(return_value={
+            "is_anime": True, "anilist_id": 11, "mal_id": 22, "kitsu_id": 33, "episode_number": episode, "episodes": 12
+        }),
+    )
+    if dispatch == "live":
+        await runtime.execute_multi_tracker_dispatch(media, "mark_watched", media.event, media.progress)
+    elif dispatch == "household":
+        result = await runtime.execute_cowatch_sync(
+            media, "mark_watched", targets=["partner"], selected_trackers=["anilist", "mal"]
+        )
+        assert result == ("success" if should_send else "skipped")
+    elif dispatch == "selected":
+        result = await runtime.multi_tracker.dispatch_manual_scrobble(
+            media, runtime.trakt, selected_trackers=list(clients)
+        )
+        assert bool(result["synced_trackers"]) == should_send
+        assert result["status"] == ("success" if should_send else "skipped")
+        if not should_send:
+            assert set(result["skipped"]) == {"anilist", "myanimelist", "kitsu"}
+    else:
+        result = await runtime.multi_tracker.dispatch_scrobble(
+            "scrobble", media, runtime.trakt, media.progress, selected_trackers=list(clients)
+        )
+        assert bool(result["trackers"]) == should_send
+
+    for tracker, write in writes.items():
+        expected = should_send and (tracker != "kitsu" or dispatch in {"selected", "coordinator"})
+        assert write.await_count == int(expected)
+
+    if dispatch == "live" and not should_send:
+        rating = AsyncMock(return_value={"status": "success"})
+        mal_rating = AsyncMock(return_value={"status": "success"})
+        monkeypatch.setattr(runtime.anilist, "update_rating", rating)
+        monkeypatch.setattr(runtime.mal, "update_rating", mal_rating)
+        rated_media = media.model_copy(update={"event": "media.rate", "rating": 8})
+        await runtime.execute_multi_tracker_dispatch(rated_media, "rate", rated_media.event, rated_media.progress)
+        rating.assert_awaited_once_with(11, 8.0)
+        mal_rating.assert_awaited_once_with(22, 8)
+    assert runtime.multi_tracker.eligibility.execution(media, "trakt", "history").eligible
+
+
+@pytest.mark.asyncio
+async def test_kitsu_rechecks_incognito_before_mutation_after_library_lookup(runtime):
+    runtime.settings_mgr.set_tracker_enabled("kitsu", True)
+    media = ParsedMedia(
+        event="media.scrobble", username="viewer", media_type="episode", title="Example Episode", season=1, episode=3
+    )
+    requests = []
+
+    def transport(request):
+        requests.append(request.method)
+        if request.method == "GET":
+            protect_anime_episode(runtime.incognito_mgr, {"kitsu": 33})
+        return httpx.Response(200, json={"data": [{"id": "fixture-entry"}]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+        client = KitsuClient(config=runtime.Config, api_token="fixture", user_id="viewer", client=http)
+        result = await runtime.multi_tracker.eligibility.send_anime_progress(
+            media, "kitsu", {"kitsu_id": 33, "episode_number": 3}, lambda: client.update_progress(33, 3)
+        )
+
+    assert result["send_blocked"] is True
+    assert requests == ["GET"]
+
+
+def test_anime_progress_distinguishes_series_by_canonical_series_ids(runtime):
+    from types import SimpleNamespace
+
+    manager = runtime.incognito_mgr
+    protect_anime_episode(manager, {"tvdb": 349232, "series:tvdb": 81189})
+    different_series = SimpleNamespace(
+        media_type="episode",
+        ids={"tvdb": 450005},
+        series_ids={"tvdb": 267440},
+        season=1,
+        episode=5,
+    )
+    same_series = SimpleNamespace(
+        media_type="episode",
+        ids={"tvdb": 349236},
+        series_ids={"tvdb": 81189},
+        season=1,
+        episode=5,
+    )
+    assert manager.allows_anime_progress(different_series, {"anilist_id": 16498, "episode_number": 5})
+    assert not manager.allows_anime_progress(same_series, {"anilist_id": 16498, "episode_number": 5})
+
+    # Series-scoped anime catalog IDs also distinguish unrelated anime entries.
+    protect_anime_episode(manager, {"series:anilist": 99})
+    media_plain = ParsedMedia(
+        event="media.scrobble", username="viewer", media_type="episode", title="Ep 5", season=1, episode=5
+    )
+    assert manager.allows_anime_progress(different_series, {"anilist_id": 16498, "episode_number": 5})
+    assert not manager.allows_anime_progress(media_plain, {"anilist_id": 99, "episode_number": 5})
 
 
 @pytest.mark.asyncio

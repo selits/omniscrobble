@@ -4,17 +4,165 @@ import io
 import json
 import logging
 import zipfile
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
 import pytest
 
+from app.services.incognito_manager import PlaybackSessionIdentity
+from app.services.retained_activity import ACTIVITY_SESSION_KEY
 from tests.helpers import (
     _ensure_servers_enabled_for_tests,  # noqa: F401
     make_async_test_client,
 )
 
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
+
+
+@pytest.mark.asyncio
+async def test_skipped_session_is_removed_from_inspector_and_review_access(runtime, monkeypatch):
+    secret = "fixture-inspector-privacy"
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", secret)
+    monkeypatch.setattr(runtime.Config, "PLEX_ALLOWED_USERS", [])
+    runtime.settings_mgr.set_server_enabled("jellyfin", True)
+
+    async def process(media, **_kwargs):
+        runtime.playback_mgr.update_playback(media)
+        event_id = runtime.log_event(
+            media,
+            "pending_review",
+            {"status": "pending_review"},
+            review_payload={"event": media.event, "title": media.title},
+        )
+        return {"status": "pending_review", "event_id": event_id}
+
+    process_mock = AsyncMock(side_effect=process)
+    monkeypatch.setattr(runtime, "process_media_event", process_mock)
+
+    def payload(session, item, title):
+        return {
+            "NotificationType": "PlaybackStart",
+            "ServerId": "fixture-server",
+            "UserId": "fixture-account",
+            "User": {"Name": "viewer"},
+            "PlaySessionId": session,
+            "Item": {"Id": item, "Type": "Movie", "Name": title},
+            "test_note": title,
+        }
+
+    retained = payload("retained-session", "retained-item", "Independent viewing fixture")
+    protected = payload("private-session", "private-item", "Protected viewing fixture")
+    headers = {"x-webhook-secret": secret}
+    async with make_async_test_client(runtime.app) as client:
+        await client.post("/webhook/jellyfin", json=retained, headers=headers)
+        posted = await client.post("/webhook/jellyfin", json=protected, headers=headers)
+        assert posted.json()["status"] == "pending_review"
+        event_id = posted.json()["event_id"]
+        before = await client.get("/api/debug/webhooks?limit=1", headers=headers)
+        first = before.json()["webhooks"][0]
+        assert first["payload"]["test_note"] == "Protected viewing fixture"
+        assert ACTIVITY_SESSION_KEY not in before.text
+        pending = await client.get("/api/automation/review", headers=headers)
+        assert pending.json()["total"] == 2
+
+        sessions = await client.get("/api/incognito/sessions", headers=headers)
+        session = next(entry for entry in sessions.json()["sessions"] if "Protected viewing fixture" in entry["title"])
+        skipped = await client.post(
+            "/api/incognito/skip-session", json={"session_id": session["session_id"]}, headers=headers
+        )
+        assert skipped.json()["status"] == "private"
+
+        after = await client.get("/api/debug/webhooks?limit=1", headers=headers)
+        assert [row["payload"]["test_note"] for row in after.json()["webhooks"]] == ["Independent viewing fixture"]
+        assert runtime.webhook_debugger.get_payload(first["id"]) is None
+        pending = await client.get("/api/automation/review", headers=headers)
+        assert pending.json()["total"] == 1
+        assert "Protected viewing fixture" not in pending.text
+
+        process_mock.reset_mock()
+        for decision in ("approve", "reject"):
+            response = await client.post(
+                f"/api/automation/review/{event_id}", json={"decision": decision}, headers=headers
+            )
+            assert response.status_code == 404
+        for dispatch in (False, True):
+            replay = await client.post(
+                "/api/debug/replay",
+                json={"source": "jellyfin", "payload": first["payload"], "dispatch": dispatch},
+                headers=headers,
+            )
+            assert replay.json() == {"status": "filtered", "message": "Observation excluded by policy."}
+        process_mock.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_incognito_withholds_log_windows_from_buffer_and_backup(runtime, monkeypatch):
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "log-viewer-fixture")
+    monkeypatch.setattr(runtime.Config, "CONFIG_ENCRYPTION_KEY", "")
+    manager = runtime.incognito_mgr
+    start = float(int(manager._clock()))
+    now = start
+    monkeypatch.setattr(manager, "_clock", lambda: now)
+    session = PlaybackSessionIdentity("jellyfin", "server-a", "account-a", "session-fixture")
+    decision = manager.decide_viewing(session, owner_id=None, started_at=start - 30)
+    now += 5
+    assert manager.skip_session(decision.decision_id)
+    now += 5
+    manager.activate_pause("global")
+    now += 10
+    assert manager.resume_pause("global")
+
+    def stamp(timestamp):
+        return datetime.fromtimestamp(timestamp, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    messages = [
+        (start - 31, "Earlier service record"),
+        (start - 29, "Skipped playback title"),
+        (start + 6, "Service record between protections"),
+        (start + 10, "Viewing during pause"),
+        (start + 20, "Service record after resume"),
+    ]
+    for timestamp, message in messages:
+        record = logging.LogRecord("sync", logging.INFO, "", 0, message, (), None)
+        record.created = timestamp
+        runtime.log_mgr.handler.emit(record)
+    log_path = "data/logs/omniscrobble.log.1"
+    archive_file = runtime.Config.BASE_DIR / log_path
+    archive_file.write_text(
+        "Unattributed archive fragment\n" + "".join(
+            f"{stamp(timestamp)} [INFO] sync: {message}\nfollow-up for {message}\n"
+            for timestamp, message in messages
+        ),
+        encoding="utf-8",
+    )
+    original = archive_file.read_bytes()
+
+    async with make_async_test_client(runtime.app) as client:
+        client.headers["x-webhook-secret"] = "log-viewer-fixture"
+        result = await client.get("/api/logs")
+        assert result.status_code == 200
+        for key in ("lines", "entries"):
+            material = json.dumps(result.json()[key])
+            assert "Skipped playback title" not in material
+            assert "Viewing during pause" not in material
+            assert "Earlier service record" in material
+            assert "Service record between protections" in material
+            assert "Service record after resume" in material
+
+        backup = await client.get("/api/backup")
+        assert backup.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(backup.content)) as archive:
+            archived = archive.read(log_path)
+        assert b"Unattributed archive fragment" not in archived
+        assert b"Skipped playback title" not in archived
+        assert b"Viewing during pause" not in archived
+        assert b"follow-up for Earlier service record" in archived
+        assert b"Service record after resume" in archived
+        assert archive_file.read_bytes() == original
+
+        manager.mark_restore_incomplete()
+        assert (await client.get("/api/logs")).json()["entries"] == []
 
 
 @pytest.mark.asyncio

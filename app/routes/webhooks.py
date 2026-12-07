@@ -360,9 +360,8 @@ class WebhookHandlers:
         capability: str,
         request: Awaitable[dict[str, Any]],
     ) -> dict[str, Any]:
-        policy = EligibilityPolicy(
-            media_filter=self.settings_mgr.is_media_allowed,
-            tracker_enabled=self.settings_mgr.is_tracker_enabled,
+        policy = self.observation_policy or EligibilityPolicy(
+            media_filter=self.settings_mgr.is_media_allowed, tracker_enabled=self.settings_mgr.is_tracker_enabled
         )
         if capability == "collection":
             return await send_with_eligibility(

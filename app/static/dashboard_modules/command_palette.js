@@ -33,6 +33,7 @@
             if (action === 'trackers') return openSettingsModal('trackers');
             if (action === 'notifications') return openSettingsModal('notifications');
             if (action === 'queue') return openQueueRecovery();
+            if (action === 'incognito') return openIncognitoControls();
             if (action === 'logs') return openLogsModal();
             if (action === 'webhook') return openWebhookDebuggerModal();
             openSettingsModal('servers');
@@ -230,6 +231,7 @@
                         trackers: 'Open tracker settings',
                         notifications: 'Open notification settings',
                         queue: 'Open queue',
+                        incognito: 'Open Incognito',
                         logs: 'View logs',
                         webhook: 'Inspect webhooks'
                     };

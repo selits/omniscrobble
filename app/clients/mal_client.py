@@ -13,6 +13,7 @@ from typing import Any, Optional
 import httpx
 
 from app.config import Config
+from app.services.eligibility import blocked_media_send
 from app.transports import TransportFactory, create_http_client
 
 logger = logging.getLogger("omniscrobble.mal")
@@ -299,6 +300,8 @@ class MyAnimeListClient:
         }
         try:
             client = self.get_client()
+            if denied := blocked_media_send():
+                return denied
             resp = await client.patch(
                 url,
                 data=data,

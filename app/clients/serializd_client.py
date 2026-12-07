@@ -3,6 +3,7 @@
 Allows TV episode watch logging (>= 80% completion) and rating synchronization
 leveraging TMDb and TVDb identifiers.
 """
+
 from __future__ import annotations
 
 import logging
@@ -10,6 +11,7 @@ from typing import Any, Optional
 
 import httpx
 
+from app.services.eligibility import blocked_media_send
 from app.transports import TransportFactory, create_http_client
 
 try:
@@ -163,6 +165,8 @@ class SerializdClient:
             payload["rating"] = converted_rating
 
         try:
+            if denied := blocked_media_send():
+                return denied
             resp = await client.post(url, headers=self._get_headers(), json=payload)
             if resp.status_code in (200, 201):
                 result = {"status": "success", "show": show_title, "season": season, "episode": episode}

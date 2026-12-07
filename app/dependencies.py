@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from app.services.cowatch_manager import CowatchManager
     from app.services.cross_tracker_sync import CrossTrackerSyncManager
     from app.services.dashboard_auth_manager import DashboardAuthManager
+    from app.services.incognito_manager import IncognitoManager
     from app.services.notifier import Notifier
     from app.services.playback_manager import PlaybackManager
     from app.services.queue_manager import QueueManager
@@ -58,6 +59,7 @@ class ApplicationServices:
     notifications: Notifier
     trackers: TrackerClients
     auth: DashboardAuthManager
+    incognito: IncognitoManager
     acquisition: ArrBridgeManager
     cloud_sync: CloudSyncManager
     cross_sync: CrossTrackerSyncManager
