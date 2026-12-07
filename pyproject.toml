@@ -1,5 +1,5 @@
 [tool.ruff]
-target-version = "py310"
+target-version = "py312"
 line-length = 120
 extend-exclude = ["data", "docs/baselines", "node_modules"]
 
@@ -10,7 +10,7 @@ select = ["E", "F", "I"]
 quote-style = "double"
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.12"
 strict = true
 files = ["app/media_identity.py", "app/services/server_reconciliation.py", "app/services/tracker_reconciliation.py", "app/services/notifier.py", "app/services/notification_preferences.py", "app/services/notification_delivery.py", "app/services/settings_defaults.py", "app/services/settings_domains.py", "app/services/settings_migration.py", "app/services/tracker_adapters.py", "app/services/tracker_capabilities.py", "app/operations.py", "app/services/operation_conversion.py", "app/services/result_normalizer.py", "scripts/check_quality.py", "scripts/build_dashboard_bundle.py", "app/application.py", "app/lifecycle.py", "app/services/media_events.py", "app/routes/ingestion.py", "app/services/manual_scrobble.py", "app/routes/manual.py", "app/services/recovery_diagnostics.py", "app/routes/recovery.py", "app/services/dashboard_view.py", "app/services/dashboard_renderer.py", "app/services/dashboard_cards", "app/routes/dashboard.py", "app/routes/route_binding.py", "app/routes/system.py", "app/routes/backups.py", "app/routes/media.py", "app/routes/household.py", "app/routes/analytics.py", "app/routes/activity.py", "app/routes/queue.py", "app/routes/settings.py", "app/routes/automation.py", "app/routes/webhooks.py", "app/routes/accounts.py", "app/routes/incognito.py", "app/services/incognito_manager.py", "app/services/incognito_store.py", "app/services/eligibility.py", "app/dependencies.py", "app/composition.py", "app/services/log_context.py", "app/config.py", "app/resources.py", "app/clocks.py", "app/transports.py", "tests/test_incognito_api.py"]
 

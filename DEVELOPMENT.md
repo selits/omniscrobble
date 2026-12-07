@@ -19,12 +19,13 @@ Welcome to Omniscrobble development! This document provides guidelines, environm
 - [**Media Identity (CQ-028)**](./docs/MEDIA_IDENTITY.md) — Provider, native, and playback identity rules and collision handling.
 - [**Maintenance Cleanup (CQ-029)**](./docs/MAINTENANCE_CLEANUP.md) — Reachability evidence, dependency use, and packaging verification.
 - [**Gate C Incognito Readiness**](./docs/INCOGNITO_READINESS.md) — Gate verification, write-path inventory, and the Incognito implementation contract.
+- [**Architecture Verification & Closeout (CQ7)**](./docs/ARCHITECTURE_VERIFICATION.md) — Baseline-vs-final comparison, architectural decisions, remaining debt, rollback notes, and release checklist.
 
 ---
 
 ## 2. Environment Setup
 
-Omniscrobble uses Python 3.10+ and a local virtual environment:
+Omniscrobble uses Python 3.12+ and a local virtual environment:
 
 ```bash
 # Set up virtual environment
@@ -64,14 +65,15 @@ You do not need an active media server to test changes. Omniscrobble provides a 
 
 For complete CLI options and simulation scenarios, see [**`docs/LOCAL_TESTING.md`**](./docs/LOCAL_TESTING.md).
 
-Dashboard JavaScript is maintained in ordered modules under `app/static/dashboard_modules/`. After editing a module, rebuild and verify the served bundle:
+Dashboard JavaScript is maintained in 20 ordered ES modules under `app/static/dashboard_modules/`. After editing a module, lint, rebuild, and verify the served bundle:
 
 ```bash
+npm run lint:js
 .venv/bin/python scripts/build_dashboard_bundle.py
 .venv/bin/python scripts/build_dashboard_bundle.py --check
 ```
 
-CI runs the check, and the static-demo test verifies that the Pages JavaScript and CSS copies match the application assets.
+`npm ci` installs dev-only JavaScript tooling (`axe-core` and `eslint`); normal Python/Docker deployments do not require Node.js. CI runs both ESLint and the pure-Python bundle check, and the static-demo test verifies that the Pages JavaScript and CSS copies match the application assets.
 
 ---
 
@@ -136,38 +138,34 @@ values are restored if final configuration fails. Already initialized persistent
 files are retained. Successful apps still require `await app.state.runtime.aclose()`
 or the ordinary ASGI lifespan to release tasks and active clients.
 
-Mypy runs in strict mode, targeting Python 3.10, on the response normalizer,
-quality checker, HTTP factory, dependency container, production composition,
-log context, resolved configuration, construction resource rollback and the clock
-provider and lazy HTTP transport boundary.
-This is an initial checked boundary; it does not establish
-type safety for the entire application. Add new typed models, policy, adapters
+Mypy runs in strict mode, targeting Python 3.12, across the explicitly listed typed
+boundaries in `tool.mypy.files` (currently 60 source files covering response
+normalization, operation facts, eligibility policy, tracker adapters/capabilities,
+settings domains, notification delivery, reconciliation stages, media identity,
+Incognito state/store, HTTP route modules, dashboard view/card rendering, and
+quality/bundle tooling). This is an incremental checked boundary; it does not claim
+whole-app type coverage for legacy modules. Add new typed models, policy, adapters,
 and persistence boundaries to `tool.mypy.files` as those modules are introduced.
-Mypy was selected after checking the same two files with Pyright strict mode;
-Pyright's additional unknown-dictionary diagnostics would require broader legacy
-payload modeling. Imported legacy module interfaces are analyzed with
-`follow_imports = "silent"` for the explicitly listed legacy module families;
-their implementation errors are outside this incremental gate. The ten files
-listed in `tool.mypy.files` remain strictly checked, including the explicitly
-selected response normalizer. No `ignore_errors` or blanket `type: ignore`
-settings are configured.
+Imported legacy module interfaces are analyzed with `follow_imports = "silent"` for
+the explicitly listed legacy module families; their implementation errors remain
+outside this gate. No `ignore_errors` or blanket `type: ignore` settings are
+configured.
 
-The full Python 3.12 suite uses pytest-cov and a 76% application statement
-coverage floor, based on the initial 76.34% baseline. The response normalizer
-also has a 90% floor. Raise these floors deliberately as characterization grows;
-the roadmap's 80% overall goal remains a later target. Run the coverage gates
-in an isolated development checkout:
+The full Python 3.13 suite uses pytest-cov with a 76% application statement coverage
+floor (currently >85% overall) and a 90% floor on `app/services/result_normalizer.py`
+(currently >96%). Run the coverage gates in an isolated development checkout:
 
 ```bash
 .venv/bin/pytest --cov=app --cov-report=term-missing
 .venv/bin/python -m coverage report --include=app/services/result_normalizer.py --fail-under=90
 ```
 
-CI is configured for Python 3.10, 3.11, 3.12, 3.13 and 3.14. Every version runs
-the lint/type gates and non-browser suite. Python 3.12 additionally runs the
-Chromium/Firefox/WebKit suite, coverage floors and Markdown validation. Secret
-scanning, dependency auditing and generated-bundle verification are retained.
-This configuration must still be verified by GitHub Actions after publication.
+CI is configured for Python 3.12, 3.13, and 3.14 (push triggers filtered to `main`,
+plus pull requests targeting `main`). Every version runs the Python lint/type/bundle
+gates and non-browser suite. Python 3.13 (matching the Docker `python:3.13-slim`
+runtime) additionally runs ESLint (`npm run lint:js`), the Chromium/Firefox/WebKit
+Playwright and axe-core suite, coverage floors, and Markdown validation. Secret
+scanning (`gitleaks`) and dependency auditing (`pip-audit`) run on every job.
 
 ### Reproducible test ordering
 

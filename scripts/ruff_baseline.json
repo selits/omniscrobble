@@ -458,12 +458,6 @@
       "count": 1
     },
     {
-      "fingerprint": "ba14cdeb87e3db7b750d1ac9045dc4f9ba579fe9c0084fe43f852fb7e76dbe96",
-      "path": "app/services/compatibility_manager.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "c72ef2e43f911c9591e808c96ae18981450e2353fb0b3e80e5b692f657cbf67e",
       "path": "app/services/compatibility_manager.py",
       "code": "E501",
@@ -477,12 +471,6 @@
     },
     {
       "fingerprint": "d1d08d6c53d3d24d9f43c2b8fe5338e2b92f9a5a860259951e3d1ec4022986c5",
-      "path": "app/services/compatibility_manager.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "d3b75964bd0db57c7722c22c5b803dfe6153ca968b1e4143a27f61f0ffbde218",
       "path": "app/services/compatibility_manager.py",
       "code": "E501",
       "count": 1

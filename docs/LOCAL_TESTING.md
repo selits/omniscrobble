@@ -8,7 +8,7 @@ This guide details how to set up a local development environment for **Omniscrob
 
 ### 1.1 Python Virtual Environment
 
-Omniscrobble requires Python 3.10+. CI is configured for Python 3.10–3.14, with the full browser and coverage checks on Python 3.12; use 3.12 for the complete test environment. Create and activate a local virtual environment:
+Omniscrobble requires Python 3.12+. CI is configured for Python 3.12–3.14, with the full browser, ESLint, Markdown, and coverage checks on Python 3.13; use 3.13 for parity with CI and Docker. Create and activate a local virtual environment:
 
 ```bash
 # Clone the repository
@@ -16,7 +16,7 @@ git clone https://github.com/selits/omniscrobble.git
 cd omniscrobble
 
 # Create virtual environment
-python3.12 -m venv .venv
+python3.13 -m venv .venv
 source .venv/bin/activate
 
 # Install the hashed runtime lock and test dependencies
@@ -26,7 +26,7 @@ pip install -r requirements-dev.txt
 
 `requirements.in` contains runtime dependency ranges. `requirements.txt` is the
 hashed runtime lock used by Docker and production installs. After changing a
-runtime range, install pip-tools 7.7.0 in a Python 3.10 environment and
+runtime range, install pip-tools 7.7.0 in a Python 3.12 environment and
 regenerate the lock:
 
 ```bash

@@ -8,7 +8,7 @@
 
 [![CI](https://github.com/selits/omniscrobble/actions/workflows/ci.yml/badge.svg)](https://github.com/selits/omniscrobble/actions/workflows/ci.yml)
 [![Live Demo](https://img.shields.io/badge/demo-live_preview-blue?logo=github&style=flat)](https://selits.github.io/omniscrobble/)
-![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)
+![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue.svg)
 ![Docker](https://img.shields.io/badge/docker-ready-2496ed.svg?logo=docker&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
 
@@ -69,7 +69,7 @@ Omniscrobble is developed in an active daily homelab environment. The matrix bel
 > **Live Production vs. Unit/Mock Testing Disclosure**:
 >
 > - **Live Tested (Verified)**: Plex, Trakt.tv, Simkl, Sonarr, and Radarr are actively run and validated against real production accounts and physical hardware playback in the maintainer's daily homelab.
-> - **Unit & Simulated Tested (Community Beta)**: The newly added cloud trackers (Kitsu, Letterboxd, Serializd, TMDb, MDBList), secondary media servers (Jellyfin, Emby), and anime engines (AniList, MyAnimeList) are fully implemented and verified via automated unit test suites (260 tests) and synthetic webhook simulations. They have **not yet been live-tested with real upstream user accounts**.
+> - **Unit & Simulated Tested (Community Beta)**: The newly added cloud trackers (Kitsu, Letterboxd, Serializd, TMDb, MDBList), secondary media servers (Jellyfin, Emby), and anime engines (AniList, MyAnimeList) are fully implemented and verified via automated unit, integration, contract, and browser test suites (1,490+ tests) and synthetic webhook simulations. They have **not yet been live-tested with real upstream user accounts**.
 > - **Community Testers Welcome**: If you use any Community Beta integrations, please report your experience or open an issue on GitHub! Your real-world feedback validates and refines each platform integration.
 
 ---
@@ -80,7 +80,7 @@ Omniscrobble is developed in an active daily homelab environment. The matrix bel
 
 1. **Trakt Account & API App**: Log in to [Trakt.tv](https://trakt.tv), open **[API Applications](https://trakt.tv/oauth/applications)**, click **"New Application"**, set Redirect URI to `urn:ietf:wg:oauth:2.0:oob`, click **"Save App"**, and copy your **Client ID** and **Client Secret**.
 2. **Media Server**: Plex (requires active Plex Pass for outgoing webhooks), Jellyfin (with Webhook plugin), or Emby.
-3. **Runtime**: **Python 3.10+** (systemd / local) or **Docker & Docker Compose**.
+3. **Runtime**: **Python 3.12+** (systemd / local) or **Docker & Docker Compose**.
 
 ---
 
@@ -239,7 +239,7 @@ pip install -r requirements-dev.txt
 
 Production installs use `pip install --require-hashes -r requirements.txt`.
 Change runtime dependency ranges in `requirements.in` and regenerate the lock
-with pip-tools under Python 3.10.
+with pip-tools under Python 3.12.
 
 ```bash
 # 1. Run all quality gates (Pytest, Gitleaks, demo validation, git privacy audit)

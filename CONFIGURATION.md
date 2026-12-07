@@ -798,6 +798,7 @@ WEEKLY_DIGEST_HOUR=20
 | **`AUTO_ADD_FROM_WATCHLIST`** | `false` | Boolean | **Yes** | Automatically grab movies/shows added to your Trakt watchlist. |
 | **`SEARCH_ON_ADD`** | `true` | Boolean | **Yes** | Trigger immediate download searches in Sonarr/Radarr when importing. |
 | **`ARR_WATCHLIST_INTERVAL`** | `0` | Integer | **Yes** | Watchlist sync polling frequency in seconds (`0` = manual, `1800` = 30m). |
+| **`ARR_NOTIFY_ON_ADD`** | `true` | Boolean | **Yes** | Dispatches a notification when Content Bridge adds a movie or series to Overseerr, Sonarr, or Radarr. |
 | **`SIMKL_ENABLED`** | `false` | Boolean | **Yes** | Enables secondary scrobbling and sync to Simkl. |
 | **`SIMKL_CLIENT_ID`** | `""` | String | **Yes** | Simkl OAuth developer application Client ID. Configurable live in Settings Hub. |
 | **`SIMKL_CLIENT_SECRET`** | `""` | String | **Yes** | Simkl OAuth developer application Client Secret. Configurable live in Settings Hub. |
@@ -827,6 +828,7 @@ WEEKLY_DIGEST_HOUR=20
 | **`CO_WATCH_PLAYERS`** | `""` | String (CSV) | **Yes** | Whitelist of player/device names eligible for dual-sync. |
 | **`CO_WATCH_MOVIES`** | `false` | Boolean | **Yes** | Enables dual-sync for feature movies. |
 | **`HOUSEHOLD_RULES_DATA_FILE`** | `data/household_rules.json` | Path | No | Persistent JSON store for multi-tenant household routing rules. |
+| **`TRAKT_TOKENS_FILE`** | `trakt_tokens.json` | Path | No | File path for primary Trakt OAuth token storage (Docker defaults to `/app/data/trakt_tokens.json`). |
 | **`QUEUE_DB_FILE`** | `data/queue.db` | String | No | SQLite database path for offline retry queue. |
 | **`QUEUE_RETRY_INTERVAL`** | `300` | Integer | No | Offline queue retry worker cadence in seconds. |
 | **`PROMETHEUS_METRICS_ENABLED`** | `true` | Boolean | No | Exposes Prometheus telemetry at `/metrics`. |
