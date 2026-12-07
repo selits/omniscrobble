@@ -68,6 +68,35 @@ class NotificationRoutePreviewRequest(BaseModel):
     model_config = {"extra": "ignore"}
 
 
+def _demo_settings_payload() -> dict[str, Any]:
+    return {
+        "servers": {"plex": True, "jellyfin": False, "emby": False},
+        "trackers": {
+            "trakt": True,
+            "simkl": True,
+            "anilist": True,
+            "mal": True,
+            "kitsu": False,
+            "tmdb": False,
+            "letterboxd": True,
+            "serializd": False,
+            "mdblist": False,
+        },
+        "multi_server_mirroring": False,
+    }
+
+
+def _demo_rules_payload() -> dict[str, Any]:
+    return {
+        "scrobble_threshold": 80,
+        "movie_scrobble_threshold": 90,
+        "min_duration_seconds": 300,
+        "apply_min_duration_to_episodes": False,
+        "ignore_libraries": [],
+        "ignore_path_patterns": [],
+    }
+
+
 @dataclass(kw_only=True)
 class SettingsHandlers:
     config: type[Config]
@@ -87,6 +116,13 @@ class SettingsHandlers:
 
     def get_settings_endpoint(self, request: Request) -> dict[str, Any]:
         """Retrieve current runtime enablement settings for servers and trackers."""
+        if request and request.query_params.get("demo") == "true":
+            demo_s = _demo_settings_payload()
+            return {
+                "status": "success",
+                "settings": demo_s,
+                **demo_s,
+            }
         all_s = self.settings_mgr.get_all_settings()
         if not self.is_admin_request(request):
             # Public dashboard views only need feature enablement flags. Keep private
@@ -107,7 +143,7 @@ class SettingsHandlers:
     def update_settings_endpoint(self, payload: SettingsUpdateRequest, request: Request) -> dict[str, Any]:
         """Update runtime settings, tracker credentials, reconciliation, or arr settings."""
         if request and request.query_params.get("demo") == "true":
-            return {"status": "success", "settings": self.settings_mgr.get_all_settings()}
+            return {"status": "success", "settings": _demo_settings_payload()}
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
 
@@ -180,6 +216,10 @@ class SettingsHandlers:
 
     def get_rules_endpoint(self, request: Request) -> dict[str, Any]:
         """Retrieve current dynamic scrobble rules and filters configuration."""
+        if request and request.query_params.get("demo") == "true":
+            return {"status": "success", "rules": _demo_rules_payload()}
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         return {
             "status": "success",
             "rules": self.settings_mgr.get_rules_settings(),
@@ -188,7 +228,7 @@ class SettingsHandlers:
     def update_rules_endpoint(self, payload: dict[str, Any], request: Request) -> dict[str, Any]:
         """Update dynamic scrobble rules and filters configuration."""
         if request and request.query_params.get("demo") == "true":
-            return {"status": "success", "rules": self.settings_mgr.get_rules_settings()}
+            return {"status": "success", "rules": _demo_rules_payload()}
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         updated = self.settings_mgr.update_rules_settings(payload)
@@ -197,7 +237,7 @@ class SettingsHandlers:
     def toggle_setting_endpoint(self, payload: SettingsToggleRequest, request: Request) -> dict[str, Any]:
         """Toggle enablement state for a media server or tracker dynamically."""
         if request and request.query_params.get("demo") == "true":
-            return {"status": "success", "settings": self.settings_mgr.get_all_settings()}
+            return {"status": "success", "settings": _demo_settings_payload()}
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
 

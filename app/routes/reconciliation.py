@@ -231,7 +231,11 @@ class ReconciliationWorkflowHandlers:
             if now - entry["created"] > 600:
                 self.previews.pop(key, None)
         preview_id = secrets.token_urlsafe(24)
-        self.previews[preview_id] = {"created": now, "items": proposed, "demo": is_demo}
+        if not is_demo:
+            while len(self.previews) >= 64:
+                oldest_key = min(self.previews, key=lambda k: self.previews[k]["created"])
+                self.previews.pop(oldest_key, None)
+            self.previews[preview_id] = {"created": now, "items": proposed, "demo": False}
         action_counts: dict[str, int] = {}
         for item in proposed:
             action = item.get("action_recommended", "unknown")

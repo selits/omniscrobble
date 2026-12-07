@@ -186,12 +186,12 @@ class ArrBridgeManager:
                 "overseerr_app_name": "Overseerr",
                 "overseerr_requests_count": 34,
                 "overseerr_enabled": True,
-                "auto_add_enabled": self.config.AUTO_ADD_FROM_WATCHLIST or True,
-                "search_on_add": self.config.SEARCH_ON_ADD,
-                "interval_seconds": self.config.ARR_WATCHLIST_INTERVAL or 1800,
-                "last_sync_time": self._last_sync_time or (self._clock() - 900),
+                "auto_add_enabled": True,
+                "search_on_add": True,
+                "interval_seconds": 1800,
+                "last_sync_time": self._clock() - 900,
                 "is_syncing": False,
-                "last_result": self._last_sync_result or {
+                "last_result": {
                     "added": {"movies": 1, "shows": 1},
                     "skipped": {"movies": 3, "shows": 2},
                     "items": [

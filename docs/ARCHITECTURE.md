@@ -149,7 +149,7 @@ Recovery handlers are registered on `app.state`; the other focused routers recei
 - **`app/services/manual_scrobble.py`**: Typed manual playback/history workflow and existing request models. Uses the shared multi-tracker dispatcher, activity classification and queue recovery contracts; preserves explicit tracker selection, primary/partner account targeting, original retry payloads, partial success and lifecycle-owned notifications. Confirmed rate limits remain pending; uncertain history writes remain failed until explicit duplicate-risk confirmation. It imports no HTTP framework or production controller. Ratings continue through `MediaEventProcessor` with their existing safe-retry behavior.
 - **`app/services/recovery_diagnostics.py`**: Typed public-health shaping, token-health cycle delegation, configuration-source validation and recovery snapshots over explicit owned dependencies. Local recovery snapshots make no active integration probes. Worker status reads the app's live lifecycle registry, including the required heartbeat, and encrypted settings metadata uses the owning settings crypto manager. Environment source metadata is supplied explicitly. Imports construct no graph, HTTP client or default state.
 - **`app/services/activity_delivery.py`**: `ActivityDeliveryManager` classifies tracker outcomes, redacts explanations, aggregates destination status, and records queue, household, and media-server delivery updates against the originating event. The event store, persistence callback, queue, log manager, and notifier are explicit constructor dependencies. Its read-only `get_delivery_outcomes()` projects legacy destination details into immutable shared outcomes without saving records or authorizing retries. Co-Watch queue entries retain their source event and a persisted household destination mapping. Recovery updates the household aggregate without replacing the owner's tracker status or clearing failures from other household destinations.
-- **Operation adoption**: Runtime activity logging builds a typed observation while preserving its existing stored fields and identifiers. `ActivityDeliveryManager.get_operation()` and `QueueManager.get_operation()` expose read-only projections over owned records. A queue row's destination identifies its routing intent. The worker resolves the Trakt client or uses the supplied primary Simkl client. New retry records retain private source provenance separately under queue schema v3. Account verification at execution and broader operation propagation remain Gate C work.
+- **Operation adoption**: Runtime activity logging builds a typed observation while preserving its existing stored fields and identifiers. `ActivityDeliveryManager.get_operation()` and `QueueManager.get_operation()` expose read-only projections over owned records. A queue row's destination identifies its routing intent. The worker resolves the Trakt client or uses the supplied primary Simkl client. New retry records retain private source provenance separately under queue schema v3, and verified account ownership is enforced at execution boundaries under Incognito Mode.
 - **Rewatch Detection & Scrobbler Fidelity**: Embeds explicit ISO-8601 `watched_at` timestamps on completed scrobbles across Trakt, Simkl, and Letterboxd (`is_rewatch = True`, `"Rewatch": "Yes"`), ensuring accurate play count increments and preserving separate diary entries for repeated viewings rather than dropping duplicates.
 - **`app/services/settings_manager.py`**: Houses the **Dynamic Rules & Filters Engine**. Evaluates granular episode (default: 80%) and movie (default: 90%) scrobble thresholds, minimum playback duration (with episode exemption toggle), dynamic library ignore lists, and error-tolerant regex file path exclusions (`is_media_allowed()`, `get_effective_threshold()`).
 - **`app/services/automation_rules.py`**: Stores ordered event rules with server, library, media type, device/player, user, and timezone-aware time-window conditions. Evaluates safe default-allow policies, explains precedence conflicts, and supports non-mutating sample previews. Suppress and review decisions are applied before tracker dispatch; route rules use the existing multi-tracker and household dispatch paths.
@@ -387,10 +387,22 @@ omniscrobble/
 │   ├── APP_BLOAT_REVIEW.md          # Phase 4 maintainability findings and staged recommendations
 │   ├── CODE_QUALITY_BASELINE.md     # CQ0 measurements, known failures and follow-up verification
 │   ├── APPLICATION_ISOLATION.md    # CQ2 construction/isolation evidence and remaining gates
+│   ├── DASHBOARD_VIEW_DATA.md      # CQ-017 typed dashboard view-data extraction
+│   ├── DELIVERY_OUTCOMES.md        # CQ-020 typed per-destination delivery outcomes
+│   ├── ELIGIBILITY_POLICY.md       # CQ-022 shared synchronization eligibility policy
+│   ├── HTTP_HANDLER_EXTRACTION.md  # CQ-018 HTTP handler extraction evidence
 │   ├── LIFECYCLE_OWNERSHIP.md      # CQ-013 lifecycle extraction and verification
-│   ├── MEDIA_EVENT_PROCESSING.md   # CQ-014 event/ingestion extraction and verification
+│   ├── MAINTENANCE_CLEANUP.md      # CQ-038 maintenance cleanup & dependency audit notes
 │   ├── MANUAL_SCROBBLE_WORKFLOWS.md # CQ-015 manual workflows and rating/recovery verification
+│   ├── MEDIA_EVENT_PROCESSING.md   # CQ-014 event/ingestion extraction and verification
+│   ├── MEDIA_IDENTITY.md           # Media and playback identity model specification
+│   ├── NOTIFICATION_DELIVERY.md    # Notification diagnostics privacy and cooldown rules
+│   ├── OPERATION_CONTEXT.md        # Typed operation context & source facts reference
+│   ├── RECONCILIATION_STAGES.md    # Reconciliation eligibility stages and conflict scope
 │   ├── RECOVERY_DIAGNOSTICS.md     # CQ-016 recovery extraction and ownership corrections
+│   ├── SETTINGS_DOMAINS.md         # Settings domain schema migration and rollback notes
+│   ├── SYNC_CONTRACTS.md           # Provider synchronization contract invariants
+│   ├── TRACKER_ADAPTERS.md         # CQ-021 tracker delivery adapter decisions
 │   ├── INCOGNITO.md                # Incognito Mode guide, provider matrix, recovery and rollback
 │   ├── INCOGNITO_CONTRACT.md       # Incognito readiness contract and implementation evidence
 │   ├── INCOGNITO_READINESS.md      # Gate C evidence and remaining privacy prerequisites
@@ -401,7 +413,10 @@ omniscrobble/
 │   ├── build_dashboard_bundle.py    # Pure-Python ES module graph validator & bundler for dashboard.js
 │   ├── check_quality.py             # Rejects new lint debt and requires resolved debt to leave the baseline
 │   ├── ruff_baseline.json           # Reviewed existing Ruff diagnostic fingerprints
-│   ├── test_local.sh                 # Local quality gates, including bundle consistency
+│   ├── test_local.sh                # Local quality gates, including bundle consistency
+│   ├── lint_markdown.sh             # Markdownlint runner enforcing repository documentation style
+│   ├── pre-commit-hook.sh           # Optional git pre-commit hook (pytest, gitleaks, markdownlint)
+│   ├── simulate_webhook.py          # Synthetic Plex/Jellyfin/Emby webhook generator for local testing
 │   ├── generate_static_demo.py      # Compiles dashboard template & mock datasets into static demo
 │   └── generate_logo_assets.py      # Renders branding, banner, and social card graphics
 ├── templates/                       # Community deployment templates & app stores

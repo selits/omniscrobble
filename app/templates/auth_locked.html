@@ -47,7 +47,7 @@
                     window.location.reload();
                 } else {
                     if (btn) { btn.disabled = false; btn.textContent = 'Unlock \u2192'; }
-                    const d = await res.json();
+                    const d = await res.json().catch(() => ({}));
                     err.textContent = d.detail || 'Invalid secret token';
                     err.style.display = 'block';
                 }

@@ -59,6 +59,9 @@
             if (match) headers['x-csrf-token'] = decodeURIComponent(match[2]);
             return headers;
         }
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+        }
         async function initAuth() {
             try {
                 const url = targetUser ? ('/api/auth/start?user=' + encodeURIComponent(targetUser)) : '/api/auth/start';
@@ -66,7 +69,10 @@
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok || data.error || !data.user_code) throw new Error(data.detail || data.error || 'Failed to generate device code from Trakt. Check client credentials in Settings Hub or .env.');
                 document.getElementById('code-display').textContent = data.user_code;
-                document.getElementById('activate-link').href = data.verification_url || 'https://trakt.tv/activate';
+                const safeVerifyUrl = (typeof data.verification_url === 'string' && /^https:\/\//i.test(data.verification_url))
+                    ? data.verification_url
+                    : 'https://trakt.tv/activate';
+                document.getElementById('activate-link').href = safeVerifyUrl;
                 document.getElementById('loading-view').style.display = 'none';
                 document.getElementById('auth-view').style.display = 'block';
 
@@ -78,7 +84,18 @@
                             headers: csrfHeaders({ 'Content-Type': 'application/json' }),
                             body: JSON.stringify({ device_code: data.device_code, user: targetUser || null })
                         });
-                        const pollData = await pollRes.json();
+                        const pollData = await pollRes.json().catch(() => ({}));
+                        if (!pollRes.ok) {
+                            clearInterval(pollInterval);
+                            const errMsg = pollData.detail || pollData.error || pollData.message || ('Authorization failed (HTTP ' + pollRes.status + ').');
+                            document.getElementById('status-text').innerHTML = `
+                                <div style="display:flex;flex-direction:column;align-items:center;gap:10px;">
+                                    <span style="color:#ef4444;line-height:1.4;">${escapeHtml(errMsg)}</span>
+                                    <button onclick="location.reload()" style="background:#334155;color:#f8fafc;padding:6px 14px;border-radius:6px;border:none;cursor:pointer;font-size:12px;font-weight:600;">Try Again</button>
+                                </div>
+                            `;
+                            return;
+                        }
                         if (pollData.status === 'success') {
                             clearInterval(pollInterval);
                             document.getElementById('status-text').innerHTML = '<span style="color:#10b981;font-weight:600;">&#10003; Successfully Authorized! Redirecting...</span>';
@@ -87,7 +104,7 @@
                             clearInterval(pollInterval);
                             document.getElementById('status-text').innerHTML = `
                                 <div style="display:flex;flex-direction:column;align-items:center;gap:10px;">
-                                    <span style="color:#ef4444;line-height:1.4;">${pollData.message || 'Authorization failed.'}</span>
+                                    <span style="color:#ef4444;line-height:1.4;">${escapeHtml(pollData.message || 'Authorization failed.')}</span>
                                     <button onclick="location.reload()" style="background:#334155;color:#f8fafc;padding:6px 14px;border-radius:6px;border:none;cursor:pointer;font-size:12px;font-weight:600;">Try Again</button>
                                 </div>
                             `;
@@ -99,7 +116,7 @@
             } catch (err) {
                 document.getElementById('loading-view').innerHTML = `
                     <div style="display:flex;flex-direction:column;align-items:center;gap:10px;">
-                        <span style="color:#ef4444;line-height:1.4;">${err.message}</span>
+                        <span style="color:#ef4444;line-height:1.4;">${escapeHtml(err.message)}</span>
                         <button onclick="location.reload()" style="background:#334155;color:#f8fafc;padding:6px 14px;border-radius:6px;border:none;cursor:pointer;font-size:12px;font-weight:600;">Try Again</button>
                     </div>
                 `;

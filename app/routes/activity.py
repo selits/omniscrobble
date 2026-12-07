@@ -135,7 +135,7 @@ class ActivityHandlers:
     def reset_stats_endpoint(self, request: Request) -> dict[str, Any]:
         """Reset scrobble statistics counters."""
         if request.query_params.get("demo") == "true":
-            return {"status": "ok", "stats": self.scrobble_stats}
+            return {"status": "ok", "stats": self.demo_mgr.get_demo_stats()}
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         for k in self.scrobble_stats:

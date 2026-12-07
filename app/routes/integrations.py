@@ -2,6 +2,7 @@
 
 import datetime
 from collections.abc import Callable, Mapping
+from html import escape as html_escape
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -228,7 +229,7 @@ class TrackerAccountHandlers:
         html = html.replace("{{P_DESC}}", "Link your AniList account to enable real-time anime scrobbling and ratings sync via the official GraphQL API.")
         banner = ""
         if self.anilist.is_authenticated():
-            username = self.anilist.user_name or "Linked User"
+            username = html_escape(self.anilist.user_name or "Linked User")
             banner = f'<div class="banner">✓ Currently linked to AniList as <strong>@{username}</strong>. Entering a new token will update credentials.</div>'
         return HTMLResponse(content=html.replace("{{ALREADY_CONNECTED_BANNER}}", banner))
 
@@ -268,7 +269,7 @@ class TrackerAccountHandlers:
         html = html.replace("{{P_DESC}}", "Link your MyAnimeList account to scrobble anime episode progress and sync ratings via the MAL v2 API.")
         banner = ""
         if self.mal.is_authenticated():
-            username = self.mal.user_name or "Linked User"
+            username = html_escape(self.mal.user_name or "Linked User")
             banner = f'<div class="banner">✓ Currently linked to MyAnimeList as <strong>@{username}</strong>. Entering a new token will update credentials.</div>'
         return HTMLResponse(content=html.replace("{{ALREADY_CONNECTED_BANNER}}", banner))
 
@@ -297,6 +298,8 @@ class TrackerDiagnosticsHandlers:
         self.refresh_expired_diary_snapshot = refresh_expired_diary_snapshot
 
     async def resolve_anime_api(self, request: Request, title: str, year: Optional[int] = None):
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         media = self.parsed_media_type(
             raw_payload={}, event="media.play", media_type="episode", title=title,
             show_title=title, year=year, show_year=year, username="admin", progress=0.0,
@@ -324,6 +327,15 @@ class TrackerDiagnosticsHandlers:
             return self.demo_mgr.get_demo_tmdb_status()
         status = await self.tmdb.check_connection()
         status["enabled"] = self.settings_mgr.is_tracker_enabled("tmdb")
+        if not self.is_admin_request(request):
+            if status.get("user"):
+                status["user"] = self.mask_username(status["user"])
+            if status.get("username"):
+                status["username"] = self.mask_username(status["username"])
+            if status.get("account_id"):
+                status["account_id"] = "******"
+            if status.get("message") and status.get("username"):
+                status["message"] = f"Connected as @{status['username']}"
         return status
 
     async def get_kitsu_status(self, request: Request):
@@ -424,6 +436,8 @@ class TrackerDiagnosticsHandlers:
                                 {"source": "metacritic", "value": 79, "score": 79},
                                 {"source": "tomatoes", "value": 92, "score": 92},
                                 {"source": "letterboxd", "value": 4.5, "score": 90}]}
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         if not self.mdblist.is_configured():
             raise HTTPException(status_code=400, detail="MDBList API key is not configured.")
         if not imdb_id and not tmdb_id:
