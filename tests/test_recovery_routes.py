@@ -43,7 +43,7 @@ async def test_recovery_health_is_admin_only_read_only_and_secret_free(runtime):
     assert "access_token" not in json.dumps(config_check)
     compatibility_check = next(check for check in data["checks"] if check["id"] == "compatibility")
     assert compatibility_check["application"]["version"]
-    assert compatibility_check["runtime"]["minimum_supported"] == "3.10"
+    assert compatibility_check["runtime"]["minimum_supported"] == "3.12"
     assert {row["id"] for row in compatibility_check["compatibility_items"]} >= {
         "settings",
         "watch_lists",

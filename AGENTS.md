@@ -64,7 +64,7 @@ This is the canonical instruction file for all autonomous and pair-programming a
 
 - **Virtual Environment:**
   - The project uses a local virtual environment located at `.venv/`.
-  - Python version: 3.10+.
+  - Python version: 3.12+.
 - **Dependencies:**
   - Managed in `requirements.txt`.
 - **Test Protocol:**

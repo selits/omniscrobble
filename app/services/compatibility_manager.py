@@ -16,8 +16,8 @@ from app.services.queue_manager import QUEUE_SCHEMA_VERSION
 
 class CompatibilityManager:
     RULESET_VERSION = 1
-    LAST_REVIEWED = "2026-10-09"
-    PYTHON_MINIMUM = (3, 10)
+    LAST_REVIEWED = "2026-12-07"
+    PYTHON_MINIMUM = (3, 12)
     SCHEMAS = {
         "settings": {"current": 1, "source": "app/services/settings_manager.py"},
         "watch_lists": {"current": 1, "source": "app/services/watch_list_manager.py"},
@@ -134,14 +134,22 @@ class CompatibilityManager:
         return {
             "status": status,
             "application": {"name": "Omniscrobble", "version": app_version},
-            "runtime": {"python_version": f"{python_version[0]}.{python_version[1]}", "minimum_supported": "3.10", "status": "supported" if python_supported else "unsupported"},
+            "runtime": {
+                "python_version": f"{python_version[0]}.{python_version[1]}",
+                "minimum_supported": "3.12",
+                "status": "supported" if python_supported else "unsupported",
+            },
             "schemas": schemas,
             "integrations": integrations,
             "integration_version_policy": "Unknown versions remain unknown. Integration reachability and version are recorded only after an explicit System connection test.",
             "ruleset": {
                 "version": self.RULESET_VERSION,
                 "last_reviewed": self.LAST_REVIEWED,
-                "sources": ["AGENTS.md Python 3.10+ requirement", *[row["source"] for row in schemas], *[rule["source"] for rule in self.INTEGRATION_RULES.values()]],
+                "sources": [
+                    "AGENTS.md Python 3.12+ requirement",
+                    *[row["source"] for row in schemas],
+                    *[rule["source"] for rule in self.INTEGRATION_RULES.values()],
+                ],
                 "integration_rules": self.INTEGRATION_RULES,
             },
             "summary": (
