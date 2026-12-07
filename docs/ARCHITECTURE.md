@@ -257,7 +257,7 @@ omniscrobble/
 │   │   ├── dashboard.css            # Responsive dashboard layout, themes, and component styles
 │   │   ├── dashboard-theme.css      # Theme palettes, accent colors, density, and accessibility preferences
 │   │   ├── dashboard.js             # Generated browser bundle for dashboard interactions
-│   │   └── dashboard_modules/       # Ordered source modules used to build dashboard.js
+│   │   └── dashboard_modules/       # Ordered ES source modules (explicit import/export) compiled into dashboard.js
 │   │       ├── activity.js          # Activity filters, refresh, and delivery indicators
 │   │       ├── automation_rules.js  # Rule editor, simulation, and review decisions
 │   │       ├── accounts.js          # Household accounts and personal tracker connections
@@ -393,7 +393,7 @@ omniscrobble/
 │   ├── ROADMAP_RELIABILITY.md       # Reliability phases and project follow-up plan
 │   └── .nojekyll                    # Bypass Jekyll processing on GitHub Pages
 ├── scripts/                         # Maintenance, test & asset generation scripts
-│   ├── build_dashboard_bundle.py    # Bundles ordered dashboard JavaScript source modules
+│   ├── build_dashboard_bundle.py    # Pure-Python ES module graph validator & bundler for dashboard.js
 │   ├── check_quality.py             # Rejects new lint debt and requires resolved debt to leave the baseline
 │   ├── ruff_baseline.json           # Reviewed existing Ruff diagnostic fingerprints
 │   ├── test_local.sh                 # Local quality gates, including bundle consistency

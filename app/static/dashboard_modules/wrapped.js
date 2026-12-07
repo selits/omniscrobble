@@ -1,3 +1,5 @@
+        import { apiFetch, isDemo } from './api.js';
+
         let currentOmniWrappedData = null;
 
         function openOmniWrappedModal() {
@@ -70,4 +72,4 @@
             URL.revokeObjectURL(url);
         }
 
-        // Reset scroll position for co-watch chips on load and reload so refresh starts cleanly at top
+        export { closeOmniWrappedModal, downloadOmniWrappedJson, openOmniWrappedModal };

@@ -1,3 +1,7 @@
+        import { fetchEvents } from './activity.js';
+        import { apiFetch, isAdmin, isDemo } from './api.js';
+        import { closeScrobbleModal, getSelectedTrackers, isCowatchChecked, openUnlockModal } from './core.js';
+
         async function submitDirectUnscrobble(btn) {
             const msgBox = document.getElementById('direct-status-msg');
             const mediaType = document.getElementById('direct-type-select').value;
@@ -212,3 +216,5 @@
                 }
             });
         }
+
+        export { quickUnscrobble, submitDirectUnscrobble, toggleSetting, updateDemoSettingUI };

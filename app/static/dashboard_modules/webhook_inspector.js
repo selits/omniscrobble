@@ -1,5 +1,24 @@
+        import {
+            apiFetch,
+            apiJson,
+            encodeURIComponentForInlineJs,
+            escapeHtml,
+            isAbortError,
+            isAdmin,
+            isDemo,
+        } from './api.js';
+        import { openUnlockModal } from './core.js';
+        import { closeDiagnosticsDrawer, openDiagnosticsDrawer } from './diagnostics.js';
+        import { openTestWebhookModal } from './webhook_tests.js';
+
         let currentDebugWebhooks = [];
         let debugWebhookRequest = 0;
+
+        Object.defineProperty(window, 'currentDebugWebhooks', {
+            configurable: true,
+            get: () => currentDebugWebhooks,
+            set: (value) => { currentDebugWebhooks = value; },
+        });
 
         function formatLocalTimestamp(value) {
             const date = new Date(value);
@@ -182,6 +201,14 @@
             }
         }
 
-        // ==========================================
-        // Personal Analytics & OmniWrapped Logic
-        // ==========================================
+        export {
+            clearDebugWebhooks,
+            closeWebhookDebuggerModal,
+            copyVisibleWebhookPayloads,
+            filterDebugWebhooks,
+            loadDebugWebhooks,
+            openWebhookDebuggerModal,
+            renderDebugWebhooksList,
+            replayPayloadFromDebugger,
+            togglePayloadViewer,
+        };

@@ -1,3 +1,37 @@
+        import { apiFetch, escapeHtml, isAdmin, isDemo } from './api.js';
+        import { openUnlockModal } from './core.js';
+
+        // Arr Watchlist Automation & Ecosystem
+        export function openArrModal() {
+            const modal = document.getElementById('arr-modal');
+            if (modal) modal.style.display = 'flex';
+            fetchArrStatus();
+        }
+
+        let arrAddType = 'series';
+        let arrAddCandidate = null;
+        let arrAddTimer = null;
+        let arrAddConfig = null;
+        let arrAddConfigPromise = null;
+        export function loadArrAddConfig(forceRefresh = false) {
+            if (forceRefresh) { arrAddConfig = null; arrAddConfigPromise = null; }
+            if (arrAddConfig) return Promise.resolve(arrAddConfig);
+            if (!arrAddConfigPromise) {
+                arrAddConfigPromise = apiFetch('/api/arr/config' + (isDemo ? '?demo=true' : ''))
+                    .then(async response => {
+                        const data = await response.json();
+                        if (!response.ok) throw new Error(data.detail || 'Could not load Sonarr/Radarr options');
+                        arrAddConfig = data;
+                        const label = document.getElementById('arr-add-cowatch-label');
+                        if (label && data.co_watch_user) label.textContent = `Enable Co-Watching with @${data.co_watch_user} (optional)`;
+                        updateArrAddOptionVisibility();
+                        return data;
+                    })
+                    .catch(error => { arrAddConfigPromise = null; throw error; });
+            }
+            return arrAddConfigPromise;
+        }
+
         function updateArrAddOptionVisibility() {
             const wrap = document.getElementById('arr-add-cowatch-wrap');
             if (wrap) wrap.style.display = arrAddType === 'series' && Boolean(arrAddConfig && arrAddConfig.co_watch_user) ? 'inline-flex' : 'none';
@@ -180,4 +214,13 @@
             }
         }
 
-        // Simkl Multi-Tracker Functions
+        export {
+            closeAddArrModal,
+            closeArrModal,
+            openAddArrModal,
+            scheduleArrLookup,
+            selectArrCandidate,
+            setArrAddType,
+            submitArrAdd,
+            triggerArrWatchlistSync,
+        };

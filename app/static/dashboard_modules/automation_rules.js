@@ -1,3 +1,6 @@
+        import { fetchEvents } from './activity.js';
+        import { apiFetch, isAdmin, isDemo } from './api.js';
+
         let automationRuleDrafts = [];
 
         function automationRuleList(value) {
@@ -240,3 +243,11 @@
                 buttons.forEach(button => { button.disabled = false; });
             }
         }
+
+        export {
+            addAutomationRuleDraft,
+            evaluateAutomationSample,
+            loadAutomationReviewQueue,
+            loadAutomationRules,
+            saveAutomationRules,
+        };

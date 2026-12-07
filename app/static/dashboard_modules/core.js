@@ -1,7 +1,13 @@
-        const isAdmin = window.dashboardConfig.isAdmin;
-        const isDemo = window.dashboardConfig.isDemo;
-        const isMember = window.dashboardConfig.isMember === true;
-        let refreshTimer = null;
+        import { closeAccountModal } from './accounts.js';
+        import { fetchEvents } from './activity.js';
+        import { apiFetch, encodeURIComponentForInlineJs, escapeHtml, isAdmin, isDemo } from './api.js';
+        import { closeAddArrModal, closeArrModal } from './arr.js';
+        import { closeCommandPalette, toggleCommandPalette } from './command_palette.js';
+        import { closeLogsModal } from './diagnostics.js';
+        import { fetchPlayback } from './playback.js';
+        import { closeReconcileSettingsModal, closeSettingsModal } from './settings.js';
+        import { closeAnilistModal, closeCrossSyncModal, closeMalModal, closeSimklModal } from './tracker_auth.js';
+        import { closeReconcileModal, closeTestWebhookModal } from './webhook_tests.js';
 
         function copyWebhookUrl() {
             const input = document.getElementById('webhook-url-input');
@@ -675,4 +681,23 @@
             if (form) form.style.display = 'none';
         }
 
-        // Two-Way Reconciliation Settings Modal Logic
+        export {
+            cancelDisambiguation,
+            closeScrobbleModal,
+            closeUnlockModal,
+            copyWebhookUrl,
+            executeTraktSearch,
+            getSelectedTrackers,
+            isCowatchChecked,
+            lockAdmin,
+            openManualScrobbleModal,
+            openUnlockModal,
+            setSearchTypeFilter,
+            submitAddToWatchlist,
+            submitDirectScrobble,
+            submitManualScrobble,
+            submitSearchUnscrobble,
+            submitUnlock,
+            switchScrobbleTab,
+            toggleDirectMediaFields,
+        };

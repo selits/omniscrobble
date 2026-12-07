@@ -1,3 +1,6 @@
+        import { apiFetch, encodeURIComponentForInlineJs, escapeHtml, isAdmin, isDemo } from './api.js';
+        import { openUnlockModal } from './core.js';
+
         let sonarrDebounceTimer = null;
         async function onCowatchShowInput(val) {
             clearTimeout(sonarrDebounceTimer);
@@ -32,10 +35,6 @@
                     box.style.display = 'none';
                 }
             }, 200);
-        }
-
-        function escapeHtml(str) {
-            return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
         }
 
         function filterCowatchChips(query) {
@@ -524,3 +523,24 @@
             }
             input.value = '';
         }
+
+        export {
+            addCowatchDevice,
+            addCowatchShow,
+            closeHouseholdRuleModal,
+            createBackupSnapshot,
+            deleteHouseholdRule,
+            downloadBackup,
+            filterCowatchChips,
+            onCowatchShowInput,
+            openHouseholdRuleModal,
+            promptLinkAccount,
+            quickAddShow,
+            quickSyncPartner,
+            removeCowatchDevice,
+            removeCowatchShow,
+            selectSonarrShow,
+            submitHouseholdRule,
+            toggleHouseholdRule,
+            uploadBackup,
+        };

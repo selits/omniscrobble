@@ -1,3 +1,14 @@
+        import { openAccountModal } from './accounts.js';
+        import { apiFetch, isAdmin, isDemo, isMember } from './api.js';
+        import { openUnlockModal } from './core.js';
+        import { openSimklModal, startSimklPinFlow } from './tracker_auth.js';
+        import {
+            renderCardVisibilityPickers,
+            renderThemePickers,
+            updateAppearanceControls,
+            updateDensityUI,
+        } from './webhook_tests.js';
+
         let activeReconSettingsTab = 'plex';
 
         function switchReconSettingsTab(srv) {
@@ -1523,3 +1534,32 @@
                 }
             }
         }
+
+        export {
+            closeReconcileSettingsModal,
+            closeSettingsModal,
+            copySettingsField,
+            filterHubTrackers,
+            filterSettingsTrackers,
+            openReconcileSettingsModal,
+            openSettingsModal,
+            previewNotificationRoute,
+            registerServerWebhook,
+            saveAllSettingsFromModal,
+            saveAniListFromSettings,
+            saveMalFromSettings,
+            saveReconcileSettings,
+            saveSimklCredsAndStartPin,
+            sendNotificationRoutePreview,
+            switchReconSettingsTab,
+            switchSettingsServerSubTab,
+            switchSettingsTab,
+            testNotificationChannel,
+            testReconcileConnection,
+            testSettingsArrConnection,
+            testSettingsServerConnection,
+            toggleReconTokenVisibility,
+            toggleServerFromSettings,
+            toggleTrackerFromSettings,
+            triggerWeeklyDigestNow,
+        };
