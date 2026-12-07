@@ -20,8 +20,10 @@ from app.services.atomic_writer import atomic_write_json
 
 logger = logging.getLogger("omniscrobble.crypto")
 
-# Default PBKDF2 iteration count
+# Default PBKDF2 iteration count and safety bounds
 PBKDF2_ITERATIONS = 100_000
+MIN_PBKDF2_ITERATIONS = 10_000
+MAX_PBKDF2_ITERATIONS = 2_000_000
 
 
 def derive_key(passphrase: str, salt: bytes, iterations: int = PBKDF2_ITERATIONS) -> bytes:
@@ -62,7 +64,18 @@ def decrypt_bytes(data: dict[str, Any], passphrase: str) -> bytes:
     salt = bytes.fromhex(data["salt"])
     nonce = bytes.fromhex(data["nonce"])
     ciphertext = bytes.fromhex(data["ciphertext"])
-    iterations = int(data.get("iterations", PBKDF2_ITERATIONS))
+    raw_iterations = data.get("iterations", PBKDF2_ITERATIONS)
+    if isinstance(raw_iterations, bool):
+        raise ValueError("Invalid PBKDF2 iteration count in encrypted payload.")
+    try:
+        iterations = int(raw_iterations)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Invalid PBKDF2 iteration count in encrypted payload.") from exc
+    if not (MIN_PBKDF2_ITERATIONS <= iterations <= MAX_PBKDF2_ITERATIONS):
+        raise ValueError(
+            f"Unsupported PBKDF2 iteration count ({iterations}); "
+            f"expected between {MIN_PBKDF2_ITERATIONS} and {MAX_PBKDF2_ITERATIONS}."
+        )
 
     key = derive_key(passphrase, salt, iterations=iterations)
     aesgcm = AESGCM(key)

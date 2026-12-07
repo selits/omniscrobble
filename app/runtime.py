@@ -2734,6 +2734,7 @@ self.addEventListener('fetch', (event) => {{
                 files: dict[str, bytes] = {}
                 manifest: dict[str, Any] | None = None
                 warnings: list[str] = []
+                total_decompressed_bytes = 0
                 for info in infos:
                     name = info.filename
                     normalized = name.replace("\\", "/")
@@ -2758,7 +2759,12 @@ self.addEventListener('fetch', (event) => {{
                         and not normalized.startswith("data/")
                     ):
                         raise HTTPException(status_code=400, detail="Backup contains an unsupported file.")
-                    raw = archive.read(info)
+                    remaining_bytes = MAX_BACKUP_UNCOMPRESSED_BYTES - total_decompressed_bytes
+                    with archive.open(info, "r") as member:
+                        raw = member.read(remaining_bytes + 1)
+                    if len(raw) > remaining_bytes:
+                        raise HTTPException(status_code=400, detail="Backup exceeds the maximum expanded size.")
+                    total_decompressed_bytes += len(raw)
                     if normalized.endswith(".json"):
                         try:
                             document = json.loads(raw.decode("utf-8"))
@@ -4316,10 +4322,12 @@ self.addEventListener('fetch', (event) => {{
         return {"status": "ok", "message": "Admin mode unlocked", "csrf_token": csrf_token}
 
     def admin_lock(self, request: Request, response: Response):
+        if request.headers.get("sec-fetch-site") == "cross-site":
+            raise HTTPException(status_code=403, detail="Cross-site lock request blocked.")
         self.dashboard_auth_mgr.revoke_session(request.cookies.get("dashboard_session", ""))
-        response.delete_cookie(key="admin_token")
+        response.delete_cookie(key="admin_token", path="/")
         response.delete_cookie(key="dashboard_session", path="/")
-        response.delete_cookie(key="csrf_token")
+        response.delete_cookie(key="csrf_token", path="/")
         return {"status": "ok", "message": "Admin mode locked"}
 
     async def auth_start(self, request: Request, user: Optional[str] = None):
@@ -4655,18 +4663,19 @@ self.addEventListener('fetch', (event) => {{
         already_connected = target_client.is_authenticated()
 
         if target_uname:
-            page_title = f"Link Trakt • @{target_uname}"
-            h1_text = f"Link Trakt for @{target_uname}"
+            safe_target_uname = html.escape(target_uname)
+            page_title = f"Link Trakt • @{safe_target_uname}"
+            h1_text = f"Link Trakt for @{safe_target_uname}"
             p_desc = (
                 "Authorize this scrobbler to record playback and "
                 "sync history with Trakt for Plex user <strong>@"
-                f"{target_uname}"
+                f"{safe_target_uname}"
                 "</strong>."
             )
-            banner_user_str = f"Account for <strong>@{target_uname}</strong> is currently linked"
+            banner_user_str = f"Account for <strong>@{safe_target_uname}</strong> is currently linked"
         else:
             profile = await self.get_cached_trakt_profile()
-            default_username = profile.get("username") if profile else ""
+            default_username = html.escape(str(profile.get("username") or "")) if profile else ""
             page_title = "Link Trakt Account"
             h1_text = "Link Trakt Account"
             p_desc = "Authorize this scrobbler to record playback and sync history with your Trakt profile."
@@ -4687,12 +4696,15 @@ self.addEventListener('fetch', (event) => {{
             else ""
         )
 
+        target_uname_js = (
+            json.dumps(target_uname).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+        )
         rendered = (
             AUTH_HTML.replace("{{PAGE_TITLE}}", page_title)
             .replace("{{H1_TEXT}}", h1_text)
             .replace("{{P_DESC}}", p_desc)
             .replace("{{ALREADY_CONNECTED_BANNER}}", already_connected_banner)
-            .replace("{{TARGET_UNAME}}", target_uname)
+            .replace('"{{TARGET_UNAME}}"', target_uname_js)
         )
         return HTMLResponse(content=rendered)
 
@@ -4739,11 +4751,11 @@ self.addEventListener('fetch', (event) => {{
                 "nt/login',{method:'POST',headers:{'Content-Type'"
                 ":'application/json'},body:JSON.stringify({userna"
                 "me:form.get('username'),password:form.get('passw"
-                "ord')})});const data=await response.json();if(!r"
-                "esponse.ok){error.textContent=data.detail||'Sign"
-                " in failed.';return}location.assign('/') }catch("
-                "_){error.textContent='Unable to sign in right no"
-                "w.'}});</script></body></html>"
+                "ord')})});const data=await response.json().catch"
+                "(()=>({}));if(!response.ok){error.textContent=da"
+                "ta.detail||'Sign in failed.';return}location.ass"
+                "ign('/') }catch(_){error.textContent='Unable to "
+                "sign in right now.'}});</script></body></html>"
             )
         )
 

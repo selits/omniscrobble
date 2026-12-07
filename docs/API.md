@@ -48,7 +48,7 @@ Omniscrobble utilizes a multi-level access control model based on `WEBHOOK_SECRE
 | **Household Account** | Profile-scoped activity, analytics, and personal tracker connections. | Admin-created local account at `/login`; sessions are held in memory, expire after 12 hours, and use an HttpOnly session cookie plus CSRF cookie. |
 
 > [!NOTE]
-> If `WEBHOOK_SECRET` is not set in `.env`, the dashboard runs in local unrestricted mode and all endpoints grant administrative access automatically. Sessions utilize configurable `COOKIE_SAMESITE` policies (default: `lax`).
+> When `WEBHOOK_SECRET` is not set in `.env`, administrative endpoints fail closed by default and deny access unless `ALLOW_OPEN_ADMIN=true` is explicitly enabled for local-only development. Sessions utilize configurable `COOKIE_SAMESITE` policies (default: `lax`).
 
 Local household accounts are enabled only when `WEBHOOK_SECRET` is configured. Create and manage accounts through the dashboard Accounts modal or the admin account API. Members use My account to connect their own Trakt, Simkl, AniList, and MyAnimeList profiles and can sign out from the header. Account password hashes and bounded audit records are stored under `data/`; active sessions are revoked when an account is disabled or its password changes. Members can view only activity and analytics associated with their local username and can manage tracker credentials for that profile. Global settings, household rules, reconciliation, queue operations, logs, backup/restore, and webhook replay remain admin-only.
 
@@ -337,13 +337,13 @@ The browser sends the matching `csrf_token` cookie value in `X-CSRF-Token`. Upst
 | **`/api/letterboxd/status`** | `GET` | Public | **Letterboxd Status**: Telemetry, account status, and local diary statistics. |
 | **`/api/letterboxd/diary`** | `GET` | Admin | Returns local diary entries admitted by current media filters and tracker settings. `?demo=true` serves synthetic entries. |
 | **`/api/letterboxd/export`** | `GET` | Admin | Downloads a Letterboxd import CSV. The download and background snapshot use the same current rules for each entry. A paused tracker produces a header-only CSV. |
-| **`/api/tmdb/status`** | `GET` | Public | **TMDb Status**: Connection and API key validity state. |
+| **`/api/tmdb/status`** | `GET` | Public | **TMDb Status**: Connection and API key validity state (masks username and account ID for non-admin callers). |
 | **`/api/kitsu/status`** | `GET` | Public | **Kitsu Status**: Connection status and token health. |
 | **`/api/serializd/status`** | `GET` | Public | **Serializd Status**: Connection status and token health. |
 | **`/api/mdblist/status`** | `GET` | Public | **MDBList Status**: Connection health and API key status. |
-| **`/api/mdblist/ratings`** | `GET` | Public | **MDBList Ratings**: Enriched community ratings for a title. |
+| **`/api/mdblist/ratings`** | `GET` | Admin | **MDBList Ratings**: Enriched community ratings for a title (supports `?demo=true` without auth). |
 | **`/api/relay/status`** | `GET` | Public | **Mobile Relay Status**: Connection health for mobile Trakt relays (SeriesGuide, Showly). |
-| **`/api/anime/resolve`** | `GET` | Public | **Anime Resolver**: Resolves AniList GraphQL / MAL ID mapping for an anime title. |
+| **`/api/anime/resolve`** | `GET` | Admin | **Anime Resolver**: Resolves AniList GraphQL / MAL ID mapping for an anime title. |
 
 ---
 
@@ -374,7 +374,7 @@ Applied rating conflict decisions are kept in a bounded local history at `data/c
 | --- | :---: | :---: | --- |
 | **`/api/settings`** | `GET` | Public / Admin | **Get Runtime Settings**: Public callers receive server/tracker enablement flags only. Admin callers receive the full settings object with credentials masked, including current log archive limits. |
 | **`/api/settings`** | `POST` / `PUT` | Admin | **Update Runtime Settings**: Updates media server listeners, tracker states, credentials, reconciliation, arr, notifications, rules, and log archive limits. Log settings accept `logs.max_bytes` (1–64 MiB) and `logs.backup_count` (1–50), subject to the 128 MiB combined storage cap; changes are persisted and applied immediately. Notification settings accept per-event `notification_routes` with `destinations`, `severity` (`low`, `normal`, `high`, `critical`), and optional `profiles` (configured Plex usernames; empty means all profiles). |
-| **`/api/settings/rules`** | `GET` | Public | **Get Scrobble Rules**: Retrieves current scrobble rules (granular episode & movie thresholds, min duration, episode duration toggle, ignored libraries, path regex patterns). |
+| **`/api/settings/rules`** | `GET` | Admin | **Get Scrobble Rules**: Retrieves current scrobble rules (granular episode & movie thresholds, min duration, episode duration toggle, ignored libraries, path regex patterns). Supports `?demo=true`. |
 | **`/api/settings/rules`** | `POST` | Admin | **Update Scrobble Rules**: Updates scrobble thresholds, minimum playback duration, ignored libraries, and regex patterns with automatic clamping and validation. |
 | **`/api/settings/toggle`** | `POST` | Admin | **Toggle Service**: Enables/disables media server listeners or pauses/resumes trackers. |
 | **`/api/settings/save-all`** | `POST` | Admin | **Save Settings Hub**: Atomically saves all Settings Hub tabs (servers, trackers, rules, notifications) to `data/settings.json` without server restarts. |

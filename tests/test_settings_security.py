@@ -2026,3 +2026,203 @@ async def test_csrf_cross_site_protection(runtime):
         # Mutating DELETE request with same-origin is allowed
         res_del_ok = await client.delete("/api/debug/webhooks", headers={"sec-fetch-site": "same-origin"})
         assert res_del_ok.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_demo_mutations_do_not_leak_live_settings_or_stats(runtime, tmp_path, monkeypatch):
+    """Unauthenticated ?demo=true calls must never return live settings, rules, or stats."""
+    test_settings_file = tmp_path / "demo_leak_settings.json"
+    monkeypatch.setattr(runtime.settings_mgr, "settings_file", test_settings_file)
+    runtime.settings_mgr._load_settings()
+    runtime.settings_mgr.update_reconciliation_settings({"plex_url": "http://internal-plex.lan:32400"})
+    runtime.settings_mgr.update_rules_settings(
+        {"ignore_libraries": ["PrivateVault"], "ignore_path_patterns": ["/secret/"]}
+    )
+    runtime.scrobble_stats["total"] = 77777
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "top_secret_demo_guard")
+
+    client = make_async_test_client(runtime.app)
+
+    for method, path, body in (
+        ("GET", "/api/settings?demo=true", None),
+        ("POST", "/api/settings?demo=true", {}),
+        ("PUT", "/api/settings?demo=true", {}),
+        ("POST", "/api/settings/save-all?demo=true", {}),
+        ("POST", "/api/settings/toggle?demo=true", {"category": "servers", "key": "plex", "enabled": True}),
+    ):
+        res = await client.request(method, path, json=body)
+        assert res.status_code == 200
+        assert "internal-plex.lan" not in res.text
+        assert "PrivateVault" not in res.text
+        assert "/secret/" not in res.text
+
+    # Even with admin credentials, GET /api/settings?demo=true stays isolated from live state
+    admin_demo = await client.get("/api/settings?demo=true", headers={"x-webhook-secret": "top_secret_demo_guard"})
+    assert admin_demo.status_code == 200
+    assert "internal-plex.lan" not in admin_demo.text
+    assert "PrivateVault" not in admin_demo.text
+
+    rules_demo = await client.post("/api/settings/rules?demo=true", json={"scrobble_threshold": 85})
+    assert rules_demo.status_code == 200
+    assert "PrivateVault" not in rules_demo.text
+    assert "/secret/" not in rules_demo.text
+
+    stats_demo = await client.post("/api/stats/reset?demo=true")
+    assert stats_demo.status_code == 200
+    assert stats_demo.json()["stats"]["total"] != 77777
+
+
+@pytest.mark.asyncio
+async def test_demo_reconciliation_preview_does_not_retain_memory_entries(runtime):
+    """Unauthenticated POST /api/sync/reconcile/preview?demo=true must not accumulate retained previews."""
+    client = make_async_test_client(runtime.app)
+    runtime._reconciliation_previews.clear()
+
+    res = await client.post("/api/sync/reconcile/preview?demo=true", json={"direction": "all"})
+    assert res.status_code == 200
+    assert res.json().get("preview_id")
+    assert runtime._reconciliation_previews == {}
+
+
+@pytest.mark.asyncio
+async def test_read_endpoint_auth_and_tmdb_masking(runtime, monkeypatch):
+    """Verify admin guards on /api/settings/rules, /api/mdblist/ratings, /api/anime/resolve and TMDb masking."""
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "strict_read_secret")
+    monkeypatch.setattr(runtime.mdblist, "is_configured", lambda: True)
+
+    async def fake_tmdb_check():
+        return {
+            "name": "TMDb",
+            "configured": True,
+            "authenticated": True,
+            "enabled": True,
+            "status": "connected",
+            "username": "secret_tmdb_user",
+            "account_id": "99887766",
+            "message": "Connected as @secret_tmdb_user",
+        }
+
+    monkeypatch.setattr(runtime.tmdb, "check_connection", fake_tmdb_check)
+    client = make_async_test_client(runtime.app)
+
+    assert (await client.get("/api/settings/rules")).status_code == 401
+    assert (await client.get("/api/settings/rules?demo=true")).status_code == 200
+    assert (await client.get("/api/mdblist/ratings?imdb_id=tt0133093")).status_code == 401
+    assert (await client.get("/api/anime/resolve?title=Frieren")).status_code == 401
+
+    auth_headers = {"x-webhook-secret": "strict_read_secret"}
+    assert (await client.get("/api/settings/rules", headers=auth_headers)).status_code == 200
+
+    tmdb_public = await client.get("/api/tmdb/status")
+    assert tmdb_public.status_code == 200
+    public_body = tmdb_public.json()
+    assert public_body["username"] != "secret_tmdb_user"
+    assert public_body["account_id"] == "******"
+    assert "secret_tmdb_user" not in public_body["message"]
+
+    tmdb_admin = await client.get("/api/tmdb/status", headers=auth_headers)
+    assert tmdb_admin.status_code == 200
+    assert tmdb_admin.json()["username"] == "secret_tmdb_user"
+    assert tmdb_admin.json()["account_id"] == "99887766"
+
+
+@pytest.mark.asyncio
+async def test_standalone_auth_pages_escape_usernames_and_send_csrf(runtime, monkeypatch):
+    """Standalone tracker auth views must escape usernames and attach X-CSRF-Token on POSTs."""
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "auth_page_secret")
+    xss_name = '<img src=x onerror="alert(1)">'
+    monkeypatch.setattr(runtime.anilist, "is_authenticated", lambda: True)
+    monkeypatch.setattr(runtime.anilist, "user_name", xss_name)
+    monkeypatch.setattr(runtime.mal, "is_authenticated", lambda: True)
+    monkeypatch.setattr(runtime.mal, "user_name", xss_name)
+
+    client = make_async_test_client(runtime.app)
+    headers = {"x-webhook-secret": "auth_page_secret"}
+
+    for route in ("/auth/anilist", "/auth/mal", "/auth/simkl", "/auth"):
+        res = await client.get(route, headers=headers)
+        assert res.status_code == 200
+        assert xss_name not in res.text
+        assert "x-csrf-token" in res.text
+        assert "escapeHtml" in res.text
+        if route in ("/auth/anilist", "/auth/mal"):
+            assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in res.text
+        if route in ("/auth", "/auth/simkl"):
+            assert "if (!pollRes.ok)" in res.text
+            assert "/^https:\\/\\//i" in res.text
+
+    # Reflected & script-context XSS guard on /auth?user=...
+    js_breakout = '";</script><script>alert(1)</script>'
+    reflected = await client.get("/auth", params={"user": js_breakout}, headers=headers)
+    assert reflected.status_code == 200
+    assert js_breakout not in reflected.text
+    assert "<script>alert(1)</script>" not in reflected.text
+    assert '\\";\\u003c/script\\u003e\\u003cscript\\u003ealert(1)\\u003c/script\\u003e' in reflected.text
+
+
+def test_crypto_decrypt_rejects_unbounded_pbkdf2_iterations():
+    """decrypt_bytes must reject malformed PBKDF2 iteration counts outside safe bounds."""
+    from app.services.crypto_manager import decrypt_bytes, encrypt_bytes
+
+    payload = encrypt_bytes(b"hello", "strong-passphrase")
+
+    too_high = dict(payload, iterations=10_000_000)
+    with pytest.raises(ValueError, match="Unsupported PBKDF2 iteration count"):
+        decrypt_bytes(too_high, "strong-passphrase")
+
+    too_low = dict(payload, iterations=1)
+    with pytest.raises(ValueError, match="Unsupported PBKDF2 iteration count"):
+        decrypt_bytes(too_low, "strong-passphrase")
+
+    for bad_value in (None, True, False, "not-an-int"):
+        bad_payload = dict(payload, iterations=bad_value)
+        with pytest.raises(ValueError, match="Invalid PBKDF2 iteration count"):
+            decrypt_bytes(bad_payload, "strong-passphrase")
+
+
+@pytest.mark.asyncio
+async def test_arr_status_demo_does_not_leak_live_sync_results(runtime, monkeypatch):
+    """GET /api/arr/status?demo=true must return synthetic data even after a real sync ran."""
+    monkeypatch.setattr(
+        runtime.arr_bridge,
+        "_last_sync_result",
+        {"items": [{"title": "PrivateSecretMovie", "year": 2026, "type": "movie", "status": "added"}]},
+    )
+    client = make_async_test_client(runtime.app)
+
+    res = await client.get("/api/arr/status?demo=true")
+    assert res.status_code == 200
+    assert "PrivateSecretMovie" not in res.text
+
+
+@pytest.mark.asyncio
+async def test_admin_lock_blocks_cross_site_logout_csrf(runtime):
+    """POST /api/admin/lock must reject cross-site requests while allowing same-origin lock."""
+    client = make_async_test_client(runtime.app)
+
+    blocked = await client.post("/api/admin/lock", headers={"sec-fetch-site": "cross-site"})
+    assert blocked.status_code == 403
+
+    allowed = await client.post("/api/admin/lock", headers={"sec-fetch-site": "same-origin"})
+    assert allowed.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_backup_restore_enforces_actual_decompressed_byte_limit(runtime, monkeypatch):
+    """Restore preview must enforce MAX_BACKUP_UNCOMPRESSED_BYTES on actual read bytes."""
+    import app.runtime as runtime_mod
+
+    monkeypatch.setattr(runtime_mod, "MAX_BACKUP_UNCOMPRESSED_BYTES", 32)
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("data/settings.json", "{}")
+
+    # Simulate an entry whose ZIP header claims 2 bytes but whose decompressed stream yields > 32 bytes
+    monkeypatch.setattr(zipfile.ZipFile, "open", lambda self, info, mode="r": io.BytesIO(b"x" * 128))
+    client = make_async_test_client(runtime.app)
+    res = await client.post(
+        "/api/restore/preview",
+        files={"backup_file": ("oversize.zip", archive.getvalue(), "application/zip")},
+    )
+    assert res.status_code == 400
+    assert "maximum expanded size" in res.json()["detail"]

@@ -127,6 +127,7 @@ docker run -d \
   --restart unless-stopped \
   -p 8080:8080 \
   -v $(pwd)/data:/app/data \
+  -e TRAKT_TOKENS_FILE=/app/data/trakt_tokens.json \
   --env-file .env \
   ghcr.io/selits/omniscrobble:latest
 ```

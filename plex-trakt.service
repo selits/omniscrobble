@@ -4,8 +4,8 @@ After=network.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/plex-trakt-webhook
-ExecStart=%h/plex-trakt-webhook/.venv/bin/python main.py
+WorkingDirectory=%h/omniscrobble
+ExecStart=%h/omniscrobble/.venv/bin/python main.py
 Restart=always
 RestartSec=5
 StandardOutput=journal

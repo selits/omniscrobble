@@ -13,7 +13,7 @@
   <Category>MediaApp:Video MediaServer:Video Status:Stable</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/selits/omniscrobble/main/templates/unraid-omniscrobble.xml</TemplateURL>
-  <Icon>https://raw.githubusercontent.com/selits/omniscrobble/main/docs/logo.png</Icon>
+  <Icon>https://raw.githubusercontent.com/selits/omniscrobble/main/docs/assets/icon-512.png</Icon>
   <ExtraParams>--restart unless-stopped</ExtraParams>
   <PostArgs/>
   <CPUset/>
@@ -47,6 +47,11 @@
     <Variable>
       <Value>8080</Value>
       <Name>SERVER_PORT</Name>
+      <Mode/>
+    </Variable>
+    <Variable>
+      <Value>/app/data/trakt_tokens.json</Value>
+      <Name>TRAKT_TOKENS_FILE</Name>
       <Mode/>
     </Variable>
     <Variable>

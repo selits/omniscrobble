@@ -109,19 +109,48 @@ curl http://localhost:8080/health
 ```json
 {
   "status": "healthy",
+  "app_name": "Omniscrobble",
+  "version": "3.5.0",
   "authenticated": true,
-  "trakt_user": "your_trakt_username",
-  "allowed_users": ["your_plex_username"],
+  "trakt_user": "yo***",
+  "servers_supported": ["plex", "jellyfin", "emby"],
+  "scrobble_thresholds": {
+    "episode": 80.0,
+    "movie": 90.0
+  },
+  "allowed_users": "all",
+  "allowed_libraries": "all",
+  "excluded_libraries": "none",
+  "sync_collection": true,
   "scrobble_mode": "scrobble",
-  "webhook_secret_enabled": false
+  "webhook_secret_enabled": true,
+  "uptime": "4h 12m",
+  "token_health": {
+    "status": "healthy",
+    "healthy": true,
+    "days_remaining": 82
+  },
+  "queue": {
+    "pending": 0,
+    "status": "supported"
+  },
+  "stats": {
+    "total": 142,
+    "movies": 38,
+    "episodes": 96,
+    "ratings": 8,
+    "collections": 24,
+    "watch_minutes": 9840
+  }
 }
 ```
 
 - **`status`**: `"healthy"` indicates the FastAPI event loop is responsive.
 - **`authenticated`**: `true` verifies valid Trakt OAuth tokens exist on disk.
-- **`trakt_user`**: The active cloud profile receiving scrobbles.
-- **`allowed_users`**: Usernames permitted to scrobble (`PLEX_ALLOWED_USERS`).
+- **`trakt_user`**: Active Trakt profile (masked for non-admin requests).
+- **`allowed_users`**: `"all"` or comma-separated usernames permitted to scrobble (`PLEX_ALLOWED_USERS`).
 - **`scrobble_mode`**: `"scrobble"` tracks real-time progress; `"checkin"` checks in on start.
+- **`token_health` / `queue`**: OAuth token expiration telemetry and pending offline retry queue count.
 
 ### Inspecting Live Service Logs
 

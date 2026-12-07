@@ -52,12 +52,13 @@ async def test_prometheus_metrics_endpoint(runtime):
 
 
 def test_systemd_service_file_consistency():
-    """Verify that the systemd user unit file contains the updated service description."""
+    """Verify that the systemd user unit file contains the updated service description and path."""
     service_path = Path(__file__).resolve().parent.parent / "plex-trakt.service"
     assert service_path.exists(), "plex-trakt.service missing"
     content = service_path.read_text(encoding="utf-8")
     assert "Omniscrobble" in content
-    assert "ExecStart=%h/plex-trakt-webhook/.venv/bin/python main.py" in content
+    assert "WorkingDirectory=%h/omniscrobble" in content
+    assert "ExecStart=%h/omniscrobble/.venv/bin/python main.py" in content
 
 
 @pytest.mark.asyncio

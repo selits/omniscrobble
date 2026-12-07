@@ -26,7 +26,7 @@ echo "==> Updating systemd service definition..."
 mkdir -p "$HOME/.config/systemd/user"
 if [ -f "plex-trakt.service" ]; then
     # Dynamically inject the actual installation directory into the service file
-    sed "s|%h/plex-trakt-webhook|$DIR|g" plex-trakt.service > "$HOME/.config/systemd/user/omniscrobble.service"
+    sed -e "s|%h/plex-trakt-webhook|$DIR|g" -e "s|%h/omniscrobble|$DIR|g" plex-trakt.service > "$HOME/.config/systemd/user/omniscrobble.service"
     # Maintain plex-trakt.service as a backward-compatible alias for existing setups
     cp "$HOME/.config/systemd/user/omniscrobble.service" "$HOME/.config/systemd/user/plex-trakt.service"
     systemctl --user daemon-reload 2>/dev/null || true
