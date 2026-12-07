@@ -1,3 +1,6 @@
+        import { apiFetch, apiJson, cancelApiRequest, isAbortError } from './api.js';
+        import { fetchPlayback, renderPlayback } from './playback.js';
+
         let incognitoPauseState = null;
         let incognitoSubmitting = false;
         let incognitoSessionsRequest = 0;
@@ -249,3 +252,12 @@
                 if (event.key === 'Escape') closeIncognitoControls();
             });
         }
+
+        export {
+            closeIncognitoControls,
+            enableIncognitoPause,
+            openIncognitoControls,
+            resumeIncognitoTracking,
+            skipIncognitoSession,
+            updateIncognitoSkipButton,
+        };

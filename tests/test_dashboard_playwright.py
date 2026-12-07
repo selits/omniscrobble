@@ -1492,3 +1492,53 @@ async def test_explicit_api_helper_csrf_errors_loading_and_cancellation_without_
     post_csrf = [token for method, token in seen_headers if method == "POST"]
     assert get_csrf and all(token is None for token in get_csrf)
     assert post_csrf == ["cq030-csrf-fixture", "cq030-csrf-fixture"]
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_es_module_bundle_registers_explicit_exports_and_encapsulates_private_state(
+    admin_dashboard_page: Page,
+) -> None:
+    """CQ-031: Verify all 19 ES modules register exports while keeping module-private state off window."""
+    result = await admin_dashboard_page.evaluate("""() => {
+        const registry = window.OmniscrobbleModules || {};
+        const moduleNames = Object.keys(registry).sort();
+        const privateSymbols = [
+            'activeApiControllers',
+            'incognitoPauseState',
+            'incognitoSubmitting',
+            'simklPollInterval',
+            'arrAddCandidate',
+            'activeReconSettingsTab',
+            'buildApiHeaders',
+            'canListIncognitoSessions',
+            'accountRequest',
+            'watchListRequest',
+        ];
+        const leakedPrivate = privateSymbols.filter((name) => name in window);
+        return {
+            moduleCount: moduleNames.length,
+            hasPriorityModules: [
+                './api.js',
+                './incognito.js',
+                './core.js',
+                './settings.js',
+                './webhook_tests.js',
+                './tracker_auth.js',
+                './command_palette.js',
+            ].every((name) => name in registry),
+            apiExportsValid: typeof registry['./api.js']?.apiFetch === 'function'
+                && typeof registry['./api.js']?.escapeHtml === 'function',
+            incognitoExportsValid: typeof registry['./incognito.js']?.openIncognitoControls === 'function',
+            settingsExportsValid: typeof registry['./settings.js']?.openSettingsModal === 'function',
+            commandPaletteExportsValid: typeof registry['./command_palette.js']?.toggleCommandPalette === 'function',
+            leakedPrivate,
+        };
+    }""")
+
+    assert result["moduleCount"] == 19
+    assert result["hasPriorityModules"] is True
+    assert result["apiExportsValid"] is True
+    assert result["incognitoExportsValid"] is True
+    assert result["settingsExportsValid"] is True
+    assert result["commandPaletteExportsValid"] is True
+    assert result["leakedPrivate"] == []

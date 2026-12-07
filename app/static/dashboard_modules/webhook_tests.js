@@ -1,3 +1,11 @@
+        import { fetchEvents } from './activity.js';
+        import { apiFetch, escapeHtml, isAdmin, isDemo } from './api.js';
+        import { closeAddArrModal, closeArrModal } from './arr.js';
+        import { closeScrobbleModal, closeUnlockModal, openUnlockModal } from './core.js';
+        import { closeLogsModal, openLogsModal } from './diagnostics.js';
+        import { closeReconcileSettingsModal, closeSettingsModal, openSettingsModal } from './settings.js';
+        import { closeAnilistModal, closeCrossSyncModal, closeMalModal, closeSimklModal } from './tracker_auth.js';
+
         function openTestWebhookModal() {
             if (!isAdmin && !isDemo) { openUnlockModal(); return; }
             const modal = document.getElementById('test-modal');
@@ -115,13 +123,6 @@
                 alert('Error: ' + e.message);
                 if (btn) btn.disabled = false;
             }
-        }
-
-        const savedAutoRefresh = localStorage.getItem('omniscrobble_auto_refresh') || localStorage.getItem('plex_trakt_auto_refresh');
-        if (savedAutoRefresh === 'true') {
-            const toggle = document.getElementById('auto-refresh-toggle');
-            if (toggle) toggle.checked = true;
-            refreshTimer = setInterval(fetchEvents, 30000);
         }
 
         // -------------------------------------------------------------
@@ -378,6 +379,15 @@
             const pinned = dashboardCardPreference('omniscrobble_pinned_cards', []);
             return order.filter(id => pinned.includes(id)).concat(order.filter(id => !pinned.includes(id)));
         }
+
+        export const workspaceCards = {
+            operations: ['active-playback-card', 'card-activity'],
+            'watch-lists': ['card-watch-lists'],
+            trackers: ['card-server-config', 'card-ecosystem', 'card-multi-tracker', 'card-reconciliation'],
+            automation: ['card-cowatch', 'automation-rules-card', 'card-arr-bridge'],
+            analytics: ['card-analytics'],
+            diagnostics: ['card-backup']
+        };
 
         function applyDashboardCardLayout() {
             Object.entries(workspaceCards).forEach(([workspace, ids]) => {
@@ -986,33 +996,47 @@
             }
         }
 
-        // Arr Watchlist Automation & Ecosystem
-        function openArrModal() {
-            const modal = document.getElementById('arr-modal');
-            if (modal) modal.style.display = 'flex';
-            fetchArrStatus();
-        }
-
-        let arrAddType = 'series';
-        let arrAddCandidate = null;
-        let arrAddTimer = null;
-        let arrAddConfig = null;
-        let arrAddConfigPromise = null;
-        function loadArrAddConfig(forceRefresh = false) {
-            if (forceRefresh) { arrAddConfig = null; arrAddConfigPromise = null; }
-            if (arrAddConfig) return Promise.resolve(arrAddConfig);
-            if (!arrAddConfigPromise) {
-                arrAddConfigPromise = apiFetch('/api/arr/config' + (isDemo ? '?demo=true' : ''))
-                    .then(async response => {
-                        const data = await response.json();
-                        if (!response.ok) throw new Error(data.detail || 'Could not load Sonarr/Radarr options');
-                        arrAddConfig = data;
-                        const label = document.getElementById('arr-add-cowatch-label');
-                        if (label && data.co_watch_user) label.textContent = `Enable Co-Watching with @${data.co_watch_user} (optional)`;
-                        updateArrAddOptionVisibility();
-                        return data;
-                    })
-                    .catch(error => { arrAddConfigPromise = null; throw error; });
-            }
-            return arrAddConfigPromise;
-        }
+        export {
+            applyCardVisibility,
+            applyDashboardCardLayout,
+            closeReconcileModal,
+            closeShortcutsModal,
+            closeTestWebhookModal,
+            closeThemeModal,
+            cycleTheme,
+            executeAllReconcile,
+            executeSelectedReconcile,
+            fetchDiscrepancies,
+            filterReconcile,
+            getDensity,
+            getHiddenCards,
+            initAppearance,
+            moveDashboardCard,
+            onReconcileItemCheckboxChange,
+            openReconcileModal,
+            openShortcutsModal,
+            openTestWebhookModal,
+            openThemeModal,
+            quickReconcileTraktToPlex,
+            renderCardVisibilityPickers,
+            renderThemePickers,
+            resetCardVisibility,
+            resetDashboardCardLayout,
+            setAccent,
+            setAppearancePreference,
+            setCardVisibility,
+            setDashboardCardPinned,
+            setDensity,
+            setTextSize,
+            setTheme,
+            submitTestWebhook,
+            switchReconcileServer,
+            switchWebhookTab,
+            toggleCowatchMovies,
+            toggleSelectAllReconcile,
+            toggleTestMediaFields,
+            toggleTheme,
+            updateAppearanceControls,
+            updateDensityUI,
+            updateThemeUI,
+        };

@@ -1,3 +1,5 @@
+        import { apiFetch, isDemo } from './api.js';
+
         async function downloadAnalyticsExport(kind, format) {
             const status = document.getElementById('analytics-export-status');
             if (isDemo) {
@@ -42,3 +44,5 @@
                 if (status) status.textContent = error.message || 'Export failed.';
             }
         }
+
+        export { downloadAnalyticsExport };

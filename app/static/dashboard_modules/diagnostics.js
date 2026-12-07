@@ -1,3 +1,7 @@
+        import { apiFetch, apiJson, cancelApiRequest, escapeHtml, isAbortError, isAdmin, isDemo } from './api.js';
+        import { openUnlockModal } from './core.js';
+        import { loadDebugWebhooks } from './webhook_inspector.js';
+
         let allRawLogs = [];
         let allLogEntries = [];
         let visibleRawLogs = [];
@@ -233,3 +237,17 @@
             }
             navigator.clipboard.writeText(text).then(showCopied).catch(fallbackOrFail);
         }
+
+        export {
+            closeDiagnosticsDrawer,
+            closeLogsModal,
+            copyLogsToClipboard,
+            fetchLogs,
+            filterLogs,
+            openDiagnosticsDrawer,
+            openLogsModal,
+            saveLogArchiveSettings,
+            setLogAutoRefresh,
+            switchDiagnosticsTab,
+            updateLogArchiveEstimate,
+        };

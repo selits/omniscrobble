@@ -1,3 +1,5 @@
+        import { apiJson, isAbortError, isAdmin, isDemo } from './api.js';
+
         let playbackRequest = 0;
         async function fetchPlayback() {
             const request = ++playbackRequest;
@@ -94,3 +96,5 @@
                 card.hidden = true;
             }
         }
+
+        export { fetchPlayback, renderPlayback };

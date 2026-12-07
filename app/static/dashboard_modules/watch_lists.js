@@ -1,3 +1,6 @@
+        import { apiFetch, apiJson, escapeHtml, isAdmin, isDemo } from './api.js';
+        import { openAddArrModal } from './arr.js';
+
         let watchLists = [];
         let watchListCowatchShows = [];
         let watchListCowatchAvailable = false;
@@ -337,3 +340,28 @@
             if (text?.trim()) await importWatchListData(text);
         }
         document.addEventListener('DOMContentLoaded', loadWatchLists);
+
+        export {
+            addWatchListCatalogMatch,
+            addWatchListItem,
+            configureWatchListAutomation,
+            copyWatchLists,
+            createWatchList,
+            deleteWatchList,
+            editWatchListItem,
+            exportWatchLists,
+            importWatchListData,
+            moveWatchListItem,
+            openWatchListPaste,
+            readWatchListImport,
+            refreshWatchListAvailability,
+            removeWatchListItem,
+            renameWatchList,
+            renderWatchListItems,
+            requestWatchListItem,
+            searchAnimeForWatchList,
+            searchWatchListCatalog,
+            sendWatchItemToArr,
+            shareWatchList,
+            toggleWatchItemCowatch,
+        };

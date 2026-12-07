@@ -1,4 +1,63 @@
+(() => {
+    'use strict';
+    const __omniFactories = Object.create(null);
+    const __omniExports = Object.create(null);
+    const __omniLoaded = Object.create(null);
+
+    function __export(target, bindings) {
+        for (const [name, getter] of Object.entries(bindings)) {
+            Object.defineProperty(target, name, {
+                enumerable: true,
+                configurable: true,
+                get: getter,
+            });
+        }
+    }
+
+    function __registerModule(id, factory) {
+        __omniFactories[id] = factory;
+        if (!__omniExports[id]) {
+            __omniExports[id] = Object.create(null);
+        }
+    }
+
+    function __require(id) {
+        if (!__omniLoaded[id]) {
+            const factory = __omniFactories[id];
+            if (!factory) {
+                throw new Error(`Unknown dashboard module: ${id}`);
+            }
+            __omniLoaded[id] = true;
+            factory(__omniExports[id], __require, __export);
+        }
+        return __omniExports[id];
+    }
+
+    function __exposeModuleFunctions(exportsObj) {
+        for (const key of Object.keys(exportsObj)) {
+            const value = exportsObj[key];
+            if (typeof value === 'function') {
+                window[key] = value;
+            }
+        }
+    }
+
 // ---- api.js ----
+__registerModule('./api.js', (__exports, __require, __export) => {
+    __export(__exports, { isAdmin: () => isAdmin, isDemo: () => isDemo, isMember: () => isMember, escapeHtml: () => escapeHtml, encodeURIComponentForInlineJs: () => encodeURIComponentForInlineJs, ApiError: () => ApiError, isAbortError: () => isAbortError, getCsrfToken: () => getCsrfToken, extractApiErrorMessage: () => extractApiErrorMessage, cancelApiRequest: () => cancelApiRequest, apiFetch: () => apiFetch, apiJson: () => apiJson, apiGet: () => apiGet, apiPost: () => apiPost, apiPut: () => apiPut, apiPatch: () => apiPatch, apiDelete: () => apiDelete });
+        const isAdmin = Boolean(window.dashboardConfig?.isAdmin);
+        const isDemo = Boolean(window.dashboardConfig?.isDemo);
+        const isMember = window.dashboardConfig?.isMember === true;
+
+        function escapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
         function encodeURIComponentForInlineJs(value) {
             // encodeURIComponent leaves apostrophes unescaped, which can break out of
             // single-quoted inline handlers after HTML parsing.
@@ -272,8 +331,15 @@
             getCsrfToken,
             isAbortError,
         });
+});
 
 // ---- incognito.js ----
+__registerModule('./incognito.js', (__exports, __require, __export) => {
+    __export(__exports, { closeIncognitoControls: () => closeIncognitoControls, enableIncognitoPause: () => enableIncognitoPause, openIncognitoControls: () => openIncognitoControls, resumeIncognitoTracking: () => resumeIncognitoTracking, skipIncognitoSession: () => skipIncognitoSession, updateIncognitoSkipButton: () => updateIncognitoSkipButton });
+    const { apiFetch, apiJson, cancelApiRequest, isAbortError } = __require('./api.js');
+    const fetchPlayback = (...__args) => __omniExports['./playback.js'].fetchPlayback(...__args);
+    const renderPlayback = (...__args) => __omniExports['./playback.js'].renderPlayback(...__args);
+
         let incognitoPauseState = null;
         let incognitoSubmitting = false;
         let incognitoSessionsRequest = 0;
@@ -525,12 +591,28 @@
                 if (event.key === 'Escape') closeIncognitoControls();
             });
         }
+});
 
 // ---- core.js ----
-        const isAdmin = window.dashboardConfig.isAdmin;
-        const isDemo = window.dashboardConfig.isDemo;
-        const isMember = window.dashboardConfig.isMember === true;
-        let refreshTimer = null;
+__registerModule('./core.js', (__exports, __require, __export) => {
+    __export(__exports, { cancelDisambiguation: () => cancelDisambiguation, closeScrobbleModal: () => closeScrobbleModal, closeUnlockModal: () => closeUnlockModal, copyWebhookUrl: () => copyWebhookUrl, executeTraktSearch: () => executeTraktSearch, getSelectedTrackers: () => getSelectedTrackers, isCowatchChecked: () => isCowatchChecked, lockAdmin: () => lockAdmin, openManualScrobbleModal: () => openManualScrobbleModal, openUnlockModal: () => openUnlockModal, setSearchTypeFilter: () => setSearchTypeFilter, submitAddToWatchlist: () => submitAddToWatchlist, submitDirectScrobble: () => submitDirectScrobble, submitManualScrobble: () => submitManualScrobble, submitSearchUnscrobble: () => submitSearchUnscrobble, submitUnlock: () => submitUnlock, switchScrobbleTab: () => switchScrobbleTab, toggleDirectMediaFields: () => toggleDirectMediaFields });
+    const closeAccountModal = (...__args) => __omniExports['./accounts.js'].closeAccountModal(...__args);
+    const fetchEvents = (...__args) => __omniExports['./activity.js'].fetchEvents(...__args);
+    const { apiFetch, encodeURIComponentForInlineJs, escapeHtml, isAdmin, isDemo } = __require('./api.js');
+    const closeAddArrModal = (...__args) => __omniExports['./arr.js'].closeAddArrModal(...__args);
+    const closeArrModal = (...__args) => __omniExports['./arr.js'].closeArrModal(...__args);
+    const closeCommandPalette = (...__args) => __omniExports['./command_palette.js'].closeCommandPalette(...__args);
+    const toggleCommandPalette = (...__args) => __omniExports['./command_palette.js'].toggleCommandPalette(...__args);
+    const closeLogsModal = (...__args) => __omniExports['./diagnostics.js'].closeLogsModal(...__args);
+    const fetchPlayback = (...__args) => __omniExports['./playback.js'].fetchPlayback(...__args);
+    const closeReconcileSettingsModal = (...__args) => __omniExports['./settings.js'].closeReconcileSettingsModal(...__args);
+    const closeSettingsModal = (...__args) => __omniExports['./settings.js'].closeSettingsModal(...__args);
+    const closeAnilistModal = (...__args) => __omniExports['./tracker_auth.js'].closeAnilistModal(...__args);
+    const closeCrossSyncModal = (...__args) => __omniExports['./tracker_auth.js'].closeCrossSyncModal(...__args);
+    const closeMalModal = (...__args) => __omniExports['./tracker_auth.js'].closeMalModal(...__args);
+    const closeSimklModal = (...__args) => __omniExports['./tracker_auth.js'].closeSimklModal(...__args);
+    const closeReconcileModal = (...__args) => __omniExports['./webhook_tests.js'].closeReconcileModal(...__args);
+    const closeTestWebhookModal = (...__args) => __omniExports['./webhook_tests.js'].closeTestWebhookModal(...__args);
 
         function copyWebhookUrl() {
             const input = document.getElementById('webhook-url-input');
@@ -1203,10 +1285,14 @@
             container.style.display = 'block';
             if (form) form.style.display = 'none';
         }
-
-        // Two-Way Reconciliation Settings Modal Logic
+});
 
 // ---- accounts.js ----
+__registerModule('./accounts.js', (__exports, __require, __export) => {
+    __export(__exports, { closeAccountModal: () => closeAccountModal, logoutDashboardAccount: () => logoutDashboardAccount, openAccountModal: () => openAccountModal });
+    const { apiJson } = __require('./api.js');
+    const openPartnerTrackerAuth = (...__args) => __omniExports['./tracker_auth.js'].openPartnerTrackerAuth(...__args);
+
         function closeAccountModal() {
             document.getElementById('account-modal').style.display = 'none';
         }
@@ -1407,8 +1493,21 @@
                 content.appendChild(create);
             } catch (error) { status.textContent = error.message; }
         }
+});
 
 // ---- settings.js ----
+__registerModule('./settings.js', (__exports, __require, __export) => {
+    __export(__exports, { closeReconcileSettingsModal: () => closeReconcileSettingsModal, closeSettingsModal: () => closeSettingsModal, copySettingsField: () => copySettingsField, filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, openReconcileSettingsModal: () => openReconcileSettingsModal, openSettingsModal: () => openSettingsModal, previewNotificationRoute: () => previewNotificationRoute, registerServerWebhook: () => registerServerWebhook, saveAllSettingsFromModal: () => saveAllSettingsFromModal, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveReconcileSettings: () => saveReconcileSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, sendNotificationRoutePreview: () => sendNotificationRoutePreview, switchReconSettingsTab: () => switchReconSettingsTab, switchSettingsServerSubTab: () => switchSettingsServerSubTab, switchSettingsTab: () => switchSettingsTab, testNotificationChannel: () => testNotificationChannel, testReconcileConnection: () => testReconcileConnection, testSettingsArrConnection: () => testSettingsArrConnection, testSettingsServerConnection: () => testSettingsServerConnection, toggleReconTokenVisibility: () => toggleReconTokenVisibility, toggleServerFromSettings: () => toggleServerFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings, triggerWeeklyDigestNow: () => triggerWeeklyDigestNow });
+    const { openAccountModal } = __require('./accounts.js');
+    const { apiFetch, isAdmin, isDemo, isMember } = __require('./api.js');
+    const { openUnlockModal } = __require('./core.js');
+    const openSimklModal = (...__args) => __omniExports['./tracker_auth.js'].openSimklModal(...__args);
+    const startSimklPinFlow = (...__args) => __omniExports['./tracker_auth.js'].startSimklPinFlow(...__args);
+    const renderCardVisibilityPickers = (...__args) => __omniExports['./webhook_tests.js'].renderCardVisibilityPickers(...__args);
+    const renderThemePickers = (...__args) => __omniExports['./webhook_tests.js'].renderThemePickers(...__args);
+    const updateAppearanceControls = (...__args) => __omniExports['./webhook_tests.js'].updateAppearanceControls(...__args);
+    const updateDensityUI = (...__args) => __omniExports['./webhook_tests.js'].updateDensityUI(...__args);
+
         let activeReconSettingsTab = 'plex';
 
         function switchReconSettingsTab(srv) {
@@ -2934,8 +3033,15 @@
                 }
             }
         }
+});
 
 // ---- reconciliation.js ----
+__registerModule('./reconciliation.js', (__exports, __require, __export) => {
+    __export(__exports, { quickUnscrobble: () => quickUnscrobble, submitDirectUnscrobble: () => submitDirectUnscrobble, toggleSetting: () => toggleSetting, updateDemoSettingUI: () => updateDemoSettingUI });
+    const fetchEvents = (...__args) => __omniExports['./activity.js'].fetchEvents(...__args);
+    const { apiFetch, isAdmin, isDemo } = __require('./api.js');
+    const { closeScrobbleModal, getSelectedTrackers, isCowatchChecked, openUnlockModal } = __require('./core.js');
+
         async function submitDirectUnscrobble(btn) {
             const msgBox = document.getElementById('direct-status-msg');
             const mediaType = document.getElementById('direct-type-select').value;
@@ -3150,8 +3256,13 @@
                 }
             });
         }
+});
 
 // ---- playback.js ----
+__registerModule('./playback.js', (__exports, __require, __export) => {
+    __export(__exports, { fetchPlayback: () => fetchPlayback, renderPlayback: () => renderPlayback });
+    const { apiJson, isAbortError, isAdmin, isDemo } = __require('./api.js');
+
         let playbackRequest = 0;
         async function fetchPlayback() {
             const request = ++playbackRequest;
@@ -3248,14 +3359,37 @@
                 card.hidden = true;
             }
         }
+});
 
 // ---- activity.js ----
+__registerModule('./activity.js', (__exports, __require, __export) => {
+    __export(__exports, { getAllEvents: () => getAllEvents, toggleAutoRefresh: () => toggleAutoRefresh, changeEventsPageSize: () => changeEventsPageSize, clearHistory: () => clearHistory, fetchEvents: () => fetchEvents, nextEventsPage: () => nextEventsPage, prevEventsPage: () => prevEventsPage, renderRows: () => renderRows, retryEventDelivery: () => retryEventDelivery, retryQueue: () => retryQueue, setActivityFilter: () => setActivityFilter, setActivitySearch: () => setActivitySearch, setActivityUser: () => setActivityUser, toggleEventDetails: () => toggleEventDetails });
+    const { apiFetch, apiJson, encodeURIComponentForInlineJs, escapeHtml, isAbortError, isAdmin, isDemo } = __require('./api.js');
+    const updateSetupChecklist = (...__args) => __omniExports['./command_palette.js'].updateSetupChecklist(...__args);
+    const { openUnlockModal } = __require('./core.js');
+    const quickAddShow = (...__args) => __omniExports['./cowatch.js'].quickAddShow(...__args);
+    const quickSyncPartner = (...__args) => __omniExports['./cowatch.js'].quickSyncPartner(...__args);
+    const openLogsModal = (...__args) => __omniExports['./diagnostics.js'].openLogsModal(...__args);
+    const { fetchPlayback } = __require('./playback.js');
+    const { quickUnscrobble } = __require('./reconciliation.js');
+
         let allEvents = null;
         let eventsCurrentPage = 1;
         let eventsPageSize = 10;
+        let refreshTimer = null;
         const activityFilters = { type: 'all', status: 'all', search: '', user: '' };
         let activityBaselineReady = false;
         const activityFreshKeys = new Set();
+
+        function getAllEvents() {
+            return allEvents;
+        }
+
+        Object.defineProperty(window, 'allEvents', {
+            configurable: true,
+            get: () => allEvents,
+            set: (value) => { allEvents = value; },
+        });
 
         function setActivityFilter(group, value, button) {
             activityFilters[group] = value;
@@ -3689,7 +3823,20 @@
             }
         }
 
+        const savedAutoRefresh = localStorage.getItem('omniscrobble_auto_refresh') || localStorage.getItem('plex_trakt_auto_refresh');
+        if (savedAutoRefresh === 'true') {
+            const toggle = document.getElementById('auto-refresh-toggle');
+            if (toggle) toggle.checked = true;
+            refreshTimer = setInterval(fetchEvents, 30000);
+        }
+});
+
 // ---- cowatch.js ----
+__registerModule('./cowatch.js', (__exports, __require, __export) => {
+    __export(__exports, { addCowatchDevice: () => addCowatchDevice, addCowatchShow: () => addCowatchShow, closeHouseholdRuleModal: () => closeHouseholdRuleModal, createBackupSnapshot: () => createBackupSnapshot, deleteHouseholdRule: () => deleteHouseholdRule, downloadBackup: () => downloadBackup, filterCowatchChips: () => filterCowatchChips, onCowatchShowInput: () => onCowatchShowInput, openHouseholdRuleModal: () => openHouseholdRuleModal, promptLinkAccount: () => promptLinkAccount, quickAddShow: () => quickAddShow, quickSyncPartner: () => quickSyncPartner, removeCowatchDevice: () => removeCowatchDevice, removeCowatchShow: () => removeCowatchShow, selectSonarrShow: () => selectSonarrShow, submitHouseholdRule: () => submitHouseholdRule, toggleHouseholdRule: () => toggleHouseholdRule, uploadBackup: () => uploadBackup });
+    const { apiFetch, encodeURIComponentForInlineJs, escapeHtml, isAdmin, isDemo } = __require('./api.js');
+    const { openUnlockModal } = __require('./core.js');
+
         let sonarrDebounceTimer = null;
         async function onCowatchShowInput(val) {
             clearTimeout(sonarrDebounceTimer);
@@ -3724,10 +3871,6 @@
                     box.style.display = 'none';
                 }
             }, 200);
-        }
-
-        function escapeHtml(str) {
-            return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
         }
 
         function filterCowatchChips(query) {
@@ -4216,8 +4359,15 @@
             }
             input.value = '';
         }
+});
 
 // ---- diagnostics.js ----
+__registerModule('./diagnostics.js', (__exports, __require, __export) => {
+    __export(__exports, { closeDiagnosticsDrawer: () => closeDiagnosticsDrawer, closeLogsModal: () => closeLogsModal, copyLogsToClipboard: () => copyLogsToClipboard, fetchLogs: () => fetchLogs, filterLogs: () => filterLogs, openDiagnosticsDrawer: () => openDiagnosticsDrawer, openLogsModal: () => openLogsModal, saveLogArchiveSettings: () => saveLogArchiveSettings, setLogAutoRefresh: () => setLogAutoRefresh, switchDiagnosticsTab: () => switchDiagnosticsTab, updateLogArchiveEstimate: () => updateLogArchiveEstimate });
+    const { apiFetch, apiJson, cancelApiRequest, escapeHtml, isAbortError, isAdmin, isDemo } = __require('./api.js');
+    const { openUnlockModal } = __require('./core.js');
+    const loadDebugWebhooks = (...__args) => __omniExports['./webhook_inspector.js'].loadDebugWebhooks(...__args);
+
         let allRawLogs = [];
         let allLogEntries = [];
         let visibleRawLogs = [];
@@ -4453,8 +4603,23 @@
             }
             navigator.clipboard.writeText(text).then(showCopied).catch(fallbackOrFail);
         }
+});
 
 // ---- webhook_tests.js ----
+__registerModule('./webhook_tests.js', (__exports, __require, __export) => {
+    __export(__exports, { workspaceCards: () => workspaceCards, applyCardVisibility: () => applyCardVisibility, applyDashboardCardLayout: () => applyDashboardCardLayout, closeReconcileModal: () => closeReconcileModal, closeShortcutsModal: () => closeShortcutsModal, closeTestWebhookModal: () => closeTestWebhookModal, closeThemeModal: () => closeThemeModal, cycleTheme: () => cycleTheme, executeAllReconcile: () => executeAllReconcile, executeSelectedReconcile: () => executeSelectedReconcile, fetchDiscrepancies: () => fetchDiscrepancies, filterReconcile: () => filterReconcile, getDensity: () => getDensity, getHiddenCards: () => getHiddenCards, initAppearance: () => initAppearance, moveDashboardCard: () => moveDashboardCard, onReconcileItemCheckboxChange: () => onReconcileItemCheckboxChange, openReconcileModal: () => openReconcileModal, openShortcutsModal: () => openShortcutsModal, openTestWebhookModal: () => openTestWebhookModal, openThemeModal: () => openThemeModal, quickReconcileTraktToPlex: () => quickReconcileTraktToPlex, renderCardVisibilityPickers: () => renderCardVisibilityPickers, renderThemePickers: () => renderThemePickers, resetCardVisibility: () => resetCardVisibility, resetDashboardCardLayout: () => resetDashboardCardLayout, setAccent: () => setAccent, setAppearancePreference: () => setAppearancePreference, setCardVisibility: () => setCardVisibility, setDashboardCardPinned: () => setDashboardCardPinned, setDensity: () => setDensity, setTextSize: () => setTextSize, setTheme: () => setTheme, submitTestWebhook: () => submitTestWebhook, switchReconcileServer: () => switchReconcileServer, switchWebhookTab: () => switchWebhookTab, toggleCowatchMovies: () => toggleCowatchMovies, toggleSelectAllReconcile: () => toggleSelectAllReconcile, toggleTestMediaFields: () => toggleTestMediaFields, toggleTheme: () => toggleTheme, updateAppearanceControls: () => updateAppearanceControls, updateDensityUI: () => updateDensityUI, updateThemeUI: () => updateThemeUI });
+    const { fetchEvents } = __require('./activity.js');
+    const { apiFetch, escapeHtml, isAdmin, isDemo } = __require('./api.js');
+    const closeAddArrModal = (...__args) => __omniExports['./arr.js'].closeAddArrModal(...__args);
+    const closeArrModal = (...__args) => __omniExports['./arr.js'].closeArrModal(...__args);
+    const { closeScrobbleModal, closeUnlockModal, openUnlockModal } = __require('./core.js');
+    const { closeLogsModal, openLogsModal } = __require('./diagnostics.js');
+    const { closeReconcileSettingsModal, closeSettingsModal, openSettingsModal } = __require('./settings.js');
+    const closeAnilistModal = (...__args) => __omniExports['./tracker_auth.js'].closeAnilistModal(...__args);
+    const closeCrossSyncModal = (...__args) => __omniExports['./tracker_auth.js'].closeCrossSyncModal(...__args);
+    const closeMalModal = (...__args) => __omniExports['./tracker_auth.js'].closeMalModal(...__args);
+    const closeSimklModal = (...__args) => __omniExports['./tracker_auth.js'].closeSimklModal(...__args);
+
         function openTestWebhookModal() {
             if (!isAdmin && !isDemo) { openUnlockModal(); return; }
             const modal = document.getElementById('test-modal');
@@ -4572,13 +4737,6 @@
                 alert('Error: ' + e.message);
                 if (btn) btn.disabled = false;
             }
-        }
-
-        const savedAutoRefresh = localStorage.getItem('omniscrobble_auto_refresh') || localStorage.getItem('plex_trakt_auto_refresh');
-        if (savedAutoRefresh === 'true') {
-            const toggle = document.getElementById('auto-refresh-toggle');
-            if (toggle) toggle.checked = true;
-            refreshTimer = setInterval(fetchEvents, 30000);
         }
 
         // -------------------------------------------------------------
@@ -4835,6 +4993,15 @@
             const pinned = dashboardCardPreference('omniscrobble_pinned_cards', []);
             return order.filter(id => pinned.includes(id)).concat(order.filter(id => !pinned.includes(id)));
         }
+
+        const workspaceCards = {
+            operations: ['active-playback-card', 'card-activity'],
+            'watch-lists': ['card-watch-lists'],
+            trackers: ['card-server-config', 'card-ecosystem', 'card-multi-tracker', 'card-reconciliation'],
+            automation: ['card-cowatch', 'automation-rules-card', 'card-arr-bridge'],
+            analytics: ['card-analytics'],
+            diagnostics: ['card-backup']
+        };
 
         function applyDashboardCardLayout() {
             Object.entries(workspaceCards).forEach(([workspace, ids]) => {
@@ -5442,6 +5609,13 @@
                 if (allBtn) allBtn.disabled = false;
             }
         }
+});
+
+// ---- arr.js ----
+__registerModule('./arr.js', (__exports, __require, __export) => {
+    __export(__exports, { openArrModal: () => openArrModal, loadArrAddConfig: () => loadArrAddConfig, closeAddArrModal: () => closeAddArrModal, closeArrModal: () => closeArrModal, openAddArrModal: () => openAddArrModal, scheduleArrLookup: () => scheduleArrLookup, selectArrCandidate: () => selectArrCandidate, setArrAddType: () => setArrAddType, submitArrAdd: () => submitArrAdd, triggerArrWatchlistSync: () => triggerArrWatchlistSync });
+    const { apiFetch, escapeHtml, isAdmin, isDemo } = __require('./api.js');
+    const { openUnlockModal } = __require('./core.js');
 
         // Arr Watchlist Automation & Ecosystem
         function openArrModal() {
@@ -5474,7 +5648,6 @@
             return arrAddConfigPromise;
         }
 
-// ---- arr.js ----
         function updateArrAddOptionVisibility() {
             const wrap = document.getElementById('arr-add-cowatch-wrap');
             if (wrap) wrap.style.display = arrAddType === 'series' && Boolean(arrAddConfig && arrAddConfig.co_watch_user) ? 'inline-flex' : 'none';
@@ -5656,10 +5829,15 @@
                 }
             }
         }
-
-        // Simkl Multi-Tracker Functions
+});
 
 // ---- tracker_auth.js ----
+__registerModule('./tracker_auth.js', (__exports, __require, __export) => {
+    __export(__exports, { closeAnilistModal: () => closeAnilistModal, closeCrossSyncModal: () => closeCrossSyncModal, closeMalModal: () => closeMalModal, closeSimklModal: () => closeSimklModal, disconnectAnilist: () => disconnectAnilist, disconnectMal: () => disconnectMal, disconnectSimkl: () => disconnectSimkl, disconnectTrakt: () => disconnectTrakt, executeAllCrossSync: () => executeAllCrossSync, executeSelectedCrossSync: () => executeSelectedCrossSync, fetchCrossSyncDiscrepancies: () => fetchCrossSyncDiscrepancies, fetchSimklStatus: () => fetchSimklStatus, filterCrossSync: () => filterCrossSync, openAnilistModal: () => openAnilistModal, openCrossSyncModal: () => openCrossSyncModal, openMalModal: () => openMalModal, openPartnerTrackerAuth: () => openPartnerTrackerAuth, openSimklModal: () => openSimklModal, startSimklPinFlow: () => startSimklPinFlow, submitAnilistToken: () => submitAnilistToken, submitMalToken: () => submitMalToken, toggleCrossSyncItem: () => toggleCrossSyncItem, toggleSelectAllCrossSync: () => toggleSelectAllCrossSync, triggerBackgroundCloudSync: () => triggerBackgroundCloudSync, updateDynamicSubtitle: () => updateDynamicSubtitle });
+    const { openAccountModal } = __require('./accounts.js');
+    const { apiFetch, escapeHtml, isAdmin, isDemo, isMember } = __require('./api.js');
+    const { openUnlockModal } = __require('./core.js');
+
         let simklPollInterval = null;
 
         function openSimklModal() {
@@ -6611,14 +6789,24 @@ SIMKL_ENABLED=true</pre>
                 return;
             }
         }
-
-        // ==========================================
-        // Webhook Inspector & Payload Debugger Logic
-        // ==========================================
+});
 
 // ---- webhook_inspector.js ----
+__registerModule('./webhook_inspector.js', (__exports, __require, __export) => {
+    __export(__exports, { clearDebugWebhooks: () => clearDebugWebhooks, closeWebhookDebuggerModal: () => closeWebhookDebuggerModal, copyVisibleWebhookPayloads: () => copyVisibleWebhookPayloads, filterDebugWebhooks: () => filterDebugWebhooks, loadDebugWebhooks: () => loadDebugWebhooks, openWebhookDebuggerModal: () => openWebhookDebuggerModal, renderDebugWebhooksList: () => renderDebugWebhooksList, replayPayloadFromDebugger: () => replayPayloadFromDebugger, togglePayloadViewer: () => togglePayloadViewer });
+    const { apiFetch, apiJson, encodeURIComponentForInlineJs, escapeHtml, isAbortError, isAdmin, isDemo } = __require('./api.js');
+    const { openUnlockModal } = __require('./core.js');
+    const { closeDiagnosticsDrawer, openDiagnosticsDrawer } = __require('./diagnostics.js');
+    const { openTestWebhookModal } = __require('./webhook_tests.js');
+
         let currentDebugWebhooks = [];
         let debugWebhookRequest = 0;
+
+        Object.defineProperty(window, 'currentDebugWebhooks', {
+            configurable: true,
+            get: () => currentDebugWebhooks,
+            set: (value) => { currentDebugWebhooks = value; },
+        });
 
         function formatLocalTimestamp(value) {
             const date = new Date(value);
@@ -6800,12 +6988,13 @@ SIMKL_ENABLED=true</pre>
                 typeInput.value = (metadata.type || payload.media_type).toLowerCase() === 'movie' ? 'movie' : 'episode';
             }
         }
-
-        // ==========================================
-        // Personal Analytics & OmniWrapped Logic
-        // ==========================================
+});
 
 // ---- wrapped.js ----
+__registerModule('./wrapped.js', (__exports, __require, __export) => {
+    __export(__exports, { closeOmniWrappedModal: () => closeOmniWrappedModal, downloadOmniWrappedJson: () => downloadOmniWrappedJson, openOmniWrappedModal: () => openOmniWrappedModal });
+    const { apiFetch, isDemo } = __require('./api.js');
+
         let currentOmniWrappedData = null;
 
         function openOmniWrappedModal() {
@@ -6877,10 +7066,13 @@ SIMKL_ENABLED=true</pre>
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
         }
-
-        // Reset scroll position for co-watch chips on load and reload so refresh starts cleanly at top
+});
 
 // ---- analytics_export.js ----
+__registerModule('./analytics_export.js', (__exports, __require, __export) => {
+    __export(__exports, { downloadAnalyticsExport: () => downloadAnalyticsExport });
+    const { apiFetch, isDemo } = __require('./api.js');
+
         async function downloadAnalyticsExport(kind, format) {
             const status = document.getElementById('analytics-export-status');
             if (isDemo) {
@@ -6925,8 +7117,14 @@ SIMKL_ENABLED=true</pre>
                 if (status) status.textContent = error.message || 'Export failed.';
             }
         }
+});
 
 // ---- watch_lists.js ----
+__registerModule('./watch_lists.js', (__exports, __require, __export) => {
+    __export(__exports, { addWatchListCatalogMatch: () => addWatchListCatalogMatch, addWatchListItem: () => addWatchListItem, configureWatchListAutomation: () => configureWatchListAutomation, copyWatchLists: () => copyWatchLists, createWatchList: () => createWatchList, deleteWatchList: () => deleteWatchList, editWatchListItem: () => editWatchListItem, exportWatchLists: () => exportWatchLists, importWatchListData: () => importWatchListData, moveWatchListItem: () => moveWatchListItem, openWatchListPaste: () => openWatchListPaste, readWatchListImport: () => readWatchListImport, refreshWatchListAvailability: () => refreshWatchListAvailability, removeWatchListItem: () => removeWatchListItem, renameWatchList: () => renameWatchList, renderWatchListItems: () => renderWatchListItems, requestWatchListItem: () => requestWatchListItem, searchAnimeForWatchList: () => searchAnimeForWatchList, searchWatchListCatalog: () => searchWatchListCatalog, sendWatchItemToArr: () => sendWatchItemToArr, shareWatchList: () => shareWatchList, toggleWatchItemCowatch: () => toggleWatchItemCowatch });
+    const { apiFetch, apiJson, escapeHtml, isAdmin, isDemo } = __require('./api.js');
+    const { openAddArrModal } = __require('./arr.js');
+
         let watchLists = [];
         let watchListCowatchShows = [];
         let watchListCowatchAvailable = false;
@@ -7266,8 +7464,14 @@ SIMKL_ENABLED=true</pre>
             if (text?.trim()) await importWatchListData(text);
         }
         document.addEventListener('DOMContentLoaded', loadWatchLists);
+});
 
 // ---- automation_rules.js ----
+__registerModule('./automation_rules.js', (__exports, __require, __export) => {
+    __export(__exports, { addAutomationRuleDraft: () => addAutomationRuleDraft, evaluateAutomationSample: () => evaluateAutomationSample, loadAutomationReviewQueue: () => loadAutomationReviewQueue, loadAutomationRules: () => loadAutomationRules, saveAutomationRules: () => saveAutomationRules });
+    const { fetchEvents } = __require('./activity.js');
+    const { apiFetch, isAdmin, isDemo } = __require('./api.js');
+
         let automationRuleDrafts = [];
 
         function automationRuleList(value) {
@@ -7510,22 +7714,29 @@ SIMKL_ENABLED=true</pre>
                 buttons.forEach(button => { button.disabled = false; });
             }
         }
+});
 
 // ---- command_palette.js ----
+__registerModule('./command_palette.js', (__exports, __require, __export) => {
+    __export(__exports, { closeCommandPalette: () => closeCommandPalette, handleCommandPaletteKeydown: () => handleCommandPaletteKeydown, initModalAccessibility: () => initModalAccessibility, openCommandPalette: () => openCommandPalette, openListenerRecovery: () => openListenerRecovery, openQueueRecovery: () => openQueueRecovery, openTrackerRecovery: () => openTrackerRecovery, refreshRecoveryChecks: () => refreshRecoveryChecks, renderCommandPalette: () => renderCommandPalette, switchWorkspace: () => switchWorkspace, toggleCommandPalette: () => toggleCommandPalette, updateSetupChecklist: () => updateSetupChecklist });
+    const { fetchEvents, getAllEvents, retryQueue, setActivityFilter, setActivitySearch, setActivityUser } = __require('./activity.js');
+    const { apiFetch, isAdmin, isDemo } = __require('./api.js');
+    const { openAddArrModal } = __require('./arr.js');
+    const { loadAutomationRules } = __require('./automation_rules.js');
+    const { openManualScrobbleModal } = __require('./core.js');
+    const { openLogsModal } = __require('./diagnostics.js');
+    const { openIncognitoControls } = __require('./incognito.js');
+    const { openSettingsModal } = __require('./settings.js');
+    const { updateDynamicSubtitle } = __require('./tracker_auth.js');
+    const { openWebhookDebuggerModal } = __require('./webhook_inspector.js');
+    const { applyDashboardCardLayout, openReconcileModal, openThemeModal, workspaceCards } = __require('./webhook_tests.js');
+
         function resetCowatchScroll() {
             const cwChips = document.getElementById('cowatch-chips-container');
             if (cwChips) cwChips.scrollTop = 0;
             const devChips = document.getElementById('cowatch-devices-chips-container');
             if (devChips) devChips.scrollTop = 0;
         }
-        const workspaceCards = {
-            operations: ['active-playback-card', 'card-activity'],
-            'watch-lists': ['card-watch-lists'],
-            trackers: ['card-server-config', 'card-ecosystem', 'card-multi-tracker', 'card-reconciliation'],
-            automation: ['card-cowatch', 'automation-rules-card', 'card-arr-bridge'],
-            analytics: ['card-analytics'],
-            diagnostics: ['card-backup']
-        };
         function switchWorkspace(name, moveFocus = false) {
             if (!workspaceCards[name]) return;
             document.querySelectorAll('.workspace-tab').forEach((tab) => {
@@ -7822,7 +8033,8 @@ SIMKL_ENABLED=true</pre>
             switchWorkspace('operations');
             const status = document.getElementById('health-queue-status')?.textContent || '';
             const failedFilter = Array.from(document.querySelectorAll('.activity-filter-chip')).find((button) => button.getAttribute('onclick') === "setActivityFilter('status', 'failed', this)");
-            const hasFailedEvents = (Array.isArray(allEvents) && allEvents.some((event) => {
+            const events = getAllEvents();
+            const hasFailedEvents = (Array.isArray(events) && events.some((event) => {
                 const result = String(event.result_status || '').toLowerCase();
                 const deliveries = Object.values(event.tracker_delivery || {}).map((value) => String(value).toLowerCase());
                 return result === 'error' || result === 'failed' || result === '429' || /^4\d\d$/.test(result) || /^5\d\d$/.test(result) || deliveries.includes('failed');
@@ -7860,7 +8072,8 @@ SIMKL_ENABLED=true</pre>
                 return /\b(active|ready)\b/i.test(status);
             });
             const successfulScrobbleActions = new Set(['scrobble', 'watched']);
-            const activityReady = Array.isArray(allEvents) && allEvents.some((event) => {
+            const events = getAllEvents();
+            const activityReady = Array.isArray(events) && events.some((event) => {
                 const status = String(event.result_status || '').toLowerCase();
                 const action = String(event.action || '').toLowerCase();
                 const succeeded = ['ok', 'success', '200', '201'].includes(status);
@@ -8075,3 +8288,27 @@ SIMKL_ENABLED=true</pre>
                 }).catch(() => {});
             });
         }
+});
+
+    // Initialize ES modules in declared order and publish explicit DOM/public function exports.
+    __exposeModuleFunctions(__require('./api.js'));
+    __exposeModuleFunctions(__require('./incognito.js'));
+    __exposeModuleFunctions(__require('./core.js'));
+    __exposeModuleFunctions(__require('./accounts.js'));
+    __exposeModuleFunctions(__require('./settings.js'));
+    __exposeModuleFunctions(__require('./reconciliation.js'));
+    __exposeModuleFunctions(__require('./playback.js'));
+    __exposeModuleFunctions(__require('./activity.js'));
+    __exposeModuleFunctions(__require('./cowatch.js'));
+    __exposeModuleFunctions(__require('./diagnostics.js'));
+    __exposeModuleFunctions(__require('./webhook_tests.js'));
+    __exposeModuleFunctions(__require('./arr.js'));
+    __exposeModuleFunctions(__require('./tracker_auth.js'));
+    __exposeModuleFunctions(__require('./webhook_inspector.js'));
+    __exposeModuleFunctions(__require('./wrapped.js'));
+    __exposeModuleFunctions(__require('./analytics_export.js'));
+    __exposeModuleFunctions(__require('./watch_lists.js'));
+    __exposeModuleFunctions(__require('./automation_rules.js'));
+    __exposeModuleFunctions(__require('./command_palette.js'));
+    window.OmniscrobbleModules = Object.freeze(__omniExports);
+})();

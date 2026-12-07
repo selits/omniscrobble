@@ -1982,12 +1982,6 @@
       "count": 1
     },
     {
-      "fingerprint": "2d6ac7413237e6a12078626b07965a9d8da410162a08a80b10845fc7cb7715e1",
-      "path": "scripts/build_dashboard_bundle.py",
-      "code": "I001",
-      "count": 1
-    },
-    {
       "fingerprint": "0363e92227dcacd4e252a68c41cfdc60c33d3fdff31fad55add2a215235eda42",
       "path": "scripts/generate_logo_assets.py",
       "code": "E501",

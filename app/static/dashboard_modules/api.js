@@ -1,4 +1,17 @@
-        function encodeURIComponentForInlineJs(value) {
+        export const isAdmin = Boolean(window.dashboardConfig?.isAdmin);
+        export const isDemo = Boolean(window.dashboardConfig?.isDemo);
+        export const isMember = window.dashboardConfig?.isMember === true;
+
+        export function escapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        export function encodeURIComponentForInlineJs(value) {
             // encodeURIComponent leaves apostrophes unescaped, which can break out of
             // single-quoted inline handlers after HTML parsing.
             return encodeURIComponent(String(value ?? '')).replace(/'/g, '%27');
@@ -7,7 +20,7 @@
         const API_MUTATING_METHODS = new Set(['POST', 'PUT', 'DELETE', 'PATCH']);
         const activeApiControllers = new Map();
 
-        class ApiError extends Error {
+        export class ApiError extends Error {
             constructor(message, { status = 0, data = null, code = null, response = null, isAborted = false } = {}) {
                 super(message);
                 this.name = isAborted ? 'AbortError' : 'ApiError';
@@ -20,16 +33,16 @@
             }
         }
 
-        function isAbortError(error) {
+        export function isAbortError(error) {
             return Boolean(error && (error.isAborted || error.name === 'AbortError'));
         }
 
-        function getCsrfToken() {
+        export function getCsrfToken() {
             const match = document.cookie.match(/(^|;\s*)csrf_token=([^;]+)/);
             return match ? decodeURIComponent(match[2]) : '';
         }
 
-        function extractApiErrorMessage(data, status, fallback = '') {
+        export function extractApiErrorMessage(data, status, fallback = '') {
             if (data && typeof data === 'object') {
                 if (typeof data.detail === 'string' && data.detail.trim()) return data.detail;
                 if (Array.isArray(data.detail) && data.detail.length > 0) {
@@ -91,7 +104,7 @@
             return Object.keys(headers).length > 0 ? headers : undefined;
         }
 
-        function cancelApiRequest(cancelKey) {
+        export function cancelApiRequest(cancelKey) {
             if (!cancelKey) return;
             const existing = activeApiControllers.get(cancelKey);
             if (existing) {
@@ -129,7 +142,7 @@
             return null;
         }
 
-        async function apiFetch(url, options = {}) {
+        export async function apiFetch(url, options = {}) {
             const {
                 json,
                 cancelKey,
@@ -201,7 +214,7 @@
             }
         }
 
-        async function apiJson(url, options = {}) {
+        export async function apiJson(url, options = {}) {
             const { errorMessage = '', expectJson = true, onAuthError = null } = options || {};
             const response = await apiFetch(url, options);
             const rawText = await response.text();
@@ -237,23 +250,23 @@
             return data;
         }
 
-        function apiGet(url, options = {}) {
+        export function apiGet(url, options = {}) {
             return apiJson(url, { ...options, method: 'GET' });
         }
 
-        function apiPost(url, json, options = {}) {
+        export function apiPost(url, json, options = {}) {
             return apiJson(url, { ...options, method: 'POST', json });
         }
 
-        function apiPut(url, json, options = {}) {
+        export function apiPut(url, json, options = {}) {
             return apiJson(url, { ...options, method: 'PUT', json });
         }
 
-        function apiPatch(url, json, options = {}) {
+        export function apiPatch(url, json, options = {}) {
             return apiJson(url, { ...options, method: 'PATCH', json });
         }
 
-        function apiDelete(url, options = {}) {
+        export function apiDelete(url, options = {}) {
             return apiJson(url, { ...options, method: 'DELETE' });
         }
 

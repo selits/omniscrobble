@@ -1,17 +1,28 @@
+        import {
+            fetchEvents,
+            getAllEvents,
+            retryQueue,
+            setActivityFilter,
+            setActivitySearch,
+            setActivityUser,
+        } from './activity.js';
+        import { apiFetch, isAdmin, isDemo } from './api.js';
+        import { openAddArrModal } from './arr.js';
+        import { loadAutomationRules } from './automation_rules.js';
+        import { openManualScrobbleModal } from './core.js';
+        import { openLogsModal } from './diagnostics.js';
+        import { openIncognitoControls } from './incognito.js';
+        import { openSettingsModal } from './settings.js';
+        import { updateDynamicSubtitle } from './tracker_auth.js';
+        import { openWebhookDebuggerModal } from './webhook_inspector.js';
+        import { applyDashboardCardLayout, openReconcileModal, openThemeModal, workspaceCards } from './webhook_tests.js';
+
         function resetCowatchScroll() {
             const cwChips = document.getElementById('cowatch-chips-container');
             if (cwChips) cwChips.scrollTop = 0;
             const devChips = document.getElementById('cowatch-devices-chips-container');
             if (devChips) devChips.scrollTop = 0;
         }
-        const workspaceCards = {
-            operations: ['active-playback-card', 'card-activity'],
-            'watch-lists': ['card-watch-lists'],
-            trackers: ['card-server-config', 'card-ecosystem', 'card-multi-tracker', 'card-reconciliation'],
-            automation: ['card-cowatch', 'automation-rules-card', 'card-arr-bridge'],
-            analytics: ['card-analytics'],
-            diagnostics: ['card-backup']
-        };
         function switchWorkspace(name, moveFocus = false) {
             if (!workspaceCards[name]) return;
             document.querySelectorAll('.workspace-tab').forEach((tab) => {
@@ -308,7 +319,8 @@
             switchWorkspace('operations');
             const status = document.getElementById('health-queue-status')?.textContent || '';
             const failedFilter = Array.from(document.querySelectorAll('.activity-filter-chip')).find((button) => button.getAttribute('onclick') === "setActivityFilter('status', 'failed', this)");
-            const hasFailedEvents = (Array.isArray(allEvents) && allEvents.some((event) => {
+            const events = getAllEvents();
+            const hasFailedEvents = (Array.isArray(events) && events.some((event) => {
                 const result = String(event.result_status || '').toLowerCase();
                 const deliveries = Object.values(event.tracker_delivery || {}).map((value) => String(value).toLowerCase());
                 return result === 'error' || result === 'failed' || result === '429' || /^4\d\d$/.test(result) || /^5\d\d$/.test(result) || deliveries.includes('failed');
@@ -346,7 +358,8 @@
                 return /\b(active|ready)\b/i.test(status);
             });
             const successfulScrobbleActions = new Set(['scrobble', 'watched']);
-            const activityReady = Array.isArray(allEvents) && allEvents.some((event) => {
+            const events = getAllEvents();
+            const activityReady = Array.isArray(events) && events.some((event) => {
                 const status = String(event.result_status || '').toLowerCase();
                 const action = String(event.action || '').toLowerCase();
                 const succeeded = ['ok', 'success', '200', '201'].includes(status);
@@ -561,3 +574,18 @@
                 }).catch(() => {});
             });
         }
+
+        export {
+            closeCommandPalette,
+            handleCommandPaletteKeydown,
+            initModalAccessibility,
+            openCommandPalette,
+            openListenerRecovery,
+            openQueueRecovery,
+            openTrackerRecovery,
+            refreshRecoveryChecks,
+            renderCommandPalette,
+            switchWorkspace,
+            toggleCommandPalette,
+            updateSetupChecklist,
+        };

@@ -1,9 +1,36 @@
+        import {
+            apiFetch,
+            apiJson,
+            encodeURIComponentForInlineJs,
+            escapeHtml,
+            isAbortError,
+            isAdmin,
+            isDemo,
+        } from './api.js';
+        import { updateSetupChecklist } from './command_palette.js';
+        import { openUnlockModal } from './core.js';
+        import { quickAddShow, quickSyncPartner } from './cowatch.js';
+        import { openLogsModal } from './diagnostics.js';
+        import { fetchPlayback } from './playback.js';
+        import { quickUnscrobble } from './reconciliation.js';
+
         let allEvents = null;
         let eventsCurrentPage = 1;
         let eventsPageSize = 10;
+        let refreshTimer = null;
         const activityFilters = { type: 'all', status: 'all', search: '', user: '' };
         let activityBaselineReady = false;
         const activityFreshKeys = new Set();
+
+        export function getAllEvents() {
+            return allEvents;
+        }
+
+        Object.defineProperty(window, 'allEvents', {
+            configurable: true,
+            get: () => allEvents,
+            set: (value) => { allEvents = value; },
+        });
 
         function setActivityFilter(group, value, button) {
             activityFilters[group] = value;
@@ -425,7 +452,7 @@
             }
         }
 
-        function toggleAutoRefresh(cb) {
+        export function toggleAutoRefresh(cb) {
             const val = cb.checked ? 'true' : 'false';
             localStorage.setItem('omniscrobble_auto_refresh', val);
             localStorage.setItem('plex_trakt_auto_refresh', val);
@@ -436,3 +463,25 @@
                 refreshTimer = null;
             }
         }
+
+        const savedAutoRefresh = localStorage.getItem('omniscrobble_auto_refresh') || localStorage.getItem('plex_trakt_auto_refresh');
+        if (savedAutoRefresh === 'true') {
+            const toggle = document.getElementById('auto-refresh-toggle');
+            if (toggle) toggle.checked = true;
+            refreshTimer = setInterval(fetchEvents, 30000);
+        }
+
+        export {
+            changeEventsPageSize,
+            clearHistory,
+            fetchEvents,
+            nextEventsPage,
+            prevEventsPage,
+            renderRows,
+            retryEventDelivery,
+            retryQueue,
+            setActivityFilter,
+            setActivitySearch,
+            setActivityUser,
+            toggleEventDetails,
+        };

@@ -1,3 +1,7 @@
+        import { openAccountModal } from './accounts.js';
+        import { apiFetch, escapeHtml, isAdmin, isDemo, isMember } from './api.js';
+        import { openUnlockModal } from './core.js';
+
         let simklPollInterval = null;
 
         function openSimklModal() {
@@ -950,6 +954,30 @@ SIMKL_ENABLED=true</pre>
             }
         }
 
-        // ==========================================
-        // Webhook Inspector & Payload Debugger Logic
-        // ==========================================
+        export {
+            closeAnilistModal,
+            closeCrossSyncModal,
+            closeMalModal,
+            closeSimklModal,
+            disconnectAnilist,
+            disconnectMal,
+            disconnectSimkl,
+            disconnectTrakt,
+            executeAllCrossSync,
+            executeSelectedCrossSync,
+            fetchCrossSyncDiscrepancies,
+            fetchSimklStatus,
+            filterCrossSync,
+            openAnilistModal,
+            openCrossSyncModal,
+            openMalModal,
+            openPartnerTrackerAuth,
+            openSimklModal,
+            startSimklPinFlow,
+            submitAnilistToken,
+            submitMalToken,
+            toggleCrossSyncItem,
+            toggleSelectAllCrossSync,
+            triggerBackgroundCloudSync,
+            updateDynamicSubtitle,
+        };

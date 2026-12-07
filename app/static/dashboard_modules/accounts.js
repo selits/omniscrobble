@@ -1,3 +1,6 @@
+        import { apiJson } from './api.js';
+        import { openPartnerTrackerAuth } from './tracker_auth.js';
+
         function closeAccountModal() {
             document.getElementById('account-modal').style.display = 'none';
         }
@@ -198,3 +201,5 @@
                 content.appendChild(create);
             } catch (error) { status.textContent = error.message; }
         }
+
+        export { closeAccountModal, logoutDashboardAccount, openAccountModal };
