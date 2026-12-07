@@ -1047,10 +1047,17 @@ class IncognitoManager:
                         connection, identity, decision
                     ):
                         return False
+                    same_scoped_item = (
+                        decision["native_item_id"] is not None
+                        and decision["native_item_id"] == identity.fields()["native_item_id"]
+                    )
                     if (
                         allow_confirmed_end
-                        and decision["identity_confidence"] == "confirmed"
                         and decision["ended_at"] is not None
+                        and (
+                            decision["identity_confidence"] == "confirmed"
+                            or (decision["identity_confidence"] == "possible" and same_scoped_item)
+                        )
                     ):
                         confirmed_end = float(decision["ended_at"])
             pauses = self._applicable_pause_rows(connection, owner_id)
