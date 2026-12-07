@@ -12,7 +12,7 @@
         async function loadOmniWrapped(year = 2026) {
             try {
                 const url = isDemo ? `/api/analytics/wrapped?year=${year}&demo=true` : `/api/analytics/wrapped?year=${year}`;
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (res.ok) {
                     const data = await res.json();
                     currentOmniWrappedData = data;

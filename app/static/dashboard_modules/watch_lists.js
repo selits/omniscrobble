@@ -51,10 +51,7 @@
             if (node) { node.textContent = message; node.style.color = error ? 'var(--status-error)' : 'var(--text-muted)'; }
         }
         async function watchListRequest(url, options = {}) {
-            const response = await fetch(url, options);
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.detail || 'Watch-list request failed');
-            return data;
+            return apiJson(url, { ...options, errorMessage: 'Watch-list request failed' });
         }
         async function loadWatchLists() {
             if (isDemo) {
@@ -310,12 +307,12 @@
         }
         async function exportWatchLists(format) {
             try {
-                const response = await fetch(`/api/watch-lists/export?format=${format}`); if (!response.ok) throw new Error('Export failed');
+                const response = await apiFetch(`/api/watch-lists/export?format=${format}`); if (!response.ok) throw new Error('Export failed');
                 const blob = await response.blob(), link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `watch-lists.${format}`; link.click(); URL.revokeObjectURL(link.href);
             } catch (error) { watchListMessage(error.message, true); }
         }
         async function copyWatchLists() {
-            try { const response = await fetch('/api/watch-lists/export?format=txt'); if (!response.ok) throw new Error('Export failed'); await navigator.clipboard.writeText(await response.text()); watchListMessage('Watch lists copied to clipboard.'); }
+            try { const response = await apiFetch('/api/watch-lists/export?format=txt'); if (!response.ok) throw new Error('Export failed'); await navigator.clipboard.writeText(await response.text()); watchListMessage('Watch lists copied to clipboard.'); }
             catch (error) { watchListMessage(`Clipboard access failed: ${error.message}`, true); }
         }
         async function importWatchListData(data) {

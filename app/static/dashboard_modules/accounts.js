@@ -3,18 +3,11 @@
         }
 
         async function accountRequest(url, method = 'GET', payload) {
-            const options = {method};
-            if (payload !== undefined) {
-                options.headers = {'Content-Type': 'application/json'};
-                options.body = JSON.stringify(payload);
-            }
-            const response = await fetch(url, options);
-            const responseText = await response.text();
-            let data = {};
-            try { data = responseText ? JSON.parse(responseText) : {}; }
-            catch (_) { throw new Error(`The server returned an unreadable response (${response.status}).`); }
-            if (!response.ok) throw new Error(data.detail || 'Account operation failed.');
-            return data;
+            return apiJson(url, {
+                method,
+                json: payload,
+                errorMessage: 'Account operation failed.',
+            });
         }
 
         async function logoutDashboardAccount() {

@@ -262,7 +262,7 @@ omniscrobble/
 │   │       ├── automation_rules.js  # Rule editor, simulation, and review decisions
 │   │       ├── accounts.js          # Household accounts and personal tracker connections
 │   │       ├── analytics_export.js  # Filtered admin CSV/JSON analytics downloads
-│   │       ├── api.js               # CSRF protection for state-changing fetch requests
+│   │       ├── api.js               # Explicit API helper (CSRF, JSON/HTTP errors, auth hooks, loading, cancellation)
 │   │       ├── arr.js                # Sonarr and Radarr acquisition actions
 │   │       ├── command_palette.js   # Workspace navigation and command palette
 │   │       ├── incognito.js         # Global and personal Incognito dashboard controls

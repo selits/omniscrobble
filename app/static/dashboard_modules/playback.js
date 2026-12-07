@@ -3,12 +3,12 @@
             const request = ++playbackRequest;
             try {
                 const url = isDemo ? '/api/playback?demo=true' : '/api/playback';
-                const res = await fetch(url);
-                if (res.ok) {
-                    const data = await res.json();
-                    if (request === playbackRequest) renderPlayback(data);
+                const data = await apiJson(url, { cancelKey: 'playback:poll' });
+                if (request === playbackRequest && data && ('active_sessions' in data || 'recently_finished' in data)) {
+                    renderPlayback(data);
                 }
             } catch (e) {
+                if (isAbortError(e)) return;
                 console.error('Error fetching playback:', e);
             }
         }

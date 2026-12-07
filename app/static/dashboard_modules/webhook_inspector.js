@@ -25,16 +25,18 @@
             listEl.innerHTML = '<div class="u-color-text-muted u-font-size-12px u-font-style-italic u-padding-12px-0">Loading webhook history...</div>';
             try {
                 const url = isDemo ? '/api/debug/webhooks?demo=true' : '/api/debug/webhooks';
-                const res = await fetch(url, { cache: 'no-store' });
-                if (!res.ok) throw new Error('Failed to load webhook history.');
-                const data = await res.json();
+                const data = await apiJson(url, {
+                    cache: 'no-store',
+                    cancelKey: 'webhook_inspector:load',
+                    errorMessage: 'Failed to load webhook history.',
+                });
                 if (request !== debugWebhookRequest) return false;
                 currentDebugWebhooks = data.webhooks || [];
                 if (countBadge) countBadge.innerText = `${currentDebugWebhooks.length} events`;
                 filterDebugWebhooks();
                 return true;
             } catch (e) {
-                if (request !== debugWebhookRequest) return false;
+                if (isAbortError(e) || request !== debugWebhookRequest) return false;
                 currentDebugWebhooks = [];
                 if (countBadge) countBadge.innerText = '0 events';
                 listEl.innerHTML = `<div class="u-color-f87171 u-font-size-12px u-padding-8px-0">Error: ${escapeHtml(e.message)}</div>`;
@@ -47,7 +49,7 @@
             if (!confirm('Are you sure you want to clear the captured webhook history?')) return;
             try {
                 const url = isDemo ? '/api/debug/webhooks?demo=true' : '/api/debug/webhooks';
-                const res = await fetch(url, { method: 'DELETE' });
+                const res = await apiFetch(url, { method: 'DELETE' });
                 if (res.ok) {
                     loadDebugWebhooks();
                 }

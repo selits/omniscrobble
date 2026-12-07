@@ -63,7 +63,7 @@
             if (!list || !updated) return;
             list.replaceChildren(Object.assign(document.createElement('p'), {textContent: 'Loading checks…'}));
             try {
-                const response = await fetch('/api/health/recovery');
+                const response = await apiFetch('/api/health/recovery');
                 if (!response.ok) throw new Error(response.status === 401 ? 'Admin access is required to view recovery checks.' : 'Could not load recovery checks.');
                 const data = await response.json();
                 list.replaceChildren();
@@ -275,7 +275,7 @@
             button.textContent = 'Testing…';
             if (result) result.textContent = `Testing ${integration}…`;
             try {
-                const response = await fetch('/api/health/recovery/test', {
+                const response = await apiFetch('/api/health/recovery/test', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({integration})

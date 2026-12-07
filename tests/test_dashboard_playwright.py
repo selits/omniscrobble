@@ -574,7 +574,7 @@ async def test_member_can_resume_incognito_after_unlinking_last_profile(
     assert runtime.incognito_mgr.global_status().pause is None
 
     assert await page.evaluate(
-        "async () => (await fetch('/api/account/media-bindings/jellyfin', {method: 'DELETE'})).ok"
+        "async () => (await apiFetch('/api/account/media-bindings/jellyfin', {method: 'DELETE'})).ok"
     )
     await dialog.get_by_role("button", name="Close Incognito controls").click()
     async with page.expect_response("**/api/incognito/personal/status") as unbound:
@@ -1335,3 +1335,160 @@ async def test_watch_list_create_edit_and_import_flow(
     await page.locator("#watch-list-dialog-input").select_option("merge")
     await page.locator("#watch-list-dialog-confirm").click()
     await page.locator("#watch-list-select option").filter(has_text="Imported picks").wait_for(state="attached")
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_explicit_api_helper_csrf_errors_loading_and_cancellation_without_fetch_patch(
+    admin_dashboard_page: Page,
+) -> None:
+    """CQ-030: Verify native window.fetch is untouched and OmniscrobbleApi handles CSRF, errors, loading, and aborts."""
+    page = admin_dashboard_page
+    await page.context.add_cookies(
+        [{"name": "csrf_token", "value": "cq030-csrf-fixture", "url": "http://dashboard.test"}]
+    )
+    seen_headers: list[tuple[str, str | None]] = []
+
+    async def handle_api_probe(route: Route) -> None:
+        method = route.request.method
+        seen_headers.append((method, route.request.headers.get("x-csrf-token")))
+        url = route.request.url
+        if "mode=auth-fail" in url:
+            await route.fulfill(status=401, json={"detail": "Session expired"})
+            return
+        if "mode=bad-gateway" in url:
+            await route.fulfill(status=502, content_type="text/html", body="<html>Bad Gateway</html>")
+            return
+        if "mode=bad-json" in url:
+            await route.fulfill(status=200, content_type="application/json", body="not-json")
+            return
+        if "mode=slow" in url:
+            await asyncio.sleep(0.5)
+            await route.fulfill(status=200, json={"slow": True})
+            return
+        await route.fulfill(status=200, json={"ok": True, "method": method})
+
+    await page.route("**/api/cq030-probe*", handle_api_probe)
+
+    result = await page.evaluate("""async () => {
+        const api = window.OmniscrobbleApi;
+        const nativeFetchUntouched = String(window.fetch).includes('[native code]');
+
+        // 1. GET omits CSRF; POST attaches CSRF and serializes json.
+        const getData = await api.apiGet('/api/cq030-probe?mode=ok');
+        const postData = await api.apiPost('/api/cq030-probe?mode=ok', { ping: 1 });
+
+        // 2. Auth failure populates ApiError.isAuthError and calls onAuthError.
+        let authHookStatus = null;
+        let authErrorSummary = null;
+        try {
+            await api.apiGet('/api/cq030-probe?mode=auth-fail', {
+                onAuthError: (err) => { authHookStatus = err.status; },
+            });
+        } catch (err) {
+            authErrorSummary = {
+                name: err.name,
+                status: err.status,
+                isAuthError: err.isAuthError,
+                message: err.message,
+            };
+        }
+
+        // 3. Non-JSON 502 error falls back cleanly without SyntaxError.
+        let gatewaySummary = null;
+        try {
+            await api.apiPost('/api/cq030-probe?mode=bad-gateway', {}, { errorMessage: 'Upstream unavailable.' });
+        } catch (err) {
+            gatewaySummary = { name: err.name, status: err.status, message: err.message };
+        }
+
+        // 4. Unreadable 200 JSON throws ApiError.
+        let badJsonSummary = null;
+        try {
+            await api.apiGet('/api/cq030-probe?mode=bad-json');
+        } catch (err) {
+            badJsonSummary = { name: err.name, status: err.status, message: err.message };
+        }
+
+        // 5. Loading hook toggles element disabled/aria-busy/text and restores on error.
+        const btn = document.createElement('button');
+        btn.textContent = 'Save';
+        const loadingStates = [];
+        let busyWhileInFlight = false;
+        try {
+            await api.apiGet('/api/cq030-probe?mode=auth-fail', {
+                loading: (busy) => {
+                    loadingStates.push(busy);
+                },
+            });
+        } catch (_) {}
+        try {
+            const p = api.apiGet('/api/cq030-probe?mode=slow', {
+                cancelKey: 'cq030-loading-probe',
+                loading: { element: btn, busyText: 'Saving…', idleText: 'Save' },
+            });
+            busyWhileInFlight = (
+                btn.disabled
+                && btn.getAttribute('aria-busy') === 'true'
+                && btn.textContent === 'Saving…'
+            );
+            api.cancelRequest('cq030-loading-probe');
+            await p;
+        } catch (err) {
+            if (!api.isAbortError(err)) throw err;
+        }
+        const restoredAfterCancel = (
+            !btn.disabled
+            && btn.getAttribute('aria-busy') === null
+            && btn.textContent === 'Save'
+        );
+
+        // 6. Superseded cancelKey aborts earlier request while later request resolves.
+        const first = api.apiGet('/api/cq030-probe?mode=slow', { cancelKey: 'cq030-supersede' })
+            .then(() => 'resolved')
+            .catch((err) => (api.isAbortError(err) ? 'aborted' : 'other-error'));
+        const second = await api.apiGet('/api/cq030-probe?mode=ok', { cancelKey: 'cq030-supersede' });
+        const firstOutcome = await first;
+
+        return {
+            nativeFetchUntouched,
+            getData,
+            postData,
+            authHookStatus,
+            authErrorSummary,
+            gatewaySummary,
+            badJsonSummary,
+            loadingStates,
+            busyWhileInFlight,
+            restoredAfterCancel,
+            firstOutcome,
+            secondOk: second.ok,
+        };
+    }""")
+
+    assert result["nativeFetchUntouched"] is True
+    assert result["getData"] == {"ok": True, "method": "GET"}
+    assert result["postData"] == {"ok": True, "method": "POST"}
+    assert result["authHookStatus"] == 401
+    assert result["authErrorSummary"] == {
+        "name": "ApiError",
+        "status": 401,
+        "isAuthError": True,
+        "message": "Session expired",
+    }
+    assert result["gatewaySummary"] == {
+        "name": "ApiError",
+        "status": 502,
+        "message": "Upstream unavailable.",
+    }
+    assert result["badJsonSummary"]["name"] == "ApiError"
+    assert result["badJsonSummary"]["status"] == 200
+    assert result["loadingStates"] == [True, False]
+    assert result["busyWhileInFlight"] is True
+    assert result["restoredAfterCancel"] is True
+    assert result["firstOutcome"] == "aborted"
+    assert result["secondOk"] is True
+
+    get_csrf = [token for method, token in seen_headers if method == "GET"]
+    post_csrf = [token for method, token in seen_headers if method == "POST"]
+    assert get_csrf and all(token is None for token in get_csrf)
+    assert post_csrf == ["cq030-csrf-fixture", "cq030-csrf-fixture"]

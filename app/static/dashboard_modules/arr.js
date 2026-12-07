@@ -35,7 +35,7 @@
             if (!term) { box.innerHTML = ''; return; }
             box.innerHTML = '<div class="u-color-text-muted u-padding-10px">Searching…</div>';
             try {
-                const res = await fetch(`/api/arr/lookup?type=${arrAddType}&term=${encodeURIComponent(term)}${isDemo ? '&demo=true' : ''}`);
+                const res = await apiFetch(`/api/arr/lookup?type=${arrAddType}&term=${encodeURIComponent(term)}${isDemo ? '&demo=true' : ''}`);
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.detail || 'Search failed');
                 if (!data.results.length) { box.innerHTML = '<div class="u-color-text-muted u-padding-10px">No results found (or this service is not configured).</div>'; return; }
@@ -72,7 +72,7 @@
             const btn = document.getElementById('arr-add-submit'), msg = document.getElementById('arr-add-message');
             btn.disabled = true; msg.textContent = 'Adding…';
             try {
-                const res = await fetch('/api/arr/add' + (isDemo ? '?demo=true' : ''), {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({type:arrAddType,item_data:arrAddCandidate.payload,root_folder_path:document.getElementById('arr-add-root').value,quality_profile_id:Number(document.getElementById('arr-add-profile').value),monitored:document.getElementById('arr-add-monitored').checked,monitor_option:document.getElementById('arr-add-monitor-mode').value,search_now:document.getElementById('arr-add-search-now').checked,enable_cowatch:arrAddType === 'series' && document.getElementById('arr-add-cowatch').checked})});
+                const res = await apiFetch('/api/arr/add' + (isDemo ? '?demo=true' : ''), {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({type:arrAddType,item_data:arrAddCandidate.payload,root_folder_path:document.getElementById('arr-add-root').value,quality_profile_id:Number(document.getElementById('arr-add-profile').value),monitored:document.getElementById('arr-add-monitored').checked,monitor_option:document.getElementById('arr-add-monitor-mode').value,search_now:document.getElementById('arr-add-search-now').checked,enable_cowatch:arrAddType === 'series' && document.getElementById('arr-add-cowatch').checked})});
                 const data = await res.json(); if (!res.ok) throw new Error(data.detail || 'Addition failed');
                 msg.style.color = 'var(--status-playing)'; msg.textContent = data.cowatch_enrolled ? 'Added and enrolled in Co-Watch.' : 'Added successfully.';
                 document.getElementById('arr-add-options').style.display = 'none';
@@ -90,7 +90,7 @@
             const badge = document.getElementById('arr-modal-status-badge');
             try {
                 const url = isDemo ? '/api/arr/status?demo=true' : '/api/arr/status';
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (!res.ok) throw new Error('Failed to fetch status');
                 const data = await res.json();
                 renderArrModalContent(data);
@@ -153,7 +153,7 @@
 
             try {
                 const url = isDemo ? '/api/arr/sync?demo=true' : '/api/arr/sync';
-                const res = await fetch(url, { method: 'POST' });
+                const res = await apiFetch(url, { method: 'POST' });
                 if (res.status === 401) {
                     openUnlockModal();
                     return;

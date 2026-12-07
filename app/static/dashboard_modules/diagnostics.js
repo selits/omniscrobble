@@ -46,13 +46,11 @@
             }
             if (status) status.textContent = 'Saving…';
             try {
-                const response = await fetch('/api/settings', {
+                const data = await apiJson('/api/settings', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ logs: { max_bytes: maxMiB * 1024 * 1024, backup_count: backupCount } })
+                    json: { logs: { max_bytes: maxMiB * 1024 * 1024, backup_count: backupCount } },
+                    errorMessage: 'Unable to save log archive settings.',
                 });
-                const data = await response.json();
-                if (!response.ok) throw new Error(data.detail || 'Unable to save log archive settings.');
                 const saved = data.settings?.logs || { max_bytes: maxMiB * 1024 * 1024, backup_count: backupCount };
                 if (sizeInput) sizeInput.value = String(Math.round(saved.max_bytes / (1024 * 1024)));
                 if (countInput) countInput.value = String(saved.backup_count);
@@ -108,6 +106,8 @@
             if (drawer) drawer.style.display = 'none';
             if (logRefreshTimer) clearInterval(logRefreshTimer);
             logRefreshTimer = null;
+            cancelApiRequest('logs:poll');
+            cancelApiRequest('webhook_inspector:load');
         }
 
         async function fetchLogs() {
@@ -116,7 +116,7 @@
             if (!terminal) return;
             try {
                 const url = isDemo ? '/api/logs?demo=true' : '/api/logs';
-                const res = await fetch(url);
+                const res = await apiFetch(url, { cancelKey: 'logs:poll' });
                 if (res.ok) {
                     const data = await res.json();
                     if (badge) {
@@ -141,6 +141,7 @@
                     terminal.innerHTML = '<span class="u-color-ef4444">Failed to load logs from server.</span>';
                 }
             } catch (e) {
+                if (isAbortError(e)) return;
                 terminal.innerHTML = '<span class="u-color-ef4444">Network error fetching logs: ' + escapeHtml(e.message) + '</span>';
             }
         }

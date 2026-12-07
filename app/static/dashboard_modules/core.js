@@ -62,7 +62,7 @@
                 btn.textContent = 'Unlocking...';
             }
             try {
-                const res = await fetch('/api/admin/unlock', {
+                const res = await apiFetch('/api/admin/unlock', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ token: secret })
@@ -116,7 +116,7 @@
         });
 
         async function lockAdmin() {
-            await fetch('/api/admin/lock', { method: 'POST' });
+            await apiFetch('/api/admin/lock', { method: 'POST' });
             window.location.href = window.location.pathname;
         }
 
@@ -270,7 +270,7 @@
                 if (searchTypeFilter) {
                     url += '&type=' + encodeURIComponent(searchTypeFilter);
                 }
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 loading.style.display = 'none';
                 if (!res.ok) throw new Error('Search failed');
                 const data = await res.json();
@@ -340,7 +340,7 @@
                 btn.disabled = true;
                 btn.innerHTML = 'Adding...';
                 const url = isDemo ? '/api/watchlist?demo=true' : '/api/watchlist';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)
@@ -376,7 +376,7 @@
                     trackers: trackers,
                     cowatch: cowatch
                 };
-                let res = await fetch(url, {
+                let res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body)
@@ -385,7 +385,7 @@
                 if (res.ok && data.override_available && !isStart && !cowatch && trackers.length === 1 && !isDemo
                     && confirm(`Incognito is holding this saved viewing. Send a one-time manual history write for "${payload.title || payload.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
                     body.incognito_override_confirmed = true;
-                    res = await fetch(url, {
+                    res = await apiFetch(url, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(body)
@@ -428,7 +428,7 @@
                 btn.disabled = true;
                 btn.innerHTML = 'Removing...';
                 const url = isDemo ? '/api/history/remove?demo=true' : '/api/history/remove';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -520,7 +520,7 @@
                 if (!year && Object.keys(ids).length === 0) {
                     try {
                         const searchUrl = isDemo ? `/api/search?demo=true&query=${encodeURIComponent(movieTitle)}&type=movie` : `/api/search?query=${encodeURIComponent(movieTitle)}&type=movie`;
-                        const checkRes = await fetch(searchUrl);
+                        const checkRes = await apiFetch(searchUrl);
                         if (checkRes.ok) {
                             const checkData = await checkRes.json();
                             const results = (checkData.results || []).filter(r => (r.type === 'movie' || r.movie));
@@ -564,7 +564,7 @@
                     trackers: trackers,
                     cowatch: cowatch
                 };
-                let res = await fetch(url, {
+                let res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body)
@@ -573,7 +573,7 @@
                 if (res.ok && data.override_available && !isStart && !cowatch && trackers.length === 1 && !isDemo
                     && confirm(`Incognito is holding this saved viewing. Send a one-time manual history write for "${media.title || media.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
                     body.incognito_override_confirmed = true;
-                    res = await fetch(url, {
+                    res = await apiFetch(url, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(body)
