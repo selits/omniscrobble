@@ -191,6 +191,29 @@
         "title": "AutomationRulesPreviewRequest",
         "type": "object"
       },
+      "CowatchSessionOverrideRequest": {
+        "properties": {
+          "mode": {
+            "enum": [
+              "include",
+              "exclude",
+              "default"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "session_key": {
+            "title": "Session Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_key",
+          "mode"
+        ],
+        "title": "CowatchSessionOverrideRequest",
+        "type": "object"
+      },
       "CowatchSettingsRequest": {
         "properties": {
           "co_watch_movies": {
@@ -3820,6 +3843,43 @@
           }
         },
         "summary": "Add Cowatch Device"
+      }
+    },
+    "/api/cowatch/session-override": {
+      "post": {
+        "description": "Set or clear a live per-session Co-Watch override for an active movie playback.",
+        "operationId": "set_cowatch_session_override_api_cowatch_session_override_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CowatchSessionOverrideRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Cowatch Session Override"
       }
     },
     "/api/cowatch/settings": {

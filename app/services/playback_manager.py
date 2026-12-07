@@ -155,12 +155,37 @@ class PlaybackManager:
             "ids": media.ids,
             "parsed_media": media,
             "_first_observed_at": existing_session.get("_first_observed_at", now) if same_media else now,
-            # Preserve completion across pause/resume updates so a later stop or
-            # server scrobble notification cannot count the same session twice.
+            # Preserve completion and live movie Co-Watch override across pause/resume updates.
             "scrobbled": bool(same_media and existing_session.get("scrobbled")),
+            "cowatch_override": existing_session.get("cowatch_override") if same_media and existing_session else None,
         }
         self.sessions[key] = session
         return session
+
+    def set_cowatch_override(self, session_key: str, mode: Optional[str]) -> Optional[dict[str, Any]]:
+        """Set or clear a per-session movie Co-Watch override ('include', 'exclude', or None)."""
+        if mode not in (None, "include", "exclude"):
+            raise ValueError("Co-Watch session override mode must be 'include', 'exclude', or 'default'.")
+        now = self._clock()
+        session = self.sessions.get(session_key)
+        if not session or now - session.get("updated_at", 0) > self.stale_timeout_seconds:
+            return None
+        if not self._allows_active_snapshot(session):
+            return None
+        if session.get("media_type") != "movie":
+            raise ValueError("Per-session Co-Watch override is only supported for active movies.")
+        session["cowatch_override"] = mode
+        return session
+
+    def get_cowatch_override(self, media: ParsedMedia) -> Optional[str]:
+        """Return any active per-session Co-Watch override for this media session."""
+        session = self.sessions.get(self._get_key(media))
+        if not session or not self._matches_session(media, session):
+            return None
+        if self._clock() - session.get("updated_at", 0) > self.stale_timeout_seconds:
+            return None
+        override = session.get("cowatch_override")
+        return override if override in ("include", "exclude") else None
 
     def is_scrobbled(self, media: ParsedMedia) -> bool:
         """Return whether the active player session already recorded completion."""
@@ -223,6 +248,7 @@ class PlaybackManager:
             "backdrop_url": media.backdrop_url or (existing.get("backdrop_url") if existing else None),
             "remaining_str": "Finished",
             "scrobbled": bool(existing and existing.get("scrobbled")),
+            "cowatch_override": existing.get("cowatch_override") if existing else None,
         }
         # Keep the source observation only in the manager's private snapshot so
         # later skips or coverage changes can retract this dashboard card.
@@ -275,6 +301,7 @@ class PlaybackManager:
                 item["player"] = ""
                 item["device"] = ""
                 item["key"] = f"{item['username']}:client"
+                item.pop("cowatch_override", None)
             active.append(item)
 
         active.sort(key=lambda x: x.get("updated_at", 0), reverse=True)
@@ -356,6 +383,7 @@ class PlaybackManager:
             entry["username"] = mask_username_simple(entry["username"])
             entry["player"] = ""
             entry["device"] = ""
+            entry.pop("cowatch_override", None)
         return entry
 
     def _allows_finished_snapshot(self, entry: dict[str, Any]) -> bool:

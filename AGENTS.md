@@ -15,7 +15,7 @@ This is the canonical instruction file for all autonomous and pair-programming a
   - Always use generic documentation placeholders: `<your-server-ip-or-domain>`, `<PORT>`, `your_trakt_client_id_here`.
   - Personal setup guides and credentials belong in the user's local Obsidian vault, **not** in this repository.
 - **Sensitive Files & State Isolation:**
-  - Never track `.env`, `*.env`, `trakt_tokens.json`, or anything in the `data/` directory (`data/settings.json`, `data/stats.json`, `data/events.json`, `data/playback_sessions.json`, `data/anime_cache.json`, `data/tokens/*.json`, `data/queue.db`, `data/incognito.db`, `data/.incognito.db.initialized`, `data/cowatch_shows.json`).
+  - Never track `.env`, `*.env`, `trakt_tokens.json`, or anything in the `data/` directory (`data/settings.json`, `data/stats.json`, `data/events.json`, `data/playback_sessions.json`, `data/anime_cache.json`, `data/tokens/*.json`, `data/queue.db`, `data/incognito.db`, `data/.incognito.db.initialized`, `data/cowatch_shows.json`, `data/cowatch_settings.json`).
   - Always verify `.gitignore` before adding new files.
 - **Dashboard & Screenshot Privacy Shielding:**
   - Non-admin dashboard views must shield private information: mask Plex usernames (`mask_username`), partner accounts (`@●●●●●●●●`), server ports, hostnames, and webhook secret tokens.

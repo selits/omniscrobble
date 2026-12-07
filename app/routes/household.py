@@ -16,6 +16,7 @@ _ROUTES: tuple[RouteSpec, ...] = (
     ("/api/sonarr/shows", "get_sonarr_shows", ("GET",), {}),
     ("/api/cowatch/sync", "cowatch_manual_sync", ("POST",), {}),
     ("/api/cowatch/settings", "update_cowatch_settings", ("POST",), {}),
+    ("/api/cowatch/session-override", "set_cowatch_session_override", ("POST",), {}),
     ("/api/cowatch/trackers", "get_cowatch_trackers_status", ("GET",), {}),
     ("/api/household/rules", "get_household_rules", ("GET",), {}),
     ("/api/household/rules", "save_household_rule", ("POST",), {}),

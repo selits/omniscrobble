@@ -232,6 +232,7 @@ def build_services(
         )
         logs = LogManager(config=config, attach=False, log_disclosure=incognito.log_disclosure)
         resources.callback(logs.close)
+        watch_lists = WatchListManager(data / "watch_lists.json", clock=clock)
         return ProductionServices(
             settings=settings,
             transport_factory=transport_factory,
@@ -247,7 +248,7 @@ def build_services(
                 transport_factory=transport_factory,
                 sleep=sleep,
             ),
-            household=HouseholdManager(config),
+            household=HouseholdManager(config, shared_movie_matcher=watch_lists.find_shared_movie_list),
             reconciliation=reconciliation,
             notifications=notifications,
             trackers=TrackerClients(trakt, simkl, anilist, mal, kitsu, tmdb, letterboxd, serializd, mdblist),
@@ -283,7 +284,7 @@ def build_services(
                 transport_factory=transport_factory,
                 sleep=sleep,
             ),
-            watch_lists=WatchListManager(data / "watch_lists.json", clock=clock),
+            watch_lists=watch_lists,
             automation_rules=AutomationRulesManager(data / "automation_rules.json", clock=clock),
             compatibility=CompatibilityManager(clock=clock),
             digest=DigestManager(

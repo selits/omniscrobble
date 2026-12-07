@@ -1169,7 +1169,7 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                 }}
             }}
 
-            // 5. Co-Watch Settings (Toggle Movies)
+            // 5. Co-Watch Settings (Toggle Movies) & Per-Session Movie Override
             if (path.endsWith('/api/cowatch/settings')) {{
                 if (method === 'POST') {{
                     const body = init.body ? JSON.parse(init.body) : {{}};
@@ -1177,6 +1177,19 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                         clientState.movies_enabled = body.co_watch_movies;
                     }}
                     return jsonResp({{ status: 'ok', co_watch_movies: clientState.movies_enabled }});
+                }}
+            }}
+            if (path.endsWith('/api/cowatch/session-override')) {{
+                if (method === 'POST') {{
+                    const body = init.body ? JSON.parse(init.body) : {{}};
+                    const mode = body.mode || 'default';
+                    return jsonResp({{
+                        status: 'ok',
+                        session_key: body.session_key || '',
+                        mode: mode,
+                        cowatch_override: mode === 'default' ? null : mode,
+                        cowatch_effective: mode === 'include',
+                    }});
                 }}
             }}
 

@@ -1,6 +1,58 @@
         import { apiJson, isAbortError, isAdmin, isDemo } from './api.js';
 
         let playbackRequest = 0;
+        let currentMovieSession = null;
+
+        async function toggleMovieSessionCowatch() {
+            const btn = document.getElementById('stream-cowatch-btn');
+            if (!currentMovieSession || !currentMovieSession.key || !btn) return;
+            const sessionKey = currentMovieSession.key;
+            const nextMode = currentMovieSession.cowatch_effective ? 'exclude' : 'include';
+            btn.disabled = true;
+            try {
+                const url = isDemo ? '/api/cowatch/session-override?demo=true' : '/api/cowatch/session-override';
+                const data = await apiJson(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ session_key: sessionKey, mode: nextMode }),
+                });
+                if (data && data.status === 'ok' && currentMovieSession && currentMovieSession.key === sessionKey) {
+                    currentMovieSession.cowatch_override = data.cowatch_override;
+                    currentMovieSession.cowatch_effective = Boolean(data.cowatch_effective);
+                    currentMovieSession.cowatch_reason = data.cowatch_reason || '';
+                    updateMovieCowatchButton(currentMovieSession);
+                }
+            } catch (e) {
+                console.error('Error updating movie Co-Watch override:', e);
+                void fetchPlayback();
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        function updateMovieCowatchButton(session) {
+            const btn = document.getElementById('stream-cowatch-btn');
+            if (!btn) return;
+            if (!btn.dataset.boundCowatch) {
+                btn.dataset.boundCowatch = '1';
+                btn.addEventListener('click', toggleMovieSessionCowatch);
+            }
+            if (!session || !(isAdmin || isDemo) || session.media_type !== 'movie' || !session.cowatch_available || !session.key) {
+                currentMovieSession = null;
+                btn.hidden = true;
+                btn.classList.remove('is-active');
+                return;
+            }
+            currentMovieSession = session;
+            const active = Boolean(session.cowatch_effective);
+            btn.hidden = false;
+            btn.classList.toggle('is-active', active);
+            btn.textContent = active ? '👥 Co-Watching Movie' : '👤 Solo • Co-Watch Movie';
+            btn.title = active
+                ? 'Active movie will Co-Watch on completion. Click to switch this session to Solo Only.'
+                : 'Active movie is Solo Only. Click to enable Watch Together for this session.';
+        }
+
         async function fetchPlayback() {
             const request = ++playbackRequest;
             try {
@@ -33,6 +85,7 @@
                 document.getElementById('stream-user-device').textContent = `• ${s.username}${devStr}`;
                 document.getElementById('stream-title').textContent = s.title;
                 document.getElementById('stream-trakt-link').href = s.trakt_url || 'https://trakt.tv';
+                updateMovieCowatchButton(s);
                 const progText = s.remaining_str ? `${s.progress.toFixed(1)}% • ${s.remaining_str}` : `${s.progress.toFixed(1)}%`;
                 document.getElementById('stream-progress-text').textContent = progText;
                 document.getElementById('stream-progress-bar').style.width = `${s.progress}%`;
@@ -68,6 +121,7 @@
                 document.getElementById('stream-user-device').textContent = `• ${f.username}${fDevStr}`;
                 document.getElementById('stream-title').textContent = f.title;
                 document.getElementById('stream-trakt-link').href = f.trakt_url || 'https://trakt.tv';
+                updateMovieCowatchButton(null);
                 document.getElementById('stream-progress-text').textContent = '100.0% • Finished';
                 document.getElementById('stream-progress-bar').style.width = '100%';
 
@@ -93,8 +147,9 @@
                     }
                 }
             } else {
+                updateMovieCowatchButton(null);
                 card.hidden = true;
             }
         }
 
-        export { fetchPlayback, renderPlayback };
+        export { fetchPlayback, renderPlayback, toggleMovieSessionCowatch };

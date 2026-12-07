@@ -402,6 +402,11 @@ class CowatchSettingsRequest(BaseModel):
     co_watch_movies: Optional[bool] = None
 
 
+class CowatchSessionOverrideRequest(BaseModel):
+    session_key: str
+    mode: Literal["include", "exclude", "default"]
+
+
 class HouseholdRuleRequest(BaseModel):
     id: Optional[str] = None
     name: str
@@ -709,6 +714,7 @@ class ProductionRuntime:
                     "get_sonarr_shows": self.get_sonarr_shows,
                     "cowatch_manual_sync": self.cowatch_manual_sync,
                     "update_cowatch_settings": self.update_cowatch_settings,
+                    "set_cowatch_session_override": self.set_cowatch_session_override,
                     "get_cowatch_trackers_status": self.get_cowatch_trackers_status,
                     "get_household_rules": self.get_household_rules,
                     "save_household_rule": self.save_household_rule,
@@ -1969,6 +1975,7 @@ class ProductionRuntime:
         *,
         revalidate_targets: bool = False,
         source_service: str | None = None,
+        session_override: str | None = None,
     ):
         """Deliver watched history or ratings to partner or household profiles.
 
@@ -1977,10 +1984,10 @@ class ProductionRuntime:
         if targets is not None:
             target_users = list(targets)
         else:
-            resolved = self.household_mgr.resolve_targets(parsed)
+            resolved = self.household_mgr.resolve_targets(parsed, session_override=session_override)
             if resolved:
                 target_users = resolved
-            elif self.config.CO_WATCH_USER:
+            elif self.config.CO_WATCH_USER and session_override != "exclude":
                 target_users = [self.config.CO_WATCH_USER]
             else:
                 target_users = []
@@ -2002,7 +2009,9 @@ class ProductionRuntime:
         trakt_action = "sync_ratings" if is_rating else "sync_history"
 
         def target_allowed(user: str) -> bool:
-            if not revalidate_targets or user in self.household_mgr.resolve_targets(parsed):
+            if not revalidate_targets or user in self.household_mgr.resolve_targets(
+                parsed, session_override=session_override
+            ):
                 return True
             if outcome_details is not None:
                 outcome_details.append("Current household rules no longer select this destination.")
@@ -2347,6 +2356,7 @@ class ProductionRuntime:
         *,
         revalidate_targets: bool = False,
         source_service: str | None = None,
+        session_override: str | None = None,
     ) -> None:
         """Run Co-Watch delivery and update the originating activity event."""
         try:
@@ -2360,6 +2370,7 @@ class ProductionRuntime:
                 event_id=event_id,
                 revalidate_targets=revalidate_targets,
                 source_service=source_service,
+                session_override=session_override,
             )
         except Exception:
             self.logger.exception("Unexpected error while executing Co-Watch sync for event %s", event_id)
@@ -2900,11 +2911,13 @@ self.addEventListener('fetch', (event) => {{
                 for p in tokens_dir.glob("*.json"):
                     zf.write(p, arcname=f"data/tokens/{p.name}")
 
-            # 3. Co-watch shows and devices files
+            # 3. Co-watch shows, devices, and settings files
             if self.config.CO_WATCH_DATA_FILE.exists():
                 zf.write(self.config.CO_WATCH_DATA_FILE, arcname="data/cowatch_shows.json")
             if self.config.CO_WATCH_DEVICES_DATA_FILE.exists():
                 zf.write(self.config.CO_WATCH_DEVICES_DATA_FILE, arcname="data/cowatch_devices.json")
+            if self.cowatch_mgr.settings_file.exists():
+                zf.write(self.cowatch_mgr.settings_file, arcname="data/cowatch_settings.json")
 
             # 4. SQLite queue database
             queue_snapshot = self.queue_mgr.backup_snapshot()
@@ -3189,6 +3202,7 @@ self.addEventListener('fetch', (event) => {{
             self.trakt.load_tokens()
             self.cowatch_mgr._load_shows()
             self.cowatch_mgr._load_devices()
+            self.cowatch_mgr._load_settings()
             self.settings_mgr._load_settings()
             log_archive_settings = self.settings_mgr.get_log_archive_settings()
             self.log_mgr.reconfigure_archive(**log_archive_settings)
@@ -4031,6 +4045,42 @@ self.addEventListener('fetch', (event) => {{
         if payload.co_watch_movies is not None:
             self.cowatch_mgr.set_cowatch_movies(payload.co_watch_movies)
         return {"status": "ok", "co_watch_movies": self.cowatch_mgr.config.CO_WATCH_MOVIES}
+
+    def set_cowatch_session_override(self, payload: CowatchSessionOverrideRequest, request: Request):
+        """Set or clear a live per-session Co-Watch override for an active movie playback."""
+        if request and request.query_params.get("demo") == "true":
+            override_val = None if payload.mode == "default" else payload.mode
+            return {
+                "status": "ok",
+                "session_key": payload.session_key,
+                "mode": payload.mode,
+                "cowatch_override": override_val,
+                "cowatch_effective": payload.mode == "include",
+            }
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        override_val = None if payload.mode == "default" else payload.mode
+        try:
+            session = self.playback_mgr.set_cowatch_override(payload.session_key, override_val)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if session is None:
+            raise HTTPException(status_code=404, detail="Active playback session not found.")
+        parsed = session.get("parsed_media")
+        effective = False
+        reason = ""
+        if parsed is not None:
+            eligible, reason = self.cowatch_mgr.check_cowatch_eligibility(parsed, session_override=override_val)
+            targets = self.cowatch_mgr.resolve_targets(parsed, session_override=override_val)
+            effective = bool(targets or eligible)
+        return {
+            "status": "ok",
+            "session_key": payload.session_key,
+            "mode": payload.mode,
+            "cowatch_override": override_val,
+            "cowatch_effective": effective,
+            "cowatch_reason": reason,
+        }
 
     def get_cowatch_trackers_status(self, request: Request):
         """Return configured and authenticated trackers matrix for the co-watch partner."""
