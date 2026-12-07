@@ -42,7 +42,7 @@
 
             try {
                 const url = isDemo ? '/api/history/remove?demo=true' : '/api/history/remove';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -89,7 +89,7 @@
                 btn.disabled = true;
                 btn.innerHTML = 'Removing...';
                 const url = isDemo ? '/api/history/remove?demo=true' : '/api/history/remove';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -124,7 +124,7 @@
             if (btn) btn.disabled = true;
             try {
                 const url = isDemo ? '/api/settings/toggle?demo=true' : '/api/settings/toggle';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ category, key, enabled })

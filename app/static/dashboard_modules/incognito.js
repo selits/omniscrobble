@@ -79,11 +79,14 @@
         async function refreshIncognitoStatus() {
             if ((!window.dashboardConfig?.isAdmin && !window.dashboardConfig?.isMember) || window.dashboardConfig?.isDemo) return;
             try {
-                const response = await fetch(incognitoPath('status'), { cache: 'no-store' });
-                if (!response.ok) throw new Error('Incognito status is unavailable.');
-                incognitoPauseState = await response.json();
+                incognitoPauseState = await apiJson(incognitoPath('status'), {
+                    cache: 'no-store',
+                    cancelKey: 'incognito:status',
+                    errorMessage: 'Incognito status is unavailable.',
+                });
                 renderIncognitoStatus();
             } catch (error) {
+                if (isAbortError(error)) return;
                 incognitoPauseState = null;
                 renderIncognitoStatus();
                 const message = document.getElementById('incognito-message');
@@ -111,6 +114,7 @@
             const modal = document.getElementById('incognito-modal');
             if (modal) modal.style.display = 'none';
             incognitoSessionsRequest++;
+            cancelApiRequest('incognito:sessions');
         }
 
         async function submitIncognitoRequest(path, body) {
@@ -120,11 +124,10 @@
             const message = document.getElementById('incognito-message');
             if (message) message.textContent = 'Updating Incognito…';
             try {
-                const response = await fetch(path, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: body === null ? undefined : JSON.stringify(body),
-                });
+                const requestOptions = body === null
+                    ? { method: 'POST', headers: { 'Content-Type': 'application/json' } }
+                    : { method: 'POST', json: body };
+                const response = await apiFetch(path, requestOptions);
                 const data = await response.json().catch(() => null);
                 if (response.status === 409 && path === incognitoPath('skip-session')) {
                     document.getElementById('incognito-session').value = '';
@@ -191,9 +194,11 @@
                 return;
             }
             try {
-                const response = await fetch(incognitoPath('sessions'), { cache: 'no-store' });
-                if (!response.ok) throw new Error('Could not list playback.');
-                const { sessions } = await response.json();
+                const { sessions } = await apiJson(incognitoPath('sessions'), {
+                    cache: 'no-store',
+                    cancelKey: 'incognito:sessions',
+                    errorMessage: 'Could not list playback.',
+                });
                 if (request !== incognitoSessionsRequest || !canListIncognitoSessions()) return;
                 const previousSelection = select.value;
                 const hadChoices = select.options.length > 0;

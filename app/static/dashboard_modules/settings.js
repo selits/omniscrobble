@@ -56,7 +56,7 @@
             const demo = isDemo ? '?demo=true' : '';
             if (status) status.textContent = 'Sending sample...';
             try {
-                const response = await fetch(`/api/notifications/preview-route${demo}`, {
+                const response = await apiFetch(`/api/notifications/preview-route${demo}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ event })
@@ -173,7 +173,7 @@
         async function fetchSettingsModalData() {
             const url = isDemo ? '/api/settings?demo=true' : '/api/settings';
             try {
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (!res.ok) throw new Error('Failed to load settings');
                 const raw = await res.json();
                 const data = raw.settings || raw;
@@ -768,7 +768,7 @@
                 };
 
                 const url = isDemo ? '/api/settings?demo=true' : '/api/settings';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)
@@ -832,7 +832,7 @@
                 const body = { server: srv, url: urlVal, token: tokenVal };
                 if (userIdVal) body.user_id = userIdVal;
 
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body)
@@ -879,7 +879,7 @@
 
             try {
                 const url = isDemo ? '/api/sync/register-webhook?demo=true' : '/api/sync/register-webhook';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ server: srv })
@@ -927,7 +927,7 @@
 
             try {
                 const url = isDemo ? '/api/arr/test-connection?demo=true' : '/api/arr/test-connection';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ app: app, url: urlVal, api_key: keyVal })
@@ -995,7 +995,7 @@
                 }
 
                 const url = isDemo ? '/api/notifications/test?demo=true' : '/api/notifications/test';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body)
@@ -1040,7 +1040,7 @@
 
             try {
                 const url = isDemo ? '/api/notifications/digest?demo=true' : '/api/notifications/digest';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' }
                 });
@@ -1083,7 +1083,7 @@
             }
             try {
                 const url = isDemo ? '/api/settings?demo=true' : '/api/settings';
-                await fetch(url, {
+                await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -1120,7 +1120,7 @@
             }
             try {
                 const url = isDemo ? '/api/anilist/token?demo=true' : '/api/anilist/token';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ token: tokenVal })
@@ -1167,7 +1167,7 @@
 
             try {
                 const url = isDemo ? '/api/settings?demo=true' : '/api/settings';
-                await fetch(url, {
+                await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -1179,7 +1179,7 @@
 
                 if (tokenVal && !tokenVal.startsWith('••••') && !tokenVal.startsWith('●●●●')) {
                     const tokUrl = isDemo ? '/api/mal/token?demo=true' : '/api/mal/token';
-                    const res = await fetch(tokUrl, {
+                    const res = await apiFetch(tokUrl, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ token: tokenVal })
@@ -1219,7 +1219,7 @@
             const newStatus = !currentStatus;
             try {
                 const url = isDemo ? '/api/settings/toggle?demo=true' : '/api/settings/toggle';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ category: 'server', key: srv, enabled: newStatus })
@@ -1244,7 +1244,7 @@
             const newStatus = !currentStatus;
             try {
                 const url = isDemo ? '/api/settings/toggle?demo=true' : '/api/settings/toggle';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ category: 'tracker', key: trk, enabled: newStatus })
@@ -1286,7 +1286,7 @@
         async function fetchReconcileSettings() {
             const url = isDemo ? '/api/sync/settings?demo=true' : '/api/sync/settings';
             try {
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (!res.ok) throw new Error('Failed to load settings');
                 const data = await res.json();
 
@@ -1397,7 +1397,7 @@
                 const body = { server: srv, url: urlVal, token: tokenVal };
                 if (userIdVal) body.user_id = userIdVal;
 
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body)
@@ -1477,7 +1477,7 @@
                     payload.emby_token = embyTokenVal;
                 }
 
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)

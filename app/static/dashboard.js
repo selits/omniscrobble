@@ -5,31 +5,273 @@
             return encodeURIComponent(String(value ?? '')).replace(/'/g, '%27');
         }
 
-        // Automatic CSRF Protection Interceptor for State-Mutating AJAX Calls
-        (function() {
-            const originalFetch = window.fetch;
-            window.fetch = function(url, options) {
-                options = options || {};
-                const method = (options.method || 'GET').toUpperCase();
-                if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
-                    const match = document.cookie.match(/(^|;\s*)csrf_token=([^;]+)/);
-                    const csrfToken = match ? decodeURIComponent(match[2]) : '';
-                    if (csrfToken) {
-                        options.headers = options.headers || {};
-                        if (options.headers instanceof Headers) {
-                            if (!options.headers.has('x-csrf-token')) {
-                                options.headers.set('x-csrf-token', csrfToken);
-                            }
-                        } else if (Array.isArray(options.headers)) {
-                            options.headers.push(['x-csrf-token', csrfToken]);
-                        } else {
-                            options.headers['x-csrf-token'] = csrfToken;
-                        }
+        const API_MUTATING_METHODS = new Set(['POST', 'PUT', 'DELETE', 'PATCH']);
+        const activeApiControllers = new Map();
+
+        class ApiError extends Error {
+            constructor(message, { status = 0, data = null, code = null, response = null, isAborted = false } = {}) {
+                super(message);
+                this.name = isAborted ? 'AbortError' : 'ApiError';
+                this.status = status;
+                this.data = data;
+                this.code = code;
+                this.response = response;
+                this.isAuthError = status === 401 || status === 403;
+                this.isAborted = Boolean(isAborted);
+            }
+        }
+
+        function isAbortError(error) {
+            return Boolean(error && (error.isAborted || error.name === 'AbortError'));
+        }
+
+        function getCsrfToken() {
+            const match = document.cookie.match(/(^|;\s*)csrf_token=([^;]+)/);
+            return match ? decodeURIComponent(match[2]) : '';
+        }
+
+        function extractApiErrorMessage(data, status, fallback = '') {
+            if (data && typeof data === 'object') {
+                if (typeof data.detail === 'string' && data.detail.trim()) return data.detail;
+                if (Array.isArray(data.detail) && data.detail.length > 0) {
+                    const formatted = data.detail
+                        .map((item) => (item && typeof item.msg === 'string' ? item.msg : String(item)))
+                        .filter(Boolean)
+                        .join('; ');
+                    if (formatted) return formatted;
+                }
+                if (typeof data.message === 'string' && data.message.trim()) return data.message;
+                if (typeof data.error === 'string' && data.error.trim()) return data.error;
+            }
+            if (fallback) return fallback;
+            return status ? `Request failed (HTTP ${status}).` : 'Network request failed.';
+        }
+
+        function hasHeaderCaseInsensitive(headers, targetName) {
+            const lower = targetName.toLowerCase();
+            if (headers instanceof Headers) return headers.has(lower);
+            if (Array.isArray(headers)) {
+                return headers.some((pair) => Array.isArray(pair) && String(pair[0] || '').toLowerCase() === lower);
+            }
+            if (headers && typeof headers === 'object') {
+                return Object.keys(headers).some((key) => key.toLowerCase() === lower);
+            }
+            return false;
+        }
+
+        function buildApiHeaders(method, rawHeaders, hasJsonBody) {
+            const normalizedMethod = String(method || 'GET').toUpperCase();
+            const needsCsrf = API_MUTATING_METHODS.has(normalizedMethod);
+            const csrfToken = needsCsrf ? getCsrfToken() : '';
+
+            if (rawHeaders instanceof Headers) {
+                const cloned = new Headers(rawHeaders);
+                if (hasJsonBody && !cloned.has('content-type')) cloned.set('Content-Type', 'application/json');
+                if (csrfToken && !cloned.has('x-csrf-token')) cloned.set('x-csrf-token', csrfToken);
+                return cloned;
+            }
+
+            if (Array.isArray(rawHeaders)) {
+                const pairs = rawHeaders.map((pair) => (Array.isArray(pair) ? [...pair] : pair));
+                if (hasJsonBody && !hasHeaderCaseInsensitive(pairs, 'content-type')) {
+                    pairs.push(['Content-Type', 'application/json']);
+                }
+                if (csrfToken && !hasHeaderCaseInsensitive(pairs, 'x-csrf-token')) {
+                    pairs.push(['x-csrf-token', csrfToken]);
+                }
+                return pairs;
+            }
+
+            const headers = rawHeaders && typeof rawHeaders === 'object' ? { ...rawHeaders } : {};
+            if (hasJsonBody && !hasHeaderCaseInsensitive(headers, 'content-type')) {
+                headers['Content-Type'] = 'application/json';
+            }
+            if (csrfToken && !hasHeaderCaseInsensitive(headers, 'x-csrf-token')) {
+                headers['x-csrf-token'] = csrfToken;
+            }
+            return Object.keys(headers).length > 0 ? headers : undefined;
+        }
+
+        function cancelApiRequest(cancelKey) {
+            if (!cancelKey) return;
+            const existing = activeApiControllers.get(cancelKey);
+            if (existing) {
+                activeApiControllers.delete(cancelKey);
+                existing.abort();
+            }
+        }
+
+        function applyApiLoadingState(loading, isLoading) {
+            if (!loading) return null;
+            if (typeof loading === 'function') {
+                loading(isLoading);
+                return null;
+            }
+            const target = loading instanceof Element ? loading : loading.element;
+            if (!(target instanceof Element)) return null;
+            const disableable = 'disabled' in target;
+            if (isLoading) {
+                const snapshot = {
+                    wasDisabled: disableable ? Boolean(target.disabled) : false,
+                    prevText: loading.busyText !== undefined ? target.textContent : null,
+                };
+                target.setAttribute('aria-busy', 'true');
+                if (disableable) target.disabled = true;
+                if (loading.busyText !== undefined) target.textContent = loading.busyText;
+                return snapshot;
+            }
+            target.removeAttribute('aria-busy');
+            if (disableable) target.disabled = Boolean(loading.snapshot?.wasDisabled);
+            if (loading.idleText !== undefined) {
+                target.textContent = loading.idleText;
+            } else if (loading.snapshot && loading.snapshot.prevText !== null) {
+                target.textContent = loading.snapshot.prevText;
+            }
+            return null;
+        }
+
+        async function apiFetch(url, options = {}) {
+            const {
+                json,
+                cancelKey,
+                loading,
+                signal: externalSignal,
+                errorMessage: _errorMessage,
+                expectJson: _expectJson,
+                onAuthError: _onAuthError,
+                ...rest
+            } = options || {};
+
+            const method = (rest.method || 'GET').toUpperCase();
+            const hasJsonBody = json !== undefined;
+            const headers = buildApiHeaders(method, rest.headers, hasJsonBody);
+            const fetchOptions = { ...rest, method };
+            if (headers !== undefined) {
+                fetchOptions.headers = headers;
+            } else {
+                delete fetchOptions.headers;
+            }
+            if (hasJsonBody) {
+                fetchOptions.body = JSON.stringify(json);
+            }
+
+            let controller = null;
+            let onExternalAbort = null;
+            if (cancelKey && typeof AbortController === 'function') {
+                cancelApiRequest(cancelKey);
+                controller = new AbortController();
+                activeApiControllers.set(cancelKey, controller);
+                if (externalSignal) {
+                    if (externalSignal.aborted) {
+                        controller.abort(externalSignal.reason);
+                    } else {
+                        onExternalAbort = () => controller.abort(externalSignal.reason);
+                        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
                     }
                 }
-                return originalFetch(url, options);
-            };
-        })();
+                fetchOptions.signal = controller.signal;
+            } else if (externalSignal) {
+                fetchOptions.signal = externalSignal;
+            }
+
+            const loadingSnapshot = applyApiLoadingState(loading, true);
+            try {
+                return await window.fetch(url, fetchOptions);
+            } catch (error) {
+                if (isAbortError(error)) {
+                    throw new ApiError('Request cancelled.', { status: 0, isAborted: true });
+                }
+                throw error;
+            } finally {
+                if (externalSignal && onExternalAbort) {
+                    externalSignal.removeEventListener('abort', onExternalAbort);
+                }
+                if (cancelKey && controller && activeApiControllers.get(cancelKey) === controller) {
+                    activeApiControllers.delete(cancelKey);
+                }
+                if (loading) {
+                    if (typeof loading === 'function') {
+                        loading(false);
+                    } else {
+                        applyApiLoadingState(
+                            loading instanceof Element ? { element: loading, snapshot: loadingSnapshot } : { ...loading, snapshot: loadingSnapshot },
+                            false
+                        );
+                    }
+                }
+            }
+        }
+
+        async function apiJson(url, options = {}) {
+            const { errorMessage = '', expectJson = true, onAuthError = null } = options || {};
+            const response = await apiFetch(url, options);
+            const rawText = await response.text();
+            let data = null;
+            if (rawText) {
+                try {
+                    data = JSON.parse(rawText);
+                } catch (_) {
+                    if (response.ok && expectJson) {
+                        throw new ApiError(`The server returned an unreadable response (${response.status}).`, {
+                            status: response.status,
+                            response,
+                        });
+                    }
+                    data = null;
+                }
+            } else {
+                data = {};
+            }
+            if (!response.ok) {
+                const message = extractApiErrorMessage(data, response.status, errorMessage);
+                const error = new ApiError(message, {
+                    status: response.status,
+                    data,
+                    code: data && typeof data.code === 'string' ? data.code : null,
+                    response,
+                });
+                if (error.isAuthError && typeof onAuthError === 'function') {
+                    onAuthError(error);
+                }
+                throw error;
+            }
+            return data;
+        }
+
+        function apiGet(url, options = {}) {
+            return apiJson(url, { ...options, method: 'GET' });
+        }
+
+        function apiPost(url, json, options = {}) {
+            return apiJson(url, { ...options, method: 'POST', json });
+        }
+
+        function apiPut(url, json, options = {}) {
+            return apiJson(url, { ...options, method: 'PUT', json });
+        }
+
+        function apiPatch(url, json, options = {}) {
+            return apiJson(url, { ...options, method: 'PATCH', json });
+        }
+
+        function apiDelete(url, options = {}) {
+            return apiJson(url, { ...options, method: 'DELETE' });
+        }
+
+        window.OmniscrobbleApi = Object.freeze({
+            ApiError,
+            apiFetch,
+            apiJson,
+            apiGet,
+            apiPost,
+            apiPut,
+            apiPatch,
+            apiDelete,
+            cancelRequest: cancelApiRequest,
+            extractErrorMessage: extractApiErrorMessage,
+            getCsrfToken,
+            isAbortError,
+        });
 
 // ---- incognito.js ----
         let incognitoPauseState = null;
@@ -113,11 +355,14 @@
         async function refreshIncognitoStatus() {
             if ((!window.dashboardConfig?.isAdmin && !window.dashboardConfig?.isMember) || window.dashboardConfig?.isDemo) return;
             try {
-                const response = await fetch(incognitoPath('status'), { cache: 'no-store' });
-                if (!response.ok) throw new Error('Incognito status is unavailable.');
-                incognitoPauseState = await response.json();
+                incognitoPauseState = await apiJson(incognitoPath('status'), {
+                    cache: 'no-store',
+                    cancelKey: 'incognito:status',
+                    errorMessage: 'Incognito status is unavailable.',
+                });
                 renderIncognitoStatus();
             } catch (error) {
+                if (isAbortError(error)) return;
                 incognitoPauseState = null;
                 renderIncognitoStatus();
                 const message = document.getElementById('incognito-message');
@@ -145,6 +390,7 @@
             const modal = document.getElementById('incognito-modal');
             if (modal) modal.style.display = 'none';
             incognitoSessionsRequest++;
+            cancelApiRequest('incognito:sessions');
         }
 
         async function submitIncognitoRequest(path, body) {
@@ -154,11 +400,10 @@
             const message = document.getElementById('incognito-message');
             if (message) message.textContent = 'Updating Incognito…';
             try {
-                const response = await fetch(path, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: body === null ? undefined : JSON.stringify(body),
-                });
+                const requestOptions = body === null
+                    ? { method: 'POST', headers: { 'Content-Type': 'application/json' } }
+                    : { method: 'POST', json: body };
+                const response = await apiFetch(path, requestOptions);
                 const data = await response.json().catch(() => null);
                 if (response.status === 409 && path === incognitoPath('skip-session')) {
                     document.getElementById('incognito-session').value = '';
@@ -225,9 +470,11 @@
                 return;
             }
             try {
-                const response = await fetch(incognitoPath('sessions'), { cache: 'no-store' });
-                if (!response.ok) throw new Error('Could not list playback.');
-                const { sessions } = await response.json();
+                const { sessions } = await apiJson(incognitoPath('sessions'), {
+                    cache: 'no-store',
+                    cancelKey: 'incognito:sessions',
+                    errorMessage: 'Could not list playback.',
+                });
                 if (request !== incognitoSessionsRequest || !canListIncognitoSessions()) return;
                 const previousSelection = select.value;
                 const hadChoices = select.options.length > 0;
@@ -344,7 +591,7 @@
                 btn.textContent = 'Unlocking...';
             }
             try {
-                const res = await fetch('/api/admin/unlock', {
+                const res = await apiFetch('/api/admin/unlock', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ token: secret })
@@ -398,7 +645,7 @@
         });
 
         async function lockAdmin() {
-            await fetch('/api/admin/lock', { method: 'POST' });
+            await apiFetch('/api/admin/lock', { method: 'POST' });
             window.location.href = window.location.pathname;
         }
 
@@ -552,7 +799,7 @@
                 if (searchTypeFilter) {
                     url += '&type=' + encodeURIComponent(searchTypeFilter);
                 }
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 loading.style.display = 'none';
                 if (!res.ok) throw new Error('Search failed');
                 const data = await res.json();
@@ -622,7 +869,7 @@
                 btn.disabled = true;
                 btn.innerHTML = 'Adding...';
                 const url = isDemo ? '/api/watchlist?demo=true' : '/api/watchlist';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)
@@ -658,7 +905,7 @@
                     trackers: trackers,
                     cowatch: cowatch
                 };
-                let res = await fetch(url, {
+                let res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body)
@@ -667,7 +914,7 @@
                 if (res.ok && data.override_available && !isStart && !cowatch && trackers.length === 1 && !isDemo
                     && confirm(`Incognito is holding this saved viewing. Send a one-time manual history write for "${payload.title || payload.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
                     body.incognito_override_confirmed = true;
-                    res = await fetch(url, {
+                    res = await apiFetch(url, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(body)
@@ -710,7 +957,7 @@
                 btn.disabled = true;
                 btn.innerHTML = 'Removing...';
                 const url = isDemo ? '/api/history/remove?demo=true' : '/api/history/remove';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -802,7 +1049,7 @@
                 if (!year && Object.keys(ids).length === 0) {
                     try {
                         const searchUrl = isDemo ? `/api/search?demo=true&query=${encodeURIComponent(movieTitle)}&type=movie` : `/api/search?query=${encodeURIComponent(movieTitle)}&type=movie`;
-                        const checkRes = await fetch(searchUrl);
+                        const checkRes = await apiFetch(searchUrl);
                         if (checkRes.ok) {
                             const checkData = await checkRes.json();
                             const results = (checkData.results || []).filter(r => (r.type === 'movie' || r.movie));
@@ -846,7 +1093,7 @@
                     trackers: trackers,
                     cowatch: cowatch
                 };
-                let res = await fetch(url, {
+                let res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body)
@@ -855,7 +1102,7 @@
                 if (res.ok && data.override_available && !isStart && !cowatch && trackers.length === 1 && !isDemo
                     && confirm(`Incognito is holding this saved viewing. Send a one-time manual history write for "${media.title || media.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
                     body.incognito_override_confirmed = true;
-                    res = await fetch(url, {
+                    res = await apiFetch(url, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(body)
@@ -965,18 +1212,11 @@
         }
 
         async function accountRequest(url, method = 'GET', payload) {
-            const options = {method};
-            if (payload !== undefined) {
-                options.headers = {'Content-Type': 'application/json'};
-                options.body = JSON.stringify(payload);
-            }
-            const response = await fetch(url, options);
-            const responseText = await response.text();
-            let data = {};
-            try { data = responseText ? JSON.parse(responseText) : {}; }
-            catch (_) { throw new Error(`The server returned an unreadable response (${response.status}).`); }
-            if (!response.ok) throw new Error(data.detail || 'Account operation failed.');
-            return data;
+            return apiJson(url, {
+                method,
+                json: payload,
+                errorMessage: 'Account operation failed.',
+            });
         }
 
         async function logoutDashboardAccount() {
@@ -1227,7 +1467,7 @@
             const demo = isDemo ? '?demo=true' : '';
             if (status) status.textContent = 'Sending sample...';
             try {
-                const response = await fetch(`/api/notifications/preview-route${demo}`, {
+                const response = await apiFetch(`/api/notifications/preview-route${demo}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ event })
@@ -1344,7 +1584,7 @@
         async function fetchSettingsModalData() {
             const url = isDemo ? '/api/settings?demo=true' : '/api/settings';
             try {
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (!res.ok) throw new Error('Failed to load settings');
                 const raw = await res.json();
                 const data = raw.settings || raw;
@@ -1939,7 +2179,7 @@
                 };
 
                 const url = isDemo ? '/api/settings?demo=true' : '/api/settings';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)
@@ -2003,7 +2243,7 @@
                 const body = { server: srv, url: urlVal, token: tokenVal };
                 if (userIdVal) body.user_id = userIdVal;
 
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body)
@@ -2050,7 +2290,7 @@
 
             try {
                 const url = isDemo ? '/api/sync/register-webhook?demo=true' : '/api/sync/register-webhook';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ server: srv })
@@ -2098,7 +2338,7 @@
 
             try {
                 const url = isDemo ? '/api/arr/test-connection?demo=true' : '/api/arr/test-connection';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ app: app, url: urlVal, api_key: keyVal })
@@ -2166,7 +2406,7 @@
                 }
 
                 const url = isDemo ? '/api/notifications/test?demo=true' : '/api/notifications/test';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body)
@@ -2211,7 +2451,7 @@
 
             try {
                 const url = isDemo ? '/api/notifications/digest?demo=true' : '/api/notifications/digest';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' }
                 });
@@ -2254,7 +2494,7 @@
             }
             try {
                 const url = isDemo ? '/api/settings?demo=true' : '/api/settings';
-                await fetch(url, {
+                await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -2291,7 +2531,7 @@
             }
             try {
                 const url = isDemo ? '/api/anilist/token?demo=true' : '/api/anilist/token';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ token: tokenVal })
@@ -2338,7 +2578,7 @@
 
             try {
                 const url = isDemo ? '/api/settings?demo=true' : '/api/settings';
-                await fetch(url, {
+                await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -2350,7 +2590,7 @@
 
                 if (tokenVal && !tokenVal.startsWith('••••') && !tokenVal.startsWith('●●●●')) {
                     const tokUrl = isDemo ? '/api/mal/token?demo=true' : '/api/mal/token';
-                    const res = await fetch(tokUrl, {
+                    const res = await apiFetch(tokUrl, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ token: tokenVal })
@@ -2390,7 +2630,7 @@
             const newStatus = !currentStatus;
             try {
                 const url = isDemo ? '/api/settings/toggle?demo=true' : '/api/settings/toggle';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ category: 'server', key: srv, enabled: newStatus })
@@ -2415,7 +2655,7 @@
             const newStatus = !currentStatus;
             try {
                 const url = isDemo ? '/api/settings/toggle?demo=true' : '/api/settings/toggle';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ category: 'tracker', key: trk, enabled: newStatus })
@@ -2457,7 +2697,7 @@
         async function fetchReconcileSettings() {
             const url = isDemo ? '/api/sync/settings?demo=true' : '/api/sync/settings';
             try {
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (!res.ok) throw new Error('Failed to load settings');
                 const data = await res.json();
 
@@ -2568,7 +2808,7 @@
                 const body = { server: srv, url: urlVal, token: tokenVal };
                 if (userIdVal) body.user_id = userIdVal;
 
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body)
@@ -2648,7 +2888,7 @@
                     payload.emby_token = embyTokenVal;
                 }
 
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)
@@ -2740,7 +2980,7 @@
 
             try {
                 const url = isDemo ? '/api/history/remove?demo=true' : '/api/history/remove';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -2787,7 +3027,7 @@
                 btn.disabled = true;
                 btn.innerHTML = 'Removing...';
                 const url = isDemo ? '/api/history/remove?demo=true' : '/api/history/remove';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -2822,7 +3062,7 @@
             if (btn) btn.disabled = true;
             try {
                 const url = isDemo ? '/api/settings/toggle?demo=true' : '/api/settings/toggle';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ category, key, enabled })
@@ -2917,12 +3157,12 @@
             const request = ++playbackRequest;
             try {
                 const url = isDemo ? '/api/playback?demo=true' : '/api/playback';
-                const res = await fetch(url);
-                if (res.ok) {
-                    const data = await res.json();
-                    if (request === playbackRequest) renderPlayback(data);
+                const data = await apiJson(url, { cancelKey: 'playback:poll' });
+                if (request === playbackRequest && data && ('active_sessions' in data || 'recently_finished' in data)) {
+                    renderPlayback(data);
                 }
             } catch (e) {
+                if (isAbortError(e)) return;
                 console.error('Error fetching playback:', e);
             }
         }
@@ -3207,7 +3447,7 @@
             if (duplicateRisk && !confirm('This retry could create duplicate watch history if the tracker accepted the original request before the connection failed. Retry anyway?')) return;
             if (button) button.disabled = true;
             try {
-                const response = await fetch(`/api/events/${encodeURIComponent(eventId)}/retry`, {
+                const response = await apiFetch(`/api/events/${encodeURIComponent(eventId)}/retry`, {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({queue_item_id: queueItemId, confirm_duplicate_history: duplicateRisk}),
@@ -3394,13 +3634,12 @@
         async function fetchEvents() {
             try {
                 const url = isDemo ? '/api/events?demo=true' : '/api/events';
-                const res = await fetch(url);
-                if (res.ok) {
-                    const data = await res.json();
-                    renderRows(data.events);
-                }
+                const data = await apiJson(url, { cancelKey: 'events:poll' });
+                if (Array.isArray(data?.events)) renderRows(data.events);
             } catch (e) {
-                console.error('Error fetching live events:', e);
+                if (!isAbortError(e)) {
+                    console.error('Error fetching live events:', e);
+                }
             }
             fetchPlayback();
         }
@@ -3415,7 +3654,7 @@
                 return;
             }
             try {
-                const res = await fetch('/api/queue/retry', { method: 'POST' });
+                const res = await apiFetch('/api/queue/retry', { method: 'POST' });
                 if (res.ok) {
                     window.location.reload();
                 }
@@ -3431,7 +3670,7 @@
             }
             if (confirm('Clear all recent activity logs?')) {
                 const url = isDemo ? '/api/events/clear?demo=true' : '/api/events/clear';
-                await fetch(url, { method: 'POST' });
+                await apiFetch(url, { method: 'POST' });
                 allEvents = [];
                 eventsCurrentPage = 1;
                 fetchEvents();
@@ -3463,7 +3702,7 @@
             sonarrDebounceTimer = setTimeout(async () => {
                 try {
                     const url = isDemo ? '/api/sonarr/shows?demo=true&q=' + encodeURIComponent(val.trim()) : '/api/sonarr/shows?q=' + encodeURIComponent(val.trim());
-                    const res = await fetch(url);
+                    const res = await apiFetch(url);
                     if (!res.ok) { box.style.display = 'none'; return; }
                     const data = await res.json();
                     if (!data.configured || !data.shows || data.shows.length === 0) {
@@ -3547,7 +3786,7 @@
             if (!showName) return;
             try {
                 const url = isDemo ? '/api/cowatch/shows?demo=true' : '/api/cowatch/shows';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ show: showName })
@@ -3570,7 +3809,7 @@
             if (!confirm(`Remove "${showName}" from shared shows?`)) return;
             try {
                 const url = isDemo ? '/api/cowatch/shows?demo=true&show=' + encodeURIComponent(showName) : '/api/cowatch/shows?show=' + encodeURIComponent(showName);
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'DELETE'
                 });
                 if (res.ok) {
@@ -3616,7 +3855,7 @@
             if (!targetDev) return;
             try {
                 const url = isDemo ? '/api/cowatch/devices?demo=true' : '/api/cowatch/devices';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ device: targetDev })
@@ -3639,7 +3878,7 @@
             if (!confirm(`Remove "${devName}" from allowed co-watch devices?`)) return;
             try {
                 const url = isDemo ? '/api/cowatch/devices?demo=true&device=' + encodeURIComponent(devName) : '/api/cowatch/devices?device=' + encodeURIComponent(devName);
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'DELETE'
                 });
                 if (res.ok) {
@@ -3660,7 +3899,7 @@
             btn.textContent = 'Adding...';
             try {
                 const url = isDemo ? '/api/cowatch/shows?demo=true' : '/api/cowatch/shows';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ show: showName })
@@ -3692,7 +3931,7 @@
             btn.textContent = 'Syncing...';
             try {
                 const payload = JSON.parse(decodeURIComponent(payloadEnc));
-                const res = await fetch('/api/cowatch/sync', {
+                const res = await apiFetch('/api/cowatch/sync', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)
@@ -3757,7 +3996,7 @@
 
             try {
                 const url = isDemo ? '/api/household/rules?demo=true' : '/api/household/rules';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -3786,7 +4025,7 @@
             if (!confirm('Are you sure you want to delete this household routing rule?')) return;
             try {
                 const url = isDemo ? `/api/household/rules/${encodeURIComponent(ruleId)}?demo=true` : `/api/household/rules/${encodeURIComponent(ruleId)}`;
-                const res = await fetch(url, { method: 'DELETE' });
+                const res = await apiFetch(url, { method: 'DELETE' });
                 if (res.ok) {
                     loadHouseholdRules();
                 } else {
@@ -3802,7 +4041,7 @@
             if (!isAdmin) { openUnlockModal(); return; }
             try {
                 const url = isDemo ? `/api/household/rules/${encodeURIComponent(ruleId)}/toggle?demo=true` : `/api/household/rules/${encodeURIComponent(ruleId)}/toggle`;
-                const res = await fetch(url, { method: 'POST' });
+                const res = await apiFetch(url, { method: 'POST' });
                 if (res.ok) {
                     loadHouseholdRules();
                 } else {
@@ -3817,7 +4056,7 @@
         async function loadHouseholdRules() {
             try {
                 const url = isDemo ? '/api/household/rules?demo=true' : '/api/household/rules';
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (res.ok) {
                     const data = await res.json();
                     renderHouseholdRulesList(data.rules || []);
@@ -3894,7 +4133,7 @@
             const status = document.getElementById('backup-snapshot-status');
             if (status) status.textContent = 'Creating local snapshot…';
             try {
-                const response = await fetch('/api/backup/snapshots', { method: 'POST' });
+                const response = await apiFetch('/api/backup/snapshots', { method: 'POST' });
                 const result = await response.json();
                 if (!response.ok) throw new Error(result.detail || 'Snapshot creation failed');
                 if (status) status.textContent = `Saved ${result.created}. ${result.retained} of ${result.retention_count} snapshots retained.`;
@@ -3919,7 +4158,7 @@
                     const formData = new FormData();
                     formData.append('backup_file', file);
                     if (passphrase) formData.append('passphrase', passphrase);
-                    const response = await fetch('/api/restore/preview', {
+                    const response = await apiFetch('/api/restore/preview', {
                         method: 'POST',
                         body: formData
                     });
@@ -3960,7 +4199,7 @@
                 const formData = new FormData();
                 formData.append('backup_file', file);
                 if (passphrase) formData.append('passphrase', passphrase);
-                const res = await fetch('/api/restore', {
+                const res = await apiFetch('/api/restore', {
                     method: 'POST',
                     body: formData
                 });
@@ -4027,13 +4266,11 @@
             }
             if (status) status.textContent = 'Saving…';
             try {
-                const response = await fetch('/api/settings', {
+                const data = await apiJson('/api/settings', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ logs: { max_bytes: maxMiB * 1024 * 1024, backup_count: backupCount } })
+                    json: { logs: { max_bytes: maxMiB * 1024 * 1024, backup_count: backupCount } },
+                    errorMessage: 'Unable to save log archive settings.',
                 });
-                const data = await response.json();
-                if (!response.ok) throw new Error(data.detail || 'Unable to save log archive settings.');
                 const saved = data.settings?.logs || { max_bytes: maxMiB * 1024 * 1024, backup_count: backupCount };
                 if (sizeInput) sizeInput.value = String(Math.round(saved.max_bytes / (1024 * 1024)));
                 if (countInput) countInput.value = String(saved.backup_count);
@@ -4089,6 +4326,8 @@
             if (drawer) drawer.style.display = 'none';
             if (logRefreshTimer) clearInterval(logRefreshTimer);
             logRefreshTimer = null;
+            cancelApiRequest('logs:poll');
+            cancelApiRequest('webhook_inspector:load');
         }
 
         async function fetchLogs() {
@@ -4097,7 +4336,7 @@
             if (!terminal) return;
             try {
                 const url = isDemo ? '/api/logs?demo=true' : '/api/logs';
-                const res = await fetch(url);
+                const res = await apiFetch(url, { cancelKey: 'logs:poll' });
                 if (res.ok) {
                     const data = await res.json();
                     if (badge) {
@@ -4122,6 +4361,7 @@
                     terminal.innerHTML = '<span class="u-color-ef4444">Failed to load logs from server.</span>';
                 }
             } catch (e) {
+                if (isAbortError(e)) return;
                 terminal.innerHTML = '<span class="u-color-ef4444">Network error fetching logs: ' + escapeHtml(e.message) + '</span>';
             }
         }
@@ -4267,7 +4507,7 @@
                     if (btn) { btn.disabled = false; btn.textContent = '▶ Run Simulation'; }
                     return;
                 }
-                const res = await fetch('/api/test/webhook', {
+                const res = await apiFetch('/api/test/webhook', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -4311,7 +4551,7 @@
             }
             try {
                 const url = isDemo ? '/api/cowatch/settings?demo=true' : '/api/cowatch/settings';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ co_watch_movies: newTarget })
@@ -4912,7 +5152,7 @@
                 const base = isDemo ? '/api/sync/diff?demo=true' : '/api/sync/diff';
                 const sep = base.includes('?') ? '&' : '?';
                 const url = `${base}${sep}server=${targetSrv}${force ? '&force=true' : ''}`;
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (res.ok) {
                     const data = await res.json();
                     reconcileDiffItems = data.diff || [];
@@ -5100,7 +5340,7 @@
             }
             try {
                 const url = isDemo ? '/api/sync/reconcile?demo=true' : '/api/sync/reconcile';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ direction: 'trakt_to_server', server: srv }),
@@ -5155,7 +5395,7 @@
 
             try {
                 const previewUrl = isDemo ? '/api/sync/reconcile/preview?demo=true' : '/api/sync/reconcile/preview';
-                const previewResponse = await fetch(previewUrl, {
+                const previewResponse = await apiFetch(previewUrl, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload),
@@ -5176,7 +5416,7 @@
                     return;
                 }
                 const url = isDemo ? '/api/sync/reconcile?demo=true' : '/api/sync/reconcile';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ preview_id: preview.preview_id, server: payload.server }),
@@ -5219,7 +5459,7 @@
             if (forceRefresh) { arrAddConfig = null; arrAddConfigPromise = null; }
             if (arrAddConfig) return Promise.resolve(arrAddConfig);
             if (!arrAddConfigPromise) {
-                arrAddConfigPromise = fetch('/api/arr/config' + (isDemo ? '?demo=true' : ''))
+                arrAddConfigPromise = apiFetch('/api/arr/config' + (isDemo ? '?demo=true' : ''))
                     .then(async response => {
                         const data = await response.json();
                         if (!response.ok) throw new Error(data.detail || 'Could not load Sonarr/Radarr options');
@@ -5272,7 +5512,7 @@
             if (!term) { box.innerHTML = ''; return; }
             box.innerHTML = '<div class="u-color-text-muted u-padding-10px">Searching…</div>';
             try {
-                const res = await fetch(`/api/arr/lookup?type=${arrAddType}&term=${encodeURIComponent(term)}${isDemo ? '&demo=true' : ''}`);
+                const res = await apiFetch(`/api/arr/lookup?type=${arrAddType}&term=${encodeURIComponent(term)}${isDemo ? '&demo=true' : ''}`);
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.detail || 'Search failed');
                 if (!data.results.length) { box.innerHTML = '<div class="u-color-text-muted u-padding-10px">No results found (or this service is not configured).</div>'; return; }
@@ -5309,7 +5549,7 @@
             const btn = document.getElementById('arr-add-submit'), msg = document.getElementById('arr-add-message');
             btn.disabled = true; msg.textContent = 'Adding…';
             try {
-                const res = await fetch('/api/arr/add' + (isDemo ? '?demo=true' : ''), {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({type:arrAddType,item_data:arrAddCandidate.payload,root_folder_path:document.getElementById('arr-add-root').value,quality_profile_id:Number(document.getElementById('arr-add-profile').value),monitored:document.getElementById('arr-add-monitored').checked,monitor_option:document.getElementById('arr-add-monitor-mode').value,search_now:document.getElementById('arr-add-search-now').checked,enable_cowatch:arrAddType === 'series' && document.getElementById('arr-add-cowatch').checked})});
+                const res = await apiFetch('/api/arr/add' + (isDemo ? '?demo=true' : ''), {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({type:arrAddType,item_data:arrAddCandidate.payload,root_folder_path:document.getElementById('arr-add-root').value,quality_profile_id:Number(document.getElementById('arr-add-profile').value),monitored:document.getElementById('arr-add-monitored').checked,monitor_option:document.getElementById('arr-add-monitor-mode').value,search_now:document.getElementById('arr-add-search-now').checked,enable_cowatch:arrAddType === 'series' && document.getElementById('arr-add-cowatch').checked})});
                 const data = await res.json(); if (!res.ok) throw new Error(data.detail || 'Addition failed');
                 msg.style.color = 'var(--status-playing)'; msg.textContent = data.cowatch_enrolled ? 'Added and enrolled in Co-Watch.' : 'Added successfully.';
                 document.getElementById('arr-add-options').style.display = 'none';
@@ -5327,7 +5567,7 @@
             const badge = document.getElementById('arr-modal-status-badge');
             try {
                 const url = isDemo ? '/api/arr/status?demo=true' : '/api/arr/status';
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (!res.ok) throw new Error('Failed to fetch status');
                 const data = await res.json();
                 renderArrModalContent(data);
@@ -5390,7 +5630,7 @@
 
             try {
                 const url = isDemo ? '/api/arr/sync?demo=true' : '/api/arr/sync';
-                const res = await fetch(url, { method: 'POST' });
+                const res = await apiFetch(url, { method: 'POST' });
                 if (res.status === 401) {
                     openUnlockModal();
                     return;
@@ -5443,7 +5683,7 @@
             if (!container) return;
             try {
                 const url = isDemo ? '/api/simkl/status?demo=true' : '/api/simkl/status';
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (!res.ok) throw new Error('Failed to load status');
                 const data = await res.json();
                 renderSimklModal(data);
@@ -5520,7 +5760,7 @@ SIMKL_ENABLED=true</pre>
                     }, 1200);
                     return;
                 }
-                const res = await fetch('/api/simkl/pin', { method: 'POST' });
+                const res = await apiFetch('/api/simkl/pin', { method: 'POST' });
                 if (res.status === 401) {
                     openUnlockModal();
                     return;
@@ -5549,7 +5789,7 @@ SIMKL_ENABLED=true</pre>
                 if (simklPollInterval) clearInterval(simklPollInterval);
                 simklPollInterval = setInterval(async () => {
                     try {
-                        const pRes = await fetch('/api/simkl/poll', {
+                        const pRes = await apiFetch('/api/simkl/poll', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ user_code: userCode, device_code: deviceCode })
@@ -5604,7 +5844,7 @@ SIMKL_ENABLED=true</pre>
                 return;
             }
             try {
-                const res = await fetch('/api/trakt/disconnect', { method: 'POST' });
+                const res = await apiFetch('/api/trakt/disconnect', { method: 'POST' });
                 if (res.ok) {
                     window.location.reload();
                 } else {
@@ -5628,7 +5868,7 @@ SIMKL_ENABLED=true</pre>
                 return;
             }
             try {
-                const res = await fetch('/api/simkl/disconnect', { method: 'POST' });
+                const res = await apiFetch('/api/simkl/disconnect', { method: 'POST' });
                 if (res.ok) {
                     window.location.reload();
                 } else {
@@ -5658,7 +5898,7 @@ SIMKL_ENABLED=true</pre>
             if (!container) return;
             try {
                 const url = isDemo ? '/api/anilist/status?demo=true' : '/api/anilist/status';
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (!res.ok) throw new Error('Failed to load AniList status');
                 const data = await res.json();
                 renderAnilistModal(data);
@@ -5746,7 +5986,7 @@ SIMKL_ENABLED=true</pre>
             if (statusEl) statusEl.innerHTML = '<span class="u-color-accent-color">Verifying token with AniList GraphQL...</span>';
 
             try {
-                const res = await fetch('/api/anilist/token', {
+                const res = await apiFetch('/api/anilist/token', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ token: token })
@@ -5777,7 +6017,7 @@ SIMKL_ENABLED=true</pre>
                 return;
             }
             try {
-                const res = await fetch('/api/anilist/disconnect', { method: 'POST' });
+                const res = await apiFetch('/api/anilist/disconnect', { method: 'POST' });
                 if (res.ok) {
                     window.location.reload();
                 } else {
@@ -5808,7 +6048,7 @@ SIMKL_ENABLED=true</pre>
             if (!container) return;
             try {
                 const url = isDemo ? '/api/mal/status?demo=true' : '/api/mal/status';
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (!res.ok) throw new Error('Failed to load MAL status');
                 const data = await res.json();
                 renderMalModal(data);
@@ -5897,7 +6137,7 @@ SIMKL_ENABLED=true</pre>
             if (statusEl) statusEl.innerHTML = '<span class="u-color-818cf8">Verifying token with MyAnimeList API v2...</span>';
 
             try {
-                const res = await fetch('/api/mal/token', {
+                const res = await apiFetch('/api/mal/token', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ token: token })
@@ -5929,7 +6169,7 @@ SIMKL_ENABLED=true</pre>
                 return;
             }
             try {
-                const res = await fetch('/api/mal/disconnect', { method: 'POST' });
+                const res = await apiFetch('/api/mal/disconnect', { method: 'POST' });
                 if (res.ok) {
                     window.location.reload();
                 } else {
@@ -5974,7 +6214,7 @@ SIMKL_ENABLED=true</pre>
 
             try {
                 const url = (isDemo ? '/api/cross-sync/diff?demo=true' : '/api/cross-sync/diff') + (force ? '?force=true' : '');
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (res.ok) {
                     const data = await res.json();
                     crossSyncDiffItems = data.diff || [];
@@ -6171,7 +6411,7 @@ SIMKL_ENABLED=true</pre>
 
             try {
                 const url = isDemo ? '/api/cross-sync/execute?demo=true' : '/api/cross-sync/execute';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ ...payload, conflict_policy: conflictPolicy })
@@ -6204,7 +6444,7 @@ SIMKL_ENABLED=true</pre>
             if (crossSyncProgressTimer) clearInterval(crossSyncProgressTimer);
             crossSyncProgressTimer = setInterval(async () => {
                 try {
-                    const res = await fetch('/api/cross-sync/progress');
+                    const res = await apiFetch('/api/cross-sync/progress');
                     const prog = await res.json();
                     const pBar = document.getElementById('cross-sync-progress-bar');
                     const pMsg = document.getElementById('cross-sync-progress-msg');
@@ -6238,7 +6478,7 @@ SIMKL_ENABLED=true</pre>
             try {
                 const subEl = document.getElementById('header-title-sub');
                 if (!subEl) return;
-                const res = await fetch(isDemo ? '/api/trackers/status?demo=true' : '/api/trackers/status');
+                const res = await apiFetch(isDemo ? '/api/trackers/status?demo=true' : '/api/trackers/status');
                 if (!res.ok) return;
                 const data = await res.json();
                 const trackerMap = {
@@ -6257,7 +6497,7 @@ SIMKL_ENABLED=true</pre>
 
                 let servers = ['Plex'];
                 try {
-                    const sRes = await fetch(isDemo ? '/api/settings?demo=true' : '/api/settings');
+                    const sRes = await apiFetch(isDemo ? '/api/settings?demo=true' : '/api/settings');
                     if (sRes.ok) {
                         const sData = await sRes.json();
                         const srvObj = sData.servers || {};
@@ -6278,7 +6518,7 @@ SIMKL_ENABLED=true</pre>
             if (btn) { btn.disabled = true; btn.textContent = 'Syncing...'; }
             try {
                 const url = isDemo ? '/api/sync/background/run?demo=true' : '/api/sync/background/run';
-                const res = await fetch(url, { method: 'POST' });
+                const res = await apiFetch(url, { method: 'POST' });
                 const data = await res.json();
                 if (res.ok) {
                     alert('Automated cloud synchronization completed successfully! ' + (data.items_reconciled || 0) + ' items reconciled.');
@@ -6300,14 +6540,14 @@ SIMKL_ENABLED=true</pre>
             }
             if (tracker === 'simkl') {
                 try {
-                    const res = await fetch(`/api/simkl/pin?user=${encodeURIComponent(user)}`, { method: 'POST' });
+                    const res = await apiFetch(`/api/simkl/pin?user=${encodeURIComponent(user)}`, { method: 'POST' });
                     const data = await res.json();
                     if (res.ok && data.user_code) {
                         const url = data.verification_url || 'https://simkl.com/pin';
                         window.open(url, '_blank');
                         const confirmPoll = confirm(`Simkl PIN: ${data.user_code}\n\nAuthorize Omniscrobble on Simkl at ${url} with code ${data.user_code}, then click OK to verify.`);
                         if (confirmPoll) {
-                            const pollRes = await fetch('/api/simkl/poll', {
+                            const pollRes = await apiFetch('/api/simkl/poll', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({ user_code: data.user_code, device_code: data.device_code, user: user })
@@ -6332,7 +6572,7 @@ SIMKL_ENABLED=true</pre>
                 const token = prompt(`Enter AniList Personal Access Token for partner @${user}:\n(Generated from AniList Settings > Developer)`);
                 if (!token || !token.trim()) return;
                 try {
-                    const res = await fetch('/api/anilist/token', {
+                    const res = await apiFetch('/api/anilist/token', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ token: token.trim(), user: user })
@@ -6353,7 +6593,7 @@ SIMKL_ENABLED=true</pre>
                 const token = prompt(`Enter MyAnimeList Access Token for partner @${user}:`);
                 if (!token || !token.trim()) return;
                 try {
-                    const res = await fetch('/api/mal/token', {
+                    const res = await apiFetch('/api/mal/token', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ token: token.trim(), user: user })
@@ -6404,16 +6644,18 @@ SIMKL_ENABLED=true</pre>
             listEl.innerHTML = '<div class="u-color-text-muted u-font-size-12px u-font-style-italic u-padding-12px-0">Loading webhook history...</div>';
             try {
                 const url = isDemo ? '/api/debug/webhooks?demo=true' : '/api/debug/webhooks';
-                const res = await fetch(url, { cache: 'no-store' });
-                if (!res.ok) throw new Error('Failed to load webhook history.');
-                const data = await res.json();
+                const data = await apiJson(url, {
+                    cache: 'no-store',
+                    cancelKey: 'webhook_inspector:load',
+                    errorMessage: 'Failed to load webhook history.',
+                });
                 if (request !== debugWebhookRequest) return false;
                 currentDebugWebhooks = data.webhooks || [];
                 if (countBadge) countBadge.innerText = `${currentDebugWebhooks.length} events`;
                 filterDebugWebhooks();
                 return true;
             } catch (e) {
-                if (request !== debugWebhookRequest) return false;
+                if (isAbortError(e) || request !== debugWebhookRequest) return false;
                 currentDebugWebhooks = [];
                 if (countBadge) countBadge.innerText = '0 events';
                 listEl.innerHTML = `<div class="u-color-f87171 u-font-size-12px u-padding-8px-0">Error: ${escapeHtml(e.message)}</div>`;
@@ -6426,7 +6668,7 @@ SIMKL_ENABLED=true</pre>
             if (!confirm('Are you sure you want to clear the captured webhook history?')) return;
             try {
                 const url = isDemo ? '/api/debug/webhooks?demo=true' : '/api/debug/webhooks';
-                const res = await fetch(url, { method: 'DELETE' });
+                const res = await apiFetch(url, { method: 'DELETE' });
                 if (res.ok) {
                     loadDebugWebhooks();
                 }
@@ -6578,7 +6820,7 @@ SIMKL_ENABLED=true</pre>
         async function loadOmniWrapped(year = 2026) {
             try {
                 const url = isDemo ? `/api/analytics/wrapped?year=${year}&demo=true` : `/api/analytics/wrapped?year=${year}`;
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (res.ok) {
                     const data = await res.json();
                     currentOmniWrappedData = data;
@@ -6661,7 +6903,7 @@ SIMKL_ENABLED=true</pre>
             }
             if (status) status.textContent = 'Preparing export…';
             try {
-                const response = await fetch(`/api/analytics/export?${params.toString()}`);
+                const response = await apiFetch(`/api/analytics/export?${params.toString()}`);
                 if (!response.ok) {
                     let message = 'Export failed.';
                     try { message = (await response.json()).detail || message; } catch (error) {}
@@ -6738,10 +6980,7 @@ SIMKL_ENABLED=true</pre>
             if (node) { node.textContent = message; node.style.color = error ? 'var(--status-error)' : 'var(--text-muted)'; }
         }
         async function watchListRequest(url, options = {}) {
-            const response = await fetch(url, options);
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.detail || 'Watch-list request failed');
-            return data;
+            return apiJson(url, { ...options, errorMessage: 'Watch-list request failed' });
         }
         async function loadWatchLists() {
             if (isDemo) {
@@ -6997,12 +7236,12 @@ SIMKL_ENABLED=true</pre>
         }
         async function exportWatchLists(format) {
             try {
-                const response = await fetch(`/api/watch-lists/export?format=${format}`); if (!response.ok) throw new Error('Export failed');
+                const response = await apiFetch(`/api/watch-lists/export?format=${format}`); if (!response.ok) throw new Error('Export failed');
                 const blob = await response.blob(), link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `watch-lists.${format}`; link.click(); URL.revokeObjectURL(link.href);
             } catch (error) { watchListMessage(error.message, true); }
         }
         async function copyWatchLists() {
-            try { const response = await fetch('/api/watch-lists/export?format=txt'); if (!response.ok) throw new Error('Export failed'); await navigator.clipboard.writeText(await response.text()); watchListMessage('Watch lists copied to clipboard.'); }
+            try { const response = await apiFetch('/api/watch-lists/export?format=txt'); if (!response.ok) throw new Error('Export failed'); await navigator.clipboard.writeText(await response.text()); watchListMessage('Watch lists copied to clipboard.'); }
             catch (error) { watchListMessage(`Clipboard access failed: ${error.message}`, true); }
         }
         async function importWatchListData(data) {
@@ -7107,7 +7346,7 @@ SIMKL_ENABLED=true</pre>
             if (!force && document.getElementById('automation-rules-card')?.dataset.loaded === 'true') return;
             if (status) status.textContent = 'Loading rules…';
             try {
-                const response = await fetch('/api/automation/rules');
+                const response = await apiFetch('/api/automation/rules');
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.detail || 'Unable to load automation rules.');
                 automationRuleDrafts = data.rules || [];
@@ -7170,7 +7409,7 @@ SIMKL_ENABLED=true</pre>
             const status = document.getElementById('automation-rules-status');
             if (!isAdmin || isDemo) return;
             try {
-                const response = await fetch('/api/automation/rules', {
+                const response = await apiFetch('/api/automation/rules', {
                     method: 'PUT',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify(automationRuleDrafts),
@@ -7205,7 +7444,7 @@ SIMKL_ENABLED=true</pre>
             try {
                 const url = previewDrafts ? '/api/automation/rules/preview' : '/api/automation/rules/evaluate';
                 const body = previewDrafts ? {rules: automationRuleDrafts, event: automationSampleEvent()} : {event: automationSampleEvent()};
-                const response = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+                const response = await apiFetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.detail || 'Evaluation failed.');
                 output.textContent = JSON.stringify(data, null, 2);
@@ -7219,7 +7458,7 @@ SIMKL_ENABLED=true</pre>
             if (!list || !isAdmin || isDemo) return;
             list.replaceChildren(Object.assign(document.createElement('p'), {textContent: 'Loading held events…'}));
             try {
-                const response = await fetch('/api/automation/review');
+                const response = await apiFetch('/api/automation/review');
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.detail || 'Unable to load the review queue.');
                 list.replaceChildren();
@@ -7257,7 +7496,7 @@ SIMKL_ENABLED=true</pre>
             const buttons = actions ? [...actions.querySelectorAll("button")] : [];
             buttons.forEach(button => { button.disabled = true; });
             try {
-                const response = await fetch(`/api/automation/review/${encodeURIComponent(eventId)}`, {
+                const response = await apiFetch(`/api/automation/review/${encodeURIComponent(eventId)}`, {
                     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({decision}),
                 });
                 const data = await response.json();
@@ -7338,7 +7577,7 @@ SIMKL_ENABLED=true</pre>
             if (!list || !updated) return;
             list.replaceChildren(Object.assign(document.createElement('p'), {textContent: 'Loading checks…'}));
             try {
-                const response = await fetch('/api/health/recovery');
+                const response = await apiFetch('/api/health/recovery');
                 if (!response.ok) throw new Error(response.status === 401 ? 'Admin access is required to view recovery checks.' : 'Could not load recovery checks.');
                 const data = await response.json();
                 list.replaceChildren();
@@ -7550,7 +7789,7 @@ SIMKL_ENABLED=true</pre>
             button.textContent = 'Testing…';
             if (result) result.textContent = `Testing ${integration}…`;
             try {
-                const response = await fetch('/api/health/recovery/test', {
+                const response = await apiFetch('/api/health/recovery/test', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({integration})

@@ -21,7 +21,7 @@
             if (!container) return;
             try {
                 const url = isDemo ? '/api/simkl/status?demo=true' : '/api/simkl/status';
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (!res.ok) throw new Error('Failed to load status');
                 const data = await res.json();
                 renderSimklModal(data);
@@ -98,7 +98,7 @@ SIMKL_ENABLED=true</pre>
                     }, 1200);
                     return;
                 }
-                const res = await fetch('/api/simkl/pin', { method: 'POST' });
+                const res = await apiFetch('/api/simkl/pin', { method: 'POST' });
                 if (res.status === 401) {
                     openUnlockModal();
                     return;
@@ -127,7 +127,7 @@ SIMKL_ENABLED=true</pre>
                 if (simklPollInterval) clearInterval(simklPollInterval);
                 simklPollInterval = setInterval(async () => {
                     try {
-                        const pRes = await fetch('/api/simkl/poll', {
+                        const pRes = await apiFetch('/api/simkl/poll', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ user_code: userCode, device_code: deviceCode })
@@ -182,7 +182,7 @@ SIMKL_ENABLED=true</pre>
                 return;
             }
             try {
-                const res = await fetch('/api/trakt/disconnect', { method: 'POST' });
+                const res = await apiFetch('/api/trakt/disconnect', { method: 'POST' });
                 if (res.ok) {
                     window.location.reload();
                 } else {
@@ -206,7 +206,7 @@ SIMKL_ENABLED=true</pre>
                 return;
             }
             try {
-                const res = await fetch('/api/simkl/disconnect', { method: 'POST' });
+                const res = await apiFetch('/api/simkl/disconnect', { method: 'POST' });
                 if (res.ok) {
                     window.location.reload();
                 } else {
@@ -236,7 +236,7 @@ SIMKL_ENABLED=true</pre>
             if (!container) return;
             try {
                 const url = isDemo ? '/api/anilist/status?demo=true' : '/api/anilist/status';
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (!res.ok) throw new Error('Failed to load AniList status');
                 const data = await res.json();
                 renderAnilistModal(data);
@@ -324,7 +324,7 @@ SIMKL_ENABLED=true</pre>
             if (statusEl) statusEl.innerHTML = '<span class="u-color-accent-color">Verifying token with AniList GraphQL...</span>';
 
             try {
-                const res = await fetch('/api/anilist/token', {
+                const res = await apiFetch('/api/anilist/token', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ token: token })
@@ -355,7 +355,7 @@ SIMKL_ENABLED=true</pre>
                 return;
             }
             try {
-                const res = await fetch('/api/anilist/disconnect', { method: 'POST' });
+                const res = await apiFetch('/api/anilist/disconnect', { method: 'POST' });
                 if (res.ok) {
                     window.location.reload();
                 } else {
@@ -386,7 +386,7 @@ SIMKL_ENABLED=true</pre>
             if (!container) return;
             try {
                 const url = isDemo ? '/api/mal/status?demo=true' : '/api/mal/status';
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (!res.ok) throw new Error('Failed to load MAL status');
                 const data = await res.json();
                 renderMalModal(data);
@@ -475,7 +475,7 @@ SIMKL_ENABLED=true</pre>
             if (statusEl) statusEl.innerHTML = '<span class="u-color-818cf8">Verifying token with MyAnimeList API v2...</span>';
 
             try {
-                const res = await fetch('/api/mal/token', {
+                const res = await apiFetch('/api/mal/token', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ token: token })
@@ -507,7 +507,7 @@ SIMKL_ENABLED=true</pre>
                 return;
             }
             try {
-                const res = await fetch('/api/mal/disconnect', { method: 'POST' });
+                const res = await apiFetch('/api/mal/disconnect', { method: 'POST' });
                 if (res.ok) {
                     window.location.reload();
                 } else {
@@ -552,7 +552,7 @@ SIMKL_ENABLED=true</pre>
 
             try {
                 const url = (isDemo ? '/api/cross-sync/diff?demo=true' : '/api/cross-sync/diff') + (force ? '?force=true' : '');
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (res.ok) {
                     const data = await res.json();
                     crossSyncDiffItems = data.diff || [];
@@ -749,7 +749,7 @@ SIMKL_ENABLED=true</pre>
 
             try {
                 const url = isDemo ? '/api/cross-sync/execute?demo=true' : '/api/cross-sync/execute';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ ...payload, conflict_policy: conflictPolicy })
@@ -782,7 +782,7 @@ SIMKL_ENABLED=true</pre>
             if (crossSyncProgressTimer) clearInterval(crossSyncProgressTimer);
             crossSyncProgressTimer = setInterval(async () => {
                 try {
-                    const res = await fetch('/api/cross-sync/progress');
+                    const res = await apiFetch('/api/cross-sync/progress');
                     const prog = await res.json();
                     const pBar = document.getElementById('cross-sync-progress-bar');
                     const pMsg = document.getElementById('cross-sync-progress-msg');
@@ -816,7 +816,7 @@ SIMKL_ENABLED=true</pre>
             try {
                 const subEl = document.getElementById('header-title-sub');
                 if (!subEl) return;
-                const res = await fetch(isDemo ? '/api/trackers/status?demo=true' : '/api/trackers/status');
+                const res = await apiFetch(isDemo ? '/api/trackers/status?demo=true' : '/api/trackers/status');
                 if (!res.ok) return;
                 const data = await res.json();
                 const trackerMap = {
@@ -835,7 +835,7 @@ SIMKL_ENABLED=true</pre>
 
                 let servers = ['Plex'];
                 try {
-                    const sRes = await fetch(isDemo ? '/api/settings?demo=true' : '/api/settings');
+                    const sRes = await apiFetch(isDemo ? '/api/settings?demo=true' : '/api/settings');
                     if (sRes.ok) {
                         const sData = await sRes.json();
                         const srvObj = sData.servers || {};
@@ -856,7 +856,7 @@ SIMKL_ENABLED=true</pre>
             if (btn) { btn.disabled = true; btn.textContent = 'Syncing...'; }
             try {
                 const url = isDemo ? '/api/sync/background/run?demo=true' : '/api/sync/background/run';
-                const res = await fetch(url, { method: 'POST' });
+                const res = await apiFetch(url, { method: 'POST' });
                 const data = await res.json();
                 if (res.ok) {
                     alert('Automated cloud synchronization completed successfully! ' + (data.items_reconciled || 0) + ' items reconciled.');
@@ -878,14 +878,14 @@ SIMKL_ENABLED=true</pre>
             }
             if (tracker === 'simkl') {
                 try {
-                    const res = await fetch(`/api/simkl/pin?user=${encodeURIComponent(user)}`, { method: 'POST' });
+                    const res = await apiFetch(`/api/simkl/pin?user=${encodeURIComponent(user)}`, { method: 'POST' });
                     const data = await res.json();
                     if (res.ok && data.user_code) {
                         const url = data.verification_url || 'https://simkl.com/pin';
                         window.open(url, '_blank');
                         const confirmPoll = confirm(`Simkl PIN: ${data.user_code}\n\nAuthorize Omniscrobble on Simkl at ${url} with code ${data.user_code}, then click OK to verify.`);
                         if (confirmPoll) {
-                            const pollRes = await fetch('/api/simkl/poll', {
+                            const pollRes = await apiFetch('/api/simkl/poll', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({ user_code: data.user_code, device_code: data.device_code, user: user })
@@ -910,7 +910,7 @@ SIMKL_ENABLED=true</pre>
                 const token = prompt(`Enter AniList Personal Access Token for partner @${user}:\n(Generated from AniList Settings > Developer)`);
                 if (!token || !token.trim()) return;
                 try {
-                    const res = await fetch('/api/anilist/token', {
+                    const res = await apiFetch('/api/anilist/token', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ token: token.trim(), user: user })
@@ -931,7 +931,7 @@ SIMKL_ENABLED=true</pre>
                 const token = prompt(`Enter MyAnimeList Access Token for partner @${user}:`);
                 if (!token || !token.trim()) return;
                 try {
-                    const res = await fetch('/api/mal/token', {
+                    const res = await apiFetch('/api/mal/token', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ token: token.trim(), user: user })

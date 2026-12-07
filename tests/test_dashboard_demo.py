@@ -383,6 +383,30 @@ def test_static_github_pages_demo_generation(tmp_path, runtime):
         assert pages_asset.read_bytes() == app_asset.read_bytes(), f"docs/assets/{asset_name} is out of sync"
 
 
+def test_dashboard_modules_use_explicit_api_helper_without_fetch_monkey_patch():
+    """CQ-030: dashboard modules must not monkey-patch window.fetch or call raw fetch() directly."""
+    import re
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parent.parent
+    module_dir = repo_root / "app" / "static" / "dashboard_modules"
+    raw_fetch_pattern = re.compile(r"(?<![A-Za-z0-9_.$])fetch\s*\(")
+    monkey_patch_pattern = re.compile(r"\bwindow\.fetch\s*=")
+
+    bundle_source = (repo_root / "app" / "static" / "dashboard.js").read_text(encoding="utf-8")
+    assert not monkey_patch_pattern.search(bundle_source), "dashboard.js must not monkey-patch window.fetch"
+
+    for module_path in sorted(module_dir.glob("*.js")):
+        source = module_path.read_text(encoding="utf-8")
+        assert not monkey_patch_pattern.search(source), f"{module_path.name} must not monkey-patch window.fetch"
+        if module_path.name == "api.js":
+            assert "window.fetch(" in source
+            assert "window.OmniscrobbleApi" in source
+        else:
+            matches = raw_fetch_pattern.findall(source)
+            assert not matches, f"{module_path.name} still contains raw fetch() calls; use apiFetch/apiJson"
+
+
 @pytest.mark.asyncio
 async def test_pwa_and_static_assets(runtime):
     client = make_async_test_client(runtime.app)

@@ -195,7 +195,7 @@
             if (duplicateRisk && !confirm('This retry could create duplicate watch history if the tracker accepted the original request before the connection failed. Retry anyway?')) return;
             if (button) button.disabled = true;
             try {
-                const response = await fetch(`/api/events/${encodeURIComponent(eventId)}/retry`, {
+                const response = await apiFetch(`/api/events/${encodeURIComponent(eventId)}/retry`, {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({queue_item_id: queueItemId, confirm_duplicate_history: duplicateRisk}),
@@ -382,13 +382,12 @@
         async function fetchEvents() {
             try {
                 const url = isDemo ? '/api/events?demo=true' : '/api/events';
-                const res = await fetch(url);
-                if (res.ok) {
-                    const data = await res.json();
-                    renderRows(data.events);
-                }
+                const data = await apiJson(url, { cancelKey: 'events:poll' });
+                if (Array.isArray(data?.events)) renderRows(data.events);
             } catch (e) {
-                console.error('Error fetching live events:', e);
+                if (!isAbortError(e)) {
+                    console.error('Error fetching live events:', e);
+                }
             }
             fetchPlayback();
         }
@@ -403,7 +402,7 @@
                 return;
             }
             try {
-                const res = await fetch('/api/queue/retry', { method: 'POST' });
+                const res = await apiFetch('/api/queue/retry', { method: 'POST' });
                 if (res.ok) {
                     window.location.reload();
                 }
@@ -419,7 +418,7 @@
             }
             if (confirm('Clear all recent activity logs?')) {
                 const url = isDemo ? '/api/events/clear?demo=true' : '/api/events/clear';
-                await fetch(url, { method: 'POST' });
+                await apiFetch(url, { method: 'POST' });
                 allEvents = [];
                 eventsCurrentPage = 1;
                 fetchEvents();

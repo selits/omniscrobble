@@ -76,7 +76,7 @@
             if (!force && document.getElementById('automation-rules-card')?.dataset.loaded === 'true') return;
             if (status) status.textContent = 'Loading rules…';
             try {
-                const response = await fetch('/api/automation/rules');
+                const response = await apiFetch('/api/automation/rules');
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.detail || 'Unable to load automation rules.');
                 automationRuleDrafts = data.rules || [];
@@ -139,7 +139,7 @@
             const status = document.getElementById('automation-rules-status');
             if (!isAdmin || isDemo) return;
             try {
-                const response = await fetch('/api/automation/rules', {
+                const response = await apiFetch('/api/automation/rules', {
                     method: 'PUT',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify(automationRuleDrafts),
@@ -174,7 +174,7 @@
             try {
                 const url = previewDrafts ? '/api/automation/rules/preview' : '/api/automation/rules/evaluate';
                 const body = previewDrafts ? {rules: automationRuleDrafts, event: automationSampleEvent()} : {event: automationSampleEvent()};
-                const response = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+                const response = await apiFetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.detail || 'Evaluation failed.');
                 output.textContent = JSON.stringify(data, null, 2);
@@ -188,7 +188,7 @@
             if (!list || !isAdmin || isDemo) return;
             list.replaceChildren(Object.assign(document.createElement('p'), {textContent: 'Loading held events…'}));
             try {
-                const response = await fetch('/api/automation/review');
+                const response = await apiFetch('/api/automation/review');
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.detail || 'Unable to load the review queue.');
                 list.replaceChildren();
@@ -226,7 +226,7 @@
             const buttons = actions ? [...actions.querySelectorAll("button")] : [];
             buttons.forEach(button => { button.disabled = true; });
             try {
-                const response = await fetch(`/api/automation/review/${encodeURIComponent(eventId)}`, {
+                const response = await apiFetch(`/api/automation/review/${encodeURIComponent(eventId)}`, {
                     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({decision}),
                 });
                 const data = await response.json();

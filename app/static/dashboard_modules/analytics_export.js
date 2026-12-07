@@ -20,7 +20,7 @@
             }
             if (status) status.textContent = 'Preparing export…';
             try {
-                const response = await fetch(`/api/analytics/export?${params.toString()}`);
+                const response = await apiFetch(`/api/analytics/export?${params.toString()}`);
                 if (!response.ok) {
                     let message = 'Export failed.';
                     try { message = (await response.json()).detail || message; } catch (error) {}

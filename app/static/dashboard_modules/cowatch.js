@@ -10,7 +10,7 @@
             sonarrDebounceTimer = setTimeout(async () => {
                 try {
                     const url = isDemo ? '/api/sonarr/shows?demo=true&q=' + encodeURIComponent(val.trim()) : '/api/sonarr/shows?q=' + encodeURIComponent(val.trim());
-                    const res = await fetch(url);
+                    const res = await apiFetch(url);
                     if (!res.ok) { box.style.display = 'none'; return; }
                     const data = await res.json();
                     if (!data.configured || !data.shows || data.shows.length === 0) {
@@ -94,7 +94,7 @@
             if (!showName) return;
             try {
                 const url = isDemo ? '/api/cowatch/shows?demo=true' : '/api/cowatch/shows';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ show: showName })
@@ -117,7 +117,7 @@
             if (!confirm(`Remove "${showName}" from shared shows?`)) return;
             try {
                 const url = isDemo ? '/api/cowatch/shows?demo=true&show=' + encodeURIComponent(showName) : '/api/cowatch/shows?show=' + encodeURIComponent(showName);
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'DELETE'
                 });
                 if (res.ok) {
@@ -163,7 +163,7 @@
             if (!targetDev) return;
             try {
                 const url = isDemo ? '/api/cowatch/devices?demo=true' : '/api/cowatch/devices';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ device: targetDev })
@@ -186,7 +186,7 @@
             if (!confirm(`Remove "${devName}" from allowed co-watch devices?`)) return;
             try {
                 const url = isDemo ? '/api/cowatch/devices?demo=true&device=' + encodeURIComponent(devName) : '/api/cowatch/devices?device=' + encodeURIComponent(devName);
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'DELETE'
                 });
                 if (res.ok) {
@@ -207,7 +207,7 @@
             btn.textContent = 'Adding...';
             try {
                 const url = isDemo ? '/api/cowatch/shows?demo=true' : '/api/cowatch/shows';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ show: showName })
@@ -239,7 +239,7 @@
             btn.textContent = 'Syncing...';
             try {
                 const payload = JSON.parse(decodeURIComponent(payloadEnc));
-                const res = await fetch('/api/cowatch/sync', {
+                const res = await apiFetch('/api/cowatch/sync', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)
@@ -304,7 +304,7 @@
 
             try {
                 const url = isDemo ? '/api/household/rules?demo=true' : '/api/household/rules';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -333,7 +333,7 @@
             if (!confirm('Are you sure you want to delete this household routing rule?')) return;
             try {
                 const url = isDemo ? `/api/household/rules/${encodeURIComponent(ruleId)}?demo=true` : `/api/household/rules/${encodeURIComponent(ruleId)}`;
-                const res = await fetch(url, { method: 'DELETE' });
+                const res = await apiFetch(url, { method: 'DELETE' });
                 if (res.ok) {
                     loadHouseholdRules();
                 } else {
@@ -349,7 +349,7 @@
             if (!isAdmin) { openUnlockModal(); return; }
             try {
                 const url = isDemo ? `/api/household/rules/${encodeURIComponent(ruleId)}/toggle?demo=true` : `/api/household/rules/${encodeURIComponent(ruleId)}/toggle`;
-                const res = await fetch(url, { method: 'POST' });
+                const res = await apiFetch(url, { method: 'POST' });
                 if (res.ok) {
                     loadHouseholdRules();
                 } else {
@@ -364,7 +364,7 @@
         async function loadHouseholdRules() {
             try {
                 const url = isDemo ? '/api/household/rules?demo=true' : '/api/household/rules';
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (res.ok) {
                     const data = await res.json();
                     renderHouseholdRulesList(data.rules || []);
@@ -441,7 +441,7 @@
             const status = document.getElementById('backup-snapshot-status');
             if (status) status.textContent = 'Creating local snapshot…';
             try {
-                const response = await fetch('/api/backup/snapshots', { method: 'POST' });
+                const response = await apiFetch('/api/backup/snapshots', { method: 'POST' });
                 const result = await response.json();
                 if (!response.ok) throw new Error(result.detail || 'Snapshot creation failed');
                 if (status) status.textContent = `Saved ${result.created}. ${result.retained} of ${result.retention_count} snapshots retained.`;
@@ -466,7 +466,7 @@
                     const formData = new FormData();
                     formData.append('backup_file', file);
                     if (passphrase) formData.append('passphrase', passphrase);
-                    const response = await fetch('/api/restore/preview', {
+                    const response = await apiFetch('/api/restore/preview', {
                         method: 'POST',
                         body: formData
                     });
@@ -507,7 +507,7 @@
                 const formData = new FormData();
                 formData.append('backup_file', file);
                 if (passphrase) formData.append('passphrase', passphrase);
-                const res = await fetch('/api/restore', {
+                const res = await apiFetch('/api/restore', {
                     method: 'POST',
                     body: formData
                 });

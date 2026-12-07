@@ -50,7 +50,7 @@
                     if (btn) { btn.disabled = false; btn.textContent = '▶ Run Simulation'; }
                     return;
                 }
-                const res = await fetch('/api/test/webhook', {
+                const res = await apiFetch('/api/test/webhook', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -94,7 +94,7 @@
             }
             try {
                 const url = isDemo ? '/api/cowatch/settings?demo=true' : '/api/cowatch/settings';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ co_watch_movies: newTarget })
@@ -695,7 +695,7 @@
                 const base = isDemo ? '/api/sync/diff?demo=true' : '/api/sync/diff';
                 const sep = base.includes('?') ? '&' : '?';
                 const url = `${base}${sep}server=${targetSrv}${force ? '&force=true' : ''}`;
-                const res = await fetch(url);
+                const res = await apiFetch(url);
                 if (res.ok) {
                     const data = await res.json();
                     reconcileDiffItems = data.diff || [];
@@ -883,7 +883,7 @@
             }
             try {
                 const url = isDemo ? '/api/sync/reconcile?demo=true' : '/api/sync/reconcile';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ direction: 'trakt_to_server', server: srv }),
@@ -938,7 +938,7 @@
 
             try {
                 const previewUrl = isDemo ? '/api/sync/reconcile/preview?demo=true' : '/api/sync/reconcile/preview';
-                const previewResponse = await fetch(previewUrl, {
+                const previewResponse = await apiFetch(previewUrl, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload),
@@ -959,7 +959,7 @@
                     return;
                 }
                 const url = isDemo ? '/api/sync/reconcile?demo=true' : '/api/sync/reconcile';
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ preview_id: preview.preview_id, server: payload.server }),
@@ -1002,7 +1002,7 @@
             if (forceRefresh) { arrAddConfig = null; arrAddConfigPromise = null; }
             if (arrAddConfig) return Promise.resolve(arrAddConfig);
             if (!arrAddConfigPromise) {
-                arrAddConfigPromise = fetch('/api/arr/config' + (isDemo ? '?demo=true' : ''))
+                arrAddConfigPromise = apiFetch('/api/arr/config' + (isDemo ? '?demo=true' : ''))
                     .then(async response => {
                         const data = await response.json();
                         if (!response.ok) throw new Error(data.detail || 'Could not load Sonarr/Radarr options');
