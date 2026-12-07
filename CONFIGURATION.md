@@ -30,11 +30,8 @@ This document is the comprehensive reference manual for configuring **Omniscrobb
    - [Simkl (Movies, Shows, Anime)](#simkl-movies-shows-anime)
    - [AniList (Anime Engine)](#anilist-anime-engine)
    - [MyAnimeList (MAL Anime Engine)](#myanimelist-mal-anime-engine)
-   - [Kitsu (Anime Engine)](#kitsu-anime-engine)
    - [Letterboxd (Social Film Diary)](#letterboxd-social-film-diary)
-   - [Serializd (Social TV Diary)](#serializd-social-tv-diary)
    - [The Movie Database - TMDb (Lists & Ratings)](#the-movie-database---tmdb-lists--ratings)
-   - [MDBList (Aggregated Ratings)](#mdblist-aggregated-ratings)
 5. [Watch Together & Multi-User Accounts](#5-watch-together--multi-user-accounts)
    - [Co-Watching Architecture](#co-watching-architecture)
    - [Configuring Partner Synchronization](#configuring-partner-synchronization)
@@ -476,24 +473,6 @@ OVERSEERR_ENABLED=true
 
 ---
 
-### Kitsu (Anime Engine)
-
-> 🧪 **Community Beta** — Implemented to JSON:API v1 spec; unit-tested with mock fixtures; awaiting live user verification.
-
-Kitsu provides automated anime episode progress scrobbling and rating synchronization.
-
-1. Sign in to [Kitsu](https://kitsu.app).
-2. Generate an OAuth API token or retrieve your account Bearer token from Developer Settings.
-3. Configure in `.env` (or configure via **Settings Hub ⚙️ &rarr; Trackers**):
-
-   ```ini
-   KITSU_ENABLED=true
-   KITSU_API_KEY=your_kitsu_oauth_token_here
-   KITSU_USER_ID=your_kitsu_user_id_here
-   ```
-
----
-
 ### Letterboxd (Social Film Diary)
 
 > 🧪 **Community Beta** — Implemented to Letterboxd CSV import spec; unit-tested; awaiting live user import validation.
@@ -518,24 +497,6 @@ the contents they had at export time.
 
 ---
 
-### Serializd (Social TV Diary)
-
-> 🧪 **Community Beta** — Implemented to Serializd REST spec; unit-tested with mock fixtures; awaiting live user verification.
-
-Serializd is a social network and diary dedicated to TV show logging and episode tracking.
-
-1. Configure in `.env` (or configure via **Settings Hub ⚙️ &rarr; Trackers**):
-
-   ```ini
-   SERIALIZD_ENABLED=true
-   SERIALIZD_USERNAME=your_serializd_username
-   SERIALIZD_TOKEN=your_serializd_session_or_api_token
-   ```
-
-2. Omniscrobble synchronizes completed TV episodes and season ratings directly to your Serializd profile.
-
----
-
 ### The Movie Database - TMDb (Lists & Ratings)
 
 > 🧪 **Community Beta** — Implemented to TMDb API v3/v4 spec; unit-tested with mock fixtures; awaiting live user verification.
@@ -554,25 +515,6 @@ Sync your watch history, watchlist, and star ratings directly with TMDb.
    # Optional: v4 Bearer token
    TMDB_READ_ACCESS_TOKEN=your_v4_read_access_token
    ```
-
----
-
-### MDBList (Aggregated Ratings)
-
-> 🧪 **Community Beta** — Implemented to MDBList API spec; unit-tested with mock fixtures; awaiting live user verification.
-
-MDBList aggregates critic scores (IMDb, TMDb, Trakt, Rotten Tomatoes, Metacritic, Letterboxd, AniList) into unified ratings and manages dynamic lists.
-
-1. Sign in to [MDBList](https://mdblist.com).
-2. Go to **Preferences &rarr; API Key** and generate an API key.
-3. Configure in `.env` (or configure via **Settings Hub ⚙️ &rarr; Trackers**):
-
-   ```ini
-   MDBLIST_ENABLED=true
-   MDBLIST_API_KEY=your_mdblist_api_key_here
-   ```
-
-4. Query aggregated critic and audience scores via `/api/mdblist/ratings?title=...&year=...` or view ratings directly on the dashboard.
 
 ---
 
@@ -813,16 +755,8 @@ WEEKLY_DIGEST_HOUR=20
 | **`TMDB_API_KEY`** | `""` | String | **Yes** | The Movie Database (TMDb) v3 API key. |
 | **`TMDB_SESSION_ID`** | `""` | String | **Yes** | TMDb authenticated user session ID for ratings and scrobbles. |
 | **`TMDB_READ_ACCESS_TOKEN`** | `""` | String | **Yes** | TMDb v4 API Read Access Token (Bearer). |
-| **`KITSU_ENABLED`** | `true` | Boolean | **Yes** | Enables anime progress and rating dispatch to Kitsu. |
-| **`KITSU_API_KEY`** | `""` | String | **Yes** | Kitsu user API / Bearer token. |
-| **`KITSU_USER_ID`** | `""` | String | **Yes** | Kitsu account user ID. |
 | **`LETTERBOXD_ENABLED`** | `true` | Boolean | **Yes** | Enables automated Letterboxd diary accumulation and RFC-4180 CSV exports. |
 | **`LETTERBOXD_USERNAME`** | `""` | String | **Yes** | Letterboxd account username. |
-| **`SERIALIZD_ENABLED`** | `true` | Boolean | **Yes** | Enables episode logging and season rating dispatch to Serializd. |
-| **`SERIALIZD_USERNAME`** | `""` | String | **Yes** | Serializd account username. |
-| **`SERIALIZD_TOKEN`** | `""` | String | **Yes** | Serializd session or API token. |
-| **`MDBLIST_ENABLED`** | `true` | Boolean | **Yes** | Enables aggregated critic/audience rating queries and list sync. |
-| **`MDBLIST_API_KEY`** | `""` | String | **Yes** | MDBList API key. |
 | **`CO_WATCH_USER`** | `""` | String | **Yes** | Target partner Trakt username for dual-syncing watched media. |
 | **`CO_WATCH_SHOWS`** | `""` | String (CSV) | **Yes** | Whitelist of TV show titles eligible for dual-sync. |
 | **`CO_WATCH_PLAYERS`** | `""` | String (CSV) | **Yes** | Whitelist of player/device names eligible for dual-sync. |

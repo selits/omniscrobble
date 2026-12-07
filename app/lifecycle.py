@@ -356,10 +356,6 @@ class ApplicationLifecycle:
                 self.logger.info(
                     "Startup Diagnostics: MyAnimeList anime tracker enabled (visit /auth/mal to link account)."
                 )
-        if services.trackers.kitsu.is_configured():
-            self.logger.info(
-                f"Startup Diagnostics: Kitsu anime tracker connected (@{services.trackers.kitsu.user_name or 'user'})."
-            )
         if services.trackers.tmdb.is_configured():
             self.logger.info("Startup Diagnostics: TMDb universal tracker configured (v3/v4 sync enabled).")
         if services.trackers.letterboxd.is_configured():
@@ -367,10 +363,3 @@ class ApplicationLifecycle:
                 "Startup Diagnostics: Letterboxd diary store active (@%s).",
                 services.trackers.letterboxd.username or "user",
             )
-        if services.trackers.serializd.is_configured():
-            self.logger.info(
-                "Startup Diagnostics: Serializd TV diary tracker connected (@%s).",
-                services.trackers.serializd.username or "user",
-            )
-        if services.trackers.mdblist.is_configured():
-            self.logger.info("Startup Diagnostics: MDBList multi-source rating aggregator configured.")

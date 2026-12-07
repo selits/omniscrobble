@@ -196,10 +196,7 @@ CLIENT_PATHS = [
     "simkl",
     "anilist",
     "mal",
-    "kitsu",
     "tmdb",
-    "serializd",
-    "mdblist",
     "reverse_sync_mgr.plex",
     "reverse_sync_mgr.jellyfin",
     "reverse_sync_mgr.emby",
@@ -270,10 +267,7 @@ BORROWED_TYPES = [
     ("simkl_client", "SimklClient"),
     ("anilist_client", "AniListClient"),
     ("mal_client", "MyAnimeListClient"),
-    ("kitsu_client", "KitsuClient"),
     ("tmdb_client", "TMDbClient"),
-    ("serializd_client", "SerializdClient"),
-    ("mdblist_client", "MDBListClient"),
     ("sonarr_client", "SonarrClient"),
     ("radarr_client", "RadarrClient"),
     ("plex_api_client", "PlexApiClient"),
@@ -312,7 +306,7 @@ async def test_borrowed_http_client_takes_precedence_and_stays_caller_owned(runt
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("module,name", BORROWED_TYPES[4:8])
+@pytest.mark.parametrize("module,name", [("tmdb_client", "TMDbClient")])
 async def test_direct_transport_is_lazy_and_its_session_is_owned(runtime, module, name):
     import importlib
 

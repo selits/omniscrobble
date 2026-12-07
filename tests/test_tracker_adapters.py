@@ -12,7 +12,7 @@ from app.plex_parser import ParsedMedia
 from app.services.eligibility import EligibilityPolicy
 from app.services.multi_tracker import MultiTrackerManager
 
-TRACKERS = ["trakt", "simkl", "tmdb", "anilist", "mal", "kitsu", "letterboxd", "serializd", "mdblist"]
+TRACKERS = ["trakt", "simkl", "tmdb", "anilist", "mal", "letterboxd"]
 
 
 @pytest_asyncio.fixture
@@ -122,9 +122,7 @@ async def test_coordinator_playback_preserves_provider_calls_and_completion_boun
         assert result[tracker] == {"status": "success", "provider": tracker}
     completion = action == "scrobble" or (action == "stop" and progress >= 90)
     assert h.clients["tmdb"].sync_watchlist.await_count == int(completion)
-    assert h.clients["mdblist"].add_to_watchlist.await_count == int(completion)
     assert h.clients["letterboxd"].log_movie_entry.await_count == int(completion and media_type == "movie")
-    assert h.clients["serializd"].log_episode.await_count == int(completion and media_type != "movie")
     assert m.anime_resolver.resolve.await_count == int(completion)
 
 
@@ -159,7 +157,6 @@ async def test_policy_prevents_provider_writes_across_coordinator_operations(dis
         "is_anime": True,
         "anilist_id": 11,
         "mal_id": 22,
-        "kitsu_id": 33,
         "episode_number": 2,
         "episodes": 12,
     }
@@ -357,7 +354,7 @@ async def test_provider_exception_does_not_prevent_other_destination(dispatch, o
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tracker", ["tmdb", "anilist", "mal", "kitsu", "letterboxd", "serializd", "mdblist"])
+@pytest.mark.parametrize("tracker", ["tmdb", "anilist", "mal", "letterboxd"])
 @pytest.mark.parametrize("operation", ["history", "rating", "remove"])
 async def test_other_provider_deliveries_remain_individual_and_operation_specific(dispatch, tracker, operation):
     h = dispatch
@@ -365,7 +362,6 @@ async def test_other_provider_deliveries_remain_individual_and_operation_specifi
         "is_anime": True,
         "anilist_id": 11,
         "mal_id": 22,
-        "kitsu_id": 33,
         "episode_number": 2,
         "episodes": 12,
     }
@@ -376,10 +372,7 @@ async def test_other_provider_deliveries_remain_individual_and_operation_specifi
             "tmdb": "sync_watchlist",
             "anilist": "update_progress",
             "mal": "update_progress",
-            "kitsu": "update_progress",
             "letterboxd": "log_movie_entry",
-            "serializd": "log_episode",
-            "mdblist": "add_to_watchlist",
         }[tracker]
     elif operation == "rating":
         result = await h.manager.dispatch_rating(item, h.clients["trakt"], 7, [tracker])
@@ -387,14 +380,11 @@ async def test_other_provider_deliveries_remain_individual_and_operation_specifi
             "tmdb": "sync_rating",
             "anilist": "update_rating",
             "mal": "update_rating",
-            "kitsu": "update_rating",
             "letterboxd": "log_movie_entry",
-            "serializd": "sync_rating",
-            "mdblist": None,
         }[tracker]
     else:
         result = await h.manager.dispatch_unscrobble(item, h.clients["trakt"], [tracker])
-        method = "delete_progress" if tracker in {"anilist", "mal", "kitsu"} else None
+        method = "delete_progress" if tracker in {"anilist", "mal"} else None
     h.results.append(result)
     if method:
         getattr(h.clients[tracker], method).assert_awaited_once()

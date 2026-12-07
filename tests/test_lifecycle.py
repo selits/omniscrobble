@@ -391,16 +391,6 @@ async def test_shutdown_closes_owned_sessions_and_preserves_borrowed_session(lif
 
 
 @pytest.mark.asyncio
-async def test_configured_kitsu_diagnostics_use_the_client_account_field(lifecycle, monkeypatch):
-    kitsu = lifecycle.services.trackers.kitsu
-    monkeypatch.setattr(kitsu, "is_configured", lambda: True)
-    kitsu.user_name = "test-account"
-    async with lifecycle.lifespan(workers()):
-        logs = "\n".join(lifecycle.services.logs.get_buffer_logs())
-        assert "Kitsu anime tracker connected (@test-account)" in logs
-
-
-@pytest.mark.asyncio
 async def test_partner_close_failure_does_not_skip_other_clients_or_mask_first_error(lifecycle, monkeypatch):
     services = lifecycle.services
     first = services.users.get_client("first-partner")

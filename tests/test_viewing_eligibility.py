@@ -657,22 +657,11 @@ async def test_trakt_watch_scan_uses_all_pages_or_rejects_partial_history(runtim
 
 
 @pytest.mark.asyncio
-async def test_ratings_do_not_write_letterboxd_or_serializd_watch_diaries_during_pause(
-    runtime, monkeypatch, offline_anime_resolution
-):
+async def test_ratings_do_not_write_letterboxd_watch_diary_during_pause(runtime, monkeypatch, offline_anime_resolution):
     now = 1_800_000_000.0
     monkeypatch.setattr(runtime.incognito_mgr, "_clock", lambda: now)
     monkeypatch.setattr(runtime.letterboxd, "_clock", lambda: now)
     runtime.settings_mgr.set_tracker_enabled("letterboxd", True)
-    runtime.settings_mgr.set_tracker_enabled("serializd", True)
-    runtime.serializd.username = "serializd-user"
-    runtime.serializd.token = "synthetic-token"
-
-    serializd_requests = []
-
-    def serializd_transport(request: httpx.Request) -> httpx.Response:
-        serializd_requests.append((request.method, str(request.url)))
-        return httpx.Response(200, json={"status": "ok"})
 
     movie_rating = ParsedMedia(
         event="media.rate",
@@ -686,72 +675,41 @@ async def test_ratings_do_not_write_letterboxd_or_serializd_watch_diaries_during
         ids={"tmdb": 501, "imdb": "tt0000501"},
         raw_payload={"event": "media.rate", "Account": {"id": "7", "title": "viewer"}, "Server": {"uuid": "srv"}},
     )
-    episode_rating = ParsedMedia(
-        event="media.rate",
-        username="viewer",
-        title="Episode One",
-        show_title="Paused Show",
-        year=2025,
-        season=1,
-        episode=1,
-        media_type="episode",
-        server_type="plex",
-        rating=8.0,
-        duration_ms=2_400_000,
-        ids={"tmdb": 601},
-        raw_payload={"event": "media.rate", "Account": {"id": "7", "title": "viewer"}, "Server": {"uuid": "srv"}},
-    )
 
     runtime.incognito_mgr.activate_pause("global")
-    async with httpx.AsyncClient(transport=httpx.MockTransport(serializd_transport)) as http_client:
-        monkeypatch.setattr(runtime.serializd, "get_client", lambda: http_client)
-        movie_res = await runtime.multi_tracker.dispatch_rating(
-            movie_rating, runtime.trakt, 9, selected_trackers=["letterboxd"]
-        )
-        ep_res = await runtime.multi_tracker.dispatch_rating(
-            episode_rating, runtime.trakt, 8, selected_trackers=["serializd"]
-        )
+    movie_res = await runtime.multi_tracker.dispatch_rating(
+        movie_rating, runtime.trakt, 9, selected_trackers=["letterboxd"]
+    )
 
-        assert "letterboxd" not in movie_res["trackers"]
-        assert "letterboxd" in movie_res["skipped"]
-        assert runtime.letterboxd.get_entries() == []
-        assert "Paused Film" not in runtime.letterboxd.generate_csv()
+    assert "letterboxd" not in movie_res["trackers"]
+    assert "letterboxd" in movie_res["skipped"]
+    assert runtime.letterboxd.get_entries() == []
+    assert "Paused Film" not in runtime.letterboxd.generate_csv()
+    # Rating rejection must not pollute session_decisions with a null-start exclusion.
+    assert runtime.incognito_mgr.list_exclusions() == ()
 
-        assert "serializd" not in ep_res["trackers"]
-        assert "serializd" in ep_res["skipped"]
-        assert serializd_requests == []
-        # Rating rejection must not pollute session_decisions with a null-start exclusion.
-        assert runtime.incognito_mgr.list_exclusions() == ()
+    # Pre-existing Letterboxd diary rows whose source was media.rate during a paused day stay withheld.
+    paused_date = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%d")
+    await runtime.letterboxd.log_movie_entry(
+        "Leaked Rated Film",
+        year=2025,
+        rating=9.0,
+        watched_date=paused_date,
+        tmdb_id=502,
+        eligibility_media=movie_rating,
+    )
+    now += 60
+    runtime.incognito_mgr.resume_pause("global")
+    assert "Leaked Rated Film" not in runtime.letterboxd.generate_csv()
 
-        # Pre-existing Letterboxd diary rows whose source was media.rate during a paused day stay withheld.
-        paused_date = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%d")
-        await runtime.letterboxd.log_movie_entry(
-            "Leaked Rated Film",
-            year=2025,
-            rating=9.0,
-            watched_date=paused_date,
-            tmdb_id=502,
-            eligibility_media=movie_rating,
-        )
-        now += 60
-        runtime.incognito_mgr.resume_pause("global")
-        assert "Leaked Rated Film" not in runtime.letterboxd.generate_csv()
-
-        # After resume, rating an unrelated movie/episode succeeds on both diary trackers.
-        now += 90_000
-        after_movie = movie_rating.model_copy(update={"title": "Allowed Film", "ids": {"tmdb": 777}})
-        after_ep = episode_rating.model_copy(update={"show_title": "Allowed Show", "ids": {"tmdb": 778}})
-        res_movie_after = await runtime.multi_tracker.dispatch_rating(
-            after_movie, runtime.trakt, 9, selected_trackers=["letterboxd"]
-        )
-        res_ep_after = await runtime.multi_tracker.dispatch_rating(
-            after_ep, runtime.trakt, 8, selected_trackers=["serializd"]
-        )
-        assert "letterboxd" in res_movie_after["trackers"]
-        assert "Allowed Film" in runtime.letterboxd.generate_csv()
-        assert "serializd" in res_ep_after["trackers"]
-        assert len(serializd_requests) == 1
-        assert "/diary/log" in serializd_requests[0][1]
+    # After resume, rating an unrelated movie succeeds on Letterboxd.
+    now += 90_000
+    after_movie = movie_rating.model_copy(update={"title": "Allowed Film", "ids": {"tmdb": 777}})
+    res_movie_after = await runtime.multi_tracker.dispatch_rating(
+        after_movie, runtime.trakt, 9, selected_trackers=["letterboxd"]
+    )
+    assert "letterboxd" in res_movie_after["trackers"]
+    assert "Allowed Film" in runtime.letterboxd.generate_csv()
 
 
 @pytest.mark.asyncio
@@ -916,16 +874,14 @@ def test_eligibility_occurrence_accepts_playback_native_item_id():
 
 
 @pytest.mark.asyncio
-async def test_viewing_completion_blocks_tmdb_mdblist_anime_lookup_and_mirror_lookup_during_pause(runtime, monkeypatch):
+async def test_viewing_completion_blocks_tmdb_anime_lookup_and_mirror_lookup_during_pause(runtime, monkeypatch):
     now = 1_800_000_000.0
     monkeypatch.setattr(runtime.incognito_mgr, "_clock", lambda: now)
     runtime.settings_mgr.set_tracker_enabled("tmdb", True)
-    runtime.settings_mgr.set_tracker_enabled("mdblist", True)
     runtime.settings_mgr.set_tracker_enabled("anilist", True)
     runtime.tmdb.api_key = "synthetic-tmdb-key"
     runtime.tmdb.session_id = "synthetic-tmdb-session"
     runtime.tmdb.account_id = "12345"
-    runtime.mdblist.api_key = "synthetic-mdblist-key"
 
     outbound_requests = []
 
@@ -952,23 +908,22 @@ async def test_viewing_completion_blocks_tmdb_mdblist_anime_lookup_and_mirror_lo
     runtime.incognito_mgr.activate_pause("global")
     async with httpx.AsyncClient(transport=httpx.MockTransport(mock_transport)) as http_client:
         monkeypatch.setattr(runtime.tmdb, "get_client", lambda: http_client)
-        monkeypatch.setattr(runtime.mdblist, "get_client", lambda: http_client)
 
         scrobble_res = await runtime.multi_tracker.dispatch_scrobble(
-            "scrobble", media, runtime.trakt, 100.0, selected_trackers=["tmdb", "mdblist", "anilist"]
+            "scrobble", media, runtime.trakt, 100.0, selected_trackers=["tmdb", "anilist"]
         )
         assert scrobble_res["trackers"] == []
-        assert {"tmdb", "mdblist", "anilist"}.issubset(scrobble_res["skipped"])
+        assert {"tmdb", "anilist"}.issubset(scrobble_res["skipped"])
         assert outbound_requests == []
         assert anime_resolve.await_count == 0
 
         manual_media = media.model_copy(update={"event": "manual.scrobble"})
         manual_media._explicit_viewing = True
         manual_res = await runtime.multi_tracker.dispatch_manual_scrobble(
-            manual_media, runtime.trakt, selected_trackers=["tmdb", "mdblist", "anilist"]
+            manual_media, runtime.trakt, selected_trackers=["tmdb", "anilist"]
         )
         assert manual_res["synced_trackers"] == []
-        assert {"tmdb", "mdblist", "anilist"}.issubset(manual_res.get("skipped", {}))
+        assert {"tmdb", "anilist"}.issubset(manual_res.get("skipped", {}))
         assert outbound_requests == []
         assert anime_resolve.await_count == 0
 

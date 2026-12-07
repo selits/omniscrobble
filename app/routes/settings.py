@@ -76,11 +76,8 @@ def _demo_settings_payload() -> dict[str, Any]:
             "simkl": True,
             "anilist": True,
             "mal": True,
-            "kitsu": False,
             "tmdb": False,
             "letterboxd": True,
-            "serializd": False,
-            "mdblist": False,
         },
         "multi_server_mirroring": False,
     }

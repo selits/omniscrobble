@@ -2,7 +2,7 @@
 
 This document provides the complete API reference for **Omniscrobble**, including HTTP methods, paths, authorization requirements, payload structures, and sample responses.
 
-The application registers **179 method/path operations across 155 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
+The application registers **174 method/path operations across 150 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
 
 <p align="center">
   <a href="../README.md"><b>Overview</b></a> •
@@ -26,7 +26,7 @@ The application registers **179 method/path operations across 155 unique paths**
 8. [Watch Together & Household Multi-Tenancy](#8-watch-together--household-multi-tenancy)
 9. [Two-Way Media Server Reconciliation & Background Cloud Sync](#9-two-way-media-server-reconciliation--background-cloud-sync)
 10. [Content Bridge (*Arr Automation)](#10-content-bridge-arr-automation)
-11. [Multi-Tracker Hub (9 Trackers & Relays)](#11-multi-tracker-hub-9-trackers--relays)
+11. [Multi-Tracker Hub (6 Trackers)](#11-multi-tracker-hub-6-trackers)
 12. [Cross-Tracker Reconciliation](#12-cross-tracker-reconciliation)
 13. [Runtime Settings Hub](#13-runtime-settings-hub)
 14. [Synthetic Webhook Testing](#14-synthetic-webhook-testing)
@@ -318,7 +318,7 @@ The browser sends the matching `csrf_token` cookie value in `X-CSRF-Token`. Upst
 
 ---
 
-## 11. Multi-Tracker Hub (9 Trackers & Relays)
+## 11. Multi-Tracker Hub (6 Trackers)
 
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
@@ -339,11 +339,6 @@ The browser sends the matching `csrf_token` cookie value in `X-CSRF-Token`. Upst
 | **`/api/letterboxd/diary`** | `GET` | Admin | Returns local diary entries admitted by current media filters and tracker settings. `?demo=true` serves synthetic entries. |
 | **`/api/letterboxd/export`** | `GET` | Admin | Downloads a Letterboxd import CSV. The download and background snapshot use the same current rules for each entry. A paused tracker produces a header-only CSV. |
 | **`/api/tmdb/status`** | `GET` | Public | **TMDb Status**: Connection and API key validity state (masks username and account ID for non-admin callers). |
-| **`/api/kitsu/status`** | `GET` | Public | **Kitsu Status**: Connection status and token health. |
-| **`/api/serializd/status`** | `GET` | Public | **Serializd Status**: Connection status and token health. |
-| **`/api/mdblist/status`** | `GET` | Public | **MDBList Status**: Connection health and API key status. |
-| **`/api/mdblist/ratings`** | `GET` | Admin | **MDBList Ratings**: Enriched community ratings for a title (supports `?demo=true` without auth). |
-| **`/api/relay/status`** | `GET` | Public | **Mobile Relay Status**: Connection health for mobile Trakt relays (SeriesGuide, Showly). |
 | **`/api/anime/resolve`** | `GET` | Admin | **Anime Resolver**: Resolves AniList GraphQL / MAL ID mapping for an anime title. |
 
 ---

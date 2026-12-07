@@ -716,18 +716,6 @@ class DemoManager:
             "avatar": "https://secure.gravatar.com/avatar/demo.jpg",
         }
 
-    def get_demo_kitsu_status(self) -> dict[str, Any]:
-        """Return simulated Kitsu connectivity status for demo previews."""
-        return {
-            "configured": True,
-            "enabled": True,
-            "authenticated": True,
-            "status": "connected",
-            "user": "demo_otaku",
-            "user_id": "129841",
-            "avatar": "https://media.kitsu.io/users/avatars/129841/large.jpeg",
-        }
-
     def get_demo_letterboxd_status(self) -> dict[str, Any]:
         """Return simulated Letterboxd diary status for demo previews."""
         return {
@@ -740,30 +728,8 @@ class DemoManager:
             "last_export": "2026-10-02T18:00:00Z",
         }
 
-    def get_demo_serializd_status(self) -> dict[str, Any]:
-        """Return simulated Serializd status for demo previews."""
-        return {
-            "configured": True,
-            "enabled": True,
-            "authenticated": True,
-            "status": "connected",
-            "user": "demo_binger",
-            "logged_episodes": 312,
-        }
-
-    def get_demo_mdblist_status(self) -> dict[str, Any]:
-        """Return simulated MDBList status for demo previews."""
-        return {
-            "configured": True,
-            "enabled": True,
-            "authenticated": True,
-            "status": "connected",
-            "user": "demo_collector",
-            "api_tier": "Supporter",
-        }
-
     def get_demo_trackers_status(self) -> dict[str, Any]:
-        """Return complete simulated multi-tracker diagnostics across all 4 categories."""
+        """Return complete simulated multi-tracker diagnostics across all 3 categories."""
         trackers = {
             "trakt": {
                 "id": "trakt",
@@ -840,21 +806,6 @@ class DemoManager:
                 "status": "connected",
                 "user": "demo_otaku",
             },
-            "kitsu": {
-                "id": "kitsu",
-                "name": "Kitsu",
-                "category": "anime",
-                "media_types": ["episode", "movie", "show"],
-                "supports_realtime_scrobble": False,
-                "supports_ratings": True,
-                "supports_watchlist": False,
-                "badge_color": "#fd755c",
-                "configured": True,
-                "authenticated": True,
-                "enabled": True,
-                "status": "connected",
-                "user": "demo_otaku",
-            },
             "letterboxd": {
                 "id": "letterboxd",
                 "name": "Letterboxd",
@@ -870,36 +821,6 @@ class DemoManager:
                 "status": "connected",
                 "user": "demo_critic",
             },
-            "serializd": {
-                "id": "serializd",
-                "name": "Serializd",
-                "category": "social_diary",
-                "media_types": ["episode", "show"],
-                "supports_realtime_scrobble": False,
-                "supports_ratings": True,
-                "supports_watchlist": False,
-                "badge_color": "#ffbe1a",
-                "configured": True,
-                "authenticated": True,
-                "enabled": True,
-                "status": "connected",
-                "user": "demo_binger",
-            },
-            "mdblist": {
-                "id": "mdblist",
-                "name": "MDBList",
-                "category": "lists_ratings",
-                "media_types": ["movie", "episode", "show"],
-                "supports_realtime_scrobble": False,
-                "supports_ratings": True,
-                "supports_watchlist": True,
-                "badge_color": "#8b5cf6",
-                "configured": True,
-                "authenticated": True,
-                "enabled": True,
-                "status": "connected",
-                "user": "demo_collector",
-            },
         }
         capability_map = {
             "trakt": ["realtime_playback", "history", "progress", "ratings", "watchlist", "collection", "search"],
@@ -907,10 +828,7 @@ class DemoManager:
             "tmdb": ["ratings", "watchlist"],
             "anilist": ["progress", "ratings", "search"],
             "myanimelist": ["progress", "ratings", "search"],
-            "kitsu": ["progress", "ratings", "search"],
             "letterboxd": ["history", "ratings"],
-            "serializd": ["history", "ratings"],
-            "mdblist": ["watchlist"],
         }
         for tracker_id, details in trackers.items():
             capabilities = capability_map[tracker_id]
@@ -925,9 +843,8 @@ class DemoManager:
         return {
             "categories": {
                 "universal": ["trakt", "simkl", "tmdb"],
-                "anime": ["anilist", "myanimelist", "kitsu"],
-                "social_diary": ["letterboxd", "serializd"],
-                "lists_ratings": ["mdblist"],
+                "anime": ["anilist", "myanimelist"],
+                "social_diary": ["letterboxd"],
             },
             "active_trackers": list(trackers.keys()),
             "trackers": trackers,

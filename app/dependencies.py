@@ -10,11 +10,8 @@ from fastapi import FastAPI, Request
 
 if TYPE_CHECKING:
     from app.clients.anilist_client import AniListClient
-    from app.clients.kitsu_client import KitsuClient
     from app.clients.letterboxd_client import LetterboxdClient
     from app.clients.mal_client import MyAnimeListClient
-    from app.clients.mdblist_client import MDBListClient
-    from app.clients.serializd_client import SerializdClient
     from app.clients.simkl_client import SimklClient
     from app.clients.tmdb_client import TMDbClient
     from app.clients.trakt_client import TraktClient
@@ -39,11 +36,8 @@ class TrackerClients:
     simkl: SimklClient
     anilist: AniListClient
     mal: MyAnimeListClient
-    kitsu: KitsuClient
     tmdb: TMDbClient
     letterboxd: LetterboxdClient
-    serializd: SerializdClient
-    mdblist: MDBListClient
 
 
 @dataclass

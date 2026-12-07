@@ -4967,25 +4967,6 @@
         ]
       }
     },
-    "/api/kitsu/status": {
-      "get": {
-        "operationId": "get_kitsu_status_api_kitsu_status_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Get Kitsu Status",
-        "tags": [
-          "Integrations"
-        ]
-      }
-    },
     "/api/letterboxd/diary": {
       "get": {
         "operationId": "get_letterboxd_diary_api_letterboxd_diary_get",
@@ -5164,98 +5145,6 @@
           }
         },
         "summary": "Save Mal Token",
-        "tags": [
-          "Integrations"
-        ]
-      }
-    },
-    "/api/mdblist/ratings": {
-      "get": {
-        "operationId": "get_mdblist_ratings_api_mdblist_ratings_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "imdb_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Imdb Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "tmdb_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Tmdb Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "media_type",
-            "required": false,
-            "schema": {
-              "default": "movie",
-              "title": "Media Type",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Mdblist Ratings",
-        "tags": [
-          "Integrations"
-        ]
-      }
-    },
-    "/api/mdblist/status": {
-      "get": {
-        "operationId": "get_mdblist_status_api_mdblist_status_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Get Mdblist Status",
         "tags": [
           "Integrations"
         ]
@@ -5444,25 +5333,6 @@
         "summary": "Trigger Queue Retry"
       }
     },
-    "/api/relay/status": {
-      "get": {
-        "operationId": "get_relay_status_api_relay_status_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Get Relay Status",
-        "tags": [
-          "Integrations"
-        ]
-      }
-    },
     "/api/restore": {
       "post": {
         "description": "Restore server configuration and tokens from an uploaded zip or encrypted backup.",
@@ -5637,25 +5507,6 @@
           }
         },
         "summary": "Search Media Endpoint"
-      }
-    },
-    "/api/serializd/status": {
-      "get": {
-        "operationId": "get_serializd_status_api_serializd_status_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Get Serializd Status",
-        "tags": [
-          "Integrations"
-        ]
       }
     },
     "/api/settings": {

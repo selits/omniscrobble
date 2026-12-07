@@ -312,11 +312,8 @@ async def test_legacy_composition_tracks_workers_and_cleans_up_on_exit(monkeypat
             runtime.simkl,
             runtime.anilist,
             runtime.mal,
-            runtime.kitsu,
             runtime.tmdb,
             runtime.letterboxd,
-            runtime.serializd,
-            runtime.mdblist,
             runtime.trakt,
             runtime.notifier,
         ]

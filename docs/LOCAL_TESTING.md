@@ -309,11 +309,7 @@ These services are built against official platform API specifications and tested
 | **Emby** | Webhook ingestion, scrobbles, ratings | Unit-tested & simulated via `simulate_webhook.py --server emby` |
 | **AniList** | GraphQL anime scrobble & progress | Unit-tested with mock GraphQL HTTP fixtures |
 | **MyAnimeList** | REST v2 anime scrobble & progress | Unit-tested with mock REST HTTP fixtures |
-| **Kitsu** | JSON:API v1 anime scrobble & progress | Unit-tested with mock JSON:API fixtures; not live-tested |
 | **Letterboxd** | Automated CSV diary export | Unit-tested CSV formatting; awaiting user import verification |
-| **Serializd** | TV diary & episode progress sync | Unit-tested with mock REST fixtures; not live-tested |
 | **TMDb** | Watchlist & star rating sync | Unit-tested with mock TMDb v3/v4 fixtures; not live-tested |
-| **MDBList** | Aggregated critic & user ratings | Unit-tested with mock API fixtures; not live-tested |
-| **SeriesGuide / Showly** | Trakt mobile sync relay | Unit-tested Trakt relay logic |
 
 > 💬 **Feedback & Bug Reports**: If you use any Community Beta integrations with live accounts, please share feedback or submit PRs/issues on GitHub. Your logs and real-world results help move platforms into Tier 1!

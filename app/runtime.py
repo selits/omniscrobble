@@ -30,14 +30,11 @@ from pydantic import BaseModel, Field
 from app.application import create_app, is_https_request
 from app.application import security_and_cache_middleware as security_and_cache_middleware
 from app.clients.anilist_client import AniListClient as AniListClient
-from app.clients.kitsu_client import KitsuClient as KitsuClient
 from app.clients.letterboxd_client import LetterboxdClient as LetterboxdClient
 from app.clients.mal_client import MyAnimeListClient as MyAnimeListClient
-from app.clients.mdblist_client import MDBListClient as MDBListClient
 from app.clients.overseerr_client import OverseerrClient
 from app.clients.plex_api_client import PlexApiClient as PlexApiClient
 from app.clients.radarr_client import RadarrClient
-from app.clients.serializd_client import SerializdClient as SerializdClient
 from app.clients.simkl_client import SimklClient as SimklClient
 from app.clients.sonarr_client import (
     SonarrClient,
@@ -505,11 +502,8 @@ class ProductionRuntime:
         self.simkl = self.application_services.trackers.simkl
         self.anilist = self.application_services.trackers.anilist
         self.mal = self.application_services.trackers.mal
-        self.kitsu = self.application_services.trackers.kitsu
         self.tmdb = self.application_services.trackers.tmdb
         self.letterboxd = self.application_services.trackers.letterboxd
-        self.serializd = self.application_services.trackers.serializd
-        self.mdblist = self.application_services.trackers.mdblist
         self.settings_mgr = self.application_services.settings
         self.playback_mgr = self.application_services.playback
         self.queue_mgr = self.application_services.queue
@@ -931,10 +925,7 @@ class ProductionRuntime:
             anime_resolver=self.anime_resolver,
             parsed_media_type=ParsedMedia,
             tmdb=self.tmdb,
-            kitsu=self.kitsu,
             letterboxd=self.letterboxd,
-            serializd=self.serializd,
-            mdblist=self.mdblist,
             refresh_expired_diary_snapshot=self.refresh_diary_snapshot_if_expired,
         )
         self.app.include_router(
@@ -960,14 +951,9 @@ class ProductionRuntime:
                     "resolve_anime_api": self.tracker_diagnostics_handlers.resolve_anime_api,
                     "get_multi_trackers_status": self.tracker_diagnostics_handlers.get_multi_trackers_status,
                     "get_tmdb_status": self.tracker_diagnostics_handlers.get_tmdb_status,
-                    "get_kitsu_status": self.tracker_diagnostics_handlers.get_kitsu_status,
                     "get_letterboxd_status": self.tracker_diagnostics_handlers.get_letterboxd_status,
-                    "get_serializd_status": self.tracker_diagnostics_handlers.get_serializd_status,
-                    "get_mdblist_status": self.tracker_diagnostics_handlers.get_mdblist_status,
-                    "get_relay_status": self.tracker_diagnostics_handlers.get_relay_status,
                     "export_letterboxd_csv": self.tracker_diagnostics_handlers.export_letterboxd_csv,
                     "get_letterboxd_diary": self.tracker_diagnostics_handlers.get_letterboxd_diary,
-                    "get_mdblist_ratings": self.tracker_diagnostics_handlers.get_mdblist_ratings,
                 }
             )
         )
@@ -4440,36 +4426,14 @@ self.addEventListener('fetch', (event) => {{
     async def get_tmdb_status(self, request: Request):
         return await self.tracker_diagnostics_handlers.get_tmdb_status(request)
 
-    async def get_kitsu_status(self, request: Request):
-        return await self.tracker_diagnostics_handlers.get_kitsu_status(request)
-
     async def get_letterboxd_status(self, request: Request):
         return await self.tracker_diagnostics_handlers.get_letterboxd_status(request)
-
-    async def get_serializd_status(self, request: Request):
-        return await self.tracker_diagnostics_handlers.get_serializd_status(request)
-
-    async def get_mdblist_status(self, request: Request):
-        return await self.tracker_diagnostics_handlers.get_mdblist_status(request)
-
-    async def get_relay_status(self, request: Request):
-        return await self.tracker_diagnostics_handlers.get_relay_status(request)
 
     async def export_letterboxd_csv(self, request: Request):
         return await self.tracker_diagnostics_handlers.export_letterboxd_csv(request)
 
     async def get_letterboxd_diary(self, request: Request):
         return await self.tracker_diagnostics_handlers.get_letterboxd_diary(request)
-
-    async def get_mdblist_ratings(
-        self, request: Request, imdb_id: Optional[str] = None, tmdb_id: Optional[int] = None, media_type: str = "movie"
-    ):
-        return await self.tracker_diagnostics_handlers.get_mdblist_ratings(
-            request,
-            imdb_id=imdb_id,
-            tmdb_id=tmdb_id,
-            media_type=media_type,
-        )
 
     async def get_debug_webhooks(self, request: Request, limit: int = 15, demo: bool = False):
         "Retrieve recent captured raw webhook payloads for in-browser inspection."
@@ -4930,11 +4894,8 @@ self.addEventListener('fetch', (event) => {{
                 simkl=self.simkl,
                 anilist=self.anilist,
                 mal=self.mal,
-                kitsu=self.kitsu,
                 tmdb=self.tmdb,
                 letterboxd=self.letterboxd,
-                serializd=self.serializd,
-                mdblist=self.mdblist,
             ),
             repo_url=REPO_URL,
             project_activity=self.incognito_mgr.visible_activity,

@@ -9,7 +9,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/selits/omniscrobble/issues</Support>
   <Project>https://github.com/selits/omniscrobble</Project>
-  <Overview>Omniscrobble is an ultra-resilient, lightweight multi-server scrobbler bridging Plex, Jellyfin, and Emby with Trakt, Simkl, AniList, MyAnimeList, TMDb, Letterboxd, and 9 cloud trackers. Features multi-user household routing, watch together dual-scrobbling, offline retry queue, two-way library reconciliation, and content request automation.</Overview>
+  <Overview>Omniscrobble is an ultra-resilient, lightweight multi-server scrobbler bridging Plex, Jellyfin, and Emby with Trakt, Simkl, AniList, MyAnimeList, TMDb, and Letterboxd (6 cloud trackers). Features multi-user household routing, watch together dual-scrobbling, offline retry queue, two-way library reconciliation, and content request automation.</Overview>
   <Category>MediaApp:Video MediaServer:Video Status:Stable</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/selits/omniscrobble/main/templates/unraid-omniscrobble.xml</TemplateURL>
@@ -20,7 +20,7 @@
   <DateInstalled/>
   <DonateText/>
   <DonateLink/>
-  <Description>Omniscrobble is an ultra-resilient, lightweight multi-server scrobbler bridging Plex, Jellyfin, and Emby with Trakt, Simkl, AniList, MyAnimeList, TMDb, Letterboxd, and 9 cloud trackers.</Description>
+  <Description>Omniscrobble is an ultra-resilient, lightweight multi-server scrobbler bridging Plex, Jellyfin, and Emby with Trakt, Simkl, AniList, MyAnimeList, TMDb, and Letterboxd (6 cloud trackers).</Description>
   <Networking>
     <Mode>bridge</Mode>
     <Publish>

@@ -384,31 +384,6 @@
                     tmdbToggleBtn.style.color = trackers.tmdb ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
-                // Kitsu
-                const kitsuCreds = creds.kitsu || {};
-                const kitsuTokenInput = document.getElementById('settings-kitsu-token');
-                if (kitsuTokenInput) kitsuTokenInput.value = kitsuCreds.masked_api_token || kitsuCreds.api_token || '';
-                const kitsuStatus = document.getElementById('settings-trk-status-kitsu');
-                const kitsuToggleBtn = document.getElementById('settings-trk-toggle-btn-kitsu');
-                const kitsuHasCreds = Boolean(kitsuCreds.api_token || kitsuCreds.has_credentials);
-                const kitsuActive = Boolean(trackers.kitsu && kitsuHasCreds);
-                if (kitsuStatus) {
-                    if (kitsuActive) {
-                        kitsuStatus.textContent = '● Active';
-                        kitsuStatus.style.color = 'var(--status-playing)';
-                    } else if (kitsuHasCreds) {
-                        kitsuStatus.textContent = '● Paused';
-                        kitsuStatus.style.color = 'var(--status-paused)';
-                    } else {
-                        kitsuStatus.textContent = 'Not Configured';
-                        kitsuStatus.style.color = 'var(--text-muted)';
-                    }
-                }
-                if (kitsuToggleBtn) {
-                    kitsuToggleBtn.textContent = trackers.kitsu ? 'Pause' : 'Resume';
-                    kitsuToggleBtn.style.color = trackers.kitsu ? 'var(--text-heading)' : 'var(--status-success-text)';
-                }
-
                 // Letterboxd
                 const lbCreds = creds.letterboxd || {};
                 const lbUserInput = document.getElementById('settings-letterboxd-username');
@@ -432,58 +407,6 @@
                 if (lbToggleBtn) {
                     lbToggleBtn.textContent = trackers.letterboxd ? 'Pause' : 'Resume';
                     lbToggleBtn.style.color = trackers.letterboxd ? 'var(--text-heading)' : 'var(--status-success-text)';
-                }
-
-                // Serializd
-                const serCreds = creds.serializd || {};
-                const serUserInput = document.getElementById('settings-serializd-username');
-                const serTokenInput = document.getElementById('settings-serializd-token');
-                if (serUserInput) serUserInput.value = serCreds.username || '';
-                if (serTokenInput) serTokenInput.value = serCreds.masked_token || serCreds.token || '';
-                const serStatus = document.getElementById('settings-trk-status-serializd');
-                const serToggleBtn = document.getElementById('settings-trk-toggle-btn-serializd');
-                const serHasCreds = Boolean(serCreds.username || serCreds.token || serCreds.has_credentials);
-                const serActive = Boolean(trackers.serializd && serHasCreds);
-                if (serStatus) {
-                    if (serActive) {
-                        serStatus.textContent = '● Active';
-                        serStatus.style.color = 'var(--status-playing)';
-                    } else if (serHasCreds) {
-                        serStatus.textContent = '● Paused';
-                        serStatus.style.color = 'var(--status-paused)';
-                    } else {
-                        serStatus.textContent = 'Not Configured';
-                        serStatus.style.color = 'var(--text-muted)';
-                    }
-                }
-                if (serToggleBtn) {
-                    serToggleBtn.textContent = trackers.serializd ? 'Pause' : 'Resume';
-                    serToggleBtn.style.color = trackers.serializd ? 'var(--text-heading)' : 'var(--status-success-text)';
-                }
-
-                // MDBList
-                const mdbCreds = creds.mdblist || {};
-                const mdbApiKeyInput = document.getElementById('settings-mdblist-api-key');
-                if (mdbApiKeyInput) mdbApiKeyInput.value = mdbCreds.masked_api_key || mdbCreds.api_key || '';
-                const mdbStatus = document.getElementById('settings-trk-status-mdblist');
-                const mdbToggleBtn = document.getElementById('settings-trk-toggle-btn-mdblist');
-                const mdbHasCreds = Boolean(mdbCreds.api_key || mdbCreds.has_credentials);
-                const mdbActive = Boolean(trackers.mdblist && mdbHasCreds);
-                if (mdbStatus) {
-                    if (mdbActive) {
-                        mdbStatus.textContent = '● Active';
-                        mdbStatus.style.color = 'var(--status-playing)';
-                    } else if (mdbHasCreds) {
-                        mdbStatus.textContent = '● Paused';
-                        mdbStatus.style.color = 'var(--status-paused)';
-                    } else {
-                        mdbStatus.textContent = 'Not Configured';
-                        mdbStatus.style.color = 'var(--text-muted)';
-                    }
-                }
-                if (mdbToggleBtn) {
-                    mdbToggleBtn.textContent = trackers.mdblist ? 'Pause' : 'Resume';
-                    mdbToggleBtn.style.color = trackers.mdblist ? 'var(--text-heading)' : 'var(--status-success-text)';
                 }
 
                 // 4. Automation & Arrs
@@ -709,18 +632,8 @@
                             session_id: document.getElementById('settings-tmdb-session-id')?.value.trim() || '',
                             access_token: document.getElementById('settings-tmdb-access-token')?.value.trim() || ''
                         },
-                        kitsu: {
-                            api_token: document.getElementById('settings-kitsu-token')?.value.trim() || ''
-                        },
                         letterboxd: {
                             username: document.getElementById('settings-letterboxd-username')?.value.trim() || ''
-                        },
-                        serializd: {
-                            username: document.getElementById('settings-serializd-username')?.value.trim() || '',
-                            token: document.getElementById('settings-serializd-token')?.value.trim() || ''
-                        },
-                        mdblist: {
-                            api_key: document.getElementById('settings-mdblist-api-key')?.value.trim() || ''
                         }
                     },
                     reconciliation: {

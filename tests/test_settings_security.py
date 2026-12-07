@@ -2086,9 +2086,8 @@ async def test_demo_reconciliation_preview_does_not_retain_memory_entries(runtim
 
 @pytest.mark.asyncio
 async def test_read_endpoint_auth_and_tmdb_masking(runtime, monkeypatch):
-    """Verify admin guards on /api/settings/rules, /api/mdblist/ratings, /api/anime/resolve and TMDb masking."""
+    """Verify admin guards on /api/settings/rules, /api/anime/resolve and TMDb masking."""
     monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "strict_read_secret")
-    monkeypatch.setattr(runtime.mdblist, "is_configured", lambda: True)
 
     async def fake_tmdb_check():
         return {
@@ -2107,7 +2106,6 @@ async def test_read_endpoint_auth_and_tmdb_masking(runtime, monkeypatch):
 
     assert (await client.get("/api/settings/rules")).status_code == 401
     assert (await client.get("/api/settings/rules?demo=true")).status_code == 200
-    assert (await client.get("/api/mdblist/ratings?imdb_id=tt0133093")).status_code == 401
     assert (await client.get("/api/anime/resolve?title=Frieren")).status_code == 401
 
     auth_headers = {"x-webhook-secret": "strict_read_secret"}
@@ -2124,6 +2122,53 @@ async def test_read_endpoint_auth_and_tmdb_masking(runtime, monkeypatch):
     assert tmdb_admin.status_code == 200
     assert tmdb_admin.json()["username"] == "secret_tmdb_user"
     assert tmdb_admin.json()["account_id"] == "99887766"
+
+
+def test_legacy_settings_with_retired_trackers_load_cleanly(tmp_path):
+    """Legacy data/settings.json files containing retired trackers must load without error."""
+    from app.services.settings_manager import SettingsManager
+
+    settings_file = tmp_path / "settings.json"
+    legacy_payload = {
+        "schema_version": 1,
+        "servers": {"plex": True, "jellyfin": False, "emby": False},
+        "trackers": {
+            "trakt": True,
+            "simkl": False,
+            "anilist": True,
+            "mal": False,
+            "tmdb": True,
+            "letterboxd": True,
+            "kitsu": True,
+            "serializd": True,
+            "mdblist": True,
+        },
+        "credentials": {
+            "trakt": {"client_id": "legacy_trakt_cid"},
+            "kitsu": {"api_token": "legacy_kitsu_token"},
+            "serializd": {"username": "legacy_ser", "token": "legacy_ser_token"},
+            "mdblist": {"api_key": "legacy_mdb_key"},
+        },
+    }
+    settings_file.write_text(json.dumps(legacy_payload), encoding="utf-8")
+
+    mgr = SettingsManager(settings_file=settings_file)
+    all_settings = mgr.get_all_settings(mask_token=True)
+
+    assert all_settings["servers"]["plex"] is True
+    assert all_settings["trackers"] == {
+        "trakt": True,
+        "simkl": False,
+        "anilist": True,
+        "mal": False,
+        "tmdb": True,
+        "letterboxd": True,
+    }
+    assert "kitsu" not in all_settings["trackers"]
+    assert "serializd" not in all_settings["trackers"]
+    assert "mdblist" not in all_settings["trackers"]
+    assert set(all_settings["credentials"].keys()) == {"trakt", "simkl", "anilist", "mal", "tmdb", "letterboxd"}
+    assert all_settings["credentials"]["trakt"]["client_id"] == "legacy_trakt_cid"
 
 
 @pytest.mark.asyncio

@@ -610,7 +610,7 @@ Library reconciliation now scans and presents proposed watched-history and ratin
 
 Tracker status and recovery checks use a shared per-tracker capability list for live playback, watched history, progress, ratings, watch lists, collection, and search. These describe actions Omniscrobble implements for each tracker; provider permission scopes are not inferred. Capability metadata is copied before returning it so callers cannot mutate the registry used elsewhere in the app.
 
-Tracker dispatch preflights live playback and rating requests against the same registry. Unsupported actions are returned with a plain-language reason and are recorded as skipped outcomes in activity details. For example, selecting Letterboxd for live playback reports that it only supports completed movie diary entries.
+Tracker dispatch preflights live playback and rating requests against the same registry. Unsupported actions are returned with a plain-language reason and are recorded as skipped outcomes in activity details. For example, selecting Letterboxd for live playback reports that it only supports completed movie diary entries. Mobile tracking apps such as SeriesGuide and Showly stay in sync automatically through Trakt Cloud Sync.
 
 The System recovery checklist also validates local configuration values and dependencies without contacting services. It flags invalid scrobble thresholds and digest schedules, incomplete notification and *Arr credentials, automation with no configured destination, and integrations that are configured but disabled. It shows effective non-secret values with their source (runtime settings, environment, or defaults).
 

@@ -186,7 +186,7 @@
         }
 
         function renderTrackerDeliveryBadges(delivery) {
-            const labels = { trakt: 'TRK', simkl: 'SKL', anilist: 'ANL', mal: 'MAL', myanimelist: 'MAL', kitsu: 'KTS', tmdb: 'TMDB', letterboxd: 'LBD', serializd: 'SER', mdblist: 'MDB' };
+            const labels = { trakt: 'TRK', simkl: 'SKL', anilist: 'ANL', mal: 'MAL', myanimelist: 'MAL', tmdb: 'TMDB', letterboxd: 'LBD' };
             const states = {
                 success: ['✓', 'Delivered'], queued: ['⌛', 'Queued for retry'],
                 failed: ['×', 'Delivery failed'], skipped: ['—', 'Not applicable to this event']

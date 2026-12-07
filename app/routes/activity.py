@@ -94,8 +94,7 @@ class ActivityHandlers:
                     "tracker_delivery": {
                         str(tracker): state
                         for tracker, state in (ev.get("tracker_delivery") or {}).items()
-                        if tracker
-                        in {"trakt", "simkl", "anilist", "mal", "kitsu", "tmdb", "letterboxd", "serializd", "mdblist"}
+                        if tracker in {"trakt", "simkl", "anilist", "mal", "tmdb", "letterboxd"}
                         and state in {"success", "queued", "failed", "skipped"}
                     },
                     "delivery_status": ev.get("delivery_status"),

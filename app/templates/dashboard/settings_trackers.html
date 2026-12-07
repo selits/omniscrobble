@@ -2,11 +2,10 @@
                 <div id="settings-panel-trackers" class="settings-content-panel u-display-none u-flex-direction-column u-gap-14px">
                     <!-- Tracker Category Tabs Filter -->
                     <div class="u-display-flex u-gap-6px u-flex-wrap-wrap u-margin-bottom-4px u-background-bg-subtle u-padding-6px u-border-radius-8px u-border-1px-solid-1e293b">
-                        <button type="button" aria-pressed="true" class="btn-sm settings-trk-cat-btn u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-border-radius-4px u-cursor-pointer" data-cat="all" onclick="filterSettingsTrackers('all', this)">All Trackers (9)</button>
+                        <button type="button" aria-pressed="true" class="btn-sm settings-trk-cat-btn u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-border-radius-4px u-cursor-pointer" data-cat="all" onclick="filterSettingsTrackers('all', this)">All Trackers (6)</button>
                         <button type="button" class="btn-sm settings-trk-cat-btn u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-border-radius-4px u-cursor-pointer" data-cat="universal" onclick="filterSettingsTrackers('universal', this)">Universal (3)</button>
-                        <button type="button" class="btn-sm settings-trk-cat-btn u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-border-radius-4px u-cursor-pointer" data-cat="anime" onclick="filterSettingsTrackers('anime', this)">Anime (3)</button>
-                        <button type="button" class="btn-sm settings-trk-cat-btn u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-border-radius-4px u-cursor-pointer" data-cat="social_diary" onclick="filterSettingsTrackers('social_diary', this)">Social Diaries (2)</button>
-                        <button type="button" class="btn-sm settings-trk-cat-btn u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-border-radius-4px u-cursor-pointer" data-cat="lists_ratings" onclick="filterSettingsTrackers('lists_ratings', this)">Lists &amp; Ratings (1)</button>
+                        <button type="button" class="btn-sm settings-trk-cat-btn u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-border-radius-4px u-cursor-pointer" data-cat="anime" onclick="filterSettingsTrackers('anime', this)">Anime (2)</button>
+                        <button type="button" class="btn-sm settings-trk-cat-btn u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-border-radius-4px u-cursor-pointer" data-cat="social_diary" onclick="filterSettingsTrackers('social_diary', this)">Social Diaries (1)</button>
                     </div>
 
                     <!-- Trakt Card -->
@@ -162,27 +161,6 @@
                         </div>
                     </div>
 
-                    <!-- Kitsu Card -->
-                    <div id="settings-section-kitsu" data-tracker-cat="anime" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
-                        <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-8px">
-                            <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-display-flex u-align-items-center u-gap-6px">
-                                <span>🟠</span> Kitsu (Anime Engine)
-                            </div>
-                            <span id="settings-trk-status-kitsu" class="u-font-size-11px u-color-text-muted">Not Configured</span>
-                        </div>
-                        <p class="u-font-size-12px u-color-text-muted u-margin-0-0-10px">Automated anime episode progress and rating sync via Kitsu JSON:API v1.</p>
-                        <div class="u-margin-bottom-10px">
-                            <label class="u-display-block u-font-size-11px u-color-text-muted u-margin-bottom-4px">Kitsu OAuth API Token</label>
-                            <div class="u-display-flex u-gap-6px">
-                                <input type="password" id="settings-kitsu-token" placeholder="Paste Kitsu OAuth Bearer token" class="u-flex-1 u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
-                                <button type="button" onclick="toggleReconTokenVisibility('settings-kitsu-token','settings-kitsu-tok-btn')" id="settings-kitsu-tok-btn" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-padding-8px-10px">👁️</button>
-                            </div>
-                        </div>
-                        <div class="u-display-flex u-gap-8px u-flex-wrap-wrap u-align-items-center">
-                            <button type="button" id="settings-trk-toggle-btn-kitsu" onclick="toggleTrackerFromSettings('kitsu')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Pause</button>
-                        </div>
-                    </div>
-
                     <!-- Letterboxd Card -->
                     <div id="settings-section-letterboxd" data-tracker-cat="social_diary" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
                         <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-8px">
@@ -199,54 +177,6 @@
                         <div class="u-display-flex u-gap-8px u-flex-wrap-wrap u-align-items-center">
                             <a href="/api/letterboxd/export" class="btn-sm u-background-00e054 u-color-0f172a u-text-decoration-none u-font-weight-600 u-padding-6px-14px">📥 1-Click Export CSV</a>
                             <button type="button" id="settings-trk-toggle-btn-letterboxd" onclick="toggleTrackerFromSettings('letterboxd')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Pause</button>
-                        </div>
-                    </div>
-
-                    <!-- Serializd Card -->
-                    <div id="settings-section-serializd" data-tracker-cat="social_diary" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
-                        <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-8px">
-                            <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-display-flex u-align-items-center u-gap-6px">
-                                <span>🟨</span> Serializd (Social TV Diary)
-                            </div>
-                            <span id="settings-trk-status-serializd" class="u-font-size-11px u-color-text-muted">Not Configured</span>
-                        </div>
-                        <p class="u-font-size-12px u-color-text-muted u-margin-0-0-10px">Logs watched TV episodes and episode star ratings directly to Serializd.</p>
-                        <div class="u-display-grid u-grid-template-columns-1fr-1fr u-gap-8px u-margin-bottom-10px">
-                            <div>
-                                <label class="u-display-block u-font-size-11px u-color-text-muted u-margin-bottom-4px">Serializd Username</label>
-                                <input type="text" id="settings-serializd-username" placeholder="Serializd username" class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
-                            </div>
-                            <div>
-                                <label class="u-display-block u-font-size-11px u-color-text-muted u-margin-bottom-4px">Serializd Auth Token / Cookie</label>
-                                <div class="u-display-flex u-gap-6px">
-                                    <input type="password" id="settings-serializd-token" placeholder="Session / Bearer token" class="u-flex-1 u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
-                                    <button type="button" onclick="toggleReconTokenVisibility('settings-serializd-token','settings-ser-tok-btn')" id="settings-ser-tok-btn" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-padding-8px-10px">👁️</button>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="u-display-flex u-gap-8px u-flex-wrap-wrap u-align-items-center">
-                            <button type="button" id="settings-trk-toggle-btn-serializd" onclick="toggleTrackerFromSettings('serializd')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Pause</button>
-                        </div>
-                    </div>
-
-                    <!-- MDBList Card -->
-                    <div id="settings-section-mdblist" data-tracker-cat="lists_ratings" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
-                        <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-8px">
-                            <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-display-flex u-align-items-center u-gap-6px">
-                                <span>🟣</span> MDBList (Multi-Source Ratings &amp; Lists)
-                            </div>
-                            <span id="settings-trk-status-mdblist" class="u-font-size-11px u-color-text-muted">Not Configured</span>
-                        </div>
-                        <p class="u-font-size-12px u-color-text-muted u-margin-0-0-10px">Enriches items with Rotten Tomatoes, Metacritic, Letterboxd, and IMDb aggregate scores and manages custom dynamic lists.</p>
-                        <div class="u-margin-bottom-10px">
-                            <label class="u-display-block u-font-size-11px u-color-text-muted u-margin-bottom-4px">MDBList API Key</label>
-                            <div class="u-display-flex u-gap-6px">
-                                <input type="password" id="settings-mdblist-api-key" placeholder="Enter MDBList API key" class="u-flex-1 u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
-                                <button type="button" onclick="toggleReconTokenVisibility('settings-mdblist-api-key','settings-mdb-key-btn')" id="settings-mdb-key-btn" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-padding-8px-10px">👁️</button>
-                            </div>
-                        </div>
-                        <div class="u-display-flex u-gap-8px u-flex-wrap-wrap u-align-items-center">
-                            <button type="button" id="settings-trk-toggle-btn-mdblist" onclick="toggleTrackerFromSettings('mdblist')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Pause</button>
                         </div>
                     </div>
                 </div>

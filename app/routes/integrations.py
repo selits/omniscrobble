@@ -280,8 +280,7 @@ class TrackerDiagnosticsHandlers:
 
     def __init__(self, *, demo_mgr: Any, multi_tracker: Any, settings_mgr: Any,
                  is_admin_request: Callable[[Request], bool], mask_username: Callable[[str], str],
-                 anime_resolver: Any, parsed_media_type: Any, tmdb: Any, kitsu: Any,
-                 letterboxd: Any, serializd: Any, mdblist: Any,
+                 anime_resolver: Any, parsed_media_type: Any, tmdb: Any, letterboxd: Any,
                  refresh_expired_diary_snapshot: Optional[Callable[[], None]] = None) -> None:
         self.demo_mgr = demo_mgr
         self.multi_tracker = multi_tracker
@@ -291,10 +290,7 @@ class TrackerDiagnosticsHandlers:
         self.anime_resolver = anime_resolver
         self.parsed_media_type = parsed_media_type
         self.tmdb = tmdb
-        self.kitsu = kitsu
         self.letterboxd = letterboxd
-        self.serializd = serializd
-        self.mdblist = mdblist
         self.refresh_expired_diary_snapshot = refresh_expired_diary_snapshot
 
     async def resolve_anime_api(self, request: Request, title: str, year: Optional[int] = None):
@@ -338,20 +334,6 @@ class TrackerDiagnosticsHandlers:
                 status["message"] = f"Connected as @{status['username']}"
         return status
 
-    async def get_kitsu_status(self, request: Request):
-        if request.query_params.get("demo") == "true":
-            return self.demo_mgr.get_demo_kitsu_status()
-        status = await self.kitsu.check_connection()
-        status["enabled"] = self.settings_mgr.is_tracker_enabled("kitsu")
-        if not self.is_admin_request(request):
-            if status.get("user"):
-                status["user"] = self.mask_username(status["user"])
-            if status.get("username"):
-                status["username"] = self.mask_username(status["username"])
-            if status.get("message") and self.kitsu.user_name:
-                status["message"] = f"Connected as @{self.mask_username(self.kitsu.user_name)}"
-        return status
-
     async def get_letterboxd_status(self, request: Request):
         if request.query_params.get("demo") == "true":
             return self.demo_mgr.get_demo_letterboxd_status()
@@ -368,44 +350,6 @@ class TrackerDiagnosticsHandlers:
                 count = status.get("diary_count", 0)
                 status["message"] = f"Diary ready ({count} films logged for @{self.mask_username(self.letterboxd.username)})"
         return status
-
-    async def get_serializd_status(self, request: Request):
-        if request.query_params.get("demo") == "true":
-            return self.demo_mgr.get_demo_serializd_status()
-        status = await self.serializd.check_connection()
-        status["enabled"] = self.settings_mgr.is_tracker_enabled("serializd")
-        if not self.is_admin_request(request):
-            if status.get("user"):
-                status["user"] = self.mask_username(status["user"])
-            if status.get("username"):
-                status["username"] = self.mask_username(status["username"])
-            if status.get("message") and self.serializd.username:
-                status["message"] = f"Connected as @{self.mask_username(self.serializd.username)}"
-        return status
-
-    async def get_mdblist_status(self, request: Request):
-        if request.query_params.get("demo") == "true":
-            return self.demo_mgr.get_demo_mdblist_status()
-        status = await self.mdblist.check_connection()
-        status["enabled"] = self.settings_mgr.is_tracker_enabled("mdblist")
-        if not self.is_admin_request(request):
-            if status.get("user"):
-                status["user"] = self.mask_username(status["user"])
-            if status.get("username"):
-                status["username"] = self.mask_username(status["username"])
-        return status
-
-    async def get_relay_status(self, request: Request):
-        base_url = str(request.base_url).rstrip("/")
-        return {
-            "status": "active", "supported_apps": ["SeriesGuide", "Showly"],
-            "description": "Mobile tracking applications connect via direct Trakt cloud synchronization or native webhook relay.",
-            "endpoints": {"trakt_sync": "Automated two-way scrobble via Trakt Cloud OAuth", "generic_webhook": f"{base_url}/webhook"},
-            "apps": [
-                {"name": "SeriesGuide", "platform": "Android", "mode": "Trakt Cloud Sync", "status": "supported", "docs_url": "https://seriesgui.de/"},
-                {"name": "Showly", "platform": "Android", "mode": "Trakt Cloud Sync", "status": "supported", "docs_url": "https://github.com/michaldrabik/Showly-2.0"},
-            ],
-        }
 
     async def export_letterboxd_csv(self, request: Request):
         if not self.is_admin_request(request):
@@ -427,26 +371,6 @@ class TrackerDiagnosticsHandlers:
         if self.refresh_expired_diary_snapshot is not None:
             self.refresh_expired_diary_snapshot()
         return self.letterboxd.get_diary_entries()
-
-    async def get_mdblist_ratings(self, request: Request, imdb_id: Optional[str] = None,
-                                  tmdb_id: Optional[int] = None, media_type: str = "movie"):
-        if request.query_params.get("demo") == "true":
-            return {"title": "Dune: Part Two", "year": 2024, "score": 88,
-                    "ratings": [{"source": "imdb", "value": 8.6, "score": 86},
-                                {"source": "metacritic", "value": 79, "score": 79},
-                                {"source": "tomatoes", "value": 92, "score": 92},
-                                {"source": "letterboxd", "value": 4.5, "score": 90}]}
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        if not self.mdblist.is_configured():
-            raise HTTPException(status_code=400, detail="MDBList API key is not configured.")
-        if not imdb_id and not tmdb_id:
-            raise HTTPException(status_code=400, detail="Either imdb_id or tmdb_id must be provided.")
-        result = await self.mdblist.get_item_ratings(imdb_id=imdb_id, tmdb_id=tmdb_id, media_type=media_type)
-        if not result or (isinstance(result, dict) and result.get("status") == "error"):
-            message = result.get("error", "Failed to retrieve ratings from MDBList.") if isinstance(result, dict) else "Failed to retrieve ratings from MDBList."
-            raise HTTPException(status_code=502, detail=message)
-        return result
 
 
 
@@ -471,14 +395,9 @@ _ROUTES = (
     ("/api/anime/resolve", "resolve_anime_api", ["GET"]),
     ("/api/trackers/status", "get_multi_trackers_status", ["GET"]),
     ("/api/tmdb/status", "get_tmdb_status", ["GET"]),
-    ("/api/kitsu/status", "get_kitsu_status", ["GET"]),
     ("/api/letterboxd/status", "get_letterboxd_status", ["GET"]),
-    ("/api/serializd/status", "get_serializd_status", ["GET"]),
-    ("/api/mdblist/status", "get_mdblist_status", ["GET"]),
-    ("/api/relay/status", "get_relay_status", ["GET"]),
     ("/api/letterboxd/export", "export_letterboxd_csv", ["GET"]),
     ("/api/letterboxd/diary", "get_letterboxd_diary", ["GET"]),
-    ("/api/mdblist/ratings", "get_mdblist_ratings", ["GET"]),
 )
 
 

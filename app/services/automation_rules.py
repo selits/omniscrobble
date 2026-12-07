@@ -14,7 +14,7 @@ from app.services.atomic_writer import atomic_write_json
 from app.services.persistence_guard import persisted_mutation
 
 _ACTIONS = {"allow", "suppress", "route", "review"}
-_TRACKERS = {"trakt", "simkl", "anilist", "mal", "tmdb", "kitsu", "letterboxd", "serializd", "mdblist"}
+_TRACKERS = {"trakt", "simkl", "anilist", "mal", "tmdb", "letterboxd"}
 _MEDIA_TYPES = {"movie", "episode", "show"}
 _DAYS = {"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
 

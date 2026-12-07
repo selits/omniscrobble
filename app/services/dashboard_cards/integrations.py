@@ -31,10 +31,7 @@ TRACKER_HUB_CATALOG: tuple[tuple[str, str, str, str, str], ...] = (
     ("tmdb", "universal", "🟡", "TMDb", "Universal &bull; Watchlist &amp; Ratings"),
     ("anilist", "anime", "🔷", "AniList", "Anime &bull; Episodes &amp; Ratings"),
     ("myanimelist", "anime", "🟦", "MyAnimeList", "Anime &bull; Episodes &amp; Ratings"),
-    ("kitsu", "anime", "🟠", "Kitsu", "Anime &bull; Progress &amp; Ratings"),
     ("letterboxd", "social_diary", "🟢", "Letterboxd", "Social Diary &bull; Film Diary &amp; CSV"),
-    ("serializd", "social_diary", "🟨", "Serializd", "Social Diary &bull; TV Episode Diary"),
-    ("mdblist", "lists_ratings", "🟣", "MDBList", "Lists &amp; Ratings &bull; Score Aggregation"),
 )
 
 
@@ -147,7 +144,7 @@ def render_ecosystem_card(view: EcosystemCardView) -> str:
 
 
 def render_multi_tracker_hub_card(view: MultiTrackerHubView) -> str:
-    """Render unified Multi-Tracker Architecture Hub card with 9 cloud tracker cards."""
+    """Render unified Multi-Tracker Architecture Hub card with 6 cloud tracker cards."""
     if view.is_admin:
         quick_scrobble_btn = (
             '<button onclick="openManualScrobbleModal()" '
