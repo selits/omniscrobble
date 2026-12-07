@@ -16,7 +16,7 @@ from typing import Any, Callable
 from app.config import Config
 from app.resources import construction_scope
 from app.services.log_context import ApplicationLogFilter, current_log_scope
-from app.services.retained_activity import is_excluded_activity_log
+from app.services.retained_activity import LogTimeFilter, is_excluded_activity_log
 
 _OUTBOUND_REQUEST_URL_RE = re.compile(r'(\bHTTP Request: [A-Z]+ )https?://[^\s"]+')
 _QUERY_TOKEN_RE = re.compile(r"([?&]token=)[^&\s]+")
@@ -164,10 +164,18 @@ class PrivateRotatingFileHandler(logging.handlers.RotatingFileHandler):
 class LogManager:
     """Manages application log capture, systemd journalctl integration, and secret redaction."""
 
-    def __init__(self, capacity: int = 1000, *, config: type[Config] = Config, attach: bool = True):
+    def __init__(
+        self,
+        capacity: int = 1000,
+        *,
+        config: type[Config] = Config,
+        attach: bool = True,
+        log_disclosure: Callable[[], LogTimeFilter] | None = None,
+    ):
         with construction_scope() as resources:
             self.config = config
             self.allow_journal = attach
+            self._log_disclosure = log_disclosure
             self.handler = RingBufferLogHandler(capacity=capacity, sanitize=self.sanitize_line)
             resources.callback(self.handler.close)
             formatter = logging.Formatter(
@@ -254,15 +262,14 @@ class LogManager:
         lines = max(10, min(lines, 500))
         if not getattr(self, "allow_journal", True) and source in ("auto", "journalctl"):
             # The process journal may contain another app's private records.
-            return {"source": "app_buffer", "lines": self.get_buffer_logs(lines=lines),
-                    "entries": self.get_buffer_entries(lines=lines)}
+            return self._buffer_result(self.get_buffer_entries(lines))
 
         # Auto mode should show this process's application records first. Journald may
         # contain only Uvicorn access lines, which hides the sync diagnostics we need.
         if source == "auto":
-            buffered = self.get_buffer_logs(lines=lines)
+            buffered = self.get_buffer_entries(lines)
             if buffered:
-                return {"source": "app_buffer", "lines": buffered, "entries": self.get_buffer_entries(lines=lines)}
+                return self._buffer_result(buffered)
 
         # Attempt journalctl read if requested or in auto mode
         if source in ("auto", "journalctl") and shutil.which("journalctl"):
@@ -276,6 +283,7 @@ class LogManager:
                     if proc.returncode == 0 and stdout:
                         raw_lines = stdout.decode("utf-8", errors="replace").splitlines()
                         if raw_lines:
+                            permits_time = self._log_time_filter()
                             entries = []
                             for raw_line in raw_lines:
                                 try:
@@ -292,6 +300,8 @@ class LogManager:
                                 level = _JOURNAL_LEVELS.get(str(record.get("PRIORITY", "")), "UNKNOWN")
                                 name = str(record.get("SYSLOG_IDENTIFIER") or record.get("_SYSTEMD_UNIT") or record.get("_COMM") or "")
                                 message = str(record.get("MESSAGE", ""))
+                                if permits_time is not None and not permits_time(timestamp):
+                                    continue
                                 if is_excluded_activity_log(message):
                                     continue
                                 message = self.sanitize_line(message)
@@ -309,25 +319,29 @@ class LogManager:
                 pass
 
         # In-memory buffer fallback
-        return {
-            "source": "app_buffer",
-            "lines": self.get_buffer_logs(lines=lines),
-            "entries": self.get_buffer_entries(lines=lines),
-        }
+        return self._buffer_result(self.get_buffer_entries(lines))
+
+    @staticmethod
+    def _buffer_result(entries: list[dict[str, str]]) -> dict[str, Any]:
+        return {"source": "app_buffer", "lines": [entry["line"] for entry in entries], "entries": entries}
+
+    def _log_time_filter(self) -> LogTimeFilter | None:
+        factory = getattr(self, "_log_disclosure", None)
+        return factory() if factory is not None else None
 
     def get_buffer_logs(self, lines: int = 150) -> list[str]:
         """Return sanitized lines directly from the in-memory ring buffer."""
-        lines = max(10, min(lines, 500))
-        buffer_list = [
-            entry for entry in self.handler.buffer.copy() if not is_excluded_activity_log(entry.get("message", ""))
-        ][-lines:]
-        return [self.sanitize_line(entry["raw"]) for entry in buffer_list]
+        return [entry["line"] for entry in self.get_buffer_entries(lines)]
 
     def get_buffer_entries(self, lines: int = 150) -> list[dict[str, str]]:
         """Return structured, sanitized log entries from the in-process buffer."""
         lines = max(10, min(lines, 500))
+        permits_time = self._log_time_filter()
         buffer_list = [
-            entry for entry in self.handler.buffer.copy() if not is_excluded_activity_log(entry.get("message", ""))
+            entry
+            for entry in self.handler.buffer.copy()
+            if (permits_time is None or permits_time(entry.get("timestamp")))
+            and not is_excluded_activity_log(entry.get("message", ""))
         ][-lines:]
         return [
             {

@@ -97,6 +97,9 @@ class ParsedMedia(BaseModel):
     raw_payload: dict[str, Any] = Field(default_factory=dict)
     _requires_filter_evidence: bool = PrivateAttr(default=False)
     _explicit_viewing: bool = PrivateAttr(default=False)
+    _manual_history_action: bool = PrivateAttr(default=False)
+    _incognito_override_confirmed: bool = PrivateAttr(default=False)
+    _live_webhook: bool = PrivateAttr(default=False)
 
     @property
     def duration_seconds(self) -> float:

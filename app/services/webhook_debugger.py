@@ -11,11 +11,17 @@ import datetime
 import logging
 import threading
 import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
 from functools import lru_cache, partial
 from typing import Any, Optional, Protocol
 
 from app.clocks import Clock, resolve_clock
+from app.operations import OperationContext
+from app.plex_parser import ParsedMedia
 from app.services.log_manager import is_sensitive_key, sanitize_credentials, sanitize_diagnostic_data
+from app.services.operation_conversion import saved_observation_context, source_facts_from_media
+from app.services.retained_activity import ACTIVITY_SESSION_KEY, ActivityProjection
 
 logger = logging.getLogger("omniscrobble.webhook_debugger")
 
@@ -45,6 +51,12 @@ def sanitize_payload(payload: Any, *, sanitize_text: TextSanitizer = sanitize_cr
 
 
 
+@dataclass(frozen=True)
+class _WebhookCapture:
+    entry: dict[str, Any]
+    evidence: dict[str, Any] | None
+
+
 class WebhookDebugger:
     """Thread-safe ring buffer capturing raw incoming payloads for diagnostics and replay."""
 
@@ -54,11 +66,15 @@ class WebhookDebugger:
         *,
         clock: Clock | None = None,
         sanitize_text: TextSanitizer = sanitize_credentials,
+        project_activity: ActivityProjection = list,
+        activity_session_key: Callable[[OperationContext], str | None] | None = None,
     ):
         self._clock = resolve_clock(clock)
         self._sanitize_text = sanitize_text
         self._maxlen = maxlen
-        self._buffer: collections.deque[dict[str, Any]] = collections.deque(maxlen=maxlen)
+        self._project_activity = project_activity
+        self._activity_session_key = activity_session_key
+        self._buffer: collections.deque[_WebhookCapture] = collections.deque(maxlen=maxlen)
         self._auth_rejections: collections.deque[dict[str, Any]] = collections.deque(maxlen=100)
         self._lock = threading.Lock()
 
@@ -100,6 +116,7 @@ class WebhookDebugger:
         reason: Optional[str] = None,
         event: Optional[str] = None,
         media_title: Optional[str] = None,
+        media: ParsedMedia | None = None,
     ) -> dict[str, Any]:
         """Record an incoming raw webhook event into the ring buffer."""
         now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
@@ -131,29 +148,62 @@ class WebhookDebugger:
             "media_title": self._sanitize_text(str(inferred_title or ""), redact_bare_bearer=False),
         }
 
+        evidence = None
+        if media is not None:
+            context = saved_observation_context(media, source_facts_from_media(media))
+            series_ids = (
+                {item.provider: item.value for item in context.media[0].series_ids}
+                if context.media
+                else {}
+            )
+            evidence = {
+                "event_id": entry_id,
+                "event": media.event,
+                "timestamp": entry["timestamp"],
+                "media_payload": {
+                    "media_type": media.media_type,
+                    "ids": dict(media.ids),
+                    "series_ids": series_ids,
+                    "season": media.season,
+                    "episode": media.episode,
+                },
+            }
+            if self._activity_session_key is not None:
+                key = self._activity_session_key(context)
+                if key is not None:
+                    evidence[ACTIVITY_SESSION_KEY] = key
+
         with self._lock:
-            self._buffer.appendleft(entry)
+            self._buffer.appendleft(_WebhookCapture(entry, evidence))
 
         return dict(entry)
 
     def get_history(self, limit: int = 15) -> list[dict[str, Any]]:
-        """Return the most recent recorded webhook payloads."""
+        """Return the most recent webhook payloads eligible for disclosure."""
         with self._lock:
-            items = list(self._buffer)
-        return items[:limit]
+            captures = list(self._buffer)
+        return self._visible_entries(captures)[:limit]
 
     def get_payload(self, entry_id: str) -> Optional[dict[str, Any]]:
         """Find a specific recorded webhook payload by unique ID."""
         with self._lock:
-            for item in self._buffer:
-                if item["id"] == entry_id:
-                    return dict(item)
-        return None
+            captures = [capture for capture in self._buffer if capture.entry["id"] == entry_id]
+        return next(iter(self._visible_entries(captures)), None)
+
+    def _visible_entries(self, captures: list[_WebhookCapture]) -> list[dict[str, Any]]:
+        evidence = [capture.evidence for capture in captures if capture.evidence is not None]
+        visible_ids = {row["event_id"] for row in self._project_activity(evidence)}
+        return [
+            dict(capture.entry)
+            for capture in captures
+            if capture.evidence is None or capture.entry["id"] in visible_ids
+        ]
 
     def update_status(self, entry_id: str, status: str, reason: Optional[str] = None) -> bool:
         """Update the processing outcome for a captured webhook."""
         with self._lock:
-            for item in self._buffer:
+            for capture in self._buffer:
+                item = capture.entry
                 if item["id"] == entry_id:
                     item["status"] = self._sanitize_text(status)
                     if reason:

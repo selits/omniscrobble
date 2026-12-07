@@ -16,15 +16,19 @@ from tests.helpers import (
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 
 
-@pytest.mark.parametrize("change", ["none", "pause", "filter"])
+@pytest.mark.parametrize("change", ["none", "pause", "filter", "incognito"])
 @pytest.mark.asyncio
 async def test_simkl_rechecks_before_followup_history(runtime, monkeypatch, change):
     runtime.settings_mgr.set_tracker_enabled("simkl", True)
     monkeypatch.setattr(runtime.simkl, "is_authenticated", lambda: True)
     monkeypatch.setattr(runtime.simkl, "is_enabled", lambda: True)
     media = ParsedMedia(
-        event="media.scrobble", username="viewer", media_type="movie",
-        title="Example Film", progress=100, library_section_title="Test Library",
+        event="media.scrobble",
+        username="viewer",
+        media_type="movie",
+        title="Example Film",
+        progress=100,
+        library_section_title="Test Library",
     )
 
     async def stop(_media, progress):
@@ -32,6 +36,8 @@ async def test_simkl_rechecks_before_followup_history(runtime, monkeypatch, chan
             runtime.settings_mgr.set_tracker_enabled("simkl", False)
         elif change == "filter":
             runtime.settings_mgr.update_rules_settings({"ignore_libraries": ["Test Library"]})
+        elif change == "incognito":
+            runtime.incognito_mgr.activate_pause("global")
         return {"status": "success"}
 
     monkeypatch.setattr(runtime.simkl, "scrobble_stop", AsyncMock(side_effect=stop))

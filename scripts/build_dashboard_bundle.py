@@ -12,6 +12,7 @@ MODULE_DIR = ROOT / "app" / "static" / "dashboard_modules"
 OUTPUT = ROOT / "app" / "static" / "dashboard.js"
 MODULES = (
     "api.js",
+    "incognito.js",
     "core.js",
     "accounts.js",
     "settings.js",

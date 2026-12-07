@@ -72,6 +72,57 @@
                 document.getElementById('account-modal-title').textContent = me.role === 'admin' ? 'Household accounts' : 'My account';
                 status.textContent = `Signed in as ${me.username} (${me.role}).`;
                 if (me.source === 'local_account') {
+                    const media = document.createElement('section');
+                    const mediaHeading = document.createElement('h3'); mediaHeading.textContent = 'Media-server identity'; media.appendChild(mediaHeading);
+                    const mediaHint = document.createElement('p'); mediaHint.textContent = 'Link your Jellyfin or Emby profile by signing in to the server configured by your administrator. Your password is used only to verify the link and is not saved.'; media.appendChild(mediaHint);
+                    const bindings = await accountRequest('/api/account/media-bindings');
+                    const boundServers = new Set(bindings.bindings.map(binding => binding.server));
+                    for (const server of ['jellyfin', 'emby', 'plex']) {
+                        const row = document.createElement('div'); row.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0;';
+                        const serverName = server === 'jellyfin' ? 'Jellyfin' : server === 'emby' ? 'Emby' : 'Plex';
+                        const label = document.createElement('strong'); label.textContent = `${serverName}: ${boundServers.has(server) ? 'Linked' : 'Not linked'}`; row.appendChild(label);
+                        if (boundServers.has(server)) {
+                            row.appendChild(accountButton('Unlink', async () => {
+                                await accountRequest(`/api/account/media-bindings/${server}`, 'DELETE');
+                                await openAccountModal();
+                            }));
+                        } else if (server === 'plex') {
+                            const link = document.createElement('a');
+                            link.target = '_blank';
+                            link.rel = 'noopener noreferrer';
+                            link.textContent = 'Authorize with Plex';
+                            const finish = accountButton('I authorized Plex', async () => {
+                                start.disabled = true;
+                                try {
+                                    const completed = await accountRequest('/api/account/media-bindings/plex/complete', 'POST', {});
+                                    if (completed.status === 'pending') { status.textContent = 'Plex has not finished authorization yet. Try again in a moment.'; return; }
+                                    await openAccountModal();
+                                } finally { start.disabled = false; }
+                            });
+                            const start = accountButton('Start Plex authorization', async () => {
+                                finish.disabled = true;
+                                try {
+                                    const result = await accountRequest('/api/account/media-bindings/plex/pin', 'POST', {});
+                                    link.href = result.authorization_url;
+                                    row.append(link, finish);
+                                } finally { finish.disabled = false; }
+                            });
+                            row.appendChild(start);
+                        } else {
+                            const user = accountInput('text', 'Server username'); user.input.autocomplete = 'username'; user.input.required = true; user.input.minLength = 1;
+                            const pass = accountInput('password', 'Server password'); pass.input.autocomplete = 'current-password'; pass.input.required = true; pass.input.minLength = 1;
+                            const link = accountButton('Verify and link', async () => {
+                                if (!user.input.value || !pass.input.value) { status.textContent = 'Enter your media-server username and password.'; return; }
+                                await accountRequest('/api/account/media-bindings', 'POST', {server, username: user.input.value, password: pass.input.value});
+                                pass.input.value = '';
+                                await openAccountModal();
+                            });
+                            row.append(user.label, pass.label, link);
+                        }
+                        media.appendChild(row);
+                    }
+                    const plexHint = document.createElement('p'); plexHint.textContent = 'Plex opens its own authorization page. Linking succeeds only if that Plex account can access the server configured by your administrator.'; media.appendChild(plexHint);
+                    content.appendChild(media);
                     const trackers = document.createElement('section');
                     const heading = document.createElement('h3'); heading.textContent = 'My tracker connections'; trackers.appendChild(heading);
                     for (const tracker of ['trakt', 'simkl', 'anilist', 'mal']) {

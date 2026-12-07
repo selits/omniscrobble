@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from math import isfinite
@@ -60,6 +61,7 @@ class CloudSyncManager:
 
         self.sync_mutex = asyncio.Lock()
         self._snapshot_lock = Lock()
+        self.on_diary_snapshot_written: Callable[[], None] | None = None
         self._last_state: dict[str, Any] = self._load_state()
 
     @property
@@ -67,6 +69,7 @@ class CloudSyncManager:
         if self._settings is not None:
             return self._settings
         from app.services.settings_manager import settings_mgr
+
         return settings_mgr
 
     def _load_state(self) -> dict[str, Any]:
@@ -102,16 +105,57 @@ class CloudSyncManager:
         state["is_running"] = self.sync_mutex.locked()
         return state
 
-    def write_diary_snapshot(self, diary, *, existing_only: bool = False) -> dict[str, Any] | None:
-        """Replace the app-managed CSV with a fresh policy-checked projection."""
+    def _diary_snapshot_path(self) -> Path:
         path = self.exports_dir / "letterboxd_diary.csv"
+        if self.exports_dir.is_symlink() or path.is_symlink():
+            raise OSError("Letterboxd snapshot targets must not be symbolic links.")
+        return path
+
+    def _diary_snapshot_pending_marker(self) -> Path:
+        marker = self.exports_dir / ".letterboxd_diary.csv.pending"
+        if self.exports_dir.is_symlink() or marker.is_symlink():
+            raise OSError("Letterboxd snapshot targets must not be symbolic links.")
+        return marker
+
+    def _mark_diary_snapshot_pending(self, marker: Path) -> None:
+        self.exports_dir.mkdir(parents=True, exist_ok=True)
+        descriptor = os.open(marker, os.O_CREAT | os.O_WRONLY, 0o600)
+        os.close(descriptor)
+
+    def invalidate_diary_snapshot(self, *, mark_pending: bool = False) -> bool:
+        """Remove an existing projection before a restore can fail partway through."""
         with self._snapshot_lock:
-            if self.exports_dir.is_symlink() or path.is_symlink():
-                raise OSError("Letterboxd snapshot targets must not be symbolic links.")
-            if existing_only and not path.is_file():
+            path = self._diary_snapshot_path()
+            marker = self._diary_snapshot_pending_marker()
+            existed = path.is_file()
+            if existed:
+                if mark_pending:
+                    self._mark_diary_snapshot_pending(marker)
+                path.unlink(missing_ok=True)
+                return True
+            return mark_pending and marker.is_file()
+
+    def write_diary_snapshot(
+        self, diary, *, existing_only: bool = False, invalidate_existing: bool = False
+    ) -> dict[str, Any] | None:
+        """Replace the app-managed CSV with a fresh policy-checked projection."""
+        with self._snapshot_lock:
+            path = self._diary_snapshot_path()
+            marker = self._diary_snapshot_pending_marker()
+            existed = path.is_file()
+            pending = marker.is_file()
+            if existing_only and not existed and not pending:
                 return None
+            if invalidate_existing and existed:
+                # A failed privacy refresh must not leave an export made under the old policy,
+                # while keeping the pending marker so a later retry or recovery rebuilds it.
+                self._mark_diary_snapshot_pending(marker)
+                path.unlink(missing_ok=True)
             csv = diary.generate_csv()
             atomic_write_text(path, csv)
+            marker.unlink(missing_ok=True)
+        if self.on_diary_snapshot_written is not None:
+            self.on_diary_snapshot_written()
         return {"status": "success", "file": path.name, "bytes": len(csv.encode("utf-8"))}
 
     def get_public_status(self) -> dict[str, Any]:
@@ -188,8 +232,12 @@ class CloudSyncManager:
                 task_results[task] = {"status": "error", "error": message}
 
             def record_reconciliation(
-                task: str, label: str, result: dict[str, Any], *,
-                completed_status: str, success_key: str,
+                task: str,
+                label: str,
+                result: dict[str, Any],
+                *,
+                completed_status: str,
+                success_key: str,
             ) -> None:
                 nonlocal items_reconciled
                 count = result.get(success_key, 0)
@@ -208,7 +256,9 @@ class CloudSyncManager:
                     task_results[task] = {"status": "success" if count else "skipped"}
 
                 task_results[task].update(
-                    items_reconciled=count, items_failed=failed, items_skipped=result.get("skipped", 0),
+                    items_reconciled=count,
+                    items_failed=failed,
+                    items_skipped=result.get("skipped", 0),
                 )
                 if "manual_conflicts_skipped" in result:
                     task_results[task]["manual_conflicts_skipped"] = result["manual_conflicts_skipped"]
@@ -240,8 +290,11 @@ class CloudSyncManager:
                             preview_items=discrepancies,
                         )
                         record_reconciliation(
-                            "server_reconciliation", "Server reconciliation", recon_res,
-                            completed_status="success", success_key="reconciled",
+                            "server_reconciliation",
+                            "Server reconciliation",
+                            recon_res,
+                            completed_status="success",
+                            success_key="reconciled",
                         )
                         task_results["server_reconciliation"]["server"] = active_server
                     else:
@@ -271,8 +324,11 @@ class CloudSyncManager:
                         # before execute_sync copies it and claims the worker.
                         cross_res = await c_sync.execute_sync(wait_for_completion=True)
                         record_reconciliation(
-                            "cross_tracker_sync", "Cross-tracker sync", cross_res,
-                            completed_status="completed", success_key="success",
+                            "cross_tracker_sync",
+                            "Cross-tracker sync",
+                            cross_res,
+                            completed_status="completed",
+                            success_key="success",
                         )
                     else:
                         task_results["cross_tracker_sync"] = {
@@ -313,16 +369,19 @@ class CloudSyncManager:
             interval_hours = int(getattr(self.config, "BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS", 24))
             next_run = (end_time + timedelta(hours=interval_hours)).isoformat() if interval_hours > 0 else None
 
-            self._last_state = sanitize_diagnostic_data({
-                "last_run_timestamp": end_time.isoformat(),
-                "last_run_status": cycle_status,
-                "duration_seconds": duration_s,
-                "items_reconciled": items_reconciled,
-                "next_scheduled_run": next_run,
-                "trigger": trigger,
-                "errors": errors,
-                "tasks": task_results,
-            }, self._sanitize_text)
+            self._last_state = sanitize_diagnostic_data(
+                {
+                    "last_run_timestamp": end_time.isoformat(),
+                    "last_run_status": cycle_status,
+                    "duration_seconds": duration_s,
+                    "items_reconciled": items_reconciled,
+                    "next_scheduled_run": next_run,
+                    "trigger": trigger,
+                    "errors": errors,
+                    "tasks": task_results,
+                },
+                self._sanitize_text,
+            )
             self._save_state()
 
             logger.info(

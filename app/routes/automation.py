@@ -18,6 +18,7 @@ from app.services.atomic_writer import atomic_write_json
 from app.services.automation_review import REVIEW_EVIDENCE_KEY, REVIEW_MEDIA_EXCLUDED_FIELDS, ReviewEvidence
 from app.services.automation_rules import AutomationRuleError, AutomationRulesManager
 from app.services.eligibility import OBSERVATION_EXCLUDED_REASON, EligibilityPolicy
+from app.services.retained_activity import ActivityProjection
 
 
 class AutomationEvaluationRequest(BaseModel):
@@ -43,6 +44,7 @@ class AutomationHandlers:
     is_admin_request: Callable[[Request], bool]
     process_media_event: ProcessMediaEvent
     check_review_media: Callable[[ParsedMedia], tuple[bool, str]]
+    project_activity: ActivityProjection
     observation_policy: EligibilityPolicy | None = None
 
     def get_automation_rules(self, request: Request) -> dict[str, Any]:
@@ -87,6 +89,11 @@ class AutomationHandlers:
     def list_automation_review_events(self, request: Request) -> dict[str, Any]:
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Admin access is required to view the review queue.")
+        pending_events = [
+            event
+            for event in self.recent_events
+            if event.get("review_status") == "pending" and event.get("review_payload")
+        ]
         pending = [
             {
                 "event_id": event.get("event_id"),
@@ -98,8 +105,7 @@ class AutomationHandlers:
                 "type": event.get("type"),
                 "rule_evaluation": event.get("rule_evaluation"),
             }
-            for event in self.recent_events
-            if event.get("review_status") == "pending" and event.get("review_payload")
+            for event in self.project_activity(pending_events)
         ]
         return {"pending": pending, "total": len(pending)}
 
@@ -113,6 +119,8 @@ class AutomationHandlers:
             raise HTTPException(status_code=400, detail="Decision must be approve or reject.")
         target_event = next((event for event in self.recent_events if event.get("event_id") == event_id), None)
         if not target_event or target_event.get("review_status") != "pending" or not target_event.get("review_payload"):
+            raise HTTPException(status_code=404, detail="Pending review event not found.")
+        if not self.project_activity([target_event]):
             raise HTTPException(status_code=404, detail="Pending review event not found.")
         if decision == "reject":
             target_event["review_status"] = "rejected"

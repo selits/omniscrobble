@@ -913,6 +913,84 @@ async def test_household_rules_api_endpoints(runtime):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("viewing_state", ["already-paused", "open", "confirmed-stop"])
+async def test_household_delivery_respects_personal_pause_and_confirmed_viewing_end(
+    runtime, monkeypatch, viewing_state
+):
+    auth = runtime.dashboard_auth_mgr
+    for owner, upstream in (("private-viewer", "fixture-private"), ("other-viewer", "fixture-other")):
+        auth.create_account(owner, "synthetic-password")
+        auth.bind_media_account(owner, "jellyfin", "fixture-server", upstream)
+    runtime.household_mgr.add_rule(
+        name="Fixture household",
+        targets=["partner-one", "partner-two"],
+        devices=["Fixture player"],
+        shows=["*"],
+        media_types=["episode"],
+        enabled=True,
+    )
+    partners = {name: MagicMock() for name in ("partner-one", "partner-two")}
+    for tracker in partners.values():
+        tracker.is_authenticated.return_value = True
+        tracker.sync_history = AsyncMock(return_value={"added": {"episodes": 1}})
+
+    async def send_primary(_payload):
+        if viewing_state != "already-paused" and not runtime.incognito_mgr.active_pauses("private-viewer"):
+            runtime.incognito_mgr.activate_pause("personal", "private-viewer")
+        return {"added": {"episodes": 1}}
+
+    primary = AsyncMock(side_effect=send_primary)
+    stop = AsyncMock(return_value={"action": "scrobble"})
+    monkeypatch.setattr(runtime.user_mgr, "get_client", lambda user: partners.get(user, runtime.trakt))
+    monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
+    monkeypatch.setattr(runtime.trakt, "sync_history", primary)
+    monkeypatch.setattr(runtime.trakt, "scrobble_stop", stop)
+    monkeypatch.setattr(runtime.notifier, "dispatch", AsyncMock())
+    if viewing_state == "already-paused":
+        runtime.incognito_mgr.activate_pause("personal", "private-viewer")
+
+    media = {
+        "NotificationType": "PlaybackStop" if viewing_state == "confirmed-stop" else "UserDataSaved",
+        "PlayedToCompletion": True,
+        "ServerId": "fixture-server",
+        "UserId": "fixture-private",
+        "NotificationUsername": "fixture-display",
+        "PlaySessionId": "fixture-private-session",
+        "DeviceName": "Fixture player",
+        "Item": {
+            "Id": "fixture-episode",
+            "Type": "Episode",
+            "Name": "Fixture episode",
+            "SeriesName": "Fixture show",
+            "ParentIndexNumber": 1,
+            "IndexNumber": 2,
+            "ProviderIds": {"Trakt": "123"},
+        },
+    }
+    expected_primary = int(viewing_state != "already-paused")
+    expected_household = int(viewing_state == "confirmed-stop")
+    async with make_async_test_client(runtime.app) as client:
+        private = await client.post("/webhook/jellyfin", json=media)
+        await drain_runtime_tasks(runtime)
+        assert private.json()["status"] == ("success" if expected_primary else "ignored"), private.text
+        assert primary.await_count == stop.await_count == expected_primary
+        for tracker in partners.values():
+            assert tracker.sync_history.await_count == expected_household
+        assert runtime.queue_mgr.get_pending_count() == 0
+
+        independent = await client.post(
+            "/webhook/jellyfin",
+            json={**media, "UserId": "fixture-other", "PlaySessionId": "fixture-other-session"},
+        )
+        await drain_runtime_tasks(runtime)
+        assert independent.json()["status"] == "success", independent.text
+        assert primary.await_count == stop.await_count == 1 + expected_primary
+        for tracker in partners.values():
+            assert tracker.sync_history.await_count == 1 + expected_household
+        assert runtime.queue_mgr.get_pending_count() == 0
+
+
+@pytest.mark.asyncio
 async def test_household_multi_tenant_webhook_dual_sync(runtime):
     """Verify live webhook dispatches dual-sync across multiple resolved household target profiles."""
 

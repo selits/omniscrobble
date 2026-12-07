@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Callable, TypeVar
 
-from app.operations import OperationContext
+from app.operations import MediaIdentity, OperationContext, OperationOrigin
 from app.plex_parser import ParsedMedia
 from app.services.operation_conversion import saved_observation_context, source_facts_from_media
 from app.services.tracker_capabilities import capability_skip_reason
@@ -17,11 +17,14 @@ logger = logging.getLogger(__name__)
 OBSERVATION_EXCLUDED_REASON = "Observation excluded by policy."
 ObservationGuard = Callable[[ParsedMedia, str], bool]
 ViewingGuard = Callable[[OperationContext], bool]
+IncognitoGuard = Callable[[OperationContext | None], bool]
+ReadonlyIncognitoGuard = Callable[[OperationContext | None, object | None], bool]
+SavedViewingGuard = Callable[[ParsedMedia | MediaIdentity, object | None], bool]
 
 
 def is_viewing_observation(event: object) -> bool:
-    """Keep explicit ratings and library acquisition on their existing paths."""
-    return event not in ("media.rate", "library.new")
+    """Keep ratings, library acquisition, and explicit history removal independent."""
+    return event not in ("media.rate", "library.new", "manual.unscrobble")
 
 
 @dataclass(frozen=True)
@@ -98,15 +101,32 @@ class EligibilityPolicy:
         tracker_enabled: Callable[[str], bool],
         observation_guard: ObservationGuard | None = None,
         viewing_guard: ViewingGuard | None = None,
+        incognito_guard: IncognitoGuard | None = None,
+        readonly_incognito_guard: ReadonlyIncognitoGuard | None = None,
+        saved_viewing_guard: SavedViewingGuard | None = None,
+        manual_override_guard: Callable[[ParsedMedia], bool] | None = None,
+        active_playback_guard: Callable[[ParsedMedia], bool] | None = None,
+        anime_progress_guard: Callable[[ParsedMedia, Mapping[str, Any]], bool] | None = None,
     ):
         self._media_filter = media_filter
         self._tracker_enabled = tracker_enabled
         self._observation_guard = observation_guard
         self._viewing_guard = viewing_guard
+        self._incognito_guard = incognito_guard
+        self._readonly_incognito_guard = readonly_incognito_guard
+        self._saved_viewing_guard = saved_viewing_guard
+        self._manual_override_guard = manual_override_guard
+        self._active_playback_guard = active_playback_guard
+        self._anime_progress_guard = anime_progress_guard
 
     @property
     def observation_guard_enabled(self) -> bool:
-        return self._observation_guard is not None or self._viewing_guard is not None
+        return (
+            self._observation_guard is not None
+            or self._viewing_guard is not None
+            or self._incognito_guard is not None
+            or self._active_playback_guard is not None
+        )
 
     def admits_observation(self, parsed: ParsedMedia | None, entrypoint: str) -> bool:
         """Admit event detail before capture. Unknown inputs fail closed with a configured guard."""
@@ -126,26 +146,106 @@ class EligibilityPolicy:
         allowed, reason = self._media_filter(parsed)
         return EligibilityDecision(allowed, reason, "allowed" if allowed else "media_filtered")
 
-    def saved_viewing(self, media: ParsedMedia, *, context: OperationContext | None = None) -> EligibilityDecision:
+    def saved_viewing(
+        self,
+        media: ParsedMedia,
+        *,
+        context: OperationContext | None = None,
+        occurred_at: object | None = None,
+        persist: bool = True,
+    ) -> EligibilityDecision:
         """Evaluate saved evidence without treating a library summary as a viewing."""
-        if context is not None and (
-            context.source.service == "dashboard" or not is_viewing_observation(context.provenance.original_event)
-        ):
+        if context is not None and not is_viewing_observation(context.provenance.original_event):
             return self.media(media)
+        if context is not None and context.source.service == "dashboard":
+            decision = self.media(media)
+            if not decision.eligible:
+                return decision
+            # A manual retry has intent and catalog IDs, but its queue time
+            # and submitted watch timestamp do not establish a new occurrence.
+            for item in context.media or (media,):
+                decision = self._saved_privacy(item)
+                if not decision.eligible:
+                    return decision
+            return decision
         candidate = media.model_copy()
         candidate._requires_filter_evidence = True
         decision = self.media(candidate)
         if not decision.eligible:
             return decision
-        return self._occurrence(context)
+        if context is not None:
+            decision = self._occurrence(context, persist=persist, saved_at=occurred_at)
+            if not decision.eligible:
+                return decision
+            # A confirmed session decision already proves this viewing is
+            # distinct. Without one, check saved exclusions against the
+            # operation's catalog media rather than a minimal queue wrapper.
+            if not (context.playback and context.playback.scoped_key):
+                effective_time = occurred_at if occurred_at is not None else context.timing.occurred_at
+                for item in context.media or (media,):
+                    decision = self._saved_privacy(item, effective_time)
+                    if not decision.eligible:
+                        return decision
+            return decision
+        decision = self._saved_privacy(media, occurred_at)
+        return self._occurrence(context, persist=persist) if decision.eligible else decision
 
-    def _occurrence(self, context: OperationContext | None) -> EligibilityDecision:
-        if self._viewing_guard is None:
+    def _saved_privacy(
+        self, media: ParsedMedia | MediaIdentity, occurred_at: object | None = None
+    ) -> EligibilityDecision:
+        if self._saved_viewing_guard is not None:
+            try:
+                if not self._saved_viewing_guard(media, occurred_at):
+                    return EligibilityDecision(False, OBSERVATION_EXCLUDED_REASON, "viewing_excluded")
+            except Exception:
+                logger.warning("Incognito saved-viewing admission failed; delivery was withheld.")
+                return EligibilityDecision(False, OBSERVATION_EXCLUDED_REASON, "viewing_excluded")
+        return EligibilityDecision(True, "Allowed", "eligible")
+
+    def _occurrence(
+        self,
+        context: OperationContext | None,
+        *,
+        apply_viewing_guard: bool = True,
+        persist: bool = True,
+        saved_at: object | None = None,
+    ) -> EligibilityDecision:
+        try:
+            allowed = True
+            if not persist and self._readonly_incognito_guard is not None:
+                allowed = self._readonly_incognito_guard(context, saved_at)
+            elif self._incognito_guard is not None:
+                allowed = self._incognito_guard(context)
+        except Exception:
+            logger.warning("Incognito admission failed; delivery was withheld.")
+            allowed = False
+        if not allowed:
+            return EligibilityDecision(False, OBSERVATION_EXCLUDED_REASON, "viewing_excluded")
+        if self._viewing_guard is None or not apply_viewing_guard:
             return EligibilityDecision(True, "Allowed", "eligible")
+        playback_identity = False
+        if context and context.playback:
+            playback = context.playback
+            source = playback.source
+            playback_identity = bool(
+                source.service
+                and source.account
+                and source.instance
+                and (
+                    playback.session_id
+                    or (
+                        playback.player_id
+                        and (
+                            playback.native_item_id
+                            or (context.media and context.media[0].native and context.media[0].native.item_id)
+                        )
+                    )
+                )
+            )
         if (
             context is None
             or not all((context.source.service, context.source.account, context.source.instance))
-            or (context.timing.occurred_at is None and not (context.playback and context.playback.scoped_key))
+            or (context.timing.occurred_at is None and not playback_identity)
         ):
             return EligibilityDecision(
                 False, "Viewing source or occurrence could not be verified.", "viewing_unverified"
@@ -158,9 +258,28 @@ class EligibilityPolicy:
         return EligibilityDecision(False, OBSERVATION_EXCLUDED_REASON, "viewing_excluded")
 
     def _live_occurrence(self, parsed: ParsedMedia) -> EligibilityDecision:
-        if self._viewing_guard is None or parsed._explicit_viewing or not is_viewing_observation(parsed.event):
+        if not is_viewing_observation(parsed.event):
             return EligibilityDecision(True, "Allowed", "eligible")
-        return self._occurrence(saved_observation_context(parsed, source_facts_from_media(parsed)))
+        if self._viewing_guard is None and self._incognito_guard is None and self._active_playback_guard is None:
+            return EligibilityDecision(True, "Allowed", "eligible")
+        origin = OperationOrigin.MANUAL if parsed._explicit_viewing else OperationOrigin.ACTIVITY
+        context = saved_observation_context(parsed, source_facts_from_media(parsed), origin=origin)
+        decision = self._occurrence(context, apply_viewing_guard=not parsed._explicit_viewing)
+        if decision.eligible and parsed._explicit_viewing:
+            manual_override_available = False
+            if parsed._manual_history_action and self._manual_override_guard is not None:
+                try:
+                    manual_override_available = self._manual_override_guard(parsed)
+                except Exception:
+                    logger.warning("Incognito manual override eligibility failed; confirmation was withheld.")
+            confirmed_override = manual_override_available and parsed._incognito_override_confirmed
+            if not confirmed_override:
+                decision = self._saved_privacy(parsed)
+                if not decision.eligible and manual_override_available:
+                    decision = EligibilityDecision(False, decision.reason, "manual_override_available")
+        if decision.eligible and self._active_playback_guard is not None and not self._active_playback_guard(parsed):
+            return EligibilityDecision(False, OBSERVATION_EXCLUDED_REASON, "viewing_excluded")
+        return decision
 
     def live_viewing(self, parsed: ParsedMedia) -> EligibilityDecision:
         decision = self.media(parsed)
@@ -201,5 +320,79 @@ class EligibilityPolicy:
             return media_decision
         return self.destination(tracker, capability, parsed.media_type)
 
+    def viewing_triggered(self, parsed: ParsedMedia, tracker: str, capability: str) -> EligibilityDecision:
+        """Check a viewing-triggered write even when the destination uses a non-history capability."""
+        media_decision = self.live_viewing(parsed)
+        if not media_decision.eligible:
+            return media_decision
+        return self.destination(tracker, capability, parsed.media_type)
+
+    def viewing_write_for_rating(self, parsed: ParsedMedia, tracker: str) -> EligibilityDecision:
+        """Check a rating destination whose write also records a watched-diary entry."""
+        rating_decision = self.execution(parsed, tracker, "ratings")
+        if not rating_decision.eligible:
+            return rating_decision
+        history_dest = self.destination(tracker, "history", parsed.media_type)
+        if not history_dest.eligible:
+            return history_dest
+        diary_media = parsed.model_copy(update={"event": "media.scrobble"})
+        context = saved_observation_context(
+            diary_media,
+            source_facts_from_media(diary_media),
+            origin=OperationOrigin.MANUAL if parsed._explicit_viewing else OperationOrigin.ACTIVITY,
+        )
+        if self._saved_viewing_guard is not None:
+            decision = self._saved_privacy(parsed)
+            if not decision.eligible:
+                return decision
+            if context.timing.occurred_at is not None:
+                decision = self._saved_privacy(parsed, context.timing.occurred_at)
+                if not decision.eligible:
+                    return decision
+            if self._viewing_guard is not None and not parsed._explicit_viewing:
+                decision = self._occurrence(context, apply_viewing_guard=True, persist=False)
+                if not decision.eligible:
+                    return decision
+        else:
+            decision = self._occurrence(context, apply_viewing_guard=not parsed._explicit_viewing, persist=False)
+            if not decision.eligible:
+                return decision
+        if self._active_playback_guard is not None and not self._active_playback_guard(diary_media):
+            return EligibilityDecision(False, OBSERVATION_EXCLUDED_REASON, "viewing_excluded")
+        return EligibilityDecision(True, "Allowed", "eligible")
+
     async def send(self, parsed: ParsedMedia, tracker: str, capability: str, request: Awaitable[_T]) -> _T:
         return await send_with_eligibility(lambda: self.execution(parsed, tracker, capability), request)
+
+    async def send_viewing_triggered(
+        self, parsed: ParsedMedia, tracker: str, capability: str, request: Awaitable[_T]
+    ) -> _T:
+        return await send_with_eligibility(lambda: self.viewing_triggered(parsed, tracker, capability), request)
+
+    async def send_viewing_rating(self, parsed: ParsedMedia, tracker: str, request: Awaitable[_T]) -> _T:
+        return await send_with_eligibility(lambda: self.viewing_write_for_rating(parsed, tracker), request)
+
+    async def send_anime_progress(
+        self,
+        parsed: ParsedMedia,
+        tracker: str,
+        resolved: Mapping[str, Any],
+        request: Callable[[], Awaitable[dict[str, Any]]],
+        *,
+        check: Callable[[], EligibilityDecision] | None = None,
+    ) -> dict[str, Any]:
+        def decision() -> EligibilityDecision:
+            eligibility = check() if check is not None else self.execution(parsed, tracker, "progress")
+            if not eligibility.eligible or self._anime_progress_guard is None:
+                return eligibility
+            try:
+                if self._anime_progress_guard(parsed, resolved):
+                    return eligibility
+            except Exception:
+                logger.warning("Incognito anime progress eligibility failed; delivery was withheld.")
+            return EligibilityDecision(False, "Cumulative viewing progress was withheld.", "viewing_excluded")
+
+        initial = decision()
+        if not initial.eligible:
+            return {"status": "skipped", "reason": initial.reason, "send_blocked": True}
+        return await send_with_eligibility(decision, request())

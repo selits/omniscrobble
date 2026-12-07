@@ -103,6 +103,8 @@ class PlaybackSessionReference:
     source: EndpointReference = field(default_factory=EndpointReference)
     player: str | None = field(default=None, repr=False)
     device: str | None = field(default=None, repr=False)
+    player_id: str | None = field(default=None, repr=False)
+    native_item_id: str | None = field(default=None, repr=False)
 
     @property
     def scoped_key(self) -> tuple[str, str, str, str] | None:
@@ -127,6 +129,10 @@ class OperationProvenance:
     entrypoint: str | None = None
     parent_operation_id: str | None = field(default=None, repr=False)
     source_profile: str | None = field(default=None, repr=False)
+    playback_ended: bool = False
+    explicit_playback_start: bool = False
+    explicit_playback_end: TimeValue | None = None
+    observed_playback_start: bool = False
 
 
 @dataclass(frozen=True)

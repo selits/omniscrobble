@@ -206,6 +206,7 @@ class IngestionHandlers:
             payload=payload.model_dump(),
             headers=dict(request.headers),
             status="processing",
+            media=parsed,
         )
         try:
             res = await self.process_media_event(parsed, endpoint_name="api_scrobble")
@@ -234,13 +235,14 @@ class IngestionHandlers:
             self.metrics_registry.record_request(endpoint_name, 400)
             raise HTTPException(status_code=400, detail="No payload found in request")
 
-        def capture() -> dict[str, Any]:
+        def capture(media: ParsedMedia | None = None) -> dict[str, Any]:
             return self.webhook_debugger.record(
                 source=server,
                 endpoint=debug_path,
                 payload=raw_data if isinstance(raw_data, dict) else {"raw": str(raw_data)},
                 headers=dict(request.headers),
                 status="processing",
+                media=media,
             )
 
         guarded = self.observation_policy is not None and self.observation_policy.observation_guard_enabled
@@ -257,11 +259,13 @@ class IngestionHandlers:
                 raise
             self.metrics_registry.record_request(endpoint_name, 400)
             raise HTTPException(status_code=400, detail="Invalid media payload.") from None
+        if parsed is not None:
+            parsed._live_webhook = True
         if not self._observes(parsed, endpoint_name):
             self.metrics_registry.record_request(endpoint_name, 200)
             return {"status": "ignored", "reason": OBSERVATION_EXCLUDED_REASON}
         if debug_entry is None:
-            debug_entry = capture()
+            debug_entry = capture(parsed)
         if not parsed:
             self.metrics_registry.record_request(endpoint_name, 200)
             self.webhook_debugger.update_status(

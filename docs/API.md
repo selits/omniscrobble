@@ -2,7 +2,7 @@
 
 This document provides the complete API reference for **Omniscrobble**, including HTTP methods, paths, authorization requirements, payload structures, and sample responses.
 
-The application registers **163 method/path operations across 140 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
+The application registers **178 method/path operations across 154 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
 
 <p align="center">
   <a href="../README.md"><b>Overview</b></a> •
@@ -61,16 +61,21 @@ Local household accounts are enabled only when `WEBHOOK_SECRET` is configured. C
 | **`/api/account/login`** | `POST` | Public (rate limited) | **Household Sign In**: Verifies a local account and sets an HttpOnly session cookie and CSRF cookie. Requires `WEBHOOK_SECRET` to be configured. |
 | **`/api/account/logout`** | `POST` | Household Account | **Sign Out**: Revokes the current local session and clears its cookies. |
 | **`/api/account/me`** | `GET` | Household Account or Admin | **Current Identity**: Returns username, role, and authentication source; never returns password data. |
+| **`/api/account/media-bindings`** | `GET` | Local Account | Lists the current account's Plex, Jellyfin, and Emby bindings. Each entry in `bindings` contains the server type and `verified_at` as Unix seconds. |
+| **`/api/account/media-bindings`** | `POST` | Local Account + CSRF | Accepts `server` (`jellyfin` or `emby`), `username`, and `password`. Signs in to the configured server, verifies the identity, and closes the temporary session before saving the binding. Returns `status: bound` and the binding on success, or HTTP 502 if session cleanup fails. Passwords and session tokens are discarded. Each dashboard account can attempt up to 10 upstream sign-ins in a rolling minute across both servers. Further attempts receive HTTP 429 with `Retry-After`. |
+| **`/api/account/media-bindings/{server}`** | `DELETE` | Local Account + CSRF | Removes the current account's binding for `plex`, `jellyfin`, or `emby`. Returns `status: unbound` if removed or `status: not_bound` if absent. |
+| **`/api/account/media-bindings/plex/pin`** | `POST` | Local Account + CSRF | Starts a Plex PIN flow and returns `authorization_url` for the member to open. |
+| **`/api/account/media-bindings/plex/complete`** | `POST` | Local Account + CSRF | Polls the current account's Plex authorization. Returns `status: pending` while a valid PIN waits for authorization, or `status: bound` and the binding once Plex verifies access to the configured server. An expired PIN returns HTTP 410 and requires a new authorization. An upstream polling failure returns HTTP 502. |
 | **`/api/admin/accounts`** | `GET` | Admin | **List Household Accounts**: Returns usernames, roles, enabled state, and creation time without password hashes. |
 | **`/api/admin/accounts`** | `POST` | Admin | **Create Household Account**: Creates an admin or member account with a password of at least 8 characters. |
-| **`/api/admin/accounts/{username}`** | `PATCH` | Admin | **Update Household Account**: Changes role, enabled state, or password; revokes existing sessions. |
-| **`/api/admin/accounts/{username}`** | `DELETE` | Admin | **Delete Household Account**: Removes an account and revokes existing sessions. |
+| **`/api/admin/accounts/{username}`** | `PATCH` | Admin | **Update Household Account**: Changes role, enabled state, or password; revokes existing sessions. If another enabled account holds a media-server binding on the disabled account, re-enabling returns HTTP 400 and leaves the account unchanged. |
+| **`/api/admin/accounts/{username}`** | `DELETE` | Admin | **Delete Household Account**: Removes an account, revokes existing sessions, and closes any active personal Incognito pause while preserving prior private decisions. |
 | **`/api/automation/rules`** | `GET` | Admin | **List Event Rules**: Returns ordered rules, the default allow behavior, and precedence policy. |
 | **`/api/automation/rules`** | `PUT` | Admin | **Replace Event Rules**: Validates and atomically saves the ordered rule set. Match-all rules and invalid actions or conditions are rejected. |
 | **`/api/automation/rules/evaluate`** | `POST` | Admin | **Evaluate Sample Event**: Evaluates the saved rules without dispatching or persisting the sample. Returns the winning rule and conflicts. |
 | **`/api/automation/rules/preview`** | `POST` | Admin | **Preview Rule Changes**: Compares current and proposed decisions for one sample event. Does not save rules or dispatch the event. |
-| **`/api/automation/review`** | `GET` | Admin | **List Held Events**: Returns pending events that matched a review rule, with the rule explanation and no raw webhook payload. |
-| **`/api/automation/review/{event_id}`** | `POST` | Admin | Accepts `{"decision":"approve"}` or `{"decision":"reject"}`. Approval rechecks current media filters with the saved evidence before claiming and replaying the event once. Approval bypasses the automation hold. Returns `HTTP 409 Conflict` and leaves the review pending when current rules deny it or require missing facts. |
+| **`/api/automation/review`** | `GET` | Admin | **List Held Events**: Returns pending events eligible for disclosure that matched a review rule, with the rule explanation and no raw webhook payload. |
+| **`/api/automation/review/{event_id}`** | `POST` | Admin | Accepts `{"decision":"approve"}` or `{"decision":"reject"}`. Approval rechecks current media filters with the saved evidence before claiming and replaying the event once. Approval bypasses the automation hold. Returns `HTTP 404 Not Found` when Incognito withholds the record, or `HTTP 409 Conflict` when other current rules deny approval or need missing facts. |
 | **`/`** | `GET` | Public | **Main Web Dashboard**: Renders the responsive dashboard with public masking or the authenticated viewer's scope. Use the dashboard unlock flow to establish the 30-day HttpOnly admin cookie and CSRF cookie. Both cookies use `Secure` for HTTPS, including HTTPS forwarded by a configured trusted proxy. Cookie-authenticated mutations require CSRF validation. `?demo=true` uses synthetic demo data and does not establish admin login. Responses disable caching. |
 | **`/login`** | `GET` | Public | **Household Sign-In Page**: Serves the local account form; authenticated callers receive a 303 redirect to `/`. |
 | **`/demo`** | `GET` | Public | **Air-Gapped Demo**: Renders the dashboard in isolated demo mode with mock data. |
@@ -78,6 +83,16 @@ Local household accounts are enabled only when `WEBHOOK_SECRET` is configured. C
 | **`/api/health/tokens`** | `GET` | Admin | **Proactive Token Health**: Evaluates expiration windows, renewal lifespans, and push alert triggers across Trakt, Simkl, MyAnimeList, and partner accounts. |
 | **`/api/health/recovery`** | `GET` | Admin | **Setup, Recovery, and Compatibility Checks**: Returns a read-only, secret-free snapshot of configuration validation, app/Python versions, local data schema versions, tracker authentication/capabilities, listener configuration, webhook authentication, offline queue, notification channels, and worker state. Reports legacy or unsupported local formats and integration versions/reachability only from explicit connection tests. Includes a 24-hour count of webhook authentication rejections by endpoint (bounded to the latest 100 attempts); no request payload, token, or client IP is retained. The webhook check's `next_action` is `webhook_setup` when `WEBHOOK_SECRET` is unset and `webhook` when configured. Worker state comes from this app's live task registry; queue, token-monitor, and heartbeat tasks are required. Configuration-source inspection uses the app's own settings encryption context. Loading the report does not contact external services. |
 | **`/api/health/recovery/test`** | `POST` | Admin | **Explicit Integration Reachability Test**: Accepts `{"integration":"plex"}` with one of Plex, Jellyfin, Emby, Sonarr, Radarr, Overseerr, `trackers`, or `notification:<channel>` (`discord`, `telegram`, `ntfy`, `pushover`, `gotify`, `matrix`). Uses saved credentials, sends a test notification for notification channels, and returns only a redacted connected/failed result. The request makes an external connection or sends a test message only when explicitly invoked. |
+| **`/api/incognito/status`** | `GET` | Admin | **Global Incognito Status**: Returns whether the global viewing pause is active and its start/expiry timestamps as UTC ISO-8601 values. `viewing_held` also reports incomplete protection coverage or an unattributed personal pause that conservatively holds unbound viewing. Does not return private media, owner IDs, or personal pause timestamps. |
+| **`/api/incognito/enable`** | `POST` | Admin | **Enable Global Incognito Pause**: Accepts `{"duration_minutes":60}` for 30, 60, 120, 240, or 480 minutes; `null` means indefinite. Local admin session mutations require CSRF validation. The action is recorded in the dashboard account audit trail without media details. |
+| **`/api/incognito/disable`** | `POST` | Admin | **Resume Global Tracking**: Ends the current global pause. Private session decisions remain protected after resume. Local admin session mutations require CSRF validation; the action is audited without media details. |
+| **`/api/incognito/sessions`** | `GET` | Admin | **List Skippable Playback**: Returns active Jellyfin/Emby playback with confirmed session identity and Plex playback with a possible current player/item match. Each entry contains an opaque `session_id`, title, player label, and match confidence. |
+| **`/api/incognito/skip-session`** | `POST` | Admin | **Skip Active Playback**: Accepts `{"session_id":"<opaque selection ID>"}`. Returns `{"status":"private"}` after persisting protection and removing the selected playback from Now Playing. Plex matches use only the current player/item pair; a later replay on that player can remain private because Plex webhooks have no session ID. Returns HTTP 409 if playback changed or is no longer eligible. Cookie authentication requires CSRF. Previously sent tracker requests may still complete. |
+| **`/api/incognito/personal/status`** | `GET` | Local Account | Returns the signed-in account's personal pause state, global pause state, protection coverage, and whether a verified media identity is required. If the protection database is unavailable, `active` and `global_active` are null and `viewing_held` is true. |
+| **`/api/incognito/personal/enable`** | `POST` | Local Account + CSRF | Starts a timed or indefinite pause for the signed-in account. Requires at least one verified media-server binding. |
+| **`/api/incognito/personal/disable`** | `POST` | Local Account + CSRF | Resumes only the signed-in account's personal pause; global pauses and private session decisions remain in effect. |
+| **`/api/incognito/personal/sessions`** | `GET` | Local Account | Lists confirmed active Jellyfin/Emby sessions and possible current Plex player/item matches owned by the signed-in account. |
+| **`/api/incognito/personal/skip-session`** | `POST` | Local Account + CSRF | Marks one current active playback owned by the signed-in account private. A possible Plex player/item match can also make a later replay on that player remain private. |
 | **`/metrics`** | `GET` | Public | **Prometheus Metrics**: Exposes thread-safe telemetry in Prometheus text exposition format. |
 | **`/manifest.json`** | `GET` | Public | **PWA Web App Manifest**: Metadata for mobile and desktop PWA installation. |
 | **`/sw.js`** | `GET` | Public | **PWA Service Worker**: Version-locked background asset cache. |
@@ -86,6 +101,33 @@ Local household accounts are enabled only when `WEBHOOK_SECRET` is configured. C
 | **`/static/dashboard.js`** | `GET` | Public | **Dashboard Script**: Serves the dashboard's external workspace, integration, and interaction code. |
 | **`/static/icons/icon-192.svg`** | `GET` | Public | **PWA Icon**: Serves the 192px application icon. |
 | **`/static/icons/icon-512.svg`** | `GET` | Public | **PWA Icon**: Serves the 512px application icon. |
+
+Administrators control the global pause for all viewing accounts. Signed-in
+local accounts can pause and skip viewing for their verified media-server
+bindings. Members can resume their own pause after unlinking their last
+identity. Delivered tracker history remains on the tracker, and sessions
+already marked private stay protected after tracking resumes.
+
+The Incognito status response includes `protection_coverage` (`complete`,
+`incomplete`, or `unavailable`) and `viewing_held`, which covers a global
+pause or insufficient coverage. The `active` field is `null` when the
+database is unavailable. Resume returns `status: "held"` when a coverage
+hold remains. The admin recovery report includes the same coverage flags
+without session details. Incognito controls and backup or restore operations
+that require an unavailable protection database return HTTP 503.
+
+Pause, resume, automatic timed-pause expiry, and session skip refresh an
+existing app-managed Letterboxd CSV. If the refresh fails after a privacy
+change, the endpoint returns HTTP 503 with a message confirming that the
+Incognito change took effect. Skip selections are tied to one playback
+occurrence, even if the media server reuses the same session and item IDs for
+a later viewing. After a restore applies Incognito protection, it removes the
+existing app-managed CSV before restoring queue data and regenerates it after
+a successful restore (including across retries or restarts).
+
+On a previously initialized data volume, a missing or empty protection
+database remains unavailable across restarts. The local initialization
+marker distinguishes this recovery condition from a fresh installation.
 
 ---
 
@@ -96,6 +138,18 @@ Plex, Jellyfin, Emby, and the standalone bridge return HTTP 200 with
 media rules exclude a viewing. The app omits its details from the webhook
 inspector, activity, and playback. The inspector captures media server payloads
 only after the parser and observation checks admit them.
+
+An authenticated Jellyfin or Emby start can establish when playback began
+when it carries a timezone-qualified server timestamp. Jellyfin uses
+`UtcTimestamp` or `Timestamp` on `PlaybackStart`. Emby uses `Date` on
+`playback.start` and can report its session ID in `PlaybackInfo.PlaySessionId`.
+An authenticated stop with confirmed session and item identity can close
+that session even when Incognito excludes the webhook from activity and
+tracker delivery.
+
+An untimestamped native playback start can resume tracking for a new session
+or player/item match after the applicable pause ends. This fallback applies
+to live ingestion. A completion or replay alone cannot establish a new start.
 
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
@@ -137,7 +191,7 @@ use the same activity projection.
 | **`/api/events`** | `GET` | Public / Admin | **Recent Activity Feed**: Returns recent scrobbles, ratings, aggregate `delivery_status` (`success`, `queued`, `failed`, `partial`, or `skipped`), Co-Watch sync statuses (`scheduled`, `success`, `queued`, `partial`, `failed`, or `skipped`), an `is_anime` boolean when known, and per-tracker `tracker_delivery` states (`success`, `queued`, `failed`, or `skipped`). Admin event records include a stable `operation_id` and `tracker_delivery_details`, with a redacted reason, outcome category, update timestamp, attempt count, and up to 10 outcome history entries per destination. Queue retries, including Co-Watch partner retries, remain linked to their originating events. Household retry outcomes are aggregated separately from the owner's tracker delivery. Uncertain live, routed, manual and household history writes, including expired history leases, appear as failed deliveries with an explicit retry action; confirmed rate limits remain queued. Public responses omit operation IDs, media payloads, raw results, and delivery details. Asynchronous sync results update the originating event. Supports optional pagination (`?limit=10&offset=0`) and returns `{ events: [...], total: N }`. |
 | **`/api/events/clear`** | `POST` | Admin | **Clear Activity Feed**: Purges the recent events history from disk (`data/events.json`). |
 | **`/api/events/{event_id}/retry`** | `POST` | Admin | **Retry Failed Delivery**: Requeues one failed transient queue operation associated with the activity event. Request JSON: `{"queue_item_id": 42, "confirm_duplicate_history": false}`. Authorization, configuration, and permanent client errors must be corrected before retrying. Trakt and Simkl history writes require `confirm_duplicate_history: true` because an upstream timeout can leave the original outcome uncertain. Returns the event and queue item IDs. |
-| **`/api/playback`** | `GET` | Public | **Active Playback**: Returns active streams, calculated progress, and recently finished media. Treat the active stream key as opaque. |
+| **`/api/playback`** | `GET` | Public | **Active Playback**: Returns active streams, calculated progress, and recently finished media visible under the current Incognito policy. Playback snapshots are rechecked on each read, including after a later pause, session skip, or protection-store failure. Treat the active stream key as opaque. |
 | **`/api/stats/reset`** | `POST` | Admin | **Reset Stats**: Resets lifetime counters (movies, episodes, scrobbles, ratings) in `data/stats.json`. |
 | **`/api/logs`** | `GET` | Admin | **Application Log Viewer**: Reads this app's redacted buffer with UTC timestamps and structured timestamp, level, logger, message, and rendered line fields. `auto` and `journalctl` requests return `app_buffer`; process-wide journals may contain another app's private records and are available through operator tools outside the dashboard. The dashboard filters by severity, displays local times with UTC tooltips, and offers optional 10-, 30-, or 60-second refresh. Sanitized rotating archives stay in this app's `data/logs/` with a bounded file count. Supports `?level=ALL \| ERROR \| WARNING \| INFO` and `?limit=500`. |
 
@@ -148,19 +202,26 @@ use the same activity projection.
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
 | **`/api/search`** | `GET` | Admin | **Global Trakt Search**: Search movies and shows (`?query=...&type=movie \| show`). |
-| **`/api/scrobble/manual`** | `POST` | Admin | **Manual Playback / History**: Start movie/episode playback with `action=start`, or mark it watched with the default `action=watched`, on selected trackers. The optional partner pass uses the partner's Trakt profile when Trakt is selected or the selection is omitted. Returns per-tracker outcomes. Watched submissions also return the activity event ID. A definite rate-limit rejection can retry automatically. Uncertain history writes require explicit confirmation. Trakt retries preserve the original media identification and watch timestamp. |
+| **`/api/scrobble/manual`** | `POST` | Admin | **Manual Playback / History**: Start movie/episode playback with `action=start`, or mark it watched with the default `action=watched`, on selected trackers. A request that may match an Incognito exclusion returns `skipped`. An explicit one-time override applies to one watched action on one tracker that accepts a direct history write for the media, with Co-Watch disabled. Letterboxd CSV exports are ineligible. Send `incognito_override_confirmed: true` after confirming the dashboard prompt. The server rechecks active pauses and audits the requesting dashboard administrator before dispatch. The audit omits media titles and IDs. Retries use the original Incognito policy. The optional partner pass uses the partner's Trakt profile when Trakt is selected or the selection is omitted. Accepted watched submissions return the activity event ID. Eligible writes can retry automatically after a definite rate-limit rejection. Uncertain history writes require explicit confirmation. Trakt retries preserve the original media identification and watch timestamp. |
 | **`/api/scrobble`** | `GET` | Public | **Standalone Player Bridge Info**: Service descriptor, supported standalone players (Infuse, Kodi, VLC, Stremio), payload schema, and usage examples. |
 | **`/api/scrobble`** | `POST` | Webhook Secret | **Standalone Player Scrobble**: Ingests direct playback and scrobble payloads (`play`, `pause`, `stop`, `scrobble`) from standalone media players (Infuse, Kodi, VLC, Stremio) with full multi-tracker dispatch and loop suppression. Secures via Webhook Secret (`?token=` or header `x-webhook-secret`). |
 | **`/api/watchlist`** | `POST` | Admin | **Trakt Watchlist**: Add a movie or show to your personal Trakt watchlist. |
 | **`/api/history/remove`** | `POST` | Admin | **Unscrobble Media**: Removes a watched history entry from the selected trackers. The optional partner pass removes it from the partner's Trakt profile when Trakt is selected or the selection is omitted. |
+
+When an anime progress update could count a protected earlier episode, the
+manual response reports that destination under `result.skipped`. Other
+eligible destinations can still receive independent episode history.
 
 ---
 
 ## 7. Offline Queue & Disaster Recovery
 
 Backup downloads and new local snapshots omit identifiable historical
-viewing bypasses from activity history and log archives. Restore applies the
-same projection to activity and logs from uploaded archives.
+viewing bypasses from activity history and log archives. The log viewer and
+new backups also omit records from known Incognito pause and private playback
+intervals. Incomplete protection coverage withholds logs from app disclosures.
+Restore removes identifiable historical bypasses when loading uploaded archives
+and retains remaining local log records for recovery.
 
 Automatic history and playback retries stay pending when saved evidence
 cannot satisfy current viewing rules. A hold consumes no retry. A pause,
@@ -175,7 +236,7 @@ its own.
 | **`/api/backup`** | `GET` | Admin | **Download Backup**: Exports a timestamped archive containing OAuth tokens, settings, a consistent SQLite queue snapshot, private watch lists, household account hashes and audit records, plus the active sanitized log and retained rotated log archives, with a versioned manifest. Restore reloads accounts and revokes active dashboard sessions. Supports AES-256-GCM encryption via `?passphrase=`, `x-backup-passphrase` header, or `CONFIG_ENCRYPTION_KEY`. |
 | **`/api/backup/snapshots`** | `GET` | Admin | **List Local Backup Snapshots**: Lists retained local snapshots with filename, size, creation time, and configured retention count. |
 | **`/api/backup/snapshots`** | `POST` | Admin | **Create Local Backup Snapshot**: Writes a permission-restricted snapshot under `data/backups/` and removes older snapshots beyond `BACKUP_RETENTION_COUNT` (bounded to 1–50). |
-| **`/api/restore/preview`** | `POST` | Admin | **Preview Backup Restore**: Accepts a multipart archive upload and optional passphrase, validates encryption, format version, manifest, paths, file integrity, JSON files, and size limits, then reports files that would be replaced or preserved. Makes no writes. |
+| **`/api/restore/preview`** | `POST` | Admin | **Preview Backup Restore**: Accepts a multipart archive upload and optional passphrase, validates encryption, format version, manifest, paths, file integrity, JSON files, the Incognito database, and size limits, then reports the restore impact. Warns if Incognito coverage is missing or incomplete. Leaves live data untouched. |
 | **`/api/restore`** | `POST` | Admin | **Restore Backup**: Accepts a multipart archive upload with the archive validation used by restore preview, safe-path checks, and transparent AES-256-GCM decryption via form field `passphrase` or header. A queue snapshot undergoes SQLite integrity checks and supported schema migration before installation. Returns `HTTP 409 Conflict` if the archive includes the queue and a queue delivery is active. Restored watch lists and Letterboxd diary entries become available to the running app. |
 
 ---
@@ -339,7 +400,7 @@ save returns HTTP 400 without applying the submitted settings.
 
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
-| **`/api/debug/webhooks`** | `GET` | Admin | **Webhook Inspector History**: Returns recently captured webhook payloads (up to 25 items), endpoint provenance, processing status, and UTC ISO-8601 timestamps. Capture redacts sensitive fields, embedded query tokens, labeled Bearer authorization values, and the configured webhook secret. Processing reasons also mask unlabeled Bearer credentials. The dashboard displays times in the browser's local zone. Supports `?limit=15` and `?demo=true`. |
+| **`/api/debug/webhooks`** | `GET` | Admin | **Webhook Inspector History**: Returns recently captured webhook payloads eligible for disclosure (up to 25 items), endpoint provenance, processing status, and UTC ISO-8601 timestamps. Incognito applies before the result limit. Capture redacts sensitive fields, embedded query tokens, labeled Bearer authorization values, and the configured webhook secret. Processing reasons also mask unlabeled Bearer credentials. The dashboard displays times in the browser's local zone. Supports `?limit=15` and `?demo=true`. |
 | **`/api/debug/webhooks`** | `DELETE` | Admin | **Clear Debugger Buffer**: Purges the in-memory ring buffer of captured raw webhook events and bounded authentication-rejection counters. |
 | **`/api/debug/replay`** | `POST` | Admin | **Replay & Test Payload**: Replays or tests a captured webhook payload through parser logic. Supports dry-run simulation (`dispatch: false`) or live pipeline execution (`dispatch: true`, strictly requiring admin authorization). |
 
@@ -361,6 +422,8 @@ for excluded viewings and omit parsed media details.
 ### Analytics export fields and timestamps
 
 `/api/analytics/export` accepts `kind=activity|summary` and `format=csv|json` (defaults: activity and JSON). Date filters are inclusive and use `start_date` and `end_date` in YYYY-MM-DD format. Other filters are `profile`, `media_type`, `server`, `tracker`, and `viewing` (solo or shared).
+
+The activity feed, analytics, weekly digest, and activity file in backup downloads omit retained viewing that current Incognito protection holds. Activity feed totals and pagination use the visible rows. Independent ratings, collection actions, and explicit history removal retain their normal visibility.
 
 Activity records contain `operation_id`, `timestamp`, `profile`, `server`, `action`, `title`, `media_type`, `progress`, `delivery_status`, `tracker_delivery`, `viewing`, and `player`. `tracker_delivery` maps tracker names to delivery states and is serialized as JSON inside CSV cells. Missing values are empty CSV cells or the record's JSON null/empty value. Text beginning with spreadsheet formula characters is prefixed with an apostrophe in CSV downloads.
 

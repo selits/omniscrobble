@@ -3,6 +3,7 @@
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 
 from app.plex_parser import parse_plex_ids, parse_plex_webhook
@@ -540,6 +541,48 @@ async def test_synthetic_test_webhook_execute_trakt(runtime):
         assert data["cowatch"]["eligible"] is True
         assert mock_sync.called
         assert mock_partner_client.sync_history.called
+
+
+@pytest.mark.asyncio
+async def test_synthetic_test_webhook_uses_incognito_shared_policy(runtime):
+    client = make_async_test_client(runtime.app)
+    runtime.incognito_mgr.activate_pause("global")
+    partner_client = MagicMock()
+    partner_client.is_authenticated.return_value = True
+    partner_history = AsyncMock(return_value={"added": {"episodes": 1}})
+    partner_client.sync_history = partner_history
+    requests = []
+
+    def transport(request):
+        requests.append(request)
+        return httpx.Response(201, json={"added": {"episodes": 1}})
+
+    payload = {
+        "event": "media.scrobble",
+        "media_type": "episode",
+        "title": "Synthetic private episode",
+        "show_title": "Lanterns",
+        "season": 1,
+        "episode": 7,
+        "progress": 100.0,
+        "execute_trakt": True,
+    }
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+        with (
+            patch.object(runtime.Config, "CO_WATCH_USER", "partner"),
+            patch.object(runtime.cowatch_mgr, "is_cowatch_show", return_value=True),
+            patch.object(runtime.trakt, "is_authenticated", return_value=True),
+            patch.object(runtime.trakt, "_get_headers", AsyncMock(return_value={"Authorization": "Bearer test"})),
+            patch.object(runtime.trakt, "get_client", return_value=http),
+            patch.object(runtime.user_mgr, "get_client", return_value=partner_client),
+        ):
+            response = await client.post("/api/test/webhook", json=payload)
+
+    assert response.status_code == 200
+    assert response.json()["result"]["send_blocked"] is True
+    assert requests == []
+    partner_history.assert_not_awaited()
 
 
 @pytest.mark.asyncio

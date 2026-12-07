@@ -31,6 +31,253 @@
             };
         })();
 
+// ---- incognito.js ----
+        let incognitoPauseState = null;
+        let incognitoSubmitting = false;
+        let incognitoSessionsRequest = 0;
+        const personalIncognito = Boolean(window.dashboardConfig?.isMember) && !window.dashboardConfig?.isAdmin;
+        const incognitoPath = path => personalIncognito ? `/api/incognito/personal/${path}` : `/api/incognito/${path}`;
+
+        function canListIncognitoSessions() {
+            return incognitoPauseState?.protection_coverage === 'complete'
+                && !incognitoPauseState.binding_required
+                && !incognitoPauseState.active
+                && !(personalIncognito && incognitoPauseState.viewing_held);
+        }
+
+        function incognitoCountdown(expiresAt) {
+            if (expiresAt === null || expiresAt === undefined) return 'Until resumed';
+            const expirySeconds = typeof expiresAt === 'number' ? expiresAt : Date.parse(expiresAt) / 1000;
+            if (!Number.isFinite(expirySeconds)) return 'Until resumed';
+            const remaining = Math.max(0, Math.ceil(expirySeconds - Date.now() / 1000));
+            const hours = Math.floor(remaining / 3600);
+            const minutes = Math.floor((remaining % 3600) / 60);
+            const seconds = remaining % 60;
+            return [hours, minutes, seconds].map(value => String(value).padStart(2, '0')).join(':');
+        }
+
+        function renderIncognitoStatus() {
+            const button = document.getElementById('incognito-status-button');
+            const status = document.getElementById('incognito-current-status');
+            const coverage = incognitoPauseState?.protection_coverage;
+            const active = incognitoPauseState?.active;
+            const ready = Boolean(incognitoPauseState) && coverage !== 'unavailable';
+            const bindingRequired = Boolean(incognitoPauseState?.binding_required);
+            let label = 'Incognito';
+            let detail = 'Incognito status could not be verified.';
+            if (coverage === 'unavailable') {
+                label = 'Incognito · Viewing held';
+                detail = 'Viewing writes are held because the Incognito protection database is unavailable.';
+            } else if (coverage === 'incomplete') {
+                label = 'Incognito · Viewing held';
+                detail = 'Viewing writes are held because restored protection coverage is incomplete.';
+                if (personalIncognito ? incognitoPauseState?.global_active : active) detail += ' A global pause is also active.';
+                if (personalIncognito && active) detail += ' Your personal pause is also active.';
+            } else if (active) {
+                const countdown = incognitoCountdown(incognitoPauseState.expires_at);
+                label = `Incognito · ${countdown}`;
+                detail = incognitoPauseState.indefinite
+                    ? `${personalIncognito ? 'Personal' : 'Global'} Incognito is active until resumed.`
+                    : `${personalIncognito ? 'Personal' : 'Global'} Incognito is active · ${countdown} remaining.`;
+            } else if (bindingRequired) {
+                label = 'Incognito · Link profile';
+                detail = 'Link a verified media-server profile in My account before enabling personal Incognito.';
+            } else if (!personalIncognito && incognitoPauseState?.viewing_held) {
+                label = 'Incognito · Some viewing held';
+                detail = 'Some viewing is held while global tracking is active.';
+            } else if (ready) {
+                detail = incognitoPauseState.global_active
+                    ? 'Global Incognito is active; your personal pause is not active.'
+                    : `${personalIncognito ? 'Your personal' : 'Global'} tracking is active.`;
+            }
+            if (button) {
+                button.textContent = label;
+                button.setAttribute('aria-label', `${detail} Open Incognito controls.`);
+            }
+            if (status && status.textContent !== detail) status.textContent = detail;
+            const enable = document.getElementById('incognito-enable-button');
+            const disable = document.getElementById('incognito-disable-button');
+            if (enable) {
+                enable.disabled = incognitoSubmitting || !ready || bindingRequired || active
+                    || (personalIncognito && incognitoPauseState?.global_active);
+            }
+            if (disable) disable.disabled = incognitoSubmitting || !ready || !active;
+            updateIncognitoSkipButton();
+            if (!canListIncognitoSessions()) {
+                const controls = document.getElementById('incognito-session-controls');
+                if (controls) controls.hidden = true;
+            }
+        }
+
+        async function refreshIncognitoStatus() {
+            if ((!window.dashboardConfig?.isAdmin && !window.dashboardConfig?.isMember) || window.dashboardConfig?.isDemo) return;
+            try {
+                const response = await fetch(incognitoPath('status'), { cache: 'no-store' });
+                if (!response.ok) throw new Error('Incognito status is unavailable.');
+                incognitoPauseState = await response.json();
+                renderIncognitoStatus();
+            } catch (error) {
+                incognitoPauseState = null;
+                renderIncognitoStatus();
+                const message = document.getElementById('incognito-message');
+                if (message) message.textContent = error.message || 'Incognito status is unavailable.';
+            }
+        }
+
+        async function openIncognitoControls() {
+            const modal = document.getElementById('incognito-modal');
+            if (!modal) return;
+            modal.style.display = 'flex';
+            const title = document.getElementById('incognito-title');
+            if (title) title.textContent = personalIncognito ? 'Personal Incognito' : 'Incognito';
+            const explanation = modal.querySelector('.incognito-explanation');
+            if (explanation) explanation.textContent = personalIncognito
+                ? 'Pause tracking for your linked media-server profiles. Activity excluded during a pause stays private after resume.'
+                : 'Global pause applies to all viewing accounts. Activity excluded during a pause will stay private after resume. Already delivered tracker history cannot be withdrawn automatically.';
+            const message = document.getElementById('incognito-message');
+            if (message) message.textContent = '';
+            await refreshIncognitoStatus();
+            await refreshIncognitoSessions();
+        }
+
+        function closeIncognitoControls() {
+            const modal = document.getElementById('incognito-modal');
+            if (modal) modal.style.display = 'none';
+            incognitoSessionsRequest++;
+        }
+
+        async function submitIncognitoRequest(path, body) {
+            if (incognitoSubmitting) return;
+            incognitoSubmitting = true;
+            renderIncognitoStatus();
+            const message = document.getElementById('incognito-message');
+            if (message) message.textContent = 'Updating Incognito…';
+            try {
+                const response = await fetch(path, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: body === null ? undefined : JSON.stringify(body),
+                });
+                const data = await response.json().catch(() => null);
+                if (response.status === 409 && path === incognitoPath('skip-session')) {
+                    document.getElementById('incognito-session').value = '';
+                    updateIncognitoSkipButton();
+                    await refreshIncognitoStatus();
+                    await refreshIncognitoSessions();
+                    if (message) message.textContent = 'That playback is no longer available to skip. Choose another active session.';
+                    return;
+                }
+                if (!response.ok) {
+                    const detail = typeof data?.detail === 'string' && data.detail;
+                    if (response.status === 503) {
+                        renderPlayback({});
+                        void fetchPlayback();
+                        await refreshIncognitoStatus();
+                        await refreshIncognitoSessions();
+                    }
+                    throw new Error(detail || `Could not update Incognito status (HTTP ${response.status}).`);
+                }
+                const feedback = {
+                    paused: `${personalIncognito ? 'Personal' : 'Global'} Incognito is active.`,
+                    active: `${personalIncognito ? 'Personal' : 'Global'} tracking resumed. Sessions already marked private remain protected.`,
+                    held: personalIncognito
+                        ? 'Your personal pause ended. Viewing writes are still held.'
+                        : 'The global pause ended. Viewing writes are still held.',
+                    private: 'This session is private. Tracker writes already sent may still complete.',
+                }[data?.status];
+                if (!feedback) throw new Error('The server returned an unreadable Incognito response.');
+                if (data.status === 'private' || data.status === 'paused') {
+                    renderPlayback({});
+                    void fetchPlayback();
+                }
+                if (message) message.textContent = feedback;
+                await refreshIncognitoStatus();
+                await refreshIncognitoSessions();
+            } catch (error) {
+                if (message) message.textContent = error.message || 'Could not update Incognito status.';
+            } finally {
+                incognitoSubmitting = false;
+                renderIncognitoStatus();
+            }
+        }
+
+        function enableIncognitoPause() {
+            const select = document.getElementById('incognito-duration');
+            if (!select) return;
+            const duration = select.value === 'indefinite' ? null : Number(select.value);
+            submitIncognitoRequest(incognitoPath('enable'), { duration_minutes: duration });
+        }
+
+        function resumeIncognitoTracking() {
+            submitIncognitoRequest(incognitoPath('disable'), null);
+        }
+
+        async function refreshIncognitoSessions() {
+            const request = ++incognitoSessionsRequest;
+            const controls = document.getElementById('incognito-session-controls');
+            const select = document.getElementById('incognito-session');
+            const possibleNote = document.getElementById('incognito-possible-match-note');
+            if (!canListIncognitoSessions()) {
+                controls.hidden = true;
+                select.replaceChildren();
+                if (possibleNote) possibleNote.hidden = true;
+                return;
+            }
+            try {
+                const response = await fetch(incognitoPath('sessions'), { cache: 'no-store' });
+                if (!response.ok) throw new Error('Could not list playback.');
+                const { sessions } = await response.json();
+                if (request !== incognitoSessionsRequest || !canListIncognitoSessions()) return;
+                const previousSelection = select.value;
+                const hadChoices = select.options.length > 0;
+                select.replaceChildren();
+                if (possibleNote) possibleNote.hidden = !sessions.some(session => session.match_confidence === 'possible');
+                for (const session of sessions) {
+                    const label = (session.player ? session.title + ' · ' + session.player : session.title)
+                        + (session.match_confidence === 'possible' ? ' · possible Plex match' : '');
+                    select.add(new Option(label, session.session_id));
+                }
+                if (hadChoices && !sessions.some(session => session.session_id === previousSelection)) {
+                    const placeholder = new Option('Choose active playback', '', true, true);
+                    placeholder.disabled = true;
+                    select.add(placeholder, 0);
+                } else if (hadChoices) {
+                    select.value = previousSelection;
+                }
+                updateIncognitoSkipButton();
+                controls.hidden = sessions.length === 0;
+            } catch {
+                if (request !== incognitoSessionsRequest) return;
+                controls.hidden = true;
+                select.replaceChildren();
+            }
+        }
+
+        function updateIncognitoSkipButton() {
+            const button = document.getElementById('incognito-skip-button');
+            const select = document.getElementById('incognito-session');
+            if (button) button.disabled = incognitoSubmitting || !canListIncognitoSessions() || !select?.value;
+        }
+
+        function skipIncognitoSession() {
+            const sessionId = document.getElementById('incognito-session').value;
+            if (sessionId) submitIncognitoRequest(incognitoPath('skip-session'), { session_id: sessionId });
+        }
+
+        if ((window.dashboardConfig?.isAdmin || window.dashboardConfig?.isMember) && !window.dashboardConfig?.isDemo) {
+            refreshIncognitoStatus();
+            setInterval(async () => {
+                await refreshIncognitoStatus();
+                if (document.getElementById('incognito-modal')?.style.display === 'flex') {
+                    await refreshIncognitoSessions();
+                }
+            }, 30000);
+            setInterval(renderIncognitoStatus, 1000);
+            document.getElementById('incognito-modal')?.addEventListener('keydown', event => {
+                if (event.key === 'Escape') closeIncognitoControls();
+            });
+        }
+
 // ---- core.js ----
         const isAdmin = window.dashboardConfig.isAdmin;
         const isDemo = window.dashboardConfig.isDemo;
@@ -402,29 +649,44 @@
                 btn.disabled = true;
                 btn.innerHTML = isStart ? 'Starting...' : 'Syncing...';
                 const url = isDemo ? '/api/scrobble/manual?demo=true' : '/api/scrobble/manual';
-                const res = await fetch(url, {
+                const trackers = getSelectedTrackers();
+                const cowatch = isCowatchChecked();
+                const body = {
+                    action: action,
+                    media: payload,
+                    trackers: trackers,
+                    cowatch: cowatch
+                };
+                let res = await fetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        action: action,
-                        media: payload,
-                        trackers: getSelectedTrackers(),
-                        cowatch: isCowatchChecked()
-                    })
+                    body: JSON.stringify(body)
                 });
+                let data = res.ok ? await res.json() : null;
+                if (res.ok && data.override_available && !isStart && !cowatch && trackers.length === 1 && !isDemo
+                    && confirm(`Incognito is holding this saved viewing. Send a one-time manual history write for "${payload.title || payload.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
+                    body.incognito_override_confirmed = true;
+                    res = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body)
+                    });
+                    data = res.ok ? await res.json() : null;
+                }
                 if (res.ok) {
-                    const data = await res.json();
-                    const state = isStart ? 'success' : (data.status || 'success');
+                    const state = data.status || 'success';
                     const successful = state === 'success';
                     const queued = state === 'queued';
-                    btn.innerHTML = isStart ? '▶️ Started!' : (successful ? '✓ Watched!' : (queued ? '↻ Queued' : 'See Activity'));
-                    btn.style.background = isStart || successful ? 'var(--status-playing)' : (queued ? '#d97706' : 'var(--status-error)');
-                    if (!successful && !queued) btn.disabled = true;
-                    if (queued) btn.disabled = true;
+                    const skipped = state === 'skipped';
+                    btn.innerHTML = (isStart && successful) ? '▶️ Started!' : (successful ? '✓ Watched!' : (queued ? '↻ Queued' : (skipped ? 'Skipped' : 'See Activity')));
+                    btn.style.background = successful ? 'var(--status-playing)' : (queued ? '#d97706' : 'var(--status-error)');
+                    btn.disabled = !skipped;
                     fetchEvents();
                     fetchPlayback();
                     if (successful || queued) setTimeout(() => closeScrobbleModal(), 1800);
-                    else alert(state === 'partial'
+                    else alert(skipped
+                        ? (data.reason || Object.values(data.result?.skipped || {})[0]?.reason || 'Viewing progress was skipped.')
+                        : state === 'partial'
                         ? 'Some trackers did not confirm delivery. Check Activity for destination details before retrying.'
                         : 'The tracker did not confirm this watch. Check Activity for the error and safe retry options.');
                 } else {
@@ -575,37 +837,53 @@
 
             try {
                 const url = isDemo ? '/api/scrobble/manual?demo=true' : '/api/scrobble/manual';
-                const res = await fetch(url, {
+                const trackers = getSelectedTrackers();
+                const cowatch = isCowatchChecked();
+                const body = {
+                    action: action,
+                    media: media,
+                    trackers: trackers,
+                    cowatch: cowatch
+                };
+                let res = await fetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        action: action,
-                        media: media,
-                        trackers: getSelectedTrackers(),
-                        cowatch: isCowatchChecked()
-                    })
+                    body: JSON.stringify(body)
                 });
+                let data = res.ok ? await res.json() : null;
+                if (res.ok && data.override_available && !isStart && !cowatch && trackers.length === 1 && !isDemo
+                    && confirm(`Incognito is holding this saved viewing. Send a one-time manual history write for "${media.title || media.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
+                    body.incognito_override_confirmed = true;
+                    res = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body)
+                    });
+                    data = res.ok ? await res.json() : null;
+                }
                 if (res.ok) {
-                    const data = await res.json();
-                    const state = isStart ? 'success' : (data.status || 'success');
+                    const state = data.status || 'success';
                     const successful = state === 'success';
                     const queued = state === 'queued';
+                    const skipped = state === 'skipped';
                     if (btn) {
-                        btn.textContent = isStart ? '▶️ Started!' : (successful ? '✓ Watched!' : (queued ? '↻ Queued' : 'See Activity'));
-                        btn.style.background = isStart || successful ? 'var(--status-playing)' : (queued ? 'var(--status-warning)' : 'var(--status-error)');
-                        if (!successful) btn.disabled = true;
+                        btn.textContent = (isStart && successful) ? '▶️ Started!' : (successful ? '✓ Watched!' : (queued ? '↻ Queued' : (skipped ? (isStart ? '▶️ Just Started Watching' : '✓ Mark Watched') : 'See Activity')));
+                        btn.style.background = successful ? 'var(--status-playing)' : (queued ? 'var(--status-warning)' : 'var(--status-error)');
+                        btn.disabled = !skipped;
                     }
                     if (msgBox) {
                         msgBox.style.display = 'block';
                         msgBox.style.background = successful ? 'var(--status-success-bg)' : (queued ? '#78350f' : 'var(--status-error-bg)');
                         msgBox.style.color = successful ? 'var(--status-success-text)' : (queued ? '#ffedd5' : 'var(--status-error-text)');
-                        msgBox.textContent = isStart
+                        msgBox.textContent = (isStart && successful)
                             ? `▶️ Playback started for "${media.title}". Visible in Active Sessions!`
                             : (successful
                                 ? `✓ Successfully marked "${media.title}" as watched across selected trackers!`
                                 : (queued
                                     ? `↻ Tracker rate limited this watch. It was saved for automatic retry.`
-                                    : (state === 'partial'
+                                    : (skipped
+                                        ? (data.reason || Object.values(data.result?.skipped || {})[0]?.reason || 'Viewing progress was skipped.')
+                                        : state === 'partial'
                                         ? `Some trackers did not confirm "${media.title}". Check Activity for destination details before retrying.`
                                         : `The tracker did not confirm "${media.title}". Check Activity for the error and safe retry options.`)));
                     }
@@ -755,6 +1033,57 @@
                 document.getElementById('account-modal-title').textContent = me.role === 'admin' ? 'Household accounts' : 'My account';
                 status.textContent = `Signed in as ${me.username} (${me.role}).`;
                 if (me.source === 'local_account') {
+                    const media = document.createElement('section');
+                    const mediaHeading = document.createElement('h3'); mediaHeading.textContent = 'Media-server identity'; media.appendChild(mediaHeading);
+                    const mediaHint = document.createElement('p'); mediaHint.textContent = 'Link your Jellyfin or Emby profile by signing in to the server configured by your administrator. Your password is used only to verify the link and is not saved.'; media.appendChild(mediaHint);
+                    const bindings = await accountRequest('/api/account/media-bindings');
+                    const boundServers = new Set(bindings.bindings.map(binding => binding.server));
+                    for (const server of ['jellyfin', 'emby', 'plex']) {
+                        const row = document.createElement('div'); row.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0;';
+                        const serverName = server === 'jellyfin' ? 'Jellyfin' : server === 'emby' ? 'Emby' : 'Plex';
+                        const label = document.createElement('strong'); label.textContent = `${serverName}: ${boundServers.has(server) ? 'Linked' : 'Not linked'}`; row.appendChild(label);
+                        if (boundServers.has(server)) {
+                            row.appendChild(accountButton('Unlink', async () => {
+                                await accountRequest(`/api/account/media-bindings/${server}`, 'DELETE');
+                                await openAccountModal();
+                            }));
+                        } else if (server === 'plex') {
+                            const link = document.createElement('a');
+                            link.target = '_blank';
+                            link.rel = 'noopener noreferrer';
+                            link.textContent = 'Authorize with Plex';
+                            const finish = accountButton('I authorized Plex', async () => {
+                                start.disabled = true;
+                                try {
+                                    const completed = await accountRequest('/api/account/media-bindings/plex/complete', 'POST', {});
+                                    if (completed.status === 'pending') { status.textContent = 'Plex has not finished authorization yet. Try again in a moment.'; return; }
+                                    await openAccountModal();
+                                } finally { start.disabled = false; }
+                            });
+                            const start = accountButton('Start Plex authorization', async () => {
+                                finish.disabled = true;
+                                try {
+                                    const result = await accountRequest('/api/account/media-bindings/plex/pin', 'POST', {});
+                                    link.href = result.authorization_url;
+                                    row.append(link, finish);
+                                } finally { finish.disabled = false; }
+                            });
+                            row.appendChild(start);
+                        } else {
+                            const user = accountInput('text', 'Server username'); user.input.autocomplete = 'username'; user.input.required = true; user.input.minLength = 1;
+                            const pass = accountInput('password', 'Server password'); pass.input.autocomplete = 'current-password'; pass.input.required = true; pass.input.minLength = 1;
+                            const link = accountButton('Verify and link', async () => {
+                                if (!user.input.value || !pass.input.value) { status.textContent = 'Enter your media-server username and password.'; return; }
+                                await accountRequest('/api/account/media-bindings', 'POST', {server, username: user.input.value, password: pass.input.value});
+                                pass.input.value = '';
+                                await openAccountModal();
+                            });
+                            row.append(user.label, pass.label, link);
+                        }
+                        media.appendChild(row);
+                    }
+                    const plexHint = document.createElement('p'); plexHint.textContent = 'Plex opens its own authorization page. Linking succeeds only if that Plex account can access the server configured by your administrator.'; media.appendChild(plexHint);
+                    content.appendChild(media);
                     const trackers = document.createElement('section');
                     const heading = document.createElement('h3'); heading.textContent = 'My tracker connections'; trackers.appendChild(heading);
                     for (const tracker of ['trakt', 'simkl', 'anilist', 'mal']) {
@@ -2582,13 +2911,15 @@
         }
 
 // ---- playback.js ----
+        let playbackRequest = 0;
         async function fetchPlayback() {
+            const request = ++playbackRequest;
             try {
                 const url = isDemo ? '/api/playback?demo=true' : '/api/playback';
                 const res = await fetch(url);
                 if (res.ok) {
                     const data = await res.json();
-                    renderPlayback(data);
+                    if (request === playbackRequest) renderPlayback(data);
                 }
             } catch (e) {
                 console.error('Error fetching playback:', e);
@@ -3605,6 +3936,7 @@
                 if (status) status.textContent = 'Validating archive…';
                 const preview = await previewBackup();
                 const categorySummary = Object.entries(preview.categories || {}).map(([category, details]) => {
+                    if (details.merge?.length) return `${category} will merge ${details.merge.join(', ')} with local data.`;
                     const replace = details.replace.length ? details.replace.join(', ') : 'none';
                     const preserve = details.preserve.length ? details.preserve.join(', ') : 'none';
                     return `${category}: replace ${replace}; preserve ${preserve}`;
@@ -6045,6 +6377,7 @@ SIMKL_ENABLED=true</pre>
 
 // ---- webhook_inspector.js ----
         let currentDebugWebhooks = [];
+        let debugWebhookRequest = 0;
 
         function formatLocalTimestamp(value) {
             const date = new Date(value);
@@ -6064,21 +6397,26 @@ SIMKL_ENABLED=true</pre>
         async function loadDebugWebhooks() {
             const listEl = document.getElementById('webhook-debugger-list');
             const countBadge = document.getElementById('webhook-debugger-count');
-            if (!listEl) return;
+            if (!listEl) return false;
+            const request = ++debugWebhookRequest;
+            currentDebugWebhooks = [];
             listEl.innerHTML = '<div class="u-color-text-muted u-font-size-12px u-font-style-italic u-padding-12px-0">Loading webhook history...</div>';
             try {
                 const url = isDemo ? '/api/debug/webhooks?demo=true' : '/api/debug/webhooks';
-                const res = await fetch(url);
-                if (res.ok) {
-                    const data = await res.json();
-                    currentDebugWebhooks = data.webhooks || [];
-                    if (countBadge) countBadge.innerText = `${currentDebugWebhooks.length} events`;
-                    filterDebugWebhooks();
-                } else {
-                    listEl.innerHTML = '<div class="u-color-f87171 u-font-size-12px u-padding-8px-0">Failed to load webhook history.</div>';
-                }
+                const res = await fetch(url, { cache: 'no-store' });
+                if (!res.ok) throw new Error('Failed to load webhook history.');
+                const data = await res.json();
+                if (request !== debugWebhookRequest) return false;
+                currentDebugWebhooks = data.webhooks || [];
+                if (countBadge) countBadge.innerText = `${currentDebugWebhooks.length} events`;
+                filterDebugWebhooks();
+                return true;
             } catch (e) {
+                if (request !== debugWebhookRequest) return false;
+                currentDebugWebhooks = [];
+                if (countBadge) countBadge.innerText = '0 events';
                 listEl.innerHTML = `<div class="u-color-f87171 u-font-size-12px u-padding-8px-0">Error: ${escapeHtml(e.message)}</div>`;
+                return false;
             }
         }
 
@@ -6104,7 +6442,7 @@ SIMKL_ENABLED=true</pre>
                 if (visibleCount) visibleCount.textContent = '0 shown';
                 const message = currentDebugWebhooks.length
                     ? 'No webhook events match these filters.'
-                    : 'No incoming webhooks recorded yet. Incoming media server and standalone scrobbles will appear here automatically.';
+                    : 'No webhook events to show.';
                 listEl.innerHTML = `<div class="u-color-text-muted u-font-size-12px u-font-style-italic u-padding-12px-0">${message}</div>`;
                 return;
             }
@@ -6173,6 +6511,7 @@ SIMKL_ENABLED=true</pre>
         }
 
         async function copyVisibleWebhookPayloads() {
+            if (!await loadDebugWebhooks()) return;
             const query = (document.getElementById('webhook-debugger-search')?.value || '').trim().toLowerCase();
             const source = document.getElementById('webhook-debugger-source')?.value || '';
             const status = document.getElementById('webhook-debugger-status')?.value || '';
@@ -6190,14 +6529,19 @@ SIMKL_ENABLED=true</pre>
             }
         }
 
-        function togglePayloadViewer(wid) {
-            const el = document.getElementById(`payload-viewer-${wid}`);
-            if (el) {
-                el.style.display = (el.style.display === 'none' || !el.style.display) ? 'block' : 'none';
+        async function togglePayloadViewer(wid) {
+            const current = document.getElementById(`payload-viewer-${wid}`);
+            if (current?.style.display === 'block') {
+                current.style.display = 'none';
+                return;
             }
+            if (!await loadDebugWebhooks()) return;
+            const visible = document.getElementById(`payload-viewer-${wid}`);
+            if (visible) visible.style.display = 'block';
         }
 
-        function replayPayloadFromDebugger(wid) {
+        async function replayPayloadFromDebugger(wid) {
+            if (!await loadDebugWebhooks()) return;
             const wh = currentDebugWebhooks.find(w => w.id === wid);
             if (!wh) return;
             closeWebhookDebuggerModal();
@@ -6963,6 +7307,7 @@ SIMKL_ENABLED=true</pre>
             if (action === 'trackers') return openSettingsModal('trackers');
             if (action === 'notifications') return openSettingsModal('notifications');
             if (action === 'queue') return openQueueRecovery();
+            if (action === 'incognito') return openIncognitoControls();
             if (action === 'logs') return openLogsModal();
             if (action === 'webhook') return openWebhookDebuggerModal();
             openSettingsModal('servers');
@@ -7160,6 +7505,7 @@ SIMKL_ENABLED=true</pre>
                         trackers: 'Open tracker settings',
                         notifications: 'Open notification settings',
                         queue: 'Open queue',
+                        incognito: 'Open Incognito',
                         logs: 'View logs',
                         webhook: 'Inspect webhooks'
                     };

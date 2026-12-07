@@ -6,6 +6,39 @@ import pytest
 from app.services.dashboard_auth_manager import DashboardAuthManager
 
 
+@pytest.mark.asyncio
+async def test_reenable_rejects_a_binding_claimed_by_an_enabled_account(runtime, monkeypatch, tmp_path):
+    auth = DashboardAuthManager(tmp_path / "accounts.json")
+    monkeypatch.setattr(runtime, "dashboard_auth_mgr", auth)
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "admin-bootstrap-secret")
+    binding = ("jellyfin", "server-id", "media-user")
+    auth.create_account("former-owner", "synthetic-password")
+    auth.create_account("current-owner", "synthetic-password")
+    auth.bind_media_account("former-owner", *binding)
+    auth.update_account("former-owner", enabled=False)
+    auth.bind_media_account("current-owner", *binding)
+    saved = auth.accounts_file.read_bytes()
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=runtime.app), base_url="http://testserver"
+    ) as client:
+        response = await client.patch(
+            "/api/admin/accounts/former-owner",
+            headers={"x-webhook-secret": "admin-bootstrap-secret"},
+            json={"enabled": True, "role": "admin"},
+        )
+        assert response.status_code == 400
+        assert response.json()["detail"] == "This media-server account is already linked to another dashboard account."
+
+    assert auth.accounts_file.read_bytes() == saved
+    assert auth.get_account("former-owner")["role"] == "member"
+    assert auth.get_account("former-owner")["enabled"] is False
+    assert auth.resolve_media_owner(*binding) == "current-owner"
+    auth.unbind_media_account("current-owner", "jellyfin")
+    assert auth.update_account("former-owner", enabled=True)["enabled"] is True
+    assert auth.resolve_media_owner(*binding) == "former-owner"
+
+
 def test_account_storage_and_password_authentication(tmp_path):
     manager = DashboardAuthManager(tmp_path / "accounts.json")
     account = manager.create_account("Casey", "correct horse battery staple", "member")

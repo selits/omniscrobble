@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 import httpx
 
+from app.services.eligibility import blocked_media_send
 from app.transports import TransportFactory, create_http_client
 
 try:
@@ -217,6 +218,8 @@ class KitsuClient:
                         },
                     }
                 }
+                if denied := blocked_media_send():
+                    return denied
                 resp = await client.patch(url, headers=self._get_headers(), json=payload)
             else:
                 # Create new entry
@@ -236,6 +239,8 @@ class KitsuClient:
                         },
                     }
                 }
+                if denied := blocked_media_send():
+                    return denied
                 resp = await client.post(url, headers=self._get_headers(), json=payload)
 
             if resp.status_code in (200, 201):

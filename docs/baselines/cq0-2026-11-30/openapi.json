@@ -516,6 +516,40 @@
         "title": "HouseholdRuleRequest",
         "type": "object"
       },
+      "IncognitoPauseRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 60,
+            "title": "Duration Minutes"
+          }
+        },
+        "title": "IncognitoPauseRequest",
+        "type": "object"
+      },
+      "IncognitoSkipRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "pattern": "^[A-Za-z0-9_-]{24}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "IncognitoSkipRequest",
+        "type": "object"
+      },
       "ManualScrobbleRequest": {
         "properties": {
           "action": {
@@ -569,6 +603,11 @@
             "default": {},
             "title": "Ids",
             "type": "object"
+          },
+          "incognito_override_confirmed": {
+            "default": false,
+            "title": "Incognito Override Confirmed",
+            "type": "boolean"
           },
           "media": {
             "anyOf": [
@@ -653,6 +692,33 @@
           }
         },
         "title": "ManualScrobbleRequest",
+        "type": "object"
+      },
+      "MediaBindingRequest": {
+        "properties": {
+          "password": {
+            "title": "Password",
+            "type": "string"
+          },
+          "server": {
+            "enum": [
+              "jellyfin",
+              "emby"
+            ],
+            "title": "Server",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "username",
+          "password"
+        ],
+        "title": "MediaBindingRequest",
         "type": "object"
       },
       "MediaServerTestConnectionRequest": {
@@ -2275,6 +2341,140 @@
           }
         },
         "summary": "Dashboard Account Me",
+        "tags": [
+          "Dashboard Accounts"
+        ]
+      }
+    },
+    "/api/account/media-bindings": {
+      "get": {
+        "operationId": "dashboard_media_bindings_api_account_media_bindings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Dashboard Media Bindings",
+        "tags": [
+          "Dashboard Accounts"
+        ]
+      },
+      "post": {
+        "operationId": "bind_dashboard_media_account_api_account_media_bindings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaBindingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bind Dashboard Media Account",
+        "tags": [
+          "Dashboard Accounts"
+        ]
+      }
+    },
+    "/api/account/media-bindings/plex/complete": {
+      "post": {
+        "operationId": "complete_dashboard_plex_binding_api_account_media_bindings_plex_complete_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Complete Dashboard Plex Binding",
+        "tags": [
+          "Dashboard Accounts"
+        ]
+      }
+    },
+    "/api/account/media-bindings/plex/pin": {
+      "post": {
+        "operationId": "start_dashboard_plex_binding_api_account_media_bindings_plex_pin_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Start Dashboard Plex Binding",
+        "tags": [
+          "Dashboard Accounts"
+        ]
+      }
+    },
+    "/api/account/media-bindings/{server}": {
+      "delete": {
+        "operationId": "unbind_dashboard_media_account_api_account_media_bindings__server__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "server",
+            "required": true,
+            "schema": {
+              "title": "Server",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unbind Dashboard Media Account",
         "tags": [
           "Dashboard Accounts"
         ]
@@ -4435,6 +4635,276 @@
           }
         },
         "summary": "Toggle Household Rule"
+      }
+    },
+    "/api/incognito/disable": {
+      "post": {
+        "operationId": "disable_api_incognito_disable_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Disable",
+        "tags": [
+          "Incognito"
+        ]
+      }
+    },
+    "/api/incognito/enable": {
+      "post": {
+        "operationId": "enable_api_incognito_enable_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncognitoPauseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enable",
+        "tags": [
+          "Incognito"
+        ]
+      }
+    },
+    "/api/incognito/personal/disable": {
+      "post": {
+        "operationId": "disable_personal_api_incognito_personal_disable_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Disable Personal",
+        "tags": [
+          "Incognito"
+        ]
+      }
+    },
+    "/api/incognito/personal/enable": {
+      "post": {
+        "operationId": "enable_personal_api_incognito_personal_enable_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncognitoPauseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enable Personal",
+        "tags": [
+          "Incognito"
+        ]
+      }
+    },
+    "/api/incognito/personal/sessions": {
+      "get": {
+        "operationId": "personal_sessions_api_incognito_personal_sessions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Personal Sessions",
+        "tags": [
+          "Incognito"
+        ]
+      }
+    },
+    "/api/incognito/personal/skip-session": {
+      "post": {
+        "operationId": "skip_personal_api_incognito_personal_skip_session_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncognitoSkipRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Skip Personal",
+        "tags": [
+          "Incognito"
+        ]
+      }
+    },
+    "/api/incognito/personal/status": {
+      "get": {
+        "operationId": "personal_status_api_incognito_personal_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Personal Status",
+        "tags": [
+          "Incognito"
+        ]
+      }
+    },
+    "/api/incognito/sessions": {
+      "get": {
+        "operationId": "sessions_api_incognito_sessions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sessions",
+        "tags": [
+          "Incognito"
+        ]
+      }
+    },
+    "/api/incognito/skip-session": {
+      "post": {
+        "operationId": "skip_api_incognito_skip_session_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncognitoSkipRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Skip",
+        "tags": [
+          "Incognito"
+        ]
+      }
+    },
+    "/api/incognito/status": {
+      "get": {
+        "operationId": "status_api_incognito_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "Incognito"
+        ]
       }
     },
     "/api/kitsu/status": {

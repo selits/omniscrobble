@@ -776,6 +776,7 @@ def generate_static_demo(output_dir: Path = None) -> Path:
         '{{DEMO_FOOTER_LINK}}': demo_footer_link,
         '{{STATUS_BADGE}}': status_badge,
         '{{ADMIN_BTN}}': admin_btn,
+        '{{INCOGNITO_BTN}}': '',
         '{{ACTIVE_PLAYBACK_CARD}}': active_playback_card_html,
         '{{ACCOUNT_DISPLAY}}': '@demo_viewer',
         '{{TOKEN_HEALTH_CLASS}}': 'healthy',

@@ -25,6 +25,7 @@ def recovery(events, monkeypatch):
         config=p.config,
         settings_mgr=services.settings,
         queue_mgr=services.queue,
+        incognito_mgr=services.incognito,
         trackers=services.trackers,
         user_mgr=services.users,
         multi_tracker=services.multi_tracker,

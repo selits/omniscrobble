@@ -368,29 +368,44 @@
                 btn.disabled = true;
                 btn.innerHTML = isStart ? 'Starting...' : 'Syncing...';
                 const url = isDemo ? '/api/scrobble/manual?demo=true' : '/api/scrobble/manual';
-                const res = await fetch(url, {
+                const trackers = getSelectedTrackers();
+                const cowatch = isCowatchChecked();
+                const body = {
+                    action: action,
+                    media: payload,
+                    trackers: trackers,
+                    cowatch: cowatch
+                };
+                let res = await fetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        action: action,
-                        media: payload,
-                        trackers: getSelectedTrackers(),
-                        cowatch: isCowatchChecked()
-                    })
+                    body: JSON.stringify(body)
                 });
+                let data = res.ok ? await res.json() : null;
+                if (res.ok && data.override_available && !isStart && !cowatch && trackers.length === 1 && !isDemo
+                    && confirm(`Incognito is holding this saved viewing. Send a one-time manual history write for "${payload.title || payload.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
+                    body.incognito_override_confirmed = true;
+                    res = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body)
+                    });
+                    data = res.ok ? await res.json() : null;
+                }
                 if (res.ok) {
-                    const data = await res.json();
-                    const state = isStart ? 'success' : (data.status || 'success');
+                    const state = data.status || 'success';
                     const successful = state === 'success';
                     const queued = state === 'queued';
-                    btn.innerHTML = isStart ? '▶️ Started!' : (successful ? '✓ Watched!' : (queued ? '↻ Queued' : 'See Activity'));
-                    btn.style.background = isStart || successful ? 'var(--status-playing)' : (queued ? '#d97706' : 'var(--status-error)');
-                    if (!successful && !queued) btn.disabled = true;
-                    if (queued) btn.disabled = true;
+                    const skipped = state === 'skipped';
+                    btn.innerHTML = (isStart && successful) ? '▶️ Started!' : (successful ? '✓ Watched!' : (queued ? '↻ Queued' : (skipped ? 'Skipped' : 'See Activity')));
+                    btn.style.background = successful ? 'var(--status-playing)' : (queued ? '#d97706' : 'var(--status-error)');
+                    btn.disabled = !skipped;
                     fetchEvents();
                     fetchPlayback();
                     if (successful || queued) setTimeout(() => closeScrobbleModal(), 1800);
-                    else alert(state === 'partial'
+                    else alert(skipped
+                        ? (data.reason || Object.values(data.result?.skipped || {})[0]?.reason || 'Viewing progress was skipped.')
+                        : state === 'partial'
                         ? 'Some trackers did not confirm delivery. Check Activity for destination details before retrying.'
                         : 'The tracker did not confirm this watch. Check Activity for the error and safe retry options.');
                 } else {
@@ -541,37 +556,53 @@
 
             try {
                 const url = isDemo ? '/api/scrobble/manual?demo=true' : '/api/scrobble/manual';
-                const res = await fetch(url, {
+                const trackers = getSelectedTrackers();
+                const cowatch = isCowatchChecked();
+                const body = {
+                    action: action,
+                    media: media,
+                    trackers: trackers,
+                    cowatch: cowatch
+                };
+                let res = await fetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        action: action,
-                        media: media,
-                        trackers: getSelectedTrackers(),
-                        cowatch: isCowatchChecked()
-                    })
+                    body: JSON.stringify(body)
                 });
+                let data = res.ok ? await res.json() : null;
+                if (res.ok && data.override_available && !isStart && !cowatch && trackers.length === 1 && !isDemo
+                    && confirm(`Incognito is holding this saved viewing. Send a one-time manual history write for "${media.title || media.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
+                    body.incognito_override_confirmed = true;
+                    res = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body)
+                    });
+                    data = res.ok ? await res.json() : null;
+                }
                 if (res.ok) {
-                    const data = await res.json();
-                    const state = isStart ? 'success' : (data.status || 'success');
+                    const state = data.status || 'success';
                     const successful = state === 'success';
                     const queued = state === 'queued';
+                    const skipped = state === 'skipped';
                     if (btn) {
-                        btn.textContent = isStart ? '▶️ Started!' : (successful ? '✓ Watched!' : (queued ? '↻ Queued' : 'See Activity'));
-                        btn.style.background = isStart || successful ? 'var(--status-playing)' : (queued ? 'var(--status-warning)' : 'var(--status-error)');
-                        if (!successful) btn.disabled = true;
+                        btn.textContent = (isStart && successful) ? '▶️ Started!' : (successful ? '✓ Watched!' : (queued ? '↻ Queued' : (skipped ? (isStart ? '▶️ Just Started Watching' : '✓ Mark Watched') : 'See Activity')));
+                        btn.style.background = successful ? 'var(--status-playing)' : (queued ? 'var(--status-warning)' : 'var(--status-error)');
+                        btn.disabled = !skipped;
                     }
                     if (msgBox) {
                         msgBox.style.display = 'block';
                         msgBox.style.background = successful ? 'var(--status-success-bg)' : (queued ? '#78350f' : 'var(--status-error-bg)');
                         msgBox.style.color = successful ? 'var(--status-success-text)' : (queued ? '#ffedd5' : 'var(--status-error-text)');
-                        msgBox.textContent = isStart
+                        msgBox.textContent = (isStart && successful)
                             ? `▶️ Playback started for "${media.title}". Visible in Active Sessions!`
                             : (successful
                                 ? `✓ Successfully marked "${media.title}" as watched across selected trackers!`
                                 : (queued
                                     ? `↻ Tracker rate limited this watch. It was saved for automatic retry.`
-                                    : (state === 'partial'
+                                    : (skipped
+                                        ? (data.reason || Object.values(data.result?.skipped || {})[0]?.reason || 'Viewing progress was skipped.')
+                                        : state === 'partial'
                                         ? `Some trackers did not confirm "${media.title}". Check Activity for destination details before retrying.`
                                         : `The tracker did not confirm "${media.title}". Check Activity for the error and safe retry options.`)));
                     }

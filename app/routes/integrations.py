@@ -280,7 +280,8 @@ class TrackerDiagnosticsHandlers:
     def __init__(self, *, demo_mgr: Any, multi_tracker: Any, settings_mgr: Any,
                  is_admin_request: Callable[[Request], bool], mask_username: Callable[[str], str],
                  anime_resolver: Any, parsed_media_type: Any, tmdb: Any, kitsu: Any,
-                 letterboxd: Any, serializd: Any, mdblist: Any) -> None:
+                 letterboxd: Any, serializd: Any, mdblist: Any,
+                 refresh_expired_diary_snapshot: Optional[Callable[[], None]] = None) -> None:
         self.demo_mgr = demo_mgr
         self.multi_tracker = multi_tracker
         self.settings_mgr = settings_mgr
@@ -293,6 +294,7 @@ class TrackerDiagnosticsHandlers:
         self.letterboxd = letterboxd
         self.serializd = serializd
         self.mdblist = mdblist
+        self.refresh_expired_diary_snapshot = refresh_expired_diary_snapshot
 
     async def resolve_anime_api(self, request: Request, title: str, year: Optional[int] = None):
         media = self.parsed_media_type(
@@ -341,6 +343,8 @@ class TrackerDiagnosticsHandlers:
     async def get_letterboxd_status(self, request: Request):
         if request.query_params.get("demo") == "true":
             return self.demo_mgr.get_demo_letterboxd_status()
+        if self.refresh_expired_diary_snapshot is not None:
+            self.refresh_expired_diary_snapshot()
         status = await self.letterboxd.check_connection()
         status["enabled"] = self.settings_mgr.is_tracker_enabled("letterboxd")
         if not self.is_admin_request(request):
@@ -394,6 +398,8 @@ class TrackerDiagnosticsHandlers:
     async def export_letterboxd_csv(self, request: Request):
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required to export Letterboxd diary")
+        if self.refresh_expired_diary_snapshot is not None:
+            self.refresh_expired_diary_snapshot()
         content = self.letterboxd.generate_csv_export()
         filename = f"letterboxd_diary_{datetime.datetime.now().strftime('%Y%m%d')}.csv"
         return Response(content=content, media_type="text/csv", headers={"Content-Disposition": f"attachment; filename={filename}"})
@@ -406,6 +412,8 @@ class TrackerDiagnosticsHandlers:
             ]
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required to view Letterboxd diary")
+        if self.refresh_expired_diary_snapshot is not None:
+            self.refresh_expired_diary_snapshot()
         return self.letterboxd.get_diary_entries()
 
     async def get_mdblist_ratings(self, request: Request, imdb_id: Optional[str] = None,

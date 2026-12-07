@@ -1,17 +1,20 @@
 """Two complete production HTTP applications must never share private state."""
 
 import asyncio
+import io
 import json
 import logging
 import time
+import zipfile
 from contextlib import AsyncExitStack
-from datetime import timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
 import pytest
 
 from app.application import create_production_app
+from tests.helpers import drain_runtime_tasks, make_async_test_client
 from tests.test_composition import owned_config
 
 
@@ -25,6 +28,154 @@ def make_config(directory, label):
     config.AUTO_ADD_FROM_WATCHLIST = False
     config.BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS = 0
     return config
+
+
+@pytest.mark.asyncio
+async def test_jellyfin_incognito_recovery_preserves_protection_for_both_trackers(tmp_path):
+    config = make_config(tmp_path, "incognito-restart")
+    config.SIMKL_CLIENT_ID = "fixture-simkl-client"
+    config.SIMKL_API_URL = "https://simkl.example.test"
+    config.TRAKT_API_URL = "https://trakt.example.test"
+    now = time.time()
+    sends = []
+    expected_delivery = sorted(
+        (host, path)
+        for host in ("simkl.example.test", "trakt.example.test")
+        for path in ("/scrobble/stop", "/sync/history")
+    )
+
+    def handle_tracker(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        sends.append((request.url.host, request.url.path))
+        if request.url.path == "/scrobble/stop":
+            return httpx.Response(201, json={"action": "scrobble"})
+        assert request.url.path == "/sync/history"
+        return httpx.Response(201, json={"added": {"episodes": 1}})
+
+    def start_app():
+        return create_production_app(
+            config, version="3.5.0", clock=lambda: now, transport_factory=lambda: httpx.MockTransport(handle_tracker)
+        )
+
+    auth_headers = {"x-webhook-secret": config.WEBHOOK_SECRET}
+    payload = {
+        "NotificationType": "PlaybackStop",
+        "PlayedToCompletion": True,
+        "ServerId": "fixture-server",
+        "UserId": "fixture-private-user",
+        "NotificationUsername": "watcher-display",
+        "PlaySessionId": "private-session",
+        "Item": {
+            "Id": "fixture-episode",
+            "Type": "Episode",
+            "Name": "Fixture episode",
+            "SeriesName": "Fixture series",
+            "ParentIndexNumber": 1,
+            "IndexNumber": 2,
+            "ProviderIds": {"Trakt": "123"},
+        },
+    }
+    first = start_app()
+    try:
+        runtime = first.state.runtime
+        runtime.settings_mgr.set_server_enabled("jellyfin", True)
+        runtime.settings_mgr.set_tracker_enabled("simkl", True)
+        for tracker in (runtime.trakt, runtime.simkl):
+            tracker.save_tokens({"access_token": "fixture-access", "created_at": int(now), "expires_in": 604_800})
+        auth = runtime.dashboard_auth_mgr
+        for owner, user in (("private-viewer", "fixture-private-user"), ("other-viewer", "fixture-other-user")):
+            auth.create_account(owner, "synthetic-password")
+            auth.bind_media_account(owner, "jellyfin", "fixture-server", user)
+        async with make_async_test_client(first, headers=auth_headers) as client:
+            backup = await client.get("/api/backup")
+            assert backup.status_code == 200
+            runtime.incognito_mgr.activate_pause("personal", "private-viewer")
+            private = await client.post("/webhook/jellyfin", json=payload)
+            assert private.json()["status"] == "ignored"
+            await drain_runtime_tasks(runtime)
+            assert not sends
+            other = await client.post(
+                "/webhook/jellyfin",
+                json={**payload, "UserId": "fixture-other-user", "PlaySessionId": "other-session"},
+            )
+            assert other.json()["status"] == "success", other.text
+            await drain_runtime_tasks(runtime)
+            assert sorted(sends) == expected_delivery
+        now += 60
+        assert runtime.incognito_mgr.resume_pause("personal", "private-viewer")
+    finally:
+        await first.state.runtime.aclose()
+
+    now += 60
+    restarted = start_app()
+    try:
+        runtime = restarted.state.runtime
+        async with make_async_test_client(restarted, headers=auth_headers) as client:
+            restored = await client.post(
+                "/api/restore", files={"backup_file": ("incognito.zip", backup.content, "application/zip")}
+            )
+            assert restored.status_code == 200, restored.text
+            assert "data/incognito.db" in restored.json()["restored"]
+            late = await client.post("/webhook/jellyfin", json=payload)
+            assert late.json()["status"] == "ignored"
+            ambiguous_rewatch = await client.post(
+                "/webhook/jellyfin", json={**payload, "PlaySessionId": "rewatch-session"}
+            )
+            assert ambiguous_rewatch.json()["status"] == "ignored"
+            await drain_runtime_tasks(runtime)
+            assert not runtime.webhook_debugger.get_history()
+            assert sorted(sends) == expected_delivery
+            other_rewatch = await client.post(
+                "/webhook/jellyfin",
+                json={**payload, "UserId": "fixture-other-user", "PlaySessionId": "other-rewatch"},
+            )
+            assert other_rewatch.json()["status"] == "success", other_rewatch.text
+            await drain_runtime_tasks(runtime)
+            assert sorted(sends) == sorted(expected_delivery * 2)
+
+            confirmed_session = {**payload, "PlaySessionId": "confirmed-rewatch"}
+            await client.post(
+                "/webhook/jellyfin",
+                json={
+                    **confirmed_session,
+                    "NotificationType": "PlaybackStart",
+                    "PlayedToCompletion": False,
+                    "UtcTimestamp": datetime.fromtimestamp(now + 0.1, timezone.utc).isoformat(),
+                },
+            )
+            now += 30
+            confirmed_rewatch = await client.post("/webhook/jellyfin", json=confirmed_session)
+            assert confirmed_rewatch.json()["status"] == "success", confirmed_rewatch.text
+            await drain_runtime_tasks(runtime)
+            assert sorted(sends) == sorted(expected_delivery * 3)
+
+            legacy = io.BytesIO()
+            with zipfile.ZipFile(io.BytesIO(backup.content)) as current, zipfile.ZipFile(legacy, "w") as archive:
+                archive.writestr("data/settings.json", current.read("data/settings.json"))
+            legacy_restore = await client.post(
+                "/api/restore", files={"backup_file": ("legacy.zip", legacy.getvalue(), "application/zip")}
+            )
+            assert legacy_restore.status_code == 200, legacy_restore.text
+    finally:
+        await restarted.state.runtime.aclose()
+
+    recovered = start_app()
+    try:
+        async with make_async_test_client(recovered, headers=auth_headers) as client:
+            status = (await client.get("/api/incognito/status")).json()
+            assert status["protection_coverage"] == "incomplete"
+            assert status["viewing_held"] is True
+            ordinary_viewing = await client.post(
+                "/webhook/jellyfin",
+                json={**payload, "UserId": "fixture-other-user", "PlaySessionId": "post-legacy-session"},
+            )
+            assert ordinary_viewing.json()["status"] == "ignored"
+            runtime = recovered.state.runtime
+            await drain_runtime_tasks(runtime)
+            assert sorted(sends) == sorted(expected_delivery * 3)
+            assert not runtime.webhook_debugger.get_history()
+    finally:
+        await recovered.state.runtime.aclose()
 
 
 @pytest.mark.asyncio

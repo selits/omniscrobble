@@ -13,7 +13,7 @@ import logging
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from app.clocks import Clock, resolve_clock
 from app.config import Config
@@ -36,11 +36,13 @@ class AnalyticsManager:
         *,
         config=Config,
         clock: Clock | None = None,
+        project_activity: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] = list,
     ):
         self._clock = resolve_clock(clock)
         self.config = config
         self.events_file = events_file or (Config.BASE_DIR / "data" / "events.json")
         self.stats_file = stats_file or (Config.BASE_DIR / "data" / "stats.json")
+        self._project_activity = project_activity
 
     def _load_events(self) -> list[dict[str, Any]]:
         """Load activity events from disk."""
@@ -148,7 +150,7 @@ class AnalyticsManager:
     ) -> list[dict[str, Any]]:
         """Return privacy-limited, normalized activity rows for export."""
         rows = []
-        for event in self._load_events():
+        for event in self._project_activity(self._load_events()):
             if not isinstance(event, dict) or not self._matches_export_filters(
                 event, start_date=start_date, end_date=end_date, profile=profile,
                 media_type=media_type, server=server, tracker=tracker, viewing=viewing,
@@ -279,7 +281,9 @@ class AnalyticsManager:
             }
 
         now = datetime.datetime.fromtimestamp(self._clock())
-        events = self._load_events()
+        retained_events = self._load_events()
+        events = self._project_activity(retained_events)
+        activity_filtered = len(events) != len(retained_events)
         stats = self._load_stats()
         filters_active = bool(profile_username or start_date or end_date or media_type_filter or server_filter or tracker_filter or viewing_filter)
         if filters_active:
@@ -287,7 +291,7 @@ class AnalyticsManager:
                 event, start_date=start_date, end_date=end_date, profile=profile_username,
                 media_type=media_type_filter, server=server_filter, tracker=tracker_filter, viewing=viewing_filter,
             )]
-        if filters_active:
+        if filters_active or activity_filtered:
             # Lifetime counters are global and cannot represent any filtered subset.
             stats = {key: 0 for key in stats}
 

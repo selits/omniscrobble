@@ -531,7 +531,7 @@ class CrossTrackerSyncManager:
             ids=dict(item.get("ids") or {}),
         )
         if capability == "history":
-            decision = self.eligibility.saved_viewing(media)
+            decision = self.eligibility.saved_viewing(media, occurred_at=item.get("watched_at"))
             if not decision.eligible:
                 return decision
             return self.eligibility.destination(destination, capability, media_type)

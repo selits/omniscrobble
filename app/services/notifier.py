@@ -5,14 +5,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from functools import lru_cache
-from typing import Any, Optional, Protocol, cast
+from typing import Any, Optional, Protocol, TypeVar, cast
 
 import httpx
 
 from app.config import Config
 from app.plex_parser import ParsedMedia
+from app.services.eligibility import EligibilityDecision, is_viewing_observation, send_with_eligibility
 from app.services.notification_delivery import (
     DISCORD_COLOR_COWATCH as DISCORD_COLOR_COWATCH,
 )
@@ -31,6 +32,7 @@ from app.services.notification_preferences import NotificationCooldowns, Notific
 from app.transports import TransportFactory
 
 logger = logging.getLogger("notifier")
+_Result = TypeVar("_Result")
 
 
 class NotificationSettingsSource(Protocol):
@@ -47,11 +49,19 @@ class Notifier(NotificationDelivery):
         settings: NotificationSettingsSource | None = None,
         clock: Callable[[], float] | None = None,
         transport_factory: TransportFactory | None = None,
+        viewing_guard: Callable[[ParsedMedia], EligibilityDecision] | None = None,
     ) -> None:
         self._settings = settings
         preferences = NotificationPreferences(config, self._get_overrides)
         super().__init__(config, preferences, clock or time.time, transport_factory)
         self._cooldowns = NotificationCooldowns()
+        self._viewing_guard = viewing_guard
+
+    async def _with_viewing_guard(self, media: ParsedMedia, delivery: Awaitable[_Result]) -> _Result:
+        guard = self._viewing_guard
+        if guard is None or not is_viewing_observation(media.event):
+            return await delivery
+        return await send_with_eligibility(lambda: guard(media), delivery)
 
     @property
     def settings(self) -> NotificationSettingsSource:
@@ -125,12 +135,15 @@ class Notifier(NotificationDelivery):
 
         safe_title = (media.title or "Unknown")[:120]
         retry_note = " Retry is queued." if is_retryable else ""
-        return await self.send_operational_notification(
-            "failure",
-            f"Sync failed: {safe_title}",
-            f"{failed_tracker} sync failed for {safe_title}.{retry_note}",
-            severity="high",
-            client=client,
+        return await self._with_viewing_guard(
+            media,
+            self.send_operational_notification(
+                "failure",
+                f"Sync failed: {safe_title}",
+                f"{failed_tracker} sync failed for {safe_title}.{retry_note}",
+                severity="high",
+                client=client,
+            ),
         )
 
     async def dispatch(
@@ -146,11 +159,14 @@ class Notifier(NotificationDelivery):
             if not self._profile_subscribed("playback_start", media.username):
                 return
             title = format_media_title(media)
-            await self.send_operational_notification(
-                "playback_start",
-                f"Playback started: {title}",
-                f"{media.username or 'A user'} started {title}.",
-                client=client,
+            await self._with_viewing_guard(
+                media,
+                self.send_operational_notification(
+                    "playback_start",
+                    f"Playback started: {title}",
+                    f"{media.username or 'A user'} started {title}.",
+                    client=client,
+                ),
             )
             return
         if action in ("mark_watched", "scrobble_stop"):
@@ -224,7 +240,14 @@ class Notifier(NotificationDelivery):
             )
 
         if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
+
+            async def deliver() -> None:
+                await asyncio.gather(*tasks, return_exceptions=True)
+
+            if event == "scrobble":
+                await self._with_viewing_guard(media, deliver())
+            else:
+                await deliver()
 
     async def send_token_expiry_alert(
         self,

@@ -177,6 +177,139 @@ class DashboardAuthManager:
             account = self._accounts.get(str(username or "").strip().lower())
             return self._public_account(account) if account else None
 
+    @staticmethod
+    def _binding_field(value: object) -> str | None:
+        normalized = str(value or "").strip()
+        if not normalized or len(normalized) > 512 or any(char.isspace() or char in "/\\?#" for char in normalized):
+            return None
+        return normalized
+
+    @staticmethod
+    def _media_binding_keys(account: dict[str, Any]) -> set[tuple[str, str, str]]:
+        bindings = account.get("media_bindings", [])
+        if not isinstance(bindings, list):
+            return set()
+        return {
+            (server, instance, upstream)
+            for item in bindings
+            if isinstance(item, dict)
+            and isinstance(server := item.get("server"), str)
+            and isinstance(instance := item.get("server_instance_id"), str)
+            and isinstance(upstream := item.get("upstream_account_id"), str)
+        }
+
+    def _check_media_binding_conflicts(self, username: str, keys: set[tuple[str, str, str]]) -> None:
+        if keys and any(
+            name != username and account.get("enabled") and not keys.isdisjoint(self._media_binding_keys(account))
+            for name, account in self._accounts.items()
+        ):
+            raise ValueError("This media-server account is already linked to another dashboard account.")
+
+    def get_media_bindings(self, username: str) -> list[dict[str, Any]]:
+        """Return non-secret binding status without upstream account identifiers."""
+        name = str(username or "").strip().lower()
+        with self._lock:
+            account = self._accounts.get(name)
+            if not account or not account.get("enabled"):
+                return []
+            bindings = account.get("media_bindings", [])
+            if not isinstance(bindings, list):
+                return []
+            return [
+                {"server": item["server"], "verified_at": item["verified_at"]}
+                for item in bindings
+                if isinstance(item, dict)
+                and item.get("server") in {"jellyfin", "emby", "plex"}
+                and isinstance(item.get("verified_at"), int)
+            ]
+
+    def resolve_media_owner(self, server: str, server_instance_id: str, upstream_account_id: str) -> str | None:
+        """Resolve one verified upstream account to its enabled local dashboard owner."""
+        source = str(server or "").strip().lower()
+        instance = self._binding_field(server_instance_id)
+        upstream = self._binding_field(upstream_account_id)
+        if source not in {"jellyfin", "emby", "plex"} or instance is None or upstream is None:
+            return None
+        with self._lock:
+            owners = [
+                name
+                for name, account in self._accounts.items()
+                if account.get("enabled") and (source, instance, upstream) in self._media_binding_keys(account)
+            ]
+        return owners[0] if len(owners) == 1 else None
+
+    @persisted_mutation("_accounts", RuntimeError)
+    def bind_media_account(
+        self, username: str, server: str, server_instance_id: str, upstream_account_id: str
+    ) -> dict[str, Any]:
+        """Persist a binding only after an upstream authentication flow verified it."""
+        name = str(username or "").strip().lower()
+        source = str(server or "").strip().lower()
+        instance = self._binding_field(server_instance_id)
+        upstream = self._binding_field(upstream_account_id)
+        if source not in {"jellyfin", "emby", "plex"} or instance is None or upstream is None:
+            raise ValueError("A verified media-server identity is required.")
+        with self._lock:
+            account = self._accounts.get(name)
+            if not account or not account.get("enabled"):
+                raise ValueError("An enabled dashboard account is required.")
+            self._check_media_binding_conflicts(name, {(source, instance, upstream)})
+            bindings = account.get("media_bindings", [])
+            if not isinstance(bindings, list):
+                bindings = []
+            verified_at = int(self._clock())
+            binding = {
+                "server": source,
+                "server_instance_id": instance,
+                "upstream_account_id": upstream,
+                "verified_at": verified_at,
+            }
+            bindings = [
+                item
+                for item in bindings
+                if not (
+                    isinstance(item, dict)
+                    and item.get("server") == source
+                    and item.get("server_instance_id") == instance
+                )
+            ]
+            bindings.append(binding)
+            account["media_bindings"] = bindings
+            account["updated_at"] = verified_at
+            self._save()
+            return {"server": source, "verified_at": verified_at}
+
+    @persisted_mutation("_accounts", RuntimeError)
+    def unbind_media_account(self, username: str, server: str, server_instance_id: str | None = None) -> bool:
+        """Remove this owner's upstream links without deleting prior Incognito decisions."""
+        name = str(username or "").strip().lower()
+        source = str(server or "").strip().lower()
+        instance = self._binding_field(server_instance_id) if server_instance_id is not None else None
+        if source not in {"jellyfin", "emby", "plex"}:
+            raise ValueError("Unsupported media server.")
+        with self._lock:
+            account = self._accounts.get(name)
+            if not account:
+                return False
+            bindings = account.get("media_bindings", [])
+            if not isinstance(bindings, list):
+                return False
+            remaining = [
+                item
+                for item in bindings
+                if not (
+                    isinstance(item, dict)
+                    and item.get("server") == source
+                    and (instance is None or item.get("server_instance_id") == instance)
+                )
+            ]
+            if len(remaining) == len(bindings):
+                return False
+            account["media_bindings"] = remaining
+            account["updated_at"] = int(self._clock())
+            self._save()
+            return True
+
     def authenticate(self, username: str, password: str, client_key: str = "unknown") -> Optional[DashboardSession]:
         name = str(username or "").strip().lower()
         with self._lock:
@@ -268,6 +401,8 @@ class DashboardAuthManager:
             account = self._accounts.get(name)
             if not account:
                 return None
+            if enabled and not account.get("enabled"):
+                self._check_media_binding_conflicts(name, self._media_binding_keys(account))
             if role is not None:
                 if role not in ROLE_PERMISSIONS:
                     raise ValueError("Role must be admin or member.")

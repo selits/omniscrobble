@@ -1,4 +1,5 @@
         let currentDebugWebhooks = [];
+        let debugWebhookRequest = 0;
 
         function formatLocalTimestamp(value) {
             const date = new Date(value);
@@ -18,21 +19,26 @@
         async function loadDebugWebhooks() {
             const listEl = document.getElementById('webhook-debugger-list');
             const countBadge = document.getElementById('webhook-debugger-count');
-            if (!listEl) return;
+            if (!listEl) return false;
+            const request = ++debugWebhookRequest;
+            currentDebugWebhooks = [];
             listEl.innerHTML = '<div class="u-color-text-muted u-font-size-12px u-font-style-italic u-padding-12px-0">Loading webhook history...</div>';
             try {
                 const url = isDemo ? '/api/debug/webhooks?demo=true' : '/api/debug/webhooks';
-                const res = await fetch(url);
-                if (res.ok) {
-                    const data = await res.json();
-                    currentDebugWebhooks = data.webhooks || [];
-                    if (countBadge) countBadge.innerText = `${currentDebugWebhooks.length} events`;
-                    filterDebugWebhooks();
-                } else {
-                    listEl.innerHTML = '<div class="u-color-f87171 u-font-size-12px u-padding-8px-0">Failed to load webhook history.</div>';
-                }
+                const res = await fetch(url, { cache: 'no-store' });
+                if (!res.ok) throw new Error('Failed to load webhook history.');
+                const data = await res.json();
+                if (request !== debugWebhookRequest) return false;
+                currentDebugWebhooks = data.webhooks || [];
+                if (countBadge) countBadge.innerText = `${currentDebugWebhooks.length} events`;
+                filterDebugWebhooks();
+                return true;
             } catch (e) {
+                if (request !== debugWebhookRequest) return false;
+                currentDebugWebhooks = [];
+                if (countBadge) countBadge.innerText = '0 events';
                 listEl.innerHTML = `<div class="u-color-f87171 u-font-size-12px u-padding-8px-0">Error: ${escapeHtml(e.message)}</div>`;
+                return false;
             }
         }
 
@@ -58,7 +64,7 @@
                 if (visibleCount) visibleCount.textContent = '0 shown';
                 const message = currentDebugWebhooks.length
                     ? 'No webhook events match these filters.'
-                    : 'No incoming webhooks recorded yet. Incoming media server and standalone scrobbles will appear here automatically.';
+                    : 'No webhook events to show.';
                 listEl.innerHTML = `<div class="u-color-text-muted u-font-size-12px u-font-style-italic u-padding-12px-0">${message}</div>`;
                 return;
             }
@@ -127,6 +133,7 @@
         }
 
         async function copyVisibleWebhookPayloads() {
+            if (!await loadDebugWebhooks()) return;
             const query = (document.getElementById('webhook-debugger-search')?.value || '').trim().toLowerCase();
             const source = document.getElementById('webhook-debugger-source')?.value || '';
             const status = document.getElementById('webhook-debugger-status')?.value || '';
@@ -144,14 +151,19 @@
             }
         }
 
-        function togglePayloadViewer(wid) {
-            const el = document.getElementById(`payload-viewer-${wid}`);
-            if (el) {
-                el.style.display = (el.style.display === 'none' || !el.style.display) ? 'block' : 'none';
+        async function togglePayloadViewer(wid) {
+            const current = document.getElementById(`payload-viewer-${wid}`);
+            if (current?.style.display === 'block') {
+                current.style.display = 'none';
+                return;
             }
+            if (!await loadDebugWebhooks()) return;
+            const visible = document.getElementById(`payload-viewer-${wid}`);
+            if (visible) visible.style.display = 'block';
         }
 
-        function replayPayloadFromDebugger(wid) {
+        async function replayPayloadFromDebugger(wid) {
+            if (!await loadDebugWebhooks()) return;
             const wh = currentDebugWebhooks.find(w => w.id === wid);
             if (!wh) return;
             closeWebhookDebuggerModal();

@@ -452,6 +452,12 @@ def test_queue_preserves_only_explicit_source_provenance(tmp_path, service, raw,
         playback = operation.context.playback
         assert playback.session_id == session
         assert playback.scoped_key == ((service, instance, account, session) if instance and account else None)
+    elif service == "plex":
+        playback = operation.context.playback
+        assert playback is not None
+        assert playback.session_id is None
+        assert playback.player_id == "player-a"
+        assert playback.scoped_key is None
     else:
         assert operation.context.playback is None
 
@@ -598,3 +604,32 @@ def test_newer_queue_schema_guard_is_not_bypassed_by_operation_reads(tmp_path):
     queue._future_schema_version = 999
     with pytest.raises(RuntimeError, match="newer schema"):
         queue.get_operation(1)
+
+
+def test_dotnet_fractional_iso_timestamps_parse_for_start_webhooks():
+    from app.services.operation_conversion import (
+        normalize_iso_timestamp,
+        saved_observation_context,
+        source_facts_from_media,
+    )
+
+    assert normalize_iso_timestamp("2026-12-06T20:00:00.1234567Z") == "2026-12-06T20:00:00.123456+00:00"
+    assert normalize_iso_timestamp("2026-12-06T20:00:00.5Z") == "2026-12-06T20:00:00.500000+00:00"
+
+    media = ParsedMedia(
+        event="media.play",
+        username="viewer",
+        media_type="movie",
+        title="Fixture film",
+        server_type="jellyfin",
+        rating_key="item-1",
+        raw_payload={
+            "NotificationType": "PlaybackStart",
+            "UtcTimestamp": "2026-12-06T20:00:00.1234567Z",
+            "ServerId": "srv-1",
+            "UserId": "usr-1",
+            "PlaySessionId": "sess-1",
+        },
+    )
+    context = saved_observation_context(media, source_facts_from_media(media))
+    assert context.timing.occurred_at == "2026-12-06T20:00:00.123456+00:00"

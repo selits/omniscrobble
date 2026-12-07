@@ -484,6 +484,7 @@
                 if (status) status.textContent = 'Validating archive…';
                 const preview = await previewBackup();
                 const categorySummary = Object.entries(preview.categories || {}).map(([category, details]) => {
+                    if (details.merge?.length) return `${category} will merge ${details.merge.join(', ')} with local data.`;
                     const replace = details.replace.length ? details.replace.join(', ') : 'none';
                     const preserve = details.preserve.length ? details.preserve.join(', ') : 'none';
                     return `${category}: replace ${replace}; preserve ${preserve}`;

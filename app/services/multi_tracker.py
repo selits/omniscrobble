@@ -85,7 +85,9 @@ class MultiTrackerManager:
             config=config, transport_factory=self._transport_factory, sleep=self._sleep
         )
         self.letterboxd_client = letterboxd_client or LetterboxdClient(
-            config=config, clock=self._clock, eligibility_policy=self.eligibility,
+            config=config,
+            clock=self._clock,
+            eligibility_policy=self.eligibility,
         )
         self.serializd_client = serializd_client or SerializdClient(
             config=config, transport_factory=self._transport_factory
@@ -123,9 +125,7 @@ class MultiTrackerManager:
     def capability_skip_reason(tracker_id: str, capability: str, media_type: Optional[str] = None) -> Optional[str]:
         return capability_skip_reason(tracker_id, capability, media_type)
 
-    def _write_allowed(
-        self, media: ParsedMedia, tracker: str, capability: str, skipped: dict[str, Any]
-    ) -> bool:
+    def _write_allowed(self, media: ParsedMedia, tracker: str, capability: str, skipped: dict[str, Any]) -> bool:
         decision = self.eligibility.execution(media, tracker, capability)
         if decision.code == "media_filtered":
             skipped[tracker] = {"status": "skipped", "reason": decision.reason}
@@ -231,7 +231,9 @@ class MultiTrackerManager:
             try:
                 phase = action if action in {"start", "pause"} else "stop"
                 trakt_res = await self.eligibility.send(
-                    media, "trakt", playback_capability,
+                    media,
+                    "trakt",
+                    playback_capability,
                     TraktDeliveryAdapter(trakt_client).playback(phase, media, progress),
                 )
                 results["trakt"] = trakt_res
@@ -263,7 +265,9 @@ class MultiTrackerManager:
             try:
                 phase = action if action in {"start", "pause"} else "stop"
                 simkl_res = await self.eligibility.send(
-                    media, "simkl", playback_capability,
+                    media,
+                    "simkl",
+                    playback_capability,
                     SimklDeliveryAdapter(self.simkl_client).playback(phase, media, progress),
                 )
                 results["simkl"] = simkl_res
@@ -316,61 +320,95 @@ class MultiTrackerManager:
             ):
                 results["trackers"].append("serializd")
                 try:
-                    ser_res = await self.serializd_client.log_episode(
-                        show_title=media.show_title or media.title,
-                        season=media.season or 1,
-                        episode=media.episode or 1,
-                        tmdb_id=media.ids.get("tmdb"),
-                        rating=media.rating,
+                    ser_res = await self.eligibility.send(
+                        media,
+                        "serializd",
+                        "history",
+                        self.serializd_client.log_episode(
+                            show_title=media.show_title or media.title,
+                            season=media.season or 1,
+                            episode=media.episode or 1,
+                            tmdb_id=media.ids.get("tmdb"),
+                            rating=media.rating,
+                        ),
                     )
+                    if isinstance(ser_res, dict) and ser_res.get("send_blocked") is True:
+                        results["trackers"].remove("serializd")
+                        results["skipped"]["serializd"] = ser_res
                     results["serializd"] = ser_res
                 except Exception as e:
                     logger.error("Serializd dispatch failed: %s", e)
                     results["serializd"] = {"status": "error", "error": str(e)}
 
             # C. TMDb (Watchlist Sync on Completion)
-            if (
-                "tmdb" in targets
-                and self._write_allowed(media, "tmdb", "watchlist", results["skipped"])
-                and self.tmdb_client.is_configured()
-                and media.ids.get("tmdb")
-            ):
-                results["trackers"].append("tmdb")
-                try:
-                    tmdb_res = await self.tmdb_client.sync_watchlist(
-                        media_type=media.media_type,
-                        tmdb_id=media.ids["tmdb"],
-                        watchlist=True,
-                    )
-                    results["tmdb"] = tmdb_res
-                except Exception as e:
-                    logger.error("TMDb dispatch failed: %s", e)
-                    results["tmdb"] = {"status": "error", "error": str(e)}
+            if "tmdb" in targets and self.tmdb_client.is_configured() and media.ids.get("tmdb"):
+                tmdb_decision = self.eligibility.viewing_triggered(media, "tmdb", "watchlist")
+                if not tmdb_decision.eligible:
+                    results["skipped"]["tmdb"] = {"status": "skipped", "reason": tmdb_decision.reason}
+                else:
+                    results["trackers"].append("tmdb")
+                    try:
+                        tmdb_res = await self.eligibility.send_viewing_triggered(
+                            media,
+                            "tmdb",
+                            "watchlist",
+                            self.tmdb_client.sync_watchlist(
+                                media_type=media.media_type,
+                                tmdb_id=media.ids["tmdb"],
+                                watchlist=True,
+                            ),
+                        )
+                        if isinstance(tmdb_res, dict) and tmdb_res.get("send_blocked") is True:
+                            results["trackers"].remove("tmdb")
+                            results["skipped"]["tmdb"] = tmdb_res
+                        results["tmdb"] = tmdb_res
+                    except Exception as e:
+                        logger.error("TMDb dispatch failed: %s", e)
+                        results["tmdb"] = {"status": "error", "error": str(e)}
 
             # D. MDBList (Watchlist Ingestion on Completion)
-            if (
-                "mdblist" in targets
-                and self._write_allowed(media, "mdblist", "watchlist", results["skipped"])
-                and self.mdblist_client.is_configured()
-                and (media.ids.get("imdb") or media.ids.get("tmdb"))
+            if "mdblist" in targets and self.mdblist_client.is_configured() and (
+                media.ids.get("imdb") or media.ids.get("tmdb")
             ):
-                results["trackers"].append("mdblist")
-                try:
-                    mdb_res = await self.mdblist_client.add_to_watchlist(
-                        media_type=media.media_type,
-                        imdb_id=media.ids.get("imdb"),
-                        tmdb_id=media.ids.get("tmdb"),
-                    )
-                    results["mdblist"] = mdb_res
-                except Exception as e:
-                    logger.error("MDBList dispatch failed: %s", e)
-                    results["mdblist"] = {"status": "error", "error": str(e)}
+                mdb_decision = self.eligibility.viewing_triggered(media, "mdblist", "watchlist")
+                if not mdb_decision.eligible:
+                    results["skipped"]["mdblist"] = {"status": "skipped", "reason": mdb_decision.reason}
+                else:
+                    results["trackers"].append("mdblist")
+                    try:
+                        mdb_res = await self.eligibility.send_viewing_triggered(
+                            media,
+                            "mdblist",
+                            "watchlist",
+                            self.mdblist_client.add_to_watchlist(
+                                media_type=media.media_type,
+                                imdb_id=media.ids.get("imdb"),
+                                tmdb_id=media.ids.get("tmdb"),
+                            ),
+                        )
+                        if isinstance(mdb_res, dict) and mdb_res.get("send_blocked") is True:
+                            results["trackers"].remove("mdblist")
+                            results["skipped"]["mdblist"] = mdb_res
+                        results["mdblist"] = mdb_res
+                    except Exception as e:
+                        logger.error("MDBList dispatch failed: %s", e)
+                        results["mdblist"] = {"status": "error", "error": str(e)}
 
             # ---------------------------------------------------------
             # 4. Anime Trackers (AniList, MyAnimeList, Kitsu)
             # ---------------------------------------------------------
             try:
-                resolved_anime = await self.anime_resolver.resolve(media)
+                anime_viewing = self.eligibility.live_viewing(media)
+                if not anime_viewing.eligible:
+                    for tracker_key in ("anilist", "mal", "kitsu"):
+                        if tracker_key in targets or (tracker_key == "mal" and "myanimelist" in targets):
+                            results["skipped"][tracker_key] = {
+                                "status": "skipped",
+                                "reason": anime_viewing.reason,
+                            }
+                    resolved_anime = None
+                else:
+                    resolved_anime = await self.anime_resolver.resolve(media)
                 if resolved_anime and resolved_anime.get("is_anime"):
                     results["is_anime"] = True
                     results["anime_info"] = resolved_anime
@@ -384,11 +422,19 @@ class MultiTrackerManager:
                     ):
                         results["trackers"].append("anilist")
                         try:
-                            ani_res = await self.anilist_client.update_progress(
-                                media_id=resolved_anime["anilist_id"],
-                                episode=resolved_anime.get("episode_number") or media.episode or 1,
-                                total_episodes=resolved_anime.get("episodes"),
+                            ani_res = await self.eligibility.send_anime_progress(
+                                media,
+                                "anilist",
+                                resolved_anime,
+                                lambda: self.anilist_client.update_progress(
+                                    media_id=resolved_anime["anilist_id"],
+                                    episode=resolved_anime.get("episode_number") or media.episode or 1,
+                                    total_episodes=resolved_anime.get("episodes"),
+                                ),
                             )
+                            if isinstance(ani_res, dict) and ani_res.get("send_blocked") is True:
+                                results["trackers"].remove("anilist")
+                                results["skipped"]["anilist"] = ani_res
                             results["anilist"] = ani_res
                             if isinstance(ani_res, dict) and ani_res.get("status") == "error":
                                 err_msg = str(ani_res.get("errors", "AniList error"))
@@ -411,11 +457,19 @@ class MultiTrackerManager:
                     ):
                         results["trackers"].append("myanimelist")
                         try:
-                            mal_res = await self.mal_client.update_progress(
-                                anime_id=resolved_anime["mal_id"],
-                                episode=resolved_anime.get("episode_number") or media.episode or 1,
-                                total_episodes=resolved_anime.get("episodes"),
+                            mal_res = await self.eligibility.send_anime_progress(
+                                media,
+                                "mal",
+                                resolved_anime,
+                                lambda: self.mal_client.update_progress(
+                                    anime_id=resolved_anime["mal_id"],
+                                    episode=resolved_anime.get("episode_number") or media.episode or 1,
+                                    total_episodes=resolved_anime.get("episodes"),
+                                ),
                             )
+                            if isinstance(mal_res, dict) and mal_res.get("send_blocked") is True:
+                                results["trackers"].remove("myanimelist")
+                                results["skipped"]["myanimelist"] = mal_res
                             results["myanimelist"] = mal_res
                             if isinstance(mal_res, dict) and mal_res.get("status") == "error":
                                 err_msg = str(mal_res.get("error", "MAL error"))
@@ -437,11 +491,19 @@ class MultiTrackerManager:
                     ):
                         results["trackers"].append("kitsu")
                         try:
-                            kit_res = await self.kitsu_client.update_progress(
-                                anime_id=resolved_anime["kitsu_id"],
-                                episode_number=resolved_anime.get("episode_number") or media.episode or 1,
-                                total_episodes=resolved_anime.get("episodes"),
+                            kit_res = await self.eligibility.send_anime_progress(
+                                media,
+                                "kitsu",
+                                resolved_anime,
+                                lambda: self.kitsu_client.update_progress(
+                                    anime_id=resolved_anime["kitsu_id"],
+                                    episode_number=resolved_anime.get("episode_number") or media.episode or 1,
+                                    total_episodes=resolved_anime.get("episodes"),
+                                ),
                             )
+                            if isinstance(kit_res, dict) and kit_res.get("send_blocked") is True:
+                                results["trackers"].remove("kitsu")
+                                results["skipped"]["kitsu"] = kit_res
                             results["kitsu"] = kit_res
                         except Exception as e:
                             logger.error("Kitsu progress dispatch failed: %s", e)
@@ -489,7 +551,9 @@ class MultiTrackerManager:
                 adapter = TraktDeliveryAdapter(trakt_client)
                 history_payload = adapter.manual_history_payload(media, watched_at_ts)
                 trakt_res = await self.eligibility.send(
-                    media, "trakt", "history",
+                    media,
+                    "trakt",
+                    "history",
                     adapter.write_history(history_payload),
                 )
                 if isinstance(trakt_res, dict) and trakt_res.get("send_blocked") is True:
@@ -508,7 +572,8 @@ class MultiTrackerManager:
                 if normalize_result({"error": str(e)}).retryable:
                     results["retryable_trackers"].append("trakt")
                     results["retry_payloads"]["trakt"] = history_payload
-                self.task_factory(self.notifier.send_failure_alert(media, "Trakt", str(e), user=media.username))
+                if not media._incognito_override_confirmed:
+                    self.task_factory(self.notifier.send_failure_alert(media, "Trakt", str(e), user=media.username))
 
         # 2. Simkl Sync History
         if (
@@ -519,7 +584,9 @@ class MultiTrackerManager:
         ):
             try:
                 simkl_res = await self.eligibility.send(
-                    media, "simkl", "history",
+                    media,
+                    "simkl",
+                    "history",
                     SimklDeliveryAdapter(self.simkl_client).write_history(media, watched_at_ts),
                 )
                 if isinstance(simkl_res, dict) and simkl_res.get("send_blocked") is True:
@@ -536,27 +603,34 @@ class MultiTrackerManager:
                 results["errors"]["simkl"] = str(e)
                 if normalize_result({"error": str(e)}).retryable:
                     results["retryable_trackers"].append("simkl")
-                self.task_factory(self.notifier.send_failure_alert(media, "Simkl", str(e), user=media.username))
+                if not media._incognito_override_confirmed:
+                    self.task_factory(self.notifier.send_failure_alert(media, "Simkl", str(e), user=media.username))
 
         # 3. TMDb (Watchlist / History)
-        if (
-            "tmdb" in targets
-            and self.eligibility.execution(media, "tmdb", "watchlist").eligible
-            and self.tmdb_client.is_configured()
-            and media.ids.get("tmdb")
-        ):
-            try:
-                tmdb_res = await self.tmdb_client.sync_watchlist(
-                    media_type=media.media_type,
-                    tmdb_id=media.ids["tmdb"],
-                    watchlist=True,
-                )
-                if isinstance(tmdb_res, dict) and tmdb_res.get("status") == "error":
-                    results["errors"]["tmdb"] = tmdb_res.get("error", "TMDb sync error")
-                else:
-                    results["synced_trackers"].append("tmdb")
-            except Exception as e:
-                results["errors"]["tmdb"] = str(e)
+        if "tmdb" in targets and self.tmdb_client.is_configured() and media.ids.get("tmdb"):
+            tmdb_decision = self.eligibility.viewing_triggered(media, "tmdb", "watchlist")
+            if not tmdb_decision.eligible:
+                results.setdefault("skipped", {})["tmdb"] = {"status": "skipped", "reason": tmdb_decision.reason}
+            else:
+                try:
+                    tmdb_res = await self.eligibility.send_viewing_triggered(
+                        media,
+                        "tmdb",
+                        "watchlist",
+                        self.tmdb_client.sync_watchlist(
+                            media_type=media.media_type,
+                            tmdb_id=media.ids["tmdb"],
+                            watchlist=True,
+                        ),
+                    )
+                    if isinstance(tmdb_res, dict) and tmdb_res.get("send_blocked") is True:
+                        results.setdefault("skipped", {})["tmdb"] = tmdb_res
+                    elif isinstance(tmdb_res, dict) and tmdb_res.get("status") == "error":
+                        results["errors"]["tmdb"] = tmdb_res.get("error", "TMDb sync error")
+                    else:
+                        results["synced_trackers"].append("tmdb")
+                except Exception as e:
+                    results["errors"]["tmdb"] = str(e)
 
         # 4. Letterboxd Diary (Movies Only)
         if (
@@ -589,14 +663,21 @@ class MultiTrackerManager:
             and self.serializd_client.is_configured()
         ):
             try:
-                ser_res = await self.serializd_client.log_episode(
-                    show_title=media.show_title or media.title,
-                    season=media.season or 1,
-                    episode=media.episode or 1,
-                    tmdb_id=media.ids.get("tmdb"),
-                    rating=media.rating,
+                ser_res = await self.eligibility.send(
+                    media,
+                    "serializd",
+                    "history",
+                    self.serializd_client.log_episode(
+                        show_title=media.show_title or media.title,
+                        season=media.season or 1,
+                        episode=media.episode or 1,
+                        tmdb_id=media.ids.get("tmdb"),
+                        rating=media.rating,
+                    ),
                 )
-                if isinstance(ser_res, dict) and ser_res.get("status") == "error":
+                if isinstance(ser_res, dict) and ser_res.get("send_blocked") is True:
+                    results.setdefault("skipped", {})["serializd"] = ser_res
+                elif isinstance(ser_res, dict) and ser_res.get("status") == "error":
                     results["errors"]["serializd"] = ser_res.get("error", "Serializd error")
                 else:
                     results["synced_trackers"].append("serializd")
@@ -604,28 +685,46 @@ class MultiTrackerManager:
                 results["errors"]["serializd"] = str(e)
 
         # 6. MDBList (Watchlist Ingestion)
-        if (
-            "mdblist" in targets
-            and self.eligibility.execution(media, "mdblist", "watchlist").eligible
-            and self.mdblist_client.is_configured()
-            and (media.ids.get("imdb") or media.ids.get("tmdb"))
+        if "mdblist" in targets and self.mdblist_client.is_configured() and (
+            media.ids.get("imdb") or media.ids.get("tmdb")
         ):
-            try:
-                mdb_res = await self.mdblist_client.add_to_watchlist(
-                    media_type=media.media_type,
-                    imdb_id=media.ids.get("imdb"),
-                    tmdb_id=media.ids.get("tmdb"),
-                )
-                if isinstance(mdb_res, dict) and mdb_res.get("status") == "error":
-                    results["errors"]["mdblist"] = mdb_res.get("error", "MDBList error")
-                else:
-                    results["synced_trackers"].append("mdblist")
-            except Exception as e:
-                results["errors"]["mdblist"] = str(e)
+            mdb_decision = self.eligibility.viewing_triggered(media, "mdblist", "watchlist")
+            if not mdb_decision.eligible:
+                results.setdefault("skipped", {})["mdblist"] = {"status": "skipped", "reason": mdb_decision.reason}
+            else:
+                try:
+                    mdb_res = await self.eligibility.send_viewing_triggered(
+                        media,
+                        "mdblist",
+                        "watchlist",
+                        self.mdblist_client.add_to_watchlist(
+                            media_type=media.media_type,
+                            imdb_id=media.ids.get("imdb"),
+                            tmdb_id=media.ids.get("tmdb"),
+                        ),
+                    )
+                    if isinstance(mdb_res, dict) and mdb_res.get("send_blocked") is True:
+                        results.setdefault("skipped", {})["mdblist"] = mdb_res
+                    elif isinstance(mdb_res, dict) and mdb_res.get("status") == "error":
+                        results["errors"]["mdblist"] = mdb_res.get("error", "MDBList error")
+                    else:
+                        results["synced_trackers"].append("mdblist")
+                except Exception as e:
+                    results["errors"]["mdblist"] = str(e)
 
         # 7. Anime Trackers (AniList, MyAnimeList, Kitsu)
         try:
-            resolved = await self.anime_resolver.resolve(media)
+            anime_viewing = self.eligibility.live_viewing(media)
+            if not anime_viewing.eligible:
+                for tracker_key in ("anilist", "mal", "kitsu"):
+                    if tracker_key in targets or (tracker_key == "mal" and "myanimelist" in targets):
+                        results.setdefault("skipped", {})[tracker_key] = {
+                            "status": "skipped",
+                            "reason": anime_viewing.reason,
+                        }
+                resolved = None
+            else:
+                resolved = await self.anime_resolver.resolve(media)
             if resolved and resolved.get("is_anime"):
                 # AniList
                 if (
@@ -635,12 +734,19 @@ class MultiTrackerManager:
                     and self.anilist_client.is_authenticated()
                 ):
                     try:
-                        ani_res = await self.anilist_client.update_progress(
-                            media_id=resolved["anilist_id"],
-                            episode=resolved.get("episode_number") or media.episode or 1,
-                            total_episodes=resolved.get("episodes"),
+                        ani_res = await self.eligibility.send_anime_progress(
+                            media,
+                            "anilist",
+                            resolved,
+                            lambda: self.anilist_client.update_progress(
+                                media_id=resolved["anilist_id"],
+                                episode=resolved.get("episode_number") or media.episode or 1,
+                                total_episodes=resolved.get("episodes"),
+                            ),
                         )
-                        if isinstance(ani_res, dict) and ani_res.get("status") == "error":
+                        if isinstance(ani_res, dict) and ani_res.get("send_blocked") is True:
+                            results.setdefault("skipped", {})["anilist"] = ani_res
+                        elif isinstance(ani_res, dict) and ani_res.get("status") == "error":
                             results["errors"]["anilist"] = str(ani_res.get("errors", "AniList error"))
                         else:
                             results["synced_trackers"].append("anilist")
@@ -656,12 +762,19 @@ class MultiTrackerManager:
                     and resolved.get("mal_id")
                 ):
                     try:
-                        mal_res = await self.mal_client.update_progress(
-                            anime_id=resolved["mal_id"],
-                            episode=resolved.get("episode_number") or media.episode or 1,
-                            total_episodes=resolved.get("episodes"),
+                        mal_res = await self.eligibility.send_anime_progress(
+                            media,
+                            "mal",
+                            resolved,
+                            lambda: self.mal_client.update_progress(
+                                anime_id=resolved["mal_id"],
+                                episode=resolved.get("episode_number") or media.episode or 1,
+                                total_episodes=resolved.get("episodes"),
+                            ),
                         )
-                        if isinstance(mal_res, dict) and mal_res.get("status") == "error":
+                        if isinstance(mal_res, dict) and mal_res.get("send_blocked") is True:
+                            results.setdefault("skipped", {})["myanimelist"] = mal_res
+                        elif isinstance(mal_res, dict) and mal_res.get("status") == "error":
                             results["errors"]["myanimelist"] = str(mal_res.get("error", "MAL error"))
                         else:
                             results["synced_trackers"].append("myanimelist")
@@ -676,12 +789,19 @@ class MultiTrackerManager:
                     and resolved.get("kitsu_id")
                 ):
                     try:
-                        kit_res = await self.kitsu_client.update_progress(
-                            anime_id=resolved["kitsu_id"],
-                            episode_number=resolved.get("episode_number") or media.episode or 1,
-                            total_episodes=resolved.get("episodes"),
+                        kit_res = await self.eligibility.send_anime_progress(
+                            media,
+                            "kitsu",
+                            resolved,
+                            lambda: self.kitsu_client.update_progress(
+                                anime_id=resolved["kitsu_id"],
+                                episode_number=resolved.get("episode_number") or media.episode or 1,
+                                total_episodes=resolved.get("episodes"),
+                            ),
                         )
-                        if isinstance(kit_res, dict) and kit_res.get("status") == "error":
+                        if isinstance(kit_res, dict) and kit_res.get("send_blocked") is True:
+                            results.setdefault("skipped", {})["kitsu"] = kit_res
+                        elif isinstance(kit_res, dict) and kit_res.get("status") == "error":
                             results["errors"]["kitsu"] = str(kit_res.get("error", "Kitsu error"))
                         else:
                             results["synced_trackers"].append("kitsu")
@@ -692,6 +812,8 @@ class MultiTrackerManager:
 
         if not results["synced_trackers"] and results["errors"]:
             results["status"] = "error"
+        elif not results["synced_trackers"] and results.get("skipped"):
+            results["status"] = "skipped"
 
         return results
 
@@ -745,7 +867,9 @@ class MultiTrackerManager:
             results["trackers"].append("trakt")
             try:
                 trakt_res = await self.eligibility.send(
-                    media, "trakt", "ratings",
+                    media,
+                    "trakt",
+                    "ratings",
                     TraktDeliveryAdapter(trakt_client).rate(media, rating),
                 )
                 results["trakt"] = trakt_res
@@ -763,7 +887,9 @@ class MultiTrackerManager:
             results["trackers"].append("simkl")
             try:
                 simkl_res = await self.eligibility.send(
-                    media, "simkl", "ratings",
+                    media,
+                    "simkl",
+                    "ratings",
                     SimklDeliveryAdapter(self.simkl_client).rate(media, rating),
                 )
                 results["simkl"] = simkl_res
@@ -790,47 +916,53 @@ class MultiTrackerManager:
                 logger.error("TMDb rating dispatch failed: %s", e)
                 results["tmdb"] = {"status": "error", "error": str(e)}
 
-        # 4. Letterboxd Rating (Movies Only)
-        if (
-            media.media_type == "movie"
-            and "letterboxd" in targets
-            and self._write_allowed(media, "letterboxd", "ratings", results["skipped"])
-        ):
-            results["trackers"].append("letterboxd")
-            try:
-                lb_res = await self.letterboxd_client.log_movie_entry(
-                    title=media.title,
-                    year=media.year,
-                    rating=rating,
-                    imdb_id=media.ids.get("imdb"),
-                    tmdb_id=media.ids.get("tmdb"),
-                    eligibility_media=media,
-                )
-                results["letterboxd"] = lb_res
-            except Exception as e:
-                logger.error("Letterboxd rating dispatch failed: %s", e)
-                results["letterboxd"] = {"status": "error", "error": str(e)}
+        # 4. Letterboxd Rating (Movies Only — also writes a dated diary entry)
+        if media.media_type == "movie" and "letterboxd" in targets:
+            lb_decision = self.eligibility.viewing_write_for_rating(media, "letterboxd")
+            if not lb_decision.eligible:
+                results["skipped"]["letterboxd"] = {"status": "skipped", "reason": lb_decision.reason}
+            else:
+                results["trackers"].append("letterboxd")
+                try:
+                    lb_res = await self.letterboxd_client.log_movie_entry(
+                        title=media.title,
+                        year=media.year,
+                        rating=rating,
+                        imdb_id=media.ids.get("imdb"),
+                        tmdb_id=media.ids.get("tmdb"),
+                        eligibility_media=media,
+                    )
+                    results["letterboxd"] = lb_res
+                except Exception as e:
+                    logger.error("Letterboxd rating dispatch failed: %s", e)
+                    results["letterboxd"] = {"status": "error", "error": str(e)}
 
-        # 5. Serializd Rating (Shows & Episodes Only)
-        if (
-            media.media_type in ("episode", "show")
-            and "serializd" in targets
-            and self._write_allowed(media, "serializd", "ratings", results["skipped"])
-            and self.serializd_client.is_configured()
-        ):
-            results["trackers"].append("serializd")
-            try:
-                ser_res = await self.serializd_client.sync_rating(
-                    show_title=media.show_title or media.title,
-                    rating=rating,
-                    season=media.season,
-                    episode=media.episode,
-                    tmdb_id=media.ids.get("tmdb"),
-                )
-                results["serializd"] = ser_res
-            except Exception as e:
-                logger.error("Serializd rating dispatch failed: %s", e)
-                results["serializd"] = {"status": "error", "error": str(e)}
+        # 5. Serializd Rating (Shows & Episodes Only — POSTs to /diary/log)
+        if media.media_type in ("episode", "show") and "serializd" in targets and self.serializd_client.is_configured():
+            ser_decision = self.eligibility.viewing_write_for_rating(media, "serializd")
+            if not ser_decision.eligible:
+                results["skipped"]["serializd"] = {"status": "skipped", "reason": ser_decision.reason}
+            else:
+                results["trackers"].append("serializd")
+                try:
+                    ser_res = await self.eligibility.send_viewing_rating(
+                        media,
+                        "serializd",
+                        self.serializd_client.sync_rating(
+                            show_title=media.show_title or media.title,
+                            rating=rating,
+                            season=media.season,
+                            episode=media.episode,
+                            tmdb_id=media.ids.get("tmdb"),
+                        ),
+                    )
+                    if isinstance(ser_res, dict) and ser_res.get("send_blocked") is True:
+                        results["trackers"].remove("serializd")
+                        results["skipped"]["serializd"] = ser_res
+                    results["serializd"] = ser_res
+                except Exception as e:
+                    logger.error("Serializd rating dispatch failed: %s", e)
+                    results["serializd"] = {"status": "error", "error": str(e)}
 
         # 6. Anime Rating Dispatch (AniList, MyAnimeList, Kitsu)
         try:
@@ -914,9 +1046,7 @@ class MultiTrackerManager:
         targets = [
             "mal" if t.lower() == "myanimelist" else t.lower()
             for t in (
-                selected_trackers
-                if selected_trackers is not None
-                else ["trakt", "simkl", "anilist", "mal", "kitsu"]
+                selected_trackers if selected_trackers is not None else ["trakt", "simkl", "anilist", "mal", "kitsu"]
             )
         ]
 
@@ -935,7 +1065,9 @@ class MultiTrackerManager:
         ):
             try:
                 res = await self.eligibility.send(
-                    media, "trakt", "history",
+                    media,
+                    "trakt",
+                    "history",
                     TraktDeliveryAdapter(trakt_client).remove_history(media),
                 )
                 if isinstance(res, dict) and res.get("send_blocked") is True:
@@ -956,7 +1088,9 @@ class MultiTrackerManager:
         ):
             try:
                 sim_res = await self.eligibility.send(
-                    media, "simkl", "history",
+                    media,
+                    "simkl",
+                    "history",
                     SimklDeliveryAdapter(self.simkl_client).remove_history(media),
                 )
                 if isinstance(sim_res, dict) and sim_res.get("send_blocked") is True:

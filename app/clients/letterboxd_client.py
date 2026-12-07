@@ -4,6 +4,7 @@ Automatically logs completed movies (>= 90% or scrobble stop) and ratings into a
 local Letterboxd Diary store, and generates official RFC-4180 Letterboxd Import CSVs
 ready for 1-click import at https://letterboxd.com/import/.
 """
+
 from __future__ import annotations
 
 import csv
@@ -37,7 +38,10 @@ def _same_source(existing: dict[str, Any], source: dict[str, Any] | None, *, sam
     saved = existing.get(_SOURCE_CONTEXT)
     if not isinstance(saved, dict) or source is None:
         return saved is None and source is None
-    ignored = {"original_event"}
+    ignored = {"original_event", "native_item_id"}
+    if saved.get("native_item_id") and source.get("native_item_id"):
+        if saved["native_item_id"] != source["native_item_id"]:
+            return False
     if not same_session:
         ignored.add("session_id")
     return {key: value for key, value in saved.items() if key not in ignored} == {
@@ -91,7 +95,7 @@ class LetterboxdClient:
 
     async def check_connection(self) -> dict[str, Any]:
         """Return Letterboxd diary status and export metrics."""
-        count = len(self._entries)
+        count = sum(1 for _ in self._admitted_entries())
         uname = self.username or "local_diary"
         return {
             "name": "Letterboxd",
@@ -132,23 +136,27 @@ class LetterboxdClient:
                 # Some normalized, standalone inputs carry only a profile label.
                 source["service"] = None
             source.update(
-                duration_ms=media.duration_ms, library_section_title=media.library_section_title,
+                duration_ms=media.duration_ms,
+                library_section_title=media.library_section_title,
                 file_path=media_file_path(media) or None,
             )
 
         date_str = watched_date or datetime.fromtimestamp(self._clock(), timezone.utc).strftime("%Y-%m-%d")
-        
+
         # Letterboxd ratings are 0.5 to 5.0 (mapped from 1-10)
         lb_rating = None
         if rating is not None and float(rating) > 0:
             lb_rating = round(float(rating) / 2.0, 1)
 
-        is_rewatch = bool(rewatch or any(
-            str(existing.get("Title") or existing.get("title") or "").lower() == title.lower()
-            and str(existing.get("Year") or existing.get("year") or "") == str(year or "")
-            and _same_source(existing, source, same_session=False)
-            for existing in self._entries
-        ))
+        is_rewatch = bool(
+            rewatch
+            or any(
+                str(existing.get("Title") or existing.get("title") or "").lower() == title.lower()
+                and str(existing.get("Year") or existing.get("year") or "") == str(year or "")
+                and _same_source(existing, source, same_session=False)
+                for existing in self._entries
+            )
+        )
 
         entry = {
             "title": title,
@@ -251,15 +259,21 @@ class LetterboxdClient:
                 )
                 if not self.eligibility_policy.destination("letterboxd", "history", "movie").eligible:
                     continue
+                # Every Letterboxd diary row exports a dated watch entry, even
+                # when originally created by a rating event.
+                diary_source = {**source, "original_event": "letterboxd.export"}
                 if not self.eligibility_policy.saved_viewing(
-                    media, context=saved_observation_context(media, source)
+                    media,
+                    context=saved_observation_context(media, diary_source),
+                    occurred_at=entry.get("WatchedDate") or entry.get("watched_date"),
+                    persist=False,
                 ).eligible:
                     continue
             yield entry
 
     def generate_csv(self) -> str:
         """Generate official Letterboxd import CSV string conforming to Letterboxd specification.
-        
+
         Header columns: Title,Year,WatchedDate,Rating10,Rating,Rewatch,Tags,Review,imdbID,tmdbID
         """
         output = io.StringIO()
@@ -271,18 +285,20 @@ class LetterboxdClient:
         for entry in self._admitted_entries():
             tags = entry.get("Tags", entry.get("tags", ""))
             tags_str = ",".join(tags) if isinstance(tags, list) else str(tags)
-            writer.writerow([
-                entry.get("Title", entry.get("title", "")),
-                entry.get("Year", entry.get("year", "")),
-                entry.get("WatchedDate", entry.get("watched_date", "")),
-                entry.get("Rating10", ""),
-                entry.get("Rating", ""),
-                entry.get("Rewatch", ""),
-                tags_str,
-                entry.get("Review", ""),
-                entry.get("imdb_id", ""),
-                entry.get("tmdb_id", ""),
-            ])
+            writer.writerow(
+                [
+                    entry.get("Title", entry.get("title", "")),
+                    entry.get("Year", entry.get("year", "")),
+                    entry.get("WatchedDate", entry.get("watched_date", "")),
+                    entry.get("Rating10", ""),
+                    entry.get("Rating", ""),
+                    entry.get("Rewatch", ""),
+                    tags_str,
+                    entry.get("Review", ""),
+                    entry.get("imdb_id", ""),
+                    entry.get("tmdb_id", ""),
+                ]
+            )
 
         return output.getvalue()
 

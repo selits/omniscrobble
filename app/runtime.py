@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import secrets
+import sqlite3
 import stat
 import time
 import zipfile
@@ -78,6 +79,8 @@ from app.routes.backups import create_router as create_backups_router
 from app.routes.dashboard import DashboardHandlers
 from app.routes.dashboard import create_router as create_dashboard_router
 from app.routes.household import create_router as create_household_router
+from app.routes.incognito import IncognitoHandlers
+from app.routes.incognito import create_router as create_incognito_router
 from app.routes.ingestion import IngestionHandlers
 from app.routes.ingestion import StandaloneScrobblePayload as StandaloneScrobblePayload
 from app.routes.integrations import (
@@ -153,8 +156,9 @@ from app.services.dashboard_renderer import (
 )
 from app.services.dashboard_view import DashboardViewBuilder
 from app.services.demo_manager import DemoManager
-from app.services.eligibility import EligibilityDecision, send_with_eligibility
+from app.services.eligibility import EligibilityDecision, is_viewing_observation, send_with_eligibility
 from app.services.household_manager import HouseholdManager as HouseholdManager
+from app.services.incognito_store import IncognitoStoreError
 from app.services.log_context import install_access_redaction
 from app.services.manual_scrobble import ManualScrobbleRequest as ManualScrobbleRequest
 from app.services.manual_scrobble import ManualScrobbleWorkflow
@@ -171,7 +175,12 @@ from app.services.result_normalizer import (
     delivery_outcome,
     normalize_result,
 )
-from app.services.retained_activity import visible_activity_json, visible_activity_rows, visible_log_lines
+from app.services.retained_activity import (
+    ACTIVITY_SESSION_KEY,
+    visible_activity_json,
+    visible_activity_rows,
+    visible_log_lines,
+)
 from app.services.token_health_monitor import TokenHealthMonitor
 from app.services.watch_list_manager import WatchListError
 from app.services.watch_list_manager import WatchListManager as WatchListManager
@@ -487,8 +496,13 @@ class ProductionRuntime:
         self.token_health_mgr = TokenHealthMonitor(self.config, notifications=self.notifier, clock=self.clock)
         self.arr_bridge = self.application_services.acquisition
         self.cloud_sync_mgr = self.application_services.cloud_sync
+        self._diary_snapshot_expiry: float | None = None
+        self._diary_expiry_task: asyncio.Task[Any] | None = None
+        self._event_loop: asyncio.AbstractEventLoop | None = None
+        self.cloud_sync_mgr.on_diary_snapshot_written = self._sync_diary_snapshot_expiry
         self.cross_tracker_sync = self.application_services.cross_sync
         self.dashboard_auth_mgr = self.application_services.auth
+        self.incognito_mgr = self.application_services.incognito
         self.anime_resolver = self.application_services.anime_resolver
         self.multi_tracker = self.application_services.multi_tracker
         self.watch_list_mgr = self.application_services.watch_lists
@@ -628,6 +642,7 @@ class ProductionRuntime:
             "settings": lambda name: name == "data/settings.json",
             "activity history": lambda name: name in {"data/events.json", "data/stats.json"},
             "offline queue": lambda name: name == "data/queue.db",
+            "Incognito protection": lambda name: name == "data/incognito.db",
             "watch lists": lambda name: name == "data/watch_lists.json",
             "automation rules": lambda name: name == "data/automation_rules.json",
             "household data": lambda name: (
@@ -735,6 +750,10 @@ class ProductionRuntime:
             is_https_request=is_https_request,
             require_dashboard_permission=self.require_dashboard_permission,
             get_dashboard_principal=self.get_dashboard_principal,
+            get_settings_manager=lambda: self.settings_mgr,
+            transport_factory=self.transport_factory,
+            clock=self.clock,
+            on_account_deleted=self._close_deleted_account_pause,
             logger=self.logger,
         )
         self.app.include_router(
@@ -743,6 +762,11 @@ class ProductionRuntime:
                     "dashboard_account_login": self.dashboard_account_handlers.login,
                     "dashboard_account_logout": self.dashboard_account_handlers.logout,
                     "dashboard_account_me": self.dashboard_account_handlers.me,
+                    "dashboard_media_bindings": self.dashboard_account_handlers.media_bindings,
+                    "bind_dashboard_media_account": self.dashboard_account_handlers.bind_media_account,
+                    "unbind_dashboard_media_account": self.dashboard_account_handlers.unbind_media_account,
+                    "start_dashboard_plex_binding": self.dashboard_account_handlers.start_plex_binding,
+                    "complete_dashboard_plex_binding": self.dashboard_account_handlers.complete_plex_binding,
                     "list_dashboard_accounts": self.dashboard_account_handlers.list_accounts,
                     "create_dashboard_account": self.dashboard_account_handlers.create_account,
                     "update_dashboard_account": self.dashboard_account_handlers.update_account,
@@ -799,6 +823,32 @@ class ProductionRuntime:
             demo_mgr=self.demo_mgr,
             is_admin_request=self.is_admin_request,
             sync_mutex=self.cloud_sync_mgr.sync_mutex,
+        )
+        self.incognito_handlers = IncognitoHandlers(
+            incognito_mgr=self.incognito_mgr,
+            playback_mgr=self.playback_mgr,
+            dashboard_auth_mgr=self.dashboard_auth_mgr,
+            is_admin_request=self.is_admin_request,
+            get_dashboard_principal=self.get_dashboard_principal,
+            require_dashboard_permission=self.require_dashboard_permission,
+            refresh_diary_snapshot=lambda: self.refresh_diary_snapshot(invalidate_existing=True),
+            refresh_expired_diary_snapshot=self.refresh_diary_snapshot_if_expired,
+        )
+        self.app.include_router(
+            create_incognito_router(
+                {
+                    "status": self.incognito_handlers.status,
+                    "enable": self.incognito_handlers.enable,
+                    "disable": self.incognito_handlers.disable,
+                    "sessions": self.incognito_handlers.sessions,
+                    "skip": self.incognito_handlers.skip,
+                    "personal_status": self.incognito_handlers.personal_status,
+                    "enable_personal": self.incognito_handlers.enable_personal,
+                    "disable_personal": self.incognito_handlers.disable_personal,
+                    "personal_sessions": self.incognito_handlers.personal_sessions,
+                    "skip_personal": self.incognito_handlers.skip_personal,
+                }
+            )
         )
         self.media_server_webhook_handlers = MediaServerWebhookHandlers(
             reverse_sync_mgr=self.reverse_sync_mgr,
@@ -860,6 +910,7 @@ class ProductionRuntime:
             letterboxd=self.letterboxd,
             serializd=self.serializd,
             mdblist=self.mdblist,
+            refresh_expired_diary_snapshot=self.refresh_diary_snapshot_if_expired,
         )
         self.app.include_router(
             create_integrations_router(
@@ -968,26 +1019,112 @@ class ProductionRuntime:
 
     @asynccontextmanager
     async def lifespan(self, app):
-        self.refresh_diary_snapshot()
-        async with self.lifecycle.lifespan(
-            {
-                "queue": self.queue_worker_loop,
-                "reconciliation": self.reverse_sync_worker_loop,
-                "heartbeat": self.scrobble_heartbeat_worker_loop,
-                "digest": self.weekly_digest_worker_loop,
-                "acquisition": self.arr_watchlist_worker_loop,
-                "partner_refresh": self.partner_token_refresh_loop,
-                "token_monitor": self.token_monitor_worker_loop,
-                "cloud_sync": self.background_cloud_sync_worker_loop,
-            }
-        ):
-            yield
-
-    def refresh_diary_snapshot(self) -> None:
+        self._event_loop = asyncio.get_running_loop()
         try:
-            self.cloud_sync_mgr.write_diary_snapshot(self.letterboxd, existing_only=True)
+            self.refresh_diary_snapshot()
+            async with self.lifecycle.lifespan(
+                {
+                    "queue": self.queue_worker_loop,
+                    "reconciliation": self.reverse_sync_worker_loop,
+                    "heartbeat": self.scrobble_heartbeat_worker_loop,
+                    "digest": self.weekly_digest_worker_loop,
+                    "acquisition": self.arr_watchlist_worker_loop,
+                    "partner_refresh": self.partner_token_refresh_loop,
+                    "token_monitor": self.token_monitor_worker_loop,
+                    "cloud_sync": self.background_cloud_sync_worker_loop,
+                }
+            ):
+                yield
+        finally:
+            task = self._diary_expiry_task
+            self._diary_expiry_task = None
+            if task is not None and not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+            self._event_loop = None
+
+    def refresh_diary_snapshot(self, *, existing_only: bool = True, invalidate_existing: bool = False) -> None:
+        try:
+            result = self.cloud_sync_mgr.write_diary_snapshot(
+                self.letterboxd, existing_only=existing_only, invalidate_existing=invalidate_existing
+            )
         except OSError:
             self.logger.warning("Could not refresh the app-managed Letterboxd snapshot.")
+            if invalidate_existing:
+                self._set_diary_snapshot_expiry(None)
+                raise
+            return
+        if result is None:
+            self._set_diary_snapshot_expiry(None)
+
+    def _sync_diary_snapshot_expiry(self) -> None:
+        self._set_diary_snapshot_expiry(self.incognito_mgr.next_pause_expiry())
+
+    def _close_deleted_account_pause(self, username: str) -> None:
+        """Close any active personal pause owned by a deleted dashboard account."""
+        try:
+            resumed = self.incognito_mgr.resume_pause("personal", username)
+        except (IncognitoStoreError, OSError, sqlite3.Error) as exc:
+            self.logger.warning(
+                "Could not close active personal Incognito pause for deleted account: %s",
+                self.log_mgr.sanitize_line(str(exc)),
+            )
+            return
+        if resumed:
+            self.refresh_diary_snapshot()
+
+    def _set_diary_snapshot_expiry(self, expiry: float | None) -> None:
+        self._diary_snapshot_expiry = expiry
+        loop = self._event_loop
+        if loop is None or loop.is_closed():
+            return
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is loop:
+            self._schedule_diary_expiry_refresh()
+        else:
+            try:
+                loop.call_soon_threadsafe(self._schedule_diary_expiry_refresh)
+            except RuntimeError:
+                pass
+
+    def _schedule_diary_expiry_refresh(self) -> None:
+        expiry = self._diary_snapshot_expiry
+        task = self._diary_expiry_task
+        current = asyncio.current_task()
+        if task is not None and task is not current and not task.done():
+            task.cancel()
+        self._diary_expiry_task = None
+        if expiry is None or self._event_loop is None or self._event_loop.is_closed():
+            return
+        self._diary_expiry_task = self.create_task(self._wait_for_diary_expiry(expiry))
+
+    async def _wait_for_diary_expiry(self, target_expiry: float) -> None:
+        try:
+            remaining = target_expiry - self.incognito_mgr._clock()
+            if remaining > 0:
+                await self.sleep(remaining)
+            remaining = target_expiry - self.incognito_mgr._clock()
+            if 0 < remaining <= 1.0:
+                await self.sleep(remaining)
+            self.refresh_diary_snapshot_if_expired()
+        except asyncio.CancelledError:
+            return
+        except Exception as exc:
+            self.logger.warning(self.log_mgr.sanitize_line(f"Could not refresh expired Letterboxd snapshot: {exc}"))
+        finally:
+            if self._diary_expiry_task is asyncio.current_task():
+                self._diary_expiry_task = None
+
+    def refresh_diary_snapshot_if_expired(self) -> None:
+        expiry = self._diary_snapshot_expiry
+        if expiry is not None and self.incognito_mgr._clock() >= expiry:
+            self.refresh_diary_snapshot()
 
     def load_scrobble_stats(self) -> dict[str, int]:
         """Load persistent scrobble counters from data/stats.json."""
@@ -1188,6 +1325,7 @@ class ProductionRuntime:
                 interval = max(5, self.config.QUEUE_RETRY_INTERVAL)
                 await self.sleep(interval)
                 self.lifecycle.worker_heartbeat("queue")
+                self.refresh_diary_snapshot_if_expired()
                 now = self.clock()
                 if now - last_prune_time > 86400:  # Daily queue retention maintenance (90-day retention)
                     try:
@@ -1356,6 +1494,7 @@ class ProductionRuntime:
             try:
                 await self.sleep(60.0)
                 self.lifecycle.worker_heartbeat("heartbeat")
+                self.refresh_diary_snapshot_if_expired()
                 candidates = self.playback_mgr.get_heartbeat_candidates(interval_seconds=600)
                 if not candidates:
                     continue
@@ -1599,8 +1738,21 @@ class ProductionRuntime:
                     }
             else:
                 try:
-                    resolved_anime = await self.anime_resolver.resolve(parsed)
-                    if not (resolved_anime and resolved_anime.get("is_anime")):
+                    capability = "ratings" if event == "media.rate" else "progress"
+                    anime_viewing = (
+                        None if capability == "ratings" else self.multi_tracker.eligibility.live_viewing(parsed)
+                    )
+                    if anime_viewing is not None and not anime_viewing.eligible:
+                        for key, active in (("anilist", ani_active), ("mal", mal_active)):
+                            if active:
+                                delivery[key] = "skipped"
+                                delivery_results[key] = {"reason": anime_viewing.reason}
+                        resolved_anime = None
+                    else:
+                        resolved_anime = await self.anime_resolver.resolve(parsed)
+                    if anime_viewing is not None and not anime_viewing.eligible:
+                        pass
+                    elif not (resolved_anime and resolved_anime.get("is_anime")):
                         delivery.update(
                             {key: "skipped" for key, active in (("anilist", ani_active), ("mal", mal_active)) if active}
                         )
@@ -1608,7 +1760,6 @@ class ProductionRuntime:
                             if active:
                                 delivery_results[key] = {"reason": "No matching anime title was resolved."}
                     else:
-                        capability = "ratings" if event == "media.rate" else "progress"
                         trackers = (
                             ("anilist", ani_active, self.anilist, "AniList", "errors"),
                             ("mal", mal_active, self.mal, "MyAnimeList", "error"),
@@ -1627,7 +1778,9 @@ class ProductionRuntime:
                                     ),
                                 }
                                 continue
-                            anime_id = resolved_anime[f"{key}_id"] if key == "anilist" else resolved_anime.get("mal_id")
+                            anime_id = (
+                                resolved_anime.get("anilist_id") if key == "anilist" else resolved_anime.get("mal_id")
+                            )
                             if not anime_id:
                                 delivery[key] = "skipped"
                                 delivery_results[key] = {
@@ -1638,8 +1791,13 @@ class ProductionRuntime:
                                 rating = float(parsed.rating or 10) if key == "anilist" else int(parsed.rating or 10)
                                 response = await client.update_rating(anime_id, rating)
                             else:
-                                response = await client.update_progress(
-                                    anime_id, resolved_anime["episode_number"], resolved_anime.get("episodes")
+                                response = await self.multi_tracker.eligibility.send_anime_progress(
+                                    parsed,
+                                    key,
+                                    resolved_anime,
+                                    lambda: client.update_progress(
+                                        anime_id, resolved_anime["episode_number"], resolved_anime.get("episodes")
+                                    ),
                                 )
                             delivery[key] = self._tracker_result_state(response)
                             delivery_results[key] = response
@@ -1725,6 +1883,22 @@ class ProductionRuntime:
             recorded_at=self.now().strftime("%Y-%m-%d %H:%M:%S"),
             action=action_str,
         )
+        series_ids = (
+            {item.provider: item.value for item in operation.media[0].series_ids}
+            if operation.media and operation.media[0].series_ids
+            else {}
+        )
+        media_payload: dict[str, Any] = {
+            "media_type": media.media_type,
+            "title": media.title,
+            "year": media.year,
+            "season": media.season,
+            "episode": media.episode,
+            "ids": media.ids,
+            "duration_ms": media.duration_ms,
+        }
+        if series_ids:
+            media_payload["series_ids"] = series_ids
         entry = {
             "event_id": event_id,
             "operation_id": operation.identity.operation_id,
@@ -1740,15 +1914,7 @@ class ProductionRuntime:
             else (media.title or media.show_title if media.media_type == "show" else None),
             "duration_ms": media.duration_ms,
             "view_offset_ms": media.view_offset_ms,
-            "media_payload": {
-                "media_type": media.media_type,
-                "title": media.title,
-                "year": media.year,
-                "season": media.season,
-                "episode": media.episode,
-                "ids": media.ids,
-                "duration_ms": media.duration_ms,
-            },
+            "media_payload": media_payload,
             "progress": progress_str,
             "is_anime": self.anime_resolver.is_explicit_anime(media),
             "result_status": event_status,
@@ -1763,6 +1929,10 @@ class ProductionRuntime:
         }
         if review_evidence is not None:
             entry[REVIEW_EVIDENCE_KEY] = review_evidence.model_dump()
+        if is_viewing_observation(media.event):
+            session_key = self.incognito_mgr.activity_session_key(operation)
+            if session_key is not None:
+                entry[ACTIVITY_SESSION_KEY] = session_key
         sanitize_activity_delivery_fields(entry, self.log_mgr.sanitize_line)
         self.recent_events.appendleft(entry)
         self.save_recent_events()
@@ -2082,6 +2252,12 @@ class ProductionRuntime:
 
                 async def _sync_anime(u=target_user, a_auth=ani_auth, m_auth=mal_auth, c_ani=cw_anilist, c_mal=cw_mal):
                     try:
+                        if not is_rating:
+                            viewing_decision = self.multi_tracker.eligibility.live_viewing(parsed)
+                            if not viewing_decision.eligible:
+                                if outcome_details is not None:
+                                    outcome_details.append(viewing_decision.reason)
+                                return "skipped"
                         resolved_anime = await self.anime_resolver.resolve(parsed)
                         if not resolved_anime or not resolved_anime.get("is_anime"):
                             return "skipped"
@@ -2089,23 +2265,43 @@ class ProductionRuntime:
                         if a_auth and write_allowed(u, "anilist", anime_capability, c_ani):
                             if is_rating:
                                 await c_ani.update_rating(resolved_anime["anilist_id"], float(parsed.rating or 10))
+                                sent = True
                             else:
-                                await c_ani.update_progress(
-                                    resolved_anime["anilist_id"],
-                                    resolved_anime["episode_number"],
-                                    resolved_anime.get("episodes"),
+                                outcome = await self.multi_tracker.eligibility.send_anime_progress(
+                                    parsed,
+                                    "anilist",
+                                    resolved_anime,
+                                    lambda: c_ani.update_progress(
+                                        resolved_anime["anilist_id"],
+                                        resolved_anime["episode_number"],
+                                        resolved_anime.get("episodes"),
+                                    ),
+                                    check=lambda: send_policy(u, "anilist", anime_capability, c_ani),
                                 )
-                            sent = True
+                                blocked = isinstance(outcome, dict) and outcome.get("send_blocked") is True
+                                if blocked and outcome_details is not None:
+                                    outcome_details.append(outcome["reason"])
+                                sent = not blocked
                         if m_auth and resolved_anime.get("mal_id") and write_allowed(u, "mal", anime_capability, c_mal):
                             if is_rating:
                                 await c_mal.update_rating(resolved_anime["mal_id"], int(parsed.rating or 10))
+                                sent = True
                             else:
-                                await c_mal.update_progress(
-                                    resolved_anime["mal_id"],
-                                    resolved_anime["episode_number"],
-                                    resolved_anime.get("episodes"),
+                                outcome = await self.multi_tracker.eligibility.send_anime_progress(
+                                    parsed,
+                                    "mal",
+                                    resolved_anime,
+                                    lambda: c_mal.update_progress(
+                                        resolved_anime["mal_id"],
+                                        resolved_anime["episode_number"],
+                                        resolved_anime.get("episodes"),
+                                    ),
+                                    check=lambda: send_policy(u, "mal", anime_capability, c_mal),
                                 )
-                            sent = True
+                                blocked = isinstance(outcome, dict) and outcome.get("send_blocked") is True
+                                if blocked and outcome_details is not None:
+                                    outcome_details.append(outcome["reason"])
+                                sent = sent or not blocked
                         return "success" if sent else "skipped"
                     except Exception as e:
                         self.logger.warning(
@@ -2286,6 +2482,7 @@ class ProductionRuntime:
             config=self.config,
             settings_mgr=self.settings_mgr,
             queue_mgr=self.queue_mgr,
+            incognito_mgr=self.incognito_mgr,
             user_mgr=self.user_mgr,
             multi_tracker=self.multi_tracker,
             notifier=self.notifier,
@@ -2588,6 +2785,11 @@ self.addEventListener('fetch', (event) => {{
         self, files: dict[str, bytes], manifest: dict[str, Any] | None, warnings: list[str]
     ) -> dict[str, Any]:
         archive_names = set(files)
+        if "data/incognito.db" not in archive_names:
+            warnings.append(
+                "Backup has no Incognito protection database. Existing protection will be retained; "
+                "viewing writes will be held until protection coverage is verified."
+            )
         existing: set[str] = set()
         if self.config.TRAKT_TOKENS_FILE.exists():
             existing.add("trakt_tokens.json")
@@ -2599,6 +2801,7 @@ self.addEventListener('fetch', (event) => {{
             "data/events.json",
             "data/stats.json",
             "data/queue.db",
+            "data/incognito.db",
             "data/watch_lists.json",
             "data/cowatch_shows.json",
             "data/cowatch_devices.json",
@@ -2621,10 +2824,13 @@ self.addEventListener('fetch', (event) => {{
 
         categories = {}
         for label, matches in self.BACKUP_CATEGORIES.items():
-            replacing = sorted(name for name in archive_names if matches(name))
+            merged = archive_names & {"data/incognito.db"} if matches("data/incognito.db") else set()
+            replacing = sorted(name for name in archive_names - merged if matches(name))
             preserved = sorted(name for name in existing - archive_names if matches(name))
-            if replacing or preserved:
+            if replacing or preserved or merged:
                 categories[label] = {"replace": replacing, "preserve": preserved}
+                if merged:
+                    categories[label]["merge"] = sorted(merged)
 
         source_version = manifest.get("app_version") if manifest else None
         return {
@@ -2680,12 +2886,20 @@ self.addEventListener('fetch', (event) => {{
             if queue_snapshot is not None:
                 zf.writestr("data/queue.db", queue_snapshot)
 
+            # Incognito protection is versioned separately from the queue and
+            # restores by union so an older backup cannot remove newer holds.
+            try:
+                incognito_snapshot = self.incognito_mgr.store.backup_snapshot()
+            except (IncognitoStoreError, OSError) as exc:
+                raise HTTPException(status_code=503, detail="Incognito protection is unavailable for backup.") from exc
+            zf.writestr("data/incognito.db", incognito_snapshot)
+
             # 5. Playback stats, event history, and dynamic settings
             if self.STATS_FILE.exists():
                 zf.write(self.STATS_FILE, arcname="data/stats.json")
             if self.EVENTS_FILE.exists():
                 try:
-                    events = visible_activity_json(self.EVENTS_FILE.read_bytes())
+                    events = visible_activity_json(self.EVENTS_FILE.read_bytes(), self.incognito_mgr.visible_activity)
                 except ValueError as exc:
                     raise HTTPException(status_code=500, detail="Activity history is not readable.") from exc
                 zf.writestr("data/events.json", events)
@@ -2709,12 +2923,13 @@ self.addEventListener('fetch', (event) => {{
                 zf.write(provenance_file, arcname="data/cross_sync_provenance.json")
             log_directory = self.config.BASE_DIR / "data" / "logs"
             if log_directory.is_dir() and not log_directory.is_symlink():
+                permits_log_time = self.incognito_mgr.log_disclosure()
                 with self.log_mgr.archive_handler.lock:
                     for path in sorted(log_directory.glob("omniscrobble.log*")):
                         archive_name = path.relative_to(self.config.BASE_DIR).as_posix()
                         if path.is_file() and not path.is_symlink() and self._is_log_archive_path(archive_name):
                             with path.open("rb") as source, zf.open(archive_name, "w") as target:
-                                for line in visible_log_lines(source):
+                                for line in visible_log_lines(source, permits_log_time):
                                     target.write(line)
             manifest = json.dumps(
                 {
@@ -2839,6 +3054,19 @@ self.addEventListener('fetch', (event) => {{
         if isinstance(contents, str):
             contents = contents.encode("utf-8")
         files, manifest, warnings = self._decode_backup_archive(contents, str(passphrase))
+        incognito_snapshot = files.get("data/incognito.db")
+        if incognito_snapshot is not None:
+            try:
+                coverage, _, _ = await asyncio.to_thread(self.incognito_mgr.store.read_snapshot, incognito_snapshot)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            if coverage == "incomplete":
+                warnings.append("The Incognito backup has incomplete protection coverage. Viewing writes will be held.")
+        local_status = self.incognito_mgr.global_status()
+        if local_status.coverage == "incomplete":
+            warnings.append("Local Incognito protection coverage is incomplete. Restoring a backup will keep the hold.")
+        elif local_status.coverage == "unavailable":
+            warnings.append("The local Incognito protection database must be accessible to apply a restore.")
         return self._build_backup_restore_preview(files, manifest, warnings)
 
     async def import_backup(self, request: Request):
@@ -2861,6 +3089,8 @@ self.addEventListener('fetch', (event) => {{
             contents = contents.encode("utf-8")
 
         files, _manifest, _warnings = self._decode_backup_archive(contents, str(passphrase))
+        if self.incognito_mgr.global_status().coverage == "unavailable":
+            raise HTTPException(status_code=503, detail="Incognito protection is unavailable for restore.")
 
         base_path = self.config.BASE_DIR.resolve()
         target_paths = {}
@@ -2879,6 +3109,22 @@ self.addEventListener('fetch', (event) => {{
                 raise HTTPException(status_code=400, detail="Log archive restore targets must not be symbolic links.")
         restored_files = []
         try:
+            # Apply sticky privacy protections before restoring any queue work.
+            # If a later independent restore fails, protection remains additive.
+            restored_session_keys = {}
+            if "data/incognito.db" in files:
+                restored_session_keys = self.incognito_mgr.store.restore_snapshot(files["data/incognito.db"])
+            else:
+                self.incognito_mgr.mark_restore_incomplete()
+            try:
+                invalidated_snapshot = self.cloud_sync_mgr.invalidate_diary_snapshot(mark_pending=True)
+            except OSError as exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Incognito protection was updated. The app-managed Letterboxd CSV could not be removed.",
+                ) from exc
+            if invalidated_snapshot:
+                self._set_diary_snapshot_expiry(None)
             if "data/queue.db" in files:
                 self.queue_mgr.restore_snapshot(files["data/queue.db"])
             with self.log_mgr.archive_handler.lock if restored_logs else nullcontext():
@@ -2887,7 +3133,7 @@ self.addEventListener('fetch', (event) => {{
                     self.log_mgr.archive_handler.stream.close()
                     self.log_mgr.archive_handler.stream = None
                 for name, payload in files.items():
-                    if name == "data/queue.db":
+                    if name in {"data/queue.db", "data/incognito.db"}:
                         restored_files.append(name)
                         continue
                     if name == "data/letterboxd_diary.json":
@@ -2895,7 +3141,7 @@ self.addEventListener('fetch', (event) => {{
                         restored_files.append(name)
                         continue
                     if name == "data/events.json":
-                        payload = visible_activity_json(payload)
+                        payload = visible_activity_json(payload, session_keys=restored_session_keys)
                     target_path = target_paths[name]
                     is_log_archive = self._is_log_archive_path(name)
                     target_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700 if is_log_archive else 0o755)
@@ -2928,7 +3174,13 @@ self.addEventListener('fetch', (event) => {{
             self.scrobble_stats.clear()
             self.scrobble_stats.update(self.load_scrobble_stats())
             self.reload_recent_events_in_place()
-            self.refresh_diary_snapshot()
+            try:
+                self.refresh_diary_snapshot(existing_only=not invalidated_snapshot, invalidate_existing=True)
+            except OSError as exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Backup was restored. The app-managed Letterboxd CSV could not be refreshed.",
+                ) from exc
 
         except HTTPException:
             raise
@@ -3087,6 +3339,8 @@ self.addEventListener('fetch', (event) => {{
             workflow=workflow,
             is_admin_request=self.is_admin_request,
             get_cached_trakt_profile=self.get_cached_trakt_profile,
+            record_audit=self.dashboard_auth_mgr.record_audit,
+            get_dashboard_principal=self.get_dashboard_principal,
         )
 
     async def manual_scrobble(self, payload: ManualScrobbleRequest, request: Request):
@@ -4494,6 +4748,7 @@ self.addEventListener('fetch', (event) => {{
             mask_username=self.mask_username,
             save_recent_events=self.save_recent_events,
             save_scrobble_stats=self.save_scrobble_stats,
+            project_activity=self.incognito_mgr.visible_activity,
         )
 
     def _queue_handlers(self) -> QueueHandlers:
@@ -4536,6 +4791,7 @@ self.addEventListener('fetch', (event) => {{
             is_admin_request=self.is_admin_request,
             process_media_event=self.process_media_event,
             check_review_media=self.settings_mgr.is_media_allowed,
+            project_activity=self.incognito_mgr.visible_activity,
             observation_policy=self.multi_tracker.eligibility,
         )
 
@@ -4600,6 +4856,7 @@ self.addEventListener('fetch', (event) => {{
                 mdblist=self.mdblist,
             ),
             repo_url=REPO_URL,
+            project_activity=self.incognito_mgr.visible_activity,
         )
         return DashboardHandlers(
             builder=builder,

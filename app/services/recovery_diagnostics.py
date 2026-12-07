@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from app.services.automation_rules import AutomationRulesManager
     from app.services.compatibility_manager import CompatibilityManager
     from app.services.dashboard_auth_manager import DashboardAuthManager
+    from app.services.incognito_manager import IncognitoManager
     from app.services.multi_tracker import MultiTrackerManager
     from app.services.notifier import Notifier
     from app.services.queue_manager import QueueManager
@@ -35,6 +36,7 @@ class RecoveryDiagnostics:
     config: type[Config]
     settings_mgr: SettingsManager
     queue_mgr: QueueManager
+    incognito_mgr: IncognitoManager
     trackers: TrackerClients
     user_mgr: UserClientManager
     multi_tracker: MultiTrackerManager
@@ -327,6 +329,15 @@ class RecoveryDiagnostics:
         checked_at = self.now(timezone.utc).isoformat()
         queue_unavailable = self.queue_mgr._future_schema_version is not None
         queue_counts = {} if queue_unavailable else self.queue_mgr.get_all_count()
+        incognito = self.incognito_mgr.global_status()
+        incognito_summary = {
+            "complete": "Incognito protection coverage is complete.",
+            "incomplete": "Viewing writes are held because restored protection coverage is incomplete.",
+            "unavailable": "Viewing writes are held because the Incognito protection database is unavailable.",
+        }
+        protection_summary = incognito_summary[incognito.coverage]
+        if incognito.pause is not None:
+            protection_summary += " A global pause is active."
         active_listeners = [name for name in ("plex", "jellyfin", "emby") if self.settings_mgr.is_server_enabled(name)]
         tracker_clients: dict[str, Any] = {
             "Trakt": self.trackers.trakt,
@@ -566,6 +577,16 @@ class RecoveryDiagnostics:
                 if queue_unavailable
                 else f"{queue_counts.get('pending', 0)} pending, {queue_counts.get('failed', 0)} failed.",
                 "next_action": "queue",
+                "last_checked": checked_at,
+            },
+            {
+                "id": "incognito",
+                "label": "Incognito protection",
+                "status": "healthy" if incognito.coverage == "complete" else "action_required",
+                "summary": protection_summary,
+                "protection_coverage": incognito.coverage,
+                "viewing_held": incognito.viewing_held,
+                "next_action": "incognito",
                 "last_checked": checked_at,
             },
             {
