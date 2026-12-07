@@ -657,10 +657,12 @@ activity and active or recently finished playback are checked against current
 protection before they appear in the dashboard, analytics, weekly digests,
 activity exports, the Webhook Inspector, or the automation review queue. A confirmed
 eligible rewatch can appear independently. See the
-[Incognito contract](INCOGNITO_CONTRACT.md) for rollout and provider limitations.
+[Incognito guide](INCOGNITO.md) and [Incognito contract](INCOGNITO_CONTRACT.md) for full behavior, rollout, and provider limitations.
 
 Incognito preserves a completed Jellyfin or Emby viewing through a later
-pause when it received a stop for the confirmed playback session and item.
+pause when it received a stop for the confirmed playback session and item, and
+similarly preserves a closed Plex watch on the recently finished card until that
+item is replayed on the same player during a pause.
 
 An anime tracker can treat episode 5 as a claim that episodes 1–4 were
 watched. Incognito holds the cumulative progress update when it could

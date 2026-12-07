@@ -3,7 +3,8 @@
 I0 records the implementation boundary for Incognito. Gate C passed on
 `74d38d6`. The code-quality branch contains the shared policy and typed
 operation context. The Incognito state store and enforcement belong to the
-feature phases below. [Gate C verification](INCOGNITO_READINESS.md)
+feature phases below. [Gate C verification](INCOGNITO_READINESS.md) ·
+[Incognito Mode guide](INCOGNITO.md)
 
 ## Write and disclosure paths
 
@@ -147,7 +148,10 @@ for older players without confirmed session IDs. The local observation time
 used for this check does not establish when a provider history entry occurred.
 The recently finished playback card and playback API reuse this check against
 the retained source observation, so a later session skip or coverage change
-also removes the finished item from those views.
+also removes the finished item from those views, while a watch that closed
+cleanly before a later pause (`PlaybackStop` / `playback.stop` for confirmed
+Jellyfin/Emby sessions or `media.stop` for a scoped Plex player/item match)
+remains visible during and after the pause unless replayed during a pause.
 
 A confirmed Jellyfin or Emby playback stop closes the matching session and
 native item in the same transaction that reads its Incognito decision.

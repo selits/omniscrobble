@@ -1267,3 +1267,119 @@ async def test_later_pause_keeps_confirmed_recently_finished_watch_visible(
     manager.resume_pause("global")
     after = runtime.playback_mgr.get_recently_finished()
     assert after is not None and after["title"] == "Pre-Pause Film"
+
+
+@pytest.mark.asyncio
+async def test_later_pause_keeps_closed_plex_recently_finished_watch_visible_until_replayed(
+    runtime: ProductionRuntime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secret = "plex-finished-card-fixture"
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", secret)
+    monkeypatch.setattr(runtime.Config, "PLEX_ALLOWED_USERS", [])
+    runtime.settings_mgr.set_server_enabled("plex", True)
+    manager = runtime.incognito_mgr
+    now = 1_800_000_000.0
+    monkeypatch.setattr(manager, "_clock", lambda: now)
+    monkeypatch.setattr(runtime.playback_mgr, "_clock", lambda: now)
+    monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
+    monkeypatch.setattr(runtime.trakt, "scrobble_start", AsyncMock(return_value={"action": "start"}))
+    monkeypatch.setattr(runtime.trakt, "scrobble_stop", AsyncMock(return_value={"action": "scrobble"}))
+    monkeypatch.setattr(runtime.trakt, "sync_history", AsyncMock(return_value={"added": {"movies": 1}}))
+
+    def plex_payload(event: str, *, offset: int = 0) -> dict[str, str]:
+        return {
+            "payload": json.dumps(
+                {
+                    "event": event,
+                    "Account": {"id": 7, "title": "viewer"},
+                    "Server": {"uuid": "plex-srv-1", "title": "Home Plex"},
+                    "Player": {"uuid": "plex-player-1", "title": "Living Room TV"},
+                    "Metadata": {
+                        "type": "movie",
+                        "title": "Pre-Pause Plex Film",
+                        "year": 2024,
+                        "ratingKey": "rk-plex-1",
+                        "duration": 5_400_000,
+                        "viewOffset": offset,
+                        "Guid": [{"id": "tmdb://4242"}],
+                    },
+                }
+            )
+        }
+
+    async with make_async_test_client(runtime.app) as client:
+        start_res = await client.post(
+            "/webhook", headers={"x-webhook-secret": secret}, data=plex_payload("media.play", offset=0)
+        )
+        assert start_res.status_code == 200 and start_res.json()["status"] == "success"
+        now += 1800
+        stop_res = await client.post(
+            "/webhook", headers={"x-webhook-secret": secret}, data=plex_payload("media.stop", offset=5_200_000)
+        )
+        assert stop_res.status_code == 200 and stop_res.json()["status"] == "success"
+
+        before = runtime.playback_mgr.get_recently_finished()
+        assert before is not None and before["title"] == "Pre-Pause Plex Film (2024)"
+
+        now += 600
+        manager.activate_pause("global")
+        during = runtime.playback_mgr.get_recently_finished()
+        assert during is not None and during["title"] == "Pre-Pause Plex Film (2024)"
+
+        now += 600
+        manager.resume_pause("global")
+        after = runtime.playback_mgr.get_recently_finished()
+        assert after is not None and after["title"] == "Pre-Pause Plex Film (2024)"
+
+        # Replaying the same Plex item on the same player during a new pause immediately hides the card.
+        now += 600
+        manager.activate_pause("global")
+        replay_res = await client.post(
+            "/webhook", headers={"x-webhook-secret": secret}, data=plex_payload("media.play", offset=0)
+        )
+        assert replay_res.status_code == 200 and replay_res.json()["status"] == "ignored"
+        assert runtime.playback_mgr.get_recently_finished() is None
+
+
+@pytest.mark.asyncio
+async def test_standalone_completion_without_session_or_timestamp_stays_held_after_resume(
+    runtime: ProductionRuntime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secret = "standalone-ambiguous-fixture"
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", secret)
+    monkeypatch.setattr(runtime.Config, "PLEX_ALLOWED_USERS", [])
+    manager = runtime.incognito_mgr
+    now = 1_800_000_000.0
+    monkeypatch.setattr(manager, "_clock", lambda: now)
+    monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
+    scrobble_stop = AsyncMock(return_value={"action": "scrobble"})
+    sync_history = AsyncMock(return_value={"added": {"movies": 1}})
+    monkeypatch.setattr(runtime.trakt, "scrobble_stop", scrobble_stop)
+    monkeypatch.setattr(runtime.trakt, "sync_history", sync_history)
+
+    manager.activate_pause("global")
+    now += 1800
+    manager.resume_pause("global")
+    now += 300
+
+    async with make_async_test_client(runtime.app) as client:
+        response = await client.post(
+            "/api/scrobble",
+            headers={"x-webhook-secret": secret},
+            json={
+                "action": "scrobble",
+                "title": "Ambiguous Standalone Film",
+                "media_type": "movie",
+                "year": 2024,
+                "tmdb_id": 7701,
+                "username": "viewer",
+                "player": "Infuse",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ignored"
+    assert scrobble_stop.await_count == 0
+    assert sync_history.await_count == 0
+    assert runtime.webhook_debugger.get_history() == []
+    assert list(runtime.recent_events) == []

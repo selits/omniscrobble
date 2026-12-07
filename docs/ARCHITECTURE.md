@@ -386,6 +386,8 @@ omniscrobble/
 │   ├── MEDIA_EVENT_PROCESSING.md   # CQ-014 event/ingestion extraction and verification
 │   ├── MANUAL_SCROBBLE_WORKFLOWS.md # CQ-015 manual workflows and rating/recovery verification
 │   ├── RECOVERY_DIAGNOSTICS.md     # CQ-016 recovery extraction and ownership corrections
+│   ├── INCOGNITO.md                # Incognito Mode guide, provider matrix, recovery and rollback
+│   ├── INCOGNITO_CONTRACT.md       # Incognito readiness contract and implementation evidence
 │   ├── INCOGNITO_READINESS.md      # Gate C evidence and remaining privacy prerequisites
 │   ├── baselines/                  # Historical CQ0 source, API and test evidence
 │   ├── ROADMAP_RELIABILITY.md       # Reliability phases and project follow-up plan
