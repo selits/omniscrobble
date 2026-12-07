@@ -55,6 +55,7 @@ class CowatchDelivery(Protocol):
         *,
         revalidate_targets: bool = False,
         source_service: str | None = None,
+        session_override: str | None = None,
     ) -> None: ...
 
 
@@ -595,6 +596,7 @@ class MediaEventProcessor:
             return response
 
         try:
+            session_cowatch_override: str | None = None
             if event == "library.new":
                 if not self.config.SYNC_COLLECTION:
                     self.metrics_registry.record_request(endpoint_name, 200)
@@ -623,7 +625,10 @@ class MediaEventProcessor:
                 return {"status": "success", "event": "library.new", "action": "collection", "result": result}
 
             elif event == "media.scrobble":
+                session_cowatch_override = self.playback_mgr.get_cowatch_override(parsed)
                 finished = self.playback_mgr.stop_playback(parsed)
+                if finished and finished.get("cowatch_override") and not session_cowatch_override:
+                    session_cowatch_override = finished.get("cowatch_override")
                 if finished and finished.get("scrobbled"):
                     self.metrics_registry.record_request(endpoint_name, 200)
                     return {"status": "ignored", "reason": "Watch already recorded for this playback session"}
@@ -687,7 +692,10 @@ class MediaEventProcessor:
                         self.logger.info(f"Scrobble pause: {parsed.title} ({parsed.progress:.1f}%)")
                         result = await send_trakt_write("scrobble_pause", "realtime_playback", scrobble_payload)
                 elif event == "media.stop":
+                    session_cowatch_override = self.playback_mgr.get_cowatch_override(parsed)
                     finished = self.playback_mgr.stop_playback(parsed)
+                    if finished and finished.get("cowatch_override") and not session_cowatch_override:
+                        session_cowatch_override = finished.get("cowatch_override")
                     if finished and finished.get("scrobbled"):
                         self.metrics_registry.record_request(endpoint_name, 200)
                         return {"status": "ignored", "reason": "Watch already recorded for this playback session"}
@@ -741,8 +749,12 @@ class MediaEventProcessor:
                     "reason": f"Event '{event}' is not a scrobble playback trigger",
                 }
 
-            eligible, reason = self.cowatch_mgr.check_cowatch_eligibility(parsed)
-            targets = self.cowatch_mgr.resolve_targets(parsed)
+            if event not in ("media.scrobble", "media.stop"):
+                session_cowatch_override = self.playback_mgr.get_cowatch_override(parsed)
+            eligible, reason = self.cowatch_mgr.check_cowatch_eligibility(
+                parsed, session_override=session_cowatch_override
+            )
+            targets = self.cowatch_mgr.resolve_targets(parsed, session_override=session_cowatch_override)
             is_sync_trigger = event == "media.scrobble" or (
                 action_taken == "scrobble_stop" and parsed.progress >= threshold
             )
@@ -803,6 +815,7 @@ class MediaEventProcessor:
                         event_id,
                         revalidate_targets=True,
                         source_service=source_service,
+                        session_override=session_cowatch_override,
                     )
                 )
 

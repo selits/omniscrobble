@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Optional
 
@@ -22,7 +23,12 @@ _PUNCTUATION_RE = re.compile(r"[^\w\s]")
 class CowatchManager:
     """Manages Watch Together / Co-Watching rules and shared TV shows."""
 
-    def __init__(self, config: type[Config] = Config):
+    def __init__(
+        self,
+        config: type[Config] = Config,
+        *,
+        shared_movie_matcher: Optional[Callable[..., Optional[str]]] = None,
+    ):
         self.config = config
         self.data_file: Path = getattr(config, "CO_WATCH_DATA_FILE", getattr(config, "BASE_DIR", Path(".")) / "data" / "cowatch_shows.json")
         self.devices_file: Path = getattr(
@@ -30,10 +36,17 @@ class CowatchManager:
             "CO_WATCH_DEVICES_DATA_FILE",
             getattr(config, "BASE_DIR", Path(".")) / "data" / "cowatch_devices.json",
         )
+        self.settings_file: Path = getattr(
+            config,
+            "CO_WATCH_SETTINGS_DATA_FILE",
+            self.data_file.with_name("cowatch_settings.json"),
+        )
+        self._shared_movie_matcher = shared_movie_matcher
         self._shows: list[str] = []
         self._devices: list[str] = []
         self._load_shows()
         self._load_devices()
+        self._load_settings()
 
     def _load_shows(self) -> None:
         """Load configured shows from persistent JSON file and merge with initial config."""
@@ -147,10 +160,30 @@ class CowatchManager:
         logger.info(f"Removed '{device_name}' from co-watch devices list.")
         return self.get_devices()
 
+    def _load_settings(self) -> None:
+        """Load persisted co-watch toggle settings from disk if present."""
+        if not self.settings_file.exists():
+            return
+        try:
+            with open(self.settings_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and isinstance(data.get("co_watch_movies"), bool):
+                self.config.CO_WATCH_MOVIES = data["co_watch_movies"]
+        except Exception as e:
+            logger.error(f"Error loading co-watch settings from {self.settings_file}: {e}")
+
+    def _save_settings(self) -> None:
+        """Persist co-watch toggle settings atomically to disk."""
+        try:
+            atomic_write_json(self.settings_file, {"co_watch_movies": bool(self.config.CO_WATCH_MOVIES)})
+        except Exception as e:
+            logger.error(f"Error saving co-watch settings to {self.settings_file}: {e}")
+
     def set_cowatch_movies(self, enabled: bool) -> bool:
-        """Toggle movie co-watching dynamically."""
-        self.config.CO_WATCH_MOVIES = enabled
-        logger.info(f"Co-watching movies setting updated to: {enabled}")
+        """Toggle movie co-watching dynamically and persist across restarts."""
+        self.config.CO_WATCH_MOVIES = bool(enabled)
+        self._save_settings()
+        logger.info(f"Co-watching movies setting updated to: {self.config.CO_WATCH_MOVIES}")
         return self.config.CO_WATCH_MOVIES
 
     def _normalize(self, text: str) -> str:
@@ -169,8 +202,16 @@ class CowatchManager:
                 return True
         return False
 
-    def check_cowatch_eligibility(self, media: ParsedMedia) -> tuple[bool, str]:
+    def check_cowatch_eligibility(
+        self,
+        media: ParsedMedia,
+        *,
+        session_override: Optional[str] = None,
+    ) -> tuple[bool, str]:
         """Check if an event should co-watch, returning (eligible, reason)."""
+        if media.media_type == "movie" and session_override == "exclude":
+            return False, "Solo-only override for this movie session"
+
         target_user = self.config.CO_WATCH_USER
         if not target_user:
             return False, "Target user not configured"
@@ -178,6 +219,10 @@ class CowatchManager:
         # If the event came directly from the co-watch user, don't duplicate back to them
         if media.username.strip().lower() == target_user.strip().lower():
             return False, "Self playback by partner"
+
+        # Explicit live movie override bypasses device & global movie toggle restrictions
+        if media.media_type == "movie" and session_override == "include":
+            return True, "Live Co-Watch override for this movie session"
 
         # Player/Device whitelist check (if configured)
         allowed_players = [p.lower() for p in self.get_devices()]
@@ -192,6 +237,14 @@ class CowatchManager:
         if media.media_type == "movie":
             if self.config.CO_WATCH_MOVIES:
                 return True, "Movie co-watching enabled"
+            if self._shared_movie_matcher is not None:
+                list_name = self._shared_movie_matcher(
+                    title=media.title,
+                    year=media.year,
+                    ids=media.ids,
+                )
+                if list_name:
+                    return True, f"Shared watch list movie: {list_name}"
             return False, "Movie co-watching disabled"
 
         # Episode check
@@ -203,14 +256,14 @@ class CowatchManager:
 
         return False, f"Unsupported media type: {media.media_type}"
 
-    def should_cowatch(self, media: ParsedMedia) -> bool:
+    def should_cowatch(self, media: ParsedMedia, *, session_override: Optional[str] = None) -> bool:
         """Determine if an incoming event should trigger dual-scrobbling."""
-        eligible, _ = self.check_cowatch_eligibility(media)
+        eligible, _ = self.check_cowatch_eligibility(media, session_override=session_override)
         return eligible
 
-    def resolve_targets(self, media: ParsedMedia) -> list[str]:
+    def resolve_targets(self, media: ParsedMedia, *, session_override: Optional[str] = None) -> list[str]:
         """Resolve list of secondary usernames to dual-scrobble to."""
-        eligible, _ = self.check_cowatch_eligibility(media)
+        eligible, _ = self.check_cowatch_eligibility(media, session_override=session_override)
         if eligible and self.config.CO_WATCH_USER:
             partner = self.config.CO_WATCH_USER.strip()
             if partner and partner.lower() != (media.username or "").strip().lower():

@@ -154,7 +154,7 @@ Recovery handlers are registered on `app.state`; the other focused routers recei
 - **`app/services/settings_manager.py`**: Houses the **Dynamic Rules & Filters Engine**. Evaluates granular episode (default: 80%) and movie (default: 90%) scrobble thresholds, minimum playback duration (with episode exemption toggle), dynamic library ignore lists, and error-tolerant regex file path exclusions (`is_media_allowed()`, `get_effective_threshold()`).
 - **`app/services/automation_rules.py`**: Stores ordered event rules with server, library, media type, device/player, user, and timezone-aware time-window conditions. Evaluates safe default-allow policies, explains precedence conflicts, and supports non-mutating sample previews. Suppress and review decisions are applied before tracker dispatch; route rules use the existing multi-tracker and household dispatch paths.
 - **`app/services/automation_review.py`**: Captures versioned, private filter and playback evidence for held events. Approval reconstructs the path and upstream identifiers used by policy and playback routing. Older rows stay pending if current filters need missing facts. Review evidence stays out of dashboard responses and is removed from the held row after approval or rejection.
-- **`app/services/cowatch_manager.py`**: Evaluates watch-together eligibility. Checks whether an episode or movie matches configured show whitelists, allowed players, and user profiles. Returns structured `(eligible, reason)` tuples for transparent telemetry.
+- **`app/services/cowatch_manager.py`**: Evaluates watch-together eligibility. Checks whether an episode or movie matches configured show whitelists, persisted movie toggle (`data/cowatch_settings.json`), shared Watch List movie membership, live per-session movie overrides, allowed players, and user profiles. Returns structured `(eligible, reason)` tuples for transparent telemetry.
 - **`app/services/household_manager.py`**: Extends Co-Watch into arbitrary multi-tenant household routing beyond 2 users (`HouseholdManager(CowatchManager)`). Evaluates granular routing rules matching player client devices, media types, and show titles to resolve concurrent scrobble targets across family and roommate profiles while preserving full backward compatibility with legacy 2-user `CO_WATCH_*` environments.
 - **`app/services/loop_prevention.py`**: Thread-safe in-memory cache tracking recently synced rating keys and GUIDs with automated TTL cleanup to prevent infinite ping-pong loops between media servers and trackers.
 - **`app/services/anime_resolver.py`**: Intelligent anime detection using title heuristic scoring, regex normalization, and cached AniList/MAL mappings (`data/anime_cache.json`).
@@ -378,7 +378,7 @@ omniscrobble/
 │   └── emby_parser.py               # Emby server webhook parsing & provider ID translation
 ├── docs/                            # Documentation & GitHub Pages static demo
 │   ├── index.html                   # Standalone GitHub Pages demo with client-side API simulator
-│   ├── API.md                       # REST API specification (178 method/path operations, 154 paths)
+│   ├── API.md                       # REST API specification (179 method/path operations, 155 paths)
 │   ├── ARCHITECTURE_VERIFICATION.md # Phase 7 baseline-vs-final comparison, risk decisions & release checklist
 │   ├── ARCHITECTURE.md              # Architectural blueprint & component design (this file)
 │   ├── FEATURES.md                  # In-depth feature guides (Co-Watch, Reconciliation, Content Bridge)

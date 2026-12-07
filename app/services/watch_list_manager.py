@@ -186,6 +186,57 @@ class WatchListManager:
     def get_all(self) -> dict[str, Any]:
         return json.loads(json.dumps(self._document))
 
+    def find_shared_movie_list(
+        self,
+        *,
+        title: str | None = None,
+        year: int | None = None,
+        ids: dict[str, Any] | None = None,
+    ) -> str | None:
+        """Return the name of the first shared Watch List containing this movie, or None."""
+        normalized_ids: dict[str, str] = {}
+        if isinstance(ids, dict):
+            for key in ("imdb", "tmdb", "tvdb"):
+                raw = ids.get(key)
+                if raw is not None and str(raw).strip():
+                    normalized_ids[key] = str(raw).strip().lower()
+        clean_title = re.sub(r"[^\w\s]", "", re.sub(r"\s*[\(\[]\d{4}[\)\]]", "", str(title or ""))).strip().lower()
+        if not normalized_ids and not clean_title:
+            return None
+
+        with self._lock:
+            for watch_list in self._document["lists"]:
+                if not watch_list.get("members"):
+                    continue
+                for item in watch_list.get("items", []):
+                    if item.get("media_type") != "movie":
+                        continue
+                    item_ids = item.get("ids") or {}
+                    id_matched = False
+                    id_conflict = False
+                    for key, value in normalized_ids.items():
+                        item_val = item_ids.get(key)
+                        if item_val is not None and str(item_val).strip():
+                            if str(item_val).strip().lower() == value:
+                                id_matched = True
+                            else:
+                                id_conflict = True
+                    if id_matched and not id_conflict:
+                        return str(watch_list["name"])
+                    if id_conflict:
+                        continue
+                    if clean_title:
+                        item_title = (
+                            re.sub(r"[^\w\s]", "", re.sub(r"\s*[\(\[]\d{4}[\)\]]", "", str(item.get("title") or "")))
+                            .strip()
+                            .lower()
+                        )
+                        if item_title == clean_title:
+                            item_year = item.get("year")
+                            if year is None or item_year is None or int(item_year) == int(year):
+                                return str(watch_list["name"])
+        return None
+
     def get_all_for(self, username: str, is_admin: bool = False) -> dict[str, Any]:
         """Return only visible lists and the caller's relevant permissions."""
         name = username.strip().lower()

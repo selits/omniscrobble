@@ -2,6 +2,7 @@
 import json
 import logging
 import uuid
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional
@@ -27,8 +28,13 @@ class HouseholdManager(CowatchManager):
     while providing granular routing based on player/device, media type, and shows.
     """
 
-    def __init__(self, config: type[Config] = Config):
-        super().__init__(config=config)
+    def __init__(
+        self,
+        config: type[Config] = Config,
+        *,
+        shared_movie_matcher: Optional[Callable[..., Optional[str]]] = None,
+    ):
+        super().__init__(config=config, shared_movie_matcher=shared_movie_matcher)
         self.rules_file: Path = getattr(
             config,
             "HOUSEHOLD_RULES_DATA_FILE",
@@ -167,18 +173,21 @@ class HouseholdManager(CowatchManager):
                 return True
         return False
 
-    def resolve_targets(self, media: ParsedMedia) -> list[str]:
+    def resolve_targets(self, media: ParsedMedia, *, session_override: Optional[str] = None) -> list[str]:
         """Resolve all eligible secondary usernames for dual-scrobbling/syncing.
 
         Combines traditional 2-user Co-Watch partner (if eligible) and any
         matching granular household routing rules. Deduplicates usernames and
         excludes the playing user.
         """
+        if media.media_type == "movie" and session_override == "exclude":
+            return []
+
         targets: list[str] = []
         playing_user = (media.username or "").strip().lower()
 
         # 1. Traditional Co-Watch partner
-        eligible, _ = self.check_cowatch_eligibility(media)
+        eligible, _ = self.check_cowatch_eligibility(media, session_override=session_override)
         if eligible and self.config.CO_WATCH_USER:
             partner = self.config.CO_WATCH_USER.strip()
             if partner and partner.lower() != playing_user:
@@ -189,9 +198,13 @@ class HouseholdManager(CowatchManager):
             if not rule.get("enabled", True):
                 continue
 
-            # Check devices/players filter
+            # Check devices/players filter (bypassed when live movie override is explicitly included)
             allowed_devices = [d.strip().lower() for d in rule.get("devices", []) if d.strip()]
-            if allowed_devices and "*" not in allowed_devices:
+            if (
+                not (media.media_type == "movie" and session_override == "include")
+                and allowed_devices
+                and "*" not in allowed_devices
+            ):
                 media_player = (media.player or "").strip().lower()
                 media_device = (media.device or "").strip().lower()
                 if not any(d in (media_player, media_device) for d in allowed_devices):

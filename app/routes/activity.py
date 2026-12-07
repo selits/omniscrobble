@@ -152,10 +152,25 @@ class ActivityHandlers:
         is_admin = self.is_admin_request(request)
         principal = self.get_dashboard_principal(request)
         member_profile = principal.username if principal and principal.role == "member" else None
+        active_sessions = self.playback_mgr.get_active_sessions(is_admin=is_admin, profile_username=member_profile)
+        if is_admin:
+            for item in active_sessions:
+                if item.get("media_type") != "movie":
+                    continue
+                raw_session = self.playback_mgr.sessions.get(str(item.get("key") or ""))
+                parsed = raw_session.get("parsed_media") if raw_session else None
+                if parsed is not None:
+                    override = item.get("cowatch_override")
+                    include_targets = self.cowatch_mgr.resolve_targets(parsed, session_override="include")
+                    item["cowatch_available"] = bool(include_targets)
+                    eligible, reason = self.cowatch_mgr.check_cowatch_eligibility(parsed, session_override=override)
+                    targets = self.cowatch_mgr.resolve_targets(parsed, session_override=override)
+                    item["cowatch_effective"] = bool(targets or eligible)
+                    item["cowatch_reason"] = reason
+                else:
+                    item["cowatch_available"] = False
         return {
-            "active_sessions": self.playback_mgr.get_active_sessions(
-                is_admin=is_admin, profile_username=member_profile
-            ),
+            "active_sessions": active_sessions,
             "recently_finished": self.playback_mgr.get_recently_finished(
                 is_admin=is_admin, profile_username=member_profile
             ),

@@ -2,7 +2,7 @@
 
 This document provides the complete API reference for **Omniscrobble**, including HTTP methods, paths, authorization requirements, payload structures, and sample responses.
 
-The application registers **178 method/path operations across 154 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
+The application registers **179 method/path operations across 155 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
 
 <p align="center">
   <a href="../README.md"><b>Overview</b></a> •
@@ -251,7 +251,8 @@ its own.
 | **`/api/cowatch/shows`** | `DELETE` | Admin | **Remove Shared Show**: Removes a show title from `data/cowatch_shows.json`. |
 | **`/api/cowatch/devices`** | `POST` | Admin | **Add Allowed Device**: Adds a client device identifier to the Co-Watch whitelist. |
 | **`/api/cowatch/devices`** | `DELETE` | Admin | **Remove Allowed Device**: Removes a client device identifier from the Co-Watch whitelist. |
-| **`/api/cowatch/settings`** | `POST` | Admin | **Toggle Co-Watch Settings**: Dynamically toggles movie dual-sync (`movies: true/false`). |
+| **`/api/cowatch/settings`** | `POST` | Admin | **Toggle Co-Watch Settings**: Dynamically toggles movie dual-sync (`co_watch_movies: true/false`) and persists it to `data/cowatch_settings.json`. |
+| **`/api/cowatch/session-override`** | `POST` | Admin | **Live Movie Co-Watch Override**: Sets a per-session movie Co-Watch override (`"include"`, `"exclude"`, or `"default"`) on an active movie playback session. Supports `?demo=true`. |
 | **`/api/cowatch/sync`** | `POST` | Admin | **1-Click Partner Dual Sync**: Manually pushes a watched event to the selected partner's Trakt profile. An ineligible destination returns `result.status: skipped` with a reason. Confirmed rate limits queue automatically. Ambiguous history failures require review. The response includes the target and result. |
 | **`/api/household/rules`** | `GET` | Public | **List Household Rules**: Returns active and configured multi-tenant routing rules (`data/household_rules.json`). Supports `?demo=true`. |
 | **`/api/household/rules`** | `POST` | Admin | **Create or Update Household Rule**: Adds or updates a household routing rule based on device, media type, and show title targeting specific user profiles. Supports `?demo=true`. |

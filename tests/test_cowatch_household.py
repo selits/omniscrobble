@@ -1076,3 +1076,276 @@ async def test_household_multi_tenant_webhook_dual_sync(runtime):
 
     finally:
         runtime.household_mgr.delete_rule(rule["id"])
+
+
+@pytest.mark.asyncio
+async def test_cowatch_movies_persists_across_restarts_and_backups(runtime, tmp_path, monkeypatch):
+    """CO_WATCH_MOVIES toggle must persist to cowatch_settings.json and survive restarts/backups."""
+    import io
+    import zipfile
+
+    from app.services.cowatch_manager import CowatchManager
+
+    client = make_async_test_client(runtime.app)
+    res = await client.post("/api/cowatch/settings", json={"co_watch_movies": True})
+    assert res.status_code == 200
+    assert res.json()["co_watch_movies"] is True
+    assert runtime.cowatch_mgr.settings_file.exists()
+    assert json.loads(runtime.cowatch_mgr.settings_file.read_text(encoding="utf-8")) == {"co_watch_movies": True}
+
+    # Simulated restart: fresh Config defaulting CO_WATCH_MOVIES=False loads True from disk
+    class FreshConfig:
+        BASE_DIR = runtime.Config.BASE_DIR
+        CO_WATCH_DATA_FILE = runtime.cowatch_mgr.data_file
+        CO_WATCH_DEVICES_DATA_FILE = runtime.cowatch_mgr.devices_file
+        CO_WATCH_SETTINGS_DATA_FILE = runtime.cowatch_mgr.settings_file
+        CO_WATCH_SHOWS: list[str] = []
+        CO_WATCH_PLAYERS: list[str] = []
+        CO_WATCH_USER = "partner_user"
+        CO_WATCH_MOVIES = False
+
+    reloaded = CowatchManager(FreshConfig)
+    assert reloaded.config.CO_WATCH_MOVIES is True
+
+    # Verify backup archive includes data/cowatch_settings.json
+    backup = await client.get("/api/backup")
+    assert backup.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(backup.content), "r") as zf:
+        assert "data/cowatch_settings.json" in zf.namelist()
+        assert json.loads(zf.read("data/cowatch_settings.json")) == {"co_watch_movies": True}
+
+
+@pytest.mark.asyncio
+async def test_shared_watch_list_movie_auto_cowatch(runtime, monkeypatch):
+    """Movies on a shared Watch List (with members) auto-qualify for Co-Watch; personal lists do not."""
+    monkeypatch.setattr(runtime.Config, "CO_WATCH_USER", "partner_user")
+    monkeypatch.setattr(runtime.Config, "CO_WATCH_MOVIES", False)
+    monkeypatch.setattr(runtime.Config, "CO_WATCH_PLAYERS", [])
+
+    # 1. Personal list (no members) does NOT qualify movies for Co-Watch
+    personal = runtime.watch_list_mgr.create_list("Solo Movies", owner="admin")
+    runtime.watch_list_mgr.add_item(
+        personal["id"],
+        {"title": "Solo Film", "media_type": "movie", "year": 2024, "ids": {"imdb": "tt1111111"}},
+    )
+    solo_media = ParsedMedia(
+        event="media.scrobble",
+        media_type="movie",
+        title="Solo Film",
+        year=2024,
+        ids={"imdb": "tt1111111"},
+        username="selits",
+        progress=100.0,
+        raw_payload={},
+    )
+    eligible, _ = runtime.cowatch_mgr.check_cowatch_eligibility(solo_media)
+    assert eligible is False
+
+    # 2. Shared list (with members) DOES qualify movies by canonical ID or normalized title+year
+    shared = runtime.watch_list_mgr.create_list("Movie Night", owner="admin")
+    runtime.watch_list_mgr.set_members(shared["id"], {"partner_user": "editor"})
+    runtime.watch_list_mgr.add_item(
+        shared["id"],
+        {"title": "Dune: Part Two", "media_type": "movie", "year": 2024, "ids": {"imdb": "tt15239678"}},
+    )
+    shared_media = ParsedMedia(
+        event="media.scrobble",
+        media_type="movie",
+        title="Dune: Part Two",
+        year=2024,
+        ids={"imdb": "tt15239678"},
+        username="selits",
+        progress=100.0,
+        raw_payload={},
+    )
+    eligible, reason = runtime.cowatch_mgr.check_cowatch_eligibility(shared_media)
+    assert eligible is True
+    assert "Movie Night" in reason
+    assert runtime.household_mgr.resolve_targets(shared_media) == ["partner_user"]
+
+    # 3. Solo-only session override still suppresses a shared Watch List movie
+    eligible_exc, _ = runtime.cowatch_mgr.check_cowatch_eligibility(shared_media, session_override="exclude")
+    assert eligible_exc is False
+    assert runtime.household_mgr.resolve_targets(shared_media, session_override="exclude") == []
+
+
+@pytest.mark.asyncio
+async def test_live_movie_session_cowatch_override_api_and_dispatch(runtime, monkeypatch):
+    """Live movie session override ('include'/'exclude') works via API, UI playback payload, and completion."""
+    monkeypatch.setattr(runtime.Config, "CO_WATCH_USER", "partner_user")
+    monkeypatch.setattr(runtime.Config, "CO_WATCH_MOVIES", False)
+    monkeypatch.setattr(runtime.Config, "CO_WATCH_PLAYERS", ["Living Room Apple TV"])
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "cw_secret_123")
+
+    client = make_async_test_client(runtime.app)
+    admin_headers = {"x-webhook-secret": "cw_secret_123"}
+
+    # Start a movie on a non-whitelisted player (Bedroom iPad) while CO_WATCH_MOVIES=False
+    movie_start = {
+        "event": "media.play",
+        "Account": {"id": 1, "title": "selits"},
+        "Player": {"title": "Bedroom iPad", "uuid": "ipad-1"},
+        "Metadata": {
+            "type": "movie",
+            "title": "Arrival",
+            "year": 2016,
+            "ratingKey": "mov-99",
+            "duration": 6960000,
+            "viewOffset": 60000,
+            "Guid": [{"id": "imdb://tt2543164"}],
+        },
+    }
+    mock_partner = MagicMock()
+    mock_partner.is_authenticated.return_value = True
+    mock_partner.sync_history = AsyncMock(return_value={"added": {"movies": 1}})
+
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_start", new_callable=AsyncMock, return_value={"action": "start"}),
+        patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock, return_value={"action": "scrobble"}),
+        patch.object(runtime.trakt, "sync_history", new_callable=AsyncMock, return_value={"added": {"movies": 1}}),
+        patch.object(
+            runtime.user_mgr,
+            "get_client",
+            side_effect=lambda u: mock_partner if u == "partner_user" else runtime.trakt,
+        ),
+        patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock),
+    ):
+        res_play = await client.post("/webhook", headers=admin_headers, data={"payload": json.dumps(movie_start)})
+        assert res_play.status_code == 200
+
+        # Non-admin playback response hides admin Co-Watch controls
+        pub_pb = await client.get("/api/playback")
+        assert pub_pb.status_code == 200
+        pub_session = pub_pb.json()["active_sessions"][0]
+        assert "cowatch_override" not in pub_session
+        assert "cowatch_available" not in pub_session
+
+        # Admin playback response exposes movie Co-Watch state
+        adm_pb = await client.get("/api/playback", headers=admin_headers)
+        assert adm_pb.status_code == 200
+        adm_session = adm_pb.json()["active_sessions"][0]
+        session_key = adm_session["key"]
+        assert adm_session["cowatch_available"] is True
+        assert adm_session["cowatch_effective"] is False
+
+        # Unauthenticated override rejected (401); ?demo=true isolated
+        unauth = await client.post(
+            "/api/cowatch/session-override", json={"session_key": session_key, "mode": "include"}
+        )
+        assert unauth.status_code == 401
+        demo_ov = await client.post(
+            "/api/cowatch/session-override?demo=true", json={"session_key": session_key, "mode": "include"}
+        )
+        assert demo_ov.status_code == 200
+        assert runtime.playback_mgr.sessions[session_key]["cowatch_override"] is None
+
+        # Admin enables live Co-Watch override for this movie session
+        ov_res = await client.post(
+            "/api/cowatch/session-override",
+            headers=admin_headers,
+            json={"session_key": session_key, "mode": "include"},
+        )
+        assert ov_res.status_code == 200
+        assert ov_res.json()["cowatch_override"] == "include"
+        assert ov_res.json()["cowatch_effective"] is True
+
+        # Completing the movie dispatches Co-Watch history to partner_user
+        movie_stop = json.loads(json.dumps(movie_start))
+        movie_stop["event"] = "media.stop"
+        movie_stop["Metadata"]["viewOffset"] = 6800000
+        res_stop = await client.post("/webhook", headers=admin_headers, data={"payload": json.dumps(movie_stop)})
+        assert res_stop.status_code == 200
+        await drain_runtime_tasks(runtime)
+        mock_partner.sync_history.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_live_movie_session_override_exclude_suppresses_cowatch_and_rejects_episodes(runtime, monkeypatch):
+    """'exclude' suppresses Co-Watch even when CO_WATCH_MOVIES=True; episodes return 400."""
+    monkeypatch.setattr(runtime.Config, "CO_WATCH_USER", "partner_user")
+    monkeypatch.setattr(runtime.Config, "CO_WATCH_MOVIES", True)
+    monkeypatch.setattr(runtime.Config, "CO_WATCH_PLAYERS", [])
+
+    client = make_async_test_client(runtime.app)
+    mock_partner = MagicMock()
+    mock_partner.is_authenticated.return_value = True
+    mock_partner.sync_history = AsyncMock(return_value={"added": {"movies": 1}})
+
+    movie_start = {
+        "event": "media.play",
+        "Account": {"id": 1, "title": "selits"},
+        "Player": {"title": "Living Room Apple TV", "uuid": "atv-1"},
+        "Metadata": {
+            "type": "movie",
+            "title": "Inception",
+            "year": 2010,
+            "ratingKey": "mov-101",
+            "duration": 8880000,
+            "viewOffset": 60000,
+        },
+    }
+    ep_start = {
+        "event": "media.play",
+        "Account": {"id": 1, "title": "selits"},
+        "Player": {"title": "Bedroom TV", "uuid": "btv-1"},
+        "Metadata": {
+            "type": "episode",
+            "grandparentTitle": "Severance",
+            "title": "Pilot",
+            "parentIndex": 1,
+            "index": 1,
+            "ratingKey": "ep-202",
+            "duration": 3000000,
+            "viewOffset": 30000,
+        },
+    }
+
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "scrobble_start", new_callable=AsyncMock, return_value={"action": "start"}),
+        patch.object(runtime.trakt, "scrobble_stop", new_callable=AsyncMock, return_value={"action": "scrobble"}),
+        patch.object(runtime.trakt, "sync_history", new_callable=AsyncMock, return_value={"added": {"movies": 1}}),
+        patch.object(
+            runtime.user_mgr,
+            "get_client",
+            side_effect=lambda u: mock_partner if u == "partner_user" else runtime.trakt,
+        ),
+        patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock),
+    ):
+        assert (await client.post("/webhook", data={"payload": json.dumps(movie_start)})).status_code == 200
+        assert (await client.post("/webhook", data={"payload": json.dumps(ep_start)})).status_code == 200
+
+        sessions = (await client.get("/api/playback")).json()["active_sessions"]
+        movie_key = next(s["key"] for s in sessions if s["media_type"] == "movie")
+        ep_key = next(s["key"] for s in sessions if s["media_type"] == "episode")
+
+        # Episode override rejected with 400; unknown key returns 404
+        assert (
+            await client.post("/api/cowatch/session-override", json={"session_key": ep_key, "mode": "include"})
+        ).status_code == 400
+        assert (
+            await client.post("/api/cowatch/session-override", json={"session_key": "missing-key", "mode": "include"})
+        ).status_code == 404
+
+        # Solo-only override suppresses movie Co-Watch even though CO_WATCH_MOVIES=True
+        exc_res = await client.post(
+            "/api/cowatch/session-override", json={"session_key": movie_key, "mode": "exclude"}
+        )
+        assert exc_res.status_code == 200
+        assert exc_res.json()["cowatch_effective"] is False
+
+        movie_stop = json.loads(json.dumps(movie_start))
+        movie_stop["event"] = "media.stop"
+        movie_stop["Metadata"]["viewOffset"] = 8700000
+        assert (await client.post("/webhook", data={"payload": json.dumps(movie_stop)})).status_code == 200
+        await drain_runtime_tasks(runtime)
+        mock_partner.sync_history.assert_not_called()
+
+        # Partner self-playback must NOT advertise cowatch_available=True when no other target exists
+        partner_movie = json.loads(json.dumps(movie_start))
+        partner_movie["Account"]["title"] = "partner_user"
+        assert (await client.post("/webhook", data={"payload": json.dumps(partner_movie)})).status_code == 200
+        partner_sessions = (await client.get("/api/playback")).json()["active_sessions"]
+        partner_mov = next(s for s in partner_sessions if s["media_type"] == "movie")
+        assert partner_mov["cowatch_available"] is False
