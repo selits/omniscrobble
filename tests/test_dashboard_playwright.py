@@ -81,6 +81,7 @@ async def dashboard_page(browser: Browser, runtime) -> Page:
     await page.route("**/*", serve_dashboard)
     await page.goto("http://dashboard.test/demo", wait_until="domcontentloaded")
     await page.locator("#workspace-nav").wait_for(state="visible")
+    await page.wait_for_function("document.documentElement.dataset.workspacesReady === 'true'")
     await page.locator("#events-tbody .activity-row").first.wait_for(state="visible")
     yield page
     await page.close()
@@ -134,7 +135,8 @@ async def admin_dashboard_page(browser: Browser, tmp_path: Path, monkeypatch: py
     await page.set_extra_http_headers({"x-webhook-secret": runtime.Config.WEBHOOK_SECRET or ""})
     await page.goto("http://dashboard.test/", wait_until="domcontentloaded")
     await page.locator("#workspace-nav").wait_for(state="visible")
-    await page.locator("#watch-list-select").wait_for(state="attached")
+    await page.wait_for_function("document.documentElement.dataset.workspacesReady === 'true'")
+    await page.locator("#view-watch-lists #card-watch-lists #watch-list-select").wait_for(state="attached")
     yield page
     await page.close()
     client.close()

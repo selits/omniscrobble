@@ -508,6 +508,7 @@
             const listenerStatus = document.getElementById('health-listener-status');
             if (listenerStatus) listenerStatus.textContent = listeners ? `${listeners} active` : 'None active';
             updateSetupChecklist();
+            document.documentElement.dataset.workspacesReady = 'true';
         }
         function initModalAccessibility() {
             const activeDialogs = new Map();
@@ -556,14 +557,19 @@
                 else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) { event.preventDefault(); first.focus(); }
             });
         }
-        window.addEventListener('pageshow', resetCowatchScroll);
-        document.addEventListener('DOMContentLoaded', () => {
+        function bootstrapDashboard() {
             initModalAccessibility();
             initWorkspaces();
             resetCowatchScroll();
             fetchEvents();
             updateDynamicSubtitle();
-        });
+        }
+        window.addEventListener('pageshow', resetCowatchScroll);
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', bootstrapDashboard);
+        } else {
+            bootstrapDashboard();
+        }
 
         // PWA Service Worker Registration
         if (!isDemo && 'serviceWorker' in navigator) {
