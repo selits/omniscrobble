@@ -1,0 +1,9 @@
+    <div id="command-palette-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="command-palette-title" onclick="if(event.target===this)closeCommandPalette()">
+        <div class="modal-dialog u-max-width-620px u-padding-12px">
+            <label id="command-palette-title" for="command-palette-search" class="u-position-absolute u-width-1px u-height-1px u-padding-0 u-margin-1px u-overflow-hidden u-clip-rect-0-0-0-0 u-white-space-nowrap u-border-0">Search commands</label>
+            <input id="command-palette-search" type="search" placeholder="Search actions and workspaces…" autocomplete="off" oninput="renderCommandPalette(this.value)" onkeydown="handleCommandPaletteKeydown(event)" class="u-width-100 u-padding-14px-16px u-background-bg-subtle u-border-1px-solid-var-border-color u-border-radius-8px u-color-text-main u-font-inherit u-font-size-15px u-outline-none">
+            <div id="command-palette-results" role="listbox" class="u-display-flex u-flex-direction-column u-gap-4px u-margin-top-10px u-max-height-55vh u-overflow-y-auto"></div>
+            <div class="u-padding-9px-6px-2px u-color-text-muted u-font-size-11px">↑ ↓ to navigate · Enter to run · Esc to close</div>
+        </div>
+    </div>
+

@@ -1,0 +1,56 @@
+    <!-- Arr Watchlist Automation Modal -->
+    <div id="arr-modal" class="modal" onclick="if(event.target===this)closeArrModal()">
+        <div class="modal-dialog modal-dialog-lg">
+            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-12px u-flex-wrap-wrap u-gap-8px">
+                <div class="u-display-flex u-align-items-center u-gap-10px">
+                    <h3 class="u-margin-0 u-font-size-18px u-color-text-main u-display-flex u-align-items-center u-gap-8px">
+                        <span>🎬</span> Watchlist Acquisition History
+                    </h3>
+                    <span id="arr-modal-status-badge" class="u-background-bg-surface u-border-1px-solid-334155 u-color-accent-color u-padding-2px-8px u-border-radius-9999px u-font-size-11px u-font-weight-600">Ready</span>
+                </div>
+                <div class="u-display-flex u-align-items-center u-gap-8px">
+                    <button onclick="triggerArrWatchlistSync()" id="arr-modal-sync-btn" class="btn-sm u-background-10b981 u-color-fff u-font-weight-600">⚡ Sync Watchlist Now</button>
+                    <button onclick="closeArrModal()" class="btn-sm u-background-334155 u-color-text-heading u-padding-4px-10px u-font-size-14px u-font-weight-700">&times;</button>
+                </div>
+            </div>
+            <p class="u-color-text-muted u-font-size-13px u-margin-0-0-14px u-line-height-1-4">
+                Recent movies and TV shows detected in your Trakt Watchlist and dispatched to Radarr and Sonarr.
+            </p>
+            <div id="arr-modal-content" class="u-flex-1 u-overflow-y-auto u-max-height-400px u-display-flex u-flex-direction-column u-gap-8px">
+                <div class="u-color-text-muted u-text-align-center u-padding-24px u-font-size-13px">Loading watchlist status...</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="add-arr-modal" class="modal" onclick="if(event.target===this)closeAddArrModal()">
+        <div class="modal-dialog modal-dialog-lg u-max-height-90vh u-overflow-auto">
+            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-gap-8px">
+                <h3 class="u-margin-0 u-color-text-main">➕ Add media to Sonarr or Radarr</h3>
+                <button onclick="closeAddArrModal()" class="btn-sm u-background-334155 u-color-text-heading">&times;</button>
+            </div>
+            <div class="u-display-flex u-gap-8px u-margin-14px-0 u-flex-wrap-wrap">
+                <button id="arr-kind-series" onclick="setArrAddType('series')" class="btn-sm u-background-0369a1 u-color-fff">📺 TV Shows</button>
+                <button id="arr-kind-movie" onclick="setArrAddType('movie')" class="btn-sm u-background-bg-surface u-color-text-heading">🎬 Movies</button>
+                <input id="arr-add-search" type="search" placeholder="Search titles…" oninput="scheduleArrLookup()" class="u-flex-1 u-min-width-180px u-background-bg-page u-color-text-main u-border-1px-solid-334155 u-border-radius-6px u-padding-9px-11px">
+            </div>
+            <div id="arr-add-results" class="u-display-flex u-flex-direction-column u-gap-8px u-max-height-38vh u-overflow-auto"></div>
+            <div id="arr-add-options" class="u-display-none u-border-top-1px-solid-334155 u-margin-top-14px u-padding-top-14px">
+                <div id="arr-add-selected" class="u-color-text-main u-font-weight-600 u-margin-bottom-10px"></div>
+                <div class="u-display-flex u-gap-10px u-flex-wrap-wrap">
+                    <label class="u-flex-1 u-min-width-180px u-color-text-muted u-font-size-12px">Root folder<select id="arr-add-root" class="u-display-block u-width-100 u-margin-top-5px u-background-bg-page u-color-text-main u-border-1px-solid-334155 u-border-radius-6px u-padding-8px"></select></label>
+                    <label class="u-flex-1 u-min-width-180px u-color-text-muted u-font-size-12px">Quality profile<select id="arr-add-profile" class="u-display-block u-width-100 u-margin-top-5px u-background-bg-page u-color-text-main u-border-1px-solid-334155 u-border-radius-6px u-padding-8px"></select></label>
+                </div>
+                <div class="u-display-flex u-gap-14px u-flex-wrap-wrap u-margin-top-12px u-color-text-heading u-font-size-13px">
+                    <label><input type="checkbox" id="arr-add-monitored" checked> Monitor</label>
+                    <label><input type="checkbox" id="arr-add-search-now" checked> Search immediately</label>
+                    <label id="arr-add-cowatch-wrap" class="u-display-none u-color-fbbf24"><input type="checkbox" id="arr-add-cowatch"> <span id="arr-add-cowatch-label">Enable Co-Watching (optional)</span></label>
+                    <label id="arr-add-monitor-mode-wrap" class="u-color-text-muted">Monitor episodes<select id="arr-add-monitor-mode" class="u-margin-left-6px u-background-bg-page u-color-text-main u-border-1px-solid-334155 u-border-radius-6px u-padding-5px"><option value="all">All seasons</option><option value="future">Future episodes</option><option value="missing">Missing episodes</option><option value="none">None</option></select></label>
+                </div>
+                <div class="u-display-flex u-justify-content-flex-end u-gap-8px u-margin-top-14px u-flex-wrap-wrap">
+                    <span id="arr-add-message" class="u-flex-1 u-min-width-180px u-color-text-muted u-font-size-12px u-align-self-center"></span>
+                    <button onclick="submitArrAdd()" id="arr-add-submit" class="btn-sm u-background-10b981 u-color-fff u-font-weight-600">Add to service</button>
+                </div>
+            </div>
+        </div>
+    </div>
+

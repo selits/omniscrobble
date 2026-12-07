@@ -99,8 +99,11 @@ The Playwright suite exercises the rendered dashboard in Chromium, Firefox, and 
 ```bash
 .venv/bin/python -m playwright install chromium firefox webkit
 npm ci
+npm run lint:js
 .venv/bin/pytest tests/test_dashboard_playwright.py -v
 ```
+
+`npm ci` installs dev-only JavaScript tooling (`axe-core` for Playwright accessibility scans and `eslint` for `npm run lint:js` against `app/static/dashboard_modules/`); normal Python/Docker production deployments do not require Node.js.
 
 The regular CI workflow installs axe-core, Chromium, Firefox, WebKit, and their host dependencies automatically and runs the same browser checks with the full pytest suite. Layout and accessibility cases load the demo dashboard; watch-list write flows use a temporary file so local user data is not touched. Locally, cases for browsers that are missing or cannot launch because the operating system lacks their dependencies are skipped with a reason.
 

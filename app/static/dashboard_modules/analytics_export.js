@@ -25,7 +25,7 @@
                 const response = await apiFetch(`/api/analytics/export?${params.toString()}`);
                 if (!response.ok) {
                     let message = 'Export failed.';
-                    try { message = (await response.json()).detail || message; } catch (error) {}
+                    try { message = (await response.json()).detail || message; } catch (_error) {}
                     throw new Error(message);
                 }
                 const blob = await response.blob();

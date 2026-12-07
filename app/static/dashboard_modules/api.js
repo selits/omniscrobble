@@ -218,7 +218,7 @@
             const { errorMessage = '', expectJson = true, onAuthError = null } = options || {};
             const response = await apiFetch(url, options);
             const rawText = await response.text();
-            let data = null;
+            let data;
             if (rawText) {
                 try {
                     data = JSON.parse(rawText);

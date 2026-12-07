@@ -1,0 +1,27 @@
+<div class="card" id="card-arr-bridge">
+    <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-12px u-flex-wrap-wrap u-gap-8px">
+        <h3 class="u-margin-0 u-display-flex u-align-items-center u-gap-8px">
+            <span>🎬</span> Content Bridge & *Arr Watchlist Automation
+        </h3>
+        <div class="u-display-flex u-align-items-center u-gap-8px">
+            {{AUTO_BADGE}}
+        </div>
+    </div>
+    <p class="u-color-text-muted u-font-size-13px u-margin-bottom-16px u-line-height-1-5">
+        Automatically monitors your Trakt Watchlist, checks library duplicates, and acquires new movies and shows into Overseerr, Radarr, and Sonarr with automatic search and notification dispatch.
+    </p>
+    <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-14px u-display-flex u-justify-content-space-between u-align-items-center u-flex-wrap-wrap u-gap-12px">
+        <div class="u-display-flex u-align-items-center u-gap-10px u-flex-wrap-wrap">
+            {{OVERSEERR_PILL}}
+            {{SONARR_PILL}}
+            {{RADARR_PILL}}
+            {{ACQUISITION_SUMMARY}}
+        </div>
+        <div class="u-display-flex u-gap-8px u-flex-wrap-wrap">
+            {{ADD_MEDIA_BTN}}
+            {{SYNC_BTN}}
+            <button onclick="openArrModal()" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-accent-color u-padding-8px-14px u-display-inline-flex u-align-items-center u-gap-6px">📋 View Log</button>
+            <button onclick="openSettingsModal('automation')" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-accent-color u-padding-8px-14px u-display-inline-flex u-align-items-center u-gap-6px u-cursor-pointer">⚙️ Configure</button>
+        </div>
+    </div>
+</div>

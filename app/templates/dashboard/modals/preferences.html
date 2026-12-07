@@ -1,0 +1,98 @@
+    <!-- Theme & Appearance Modal -->
+    <div id="theme-modal" class="modal" onclick="if(event.target===this)closeThemeModal()">
+        <div class="modal-dialog modal-dialog-md">
+            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-12px">
+                <h3 class="u-margin-0 u-font-size-18px u-color-text-main u-display-flex u-align-items-center u-gap-8px">
+                    <span>🎨</span> Theme &amp; Appearance
+                </h3>
+                <button onclick="closeThemeModal()" class="u-background-none u-border-none u-color-text-muted u-font-size-20px u-cursor-pointer">&times;</button>
+            </div>
+            <p class="u-color-text-muted u-font-size-13px u-margin-0-0-16px u-line-height-1-4">
+                Personalize your workspace with color palettes, text size, and accessibility options.
+            </p>
+
+            <div class="custom-scroll u-max-height-65vh u-overflow-y-auto u-padding-right-4px u-display-flex u-flex-direction-column u-gap-16px">
+                <!-- Base Palettes -->
+                <div>
+                    <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-margin-bottom-8px u-display-flex u-align-items-center u-gap-6px">
+                        <span>🎭</span> Base Color Palette
+                    </div>
+                    <div class="u-display-grid u-grid-template-columns-repeat-auto-fill-minmax-160px-1fr u-gap-10px" id="theme-modal-palette-grid">
+                        <!-- Populated by renderThemePickers() -->
+                    </div>
+                </div>
+
+                <!-- Accent Highlights -->
+                <div>
+                    <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-margin-bottom-8px u-display-flex u-align-items-center u-gap-6px">
+                        <span>✨</span> Accent Color
+                    </div>
+                    <div class="u-display-flex u-flex-wrap-wrap u-gap-8px" id="theme-modal-accent-grid">
+                        <!-- Populated by renderThemePickers() -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-top-16px u-padding-top-12px u-border-top-1px-solid-var-border-color u-flex-wrap-wrap u-gap-8px">
+                <div class="u-font-size-12px u-color-text-muted">
+                    Shortcut: <kbd class="u-background-bg-subtle u-border-1px-solid-var-border-color u-padding-2px-6px u-border-radius-4px u-font-family-monospace u-font-size-11px u-color-text-main">T</kbd> cycles themes
+                </div>
+                <div class="u-display-flex u-gap-8px">
+                    <button type="button" onclick="openShortcutsModal()" class="btn-sm u-background-bg-subtle u-border-1px-solid-var-border-color u-color-text-muted u-padding-8px-14px u-cursor-pointer">⌨️ Shortcuts</button>
+                    <button type="button" onclick="closeThemeModal()" class="btn-sm u-background-btn-copy-bg u-color-accent-text u-font-weight-600 u-padding-8px-18px u-cursor-pointer">Done</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Keyboard Shortcuts Modal -->
+    <div id="shortcuts-modal" class="modal" onclick="if(event.target===this)closeShortcutsModal()">
+        <div class="modal-dialog modal-dialog-sm u-max-width-440px">
+            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-12px">
+                <h3 class="u-margin-0 u-font-size-18px u-color-text-main u-display-flex u-align-items-center u-gap-8px">
+                    <span>⌨️</span> Keyboard Shortcuts
+                </h3>
+                <button onclick="closeShortcutsModal()" class="u-background-none u-border-none u-color-text-muted u-font-size-20px u-cursor-pointer">&times;</button>
+            </div>
+            <p class="u-color-text-muted u-font-size-13px u-margin-0-0-14px u-line-height-1-4">
+                Quickly navigate and control Omniscrobble from anywhere on the dashboard.
+            </p>
+
+            <div class="u-display-flex u-flex-direction-column u-gap-8px">
+                <div class="u-display-flex u-justify-content-space-between u-align-items-center u-background-bg-subtle u-border-1px-solid-var-border-color u-border-radius-8px u-padding-9px-12px">
+                    <span class="u-font-size-13px u-color-text-main">Open Command Palette</span>
+                    <kbd class="u-background-bg-surface u-border-1px-solid-var-border-color u-padding-3px-8px u-border-radius-4px u-font-family-monospace u-font-size-12px u-font-weight-600 u-color-text-heading">⌘ / Ctrl + K</kbd>
+                </div>
+                <div class="u-display-flex u-justify-content-space-between u-align-items-center u-background-bg-subtle u-border-1px-solid-var-border-color u-border-radius-8px u-padding-9px-12px">
+                    <span class="u-font-size-13px u-color-text-main">Cycle Theme Palette</span>
+                    <kbd class="u-background-bg-surface u-border-1px-solid-var-border-color u-padding-3px-8px u-border-radius-4px u-font-family-monospace u-font-size-12px u-font-weight-600 u-color-text-heading">T</kbd>
+                </div>
+                <div class="u-display-flex u-justify-content-space-between u-align-items-center u-background-bg-subtle u-border-1px-solid-var-border-color u-border-radius-8px u-padding-9px-12px">
+                    <span class="u-font-size-13px u-color-text-main">Open Settings Hub</span>
+                    <kbd class="u-background-bg-surface u-border-1px-solid-var-border-color u-padding-3px-8px u-border-radius-4px u-font-family-monospace u-font-size-12px u-font-weight-600 u-color-text-heading">S</kbd>
+                </div>
+                <div class="u-display-flex u-justify-content-space-between u-align-items-center u-background-bg-subtle u-border-1px-solid-var-border-color u-border-radius-8px u-padding-9px-12px">
+                    <span class="u-font-size-13px u-color-text-main">Open Live Logs</span>
+                    <kbd class="u-background-bg-surface u-border-1px-solid-var-border-color u-padding-3px-8px u-border-radius-4px u-font-family-monospace u-font-size-12px u-font-weight-600 u-color-text-heading">L</kbd>
+                </div>
+                <div class="u-display-flex u-justify-content-space-between u-align-items-center u-background-bg-subtle u-border-1px-solid-var-border-color u-border-radius-8px u-padding-9px-12px">
+                    <span class="u-font-size-13px u-color-text-main">Refresh Activity &amp; Queue</span>
+                    <kbd class="u-background-bg-surface u-border-1px-solid-var-border-color u-padding-3px-8px u-border-radius-4px u-font-family-monospace u-font-size-12px u-font-weight-600 u-color-text-heading">R</kbd>
+                </div>
+                <div class="u-display-flex u-justify-content-space-between u-align-items-center u-background-bg-subtle u-border-1px-solid-var-border-color u-border-radius-8px u-padding-9px-12px">
+                    <span class="u-font-size-13px u-color-text-main">Show Shortcuts Help</span>
+                    <kbd class="u-background-bg-surface u-border-1px-solid-var-border-color u-padding-3px-8px u-border-radius-4px u-font-family-monospace u-font-size-12px u-font-weight-600 u-color-text-heading">?</kbd>
+                </div>
+                <div class="u-display-flex u-justify-content-space-between u-align-items-center u-background-bg-subtle u-border-1px-solid-var-border-color u-border-radius-8px u-padding-9px-12px">
+                    <span class="u-font-size-13px u-color-text-main">Close Active Modal</span>
+                    <kbd class="u-background-bg-surface u-border-1px-solid-var-border-color u-padding-3px-8px u-border-radius-4px u-font-family-monospace u-font-size-12px u-font-weight-600 u-color-text-heading">Esc</kbd>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="u-display-flex u-justify-content-flex-end u-margin-top-16px u-padding-top-12px u-border-top-1px-solid-var-border-color">
+                <button type="button" onclick="closeShortcutsModal()" class="btn-sm u-background-btn-copy-bg u-color-accent-text u-font-weight-600 u-padding-8px-18px u-cursor-pointer">Got it</button>
+            </div>
+        </div>
+    </div>

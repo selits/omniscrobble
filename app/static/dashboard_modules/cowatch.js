@@ -1,5 +1,8 @@
         import { apiFetch, encodeURIComponentForInlineJs, escapeHtml, isAdmin, isDemo } from './api.js';
         import { openUnlockModal } from './core.js';
+        import { closeModal, confirmAction, filterElementsByQuery, openModal, registerModal } from './ui.js';
+
+        registerModal('household-rule-modal');
 
         let sonarrDebounceTimer = null;
         async function onCowatchShowInput(val) {
@@ -31,18 +34,16 @@
                         </div>`;
                     }).join('');
                     box.style.display = 'block';
-                } catch (e) {
+                } catch (_e) {
                     box.style.display = 'none';
                 }
             }, 200);
         }
 
         function filterCowatchChips(query) {
-            const q = (query || '').toLowerCase().trim();
-            const chips = document.querySelectorAll('.cowatch-chip');
-            chips.forEach(chip => {
-                const title = chip.getAttribute('data-title') || '';
-                chip.style.display = (!q || title.includes(q)) ? 'inline-flex' : 'none';
+            filterElementsByQuery('.cowatch-chip', query, {
+                showDisplay: 'inline-flex',
+                getText: (chip) => (chip.getAttribute('data-title') || '').toLowerCase(),
             });
         }
 
@@ -113,7 +114,7 @@
 
         async function removeCowatchShow(showName) {
             if (!isAdmin) { openUnlockModal(); return; }
-            if (!confirm(`Remove "${showName}" from shared shows?`)) return;
+            if (!confirmAction(`Remove "${showName}" from shared shows?`)) return;
             try {
                 const url = isDemo ? '/api/cowatch/shows?demo=true&show=' + encodeURIComponent(showName) : '/api/cowatch/shows?show=' + encodeURIComponent(showName);
                 const res = await apiFetch(url, {
@@ -182,7 +183,7 @@
 
         async function removeCowatchDevice(devName) {
             if (!isAdmin) { openUnlockModal(); return; }
-            if (!confirm(`Remove "${devName}" from allowed co-watch devices?`)) return;
+            if (!confirmAction(`Remove "${devName}" from allowed co-watch devices?`)) return;
             try {
                 const url = isDemo ? '/api/cowatch/devices?demo=true&device=' + encodeURIComponent(devName) : '/api/cowatch/devices?device=' + encodeURIComponent(devName);
                 const res = await apiFetch(url, {
@@ -220,7 +221,7 @@
                     btn.textContent = 'Error';
                     btn.disabled = false;
                 }
-            } catch (e) {
+            } catch (_e) {
                 btn.textContent = 'Error';
                 btn.disabled = false;
             }
@@ -271,13 +272,11 @@
 
         function openHouseholdRuleModal() {
             if (!isAdmin) { openUnlockModal(); return; }
-            const modal = document.getElementById('household-rule-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('household-rule-modal');
         }
 
         function closeHouseholdRuleModal() {
-            const modal = document.getElementById('household-rule-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('household-rule-modal');
         }
 
         async function submitHouseholdRule() {
@@ -329,7 +328,7 @@
 
         async function deleteHouseholdRule(ruleId) {
             if (!isAdmin) { openUnlockModal(); return; }
-            if (!confirm('Are you sure you want to delete this household routing rule?')) return;
+            if (!confirmAction('Are you sure you want to delete this household routing rule?')) return;
             try {
                 const url = isDemo ? `/api/household/rules/${encodeURIComponent(ruleId)}?demo=true` : `/api/household/rules/${encodeURIComponent(ruleId)}`;
                 const res = await apiFetch(url, { method: 'DELETE' });
@@ -385,7 +384,6 @@
             }
 
             container.innerHTML = rules.map(r => {
-                const rid = escapeHtml(r.id || '');
                 const rname = escapeHtml(r.name || 'Rule');
                 const renabled = r.enabled !== false;
                 const targetsStr = escapeHtml((r.targets || []).map(t => '@' + t).join(', ') || 'None');
@@ -497,7 +495,7 @@
                     warningSummary,
                     'Apply this restore now?'
                 ].filter(Boolean).join('\n\n');
-                if (!confirm(confirmation)) {
+                if (!confirmAction(confirmation)) {
                     if (status) status.textContent = 'Preview complete. No files were changed.';
                     input.value = '';
                     return;

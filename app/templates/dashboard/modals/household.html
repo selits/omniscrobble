@@ -1,0 +1,54 @@
+    <!-- Household Multi-Tenant Routing Rule Modal -->
+    <div id="household-rule-modal" class="modal" onclick="if(event.target===this)closeHouseholdRuleModal()">
+        <div class="modal-dialog modal-dialog-md">
+            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-12px">
+                <h3 class="u-margin-0 u-font-size-18px u-color-text-main u-display-flex u-align-items-center u-gap-8px">
+                    <span>🏡</span> Add Household Routing Rule
+                </h3>
+                <button onclick="closeHouseholdRuleModal()" class="u-background-none u-border-none u-color-text-muted u-font-size-20px u-cursor-pointer">&times;</button>
+            </div>
+            <p class="u-color-text-muted u-font-size-13px u-margin-0-0-16px u-line-height-1-4">
+                Create granular scrobble routing rules for specific household player devices, media types, and user profiles (e.g. Living Room TV routes to User A & Kids).
+            </p>
+            <form onsubmit="event.preventDefault();submitHouseholdRule();" class="u-display-flex u-flex-direction-column u-gap-14px">
+                <div>
+                    <label class="u-display-block u-font-size-12px u-font-weight-600 u-color-text-heading u-margin-bottom-4px">Rule Name</label>
+                    <input type="text" id="hr-rule-name" placeholder="e.g. Living Room TV - Family" required
+                           class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-12px u-color-text-main u-font-size-13px" />
+                </div>
+                <div>
+                    <label class="u-display-block u-font-size-12px u-font-weight-600 u-color-text-heading u-margin-bottom-4px">Target Profile Usernames (comma-separated)</label>
+                    <input type="text" id="hr-rule-targets" placeholder="e.g. partner, kids, alice" required
+                           class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-12px u-color-text-main u-font-size-13px" />
+                    <div class="u-font-size-11px u-color-text-muted u-margin-top-2px">Playback on matching devices will dual-scrobble to these profiles.</div>
+                </div>
+                <div>
+                    <label class="u-display-block u-font-size-12px u-font-weight-600 u-color-text-heading u-margin-bottom-4px">Allowed Players / Devices (comma-separated, or * for all)</label>
+                    <input type="text" id="hr-rule-devices" placeholder="e.g. Living Room Apple TV, Shield TV, *"
+                           class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-12px u-color-text-main u-font-size-13px" />
+                </div>
+                <div>
+                    <label class="u-display-block u-font-size-12px u-font-weight-600 u-color-text-heading u-margin-bottom-4px">Media Types</label>
+                    <div class="u-display-flex u-gap-16px u-align-items-center">
+                        <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-13px u-color-text-heading u-cursor-pointer">
+                            <input type="checkbox" id="hr-type-movie" checked class="u-accent-color-2563eb" /> Movies
+                        </label>
+                        <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-13px u-color-text-heading u-cursor-pointer">
+                            <input type="checkbox" id="hr-type-episode" checked class="u-accent-color-2563eb" /> TV Episodes
+                        </label>
+                    </div>
+                </div>
+                <div>
+                    <label class="u-display-block u-font-size-12px u-font-weight-600 u-color-text-heading u-margin-bottom-4px">Show Whitelist (optional, comma-separated or * for all)</label>
+                    <input type="text" id="hr-rule-shows" placeholder="e.g. Bluey, Severance, *"
+                           class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-12px u-color-text-main u-font-size-13px" />
+                    <div class="u-font-size-11px u-color-text-muted u-margin-top-2px">Leave empty or * to allow all shows on this player.</div>
+                </div>
+                <div class="u-display-flex u-justify-content-flex-end u-gap-8px u-margin-top-8px">
+                    <button type="button" onclick="closeHouseholdRuleModal()" class="btn-sm u-background-334155 u-color-text-muted">Cancel</button>
+                    <button type="submit" class="btn-sm u-background-accent-color u-color-fff u-font-weight-600">Save Rule</button>
+                </div>
+            </form>
+        </div>
+    </div>
+

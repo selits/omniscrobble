@@ -1,8 +1,11 @@
         import { apiJson } from './api.js';
         import { openPartnerTrackerAuth } from './tracker_auth.js';
+        import { closeModal, confirmAction, openModal, registerModal } from './ui.js';
+
+        registerModal('account-modal');
 
         function closeAccountModal() {
-            document.getElementById('account-modal').style.display = 'none';
+            closeModal('account-modal');
         }
 
         async function accountRequest(url, method = 'GET', payload) {
@@ -59,10 +62,11 @@
         }
 
         async function openAccountModal() {
-            const modal = document.getElementById('account-modal');
+            const modal = openModal('account-modal');
             const content = document.getElementById('account-modal-content');
             const status = document.getElementById('account-modal-status');
-            modal.style.display = 'flex'; content.replaceChildren(); status.textContent = 'Loading account settings…';
+            if (!modal) return;
+            content.replaceChildren(); status.textContent = 'Loading account settings…';
             try {
                 const me = await accountRequest('/api/account/me');
                 document.getElementById('account-modal-title').textContent = me.role === 'admin' ? 'Household accounts' : 'My account';
@@ -127,7 +131,7 @@
                         row.append(name,
                             accountButton('Connect / reconnect', () => openPartnerTrackerAuth(tracker, me.username)),
                             accountButton('Disconnect', async () => {
-                                if (!confirm(`Disconnect ${tracker.toUpperCase()} for your profile?`)) return;
+                                if (!confirmAction(`Disconnect ${tracker.toUpperCase()} for your profile?`)) return;
                                 await accountRequest(`/api/${tracker}/disconnect?user=${encodeURIComponent(me.username)}`, 'POST');
                                 await openAccountModal();
                             }));
@@ -165,7 +169,7 @@
                     actions.className = 'account-form-actions';
                     save.classList.add('account-save-button');
                     actions.append(save, accountButton('Delete', async () => {
-                        if (!confirm(`Delete household account ${account.username}?`)) return;
+                        if (!confirmAction(`Delete household account ${account.username}?`)) return;
                         await accountRequest(`/api/admin/accounts/${encodeURIComponent(account.username)}`, 'DELETE');
                         if (me.source === 'local_account' && me.username === account.username) { window.location.href = '/login'; return; }
                         await openAccountModal();

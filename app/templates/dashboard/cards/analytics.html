@@ -1,0 +1,64 @@
+<div class="card u-margin-bottom-20px" id="card-analytics">
+    <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-12px u-flex-wrap-wrap u-gap-8px">
+        <div class="u-display-flex u-align-items-center u-gap-8px">
+            <h3 class="u-margin-0 u-font-size-15px u-color-text-main u-display-flex u-align-items-center u-gap-8px">
+                <span>📊</span> Personal Analytics & Viewing Habits
+            </h3>
+        </div>
+        <div class="u-display-flex u-gap-6px u-align-items-center u-flex-wrap-wrap">
+            {{ADMIN_DEBUGGER_BTN}}
+            {{ANALYTICS_EXPORT_HTML}}
+            <button onclick="openOmniWrappedModal()" class="btn-sm u-background-linear-gradient-135deg-8b5cf6-3b82f6 u-color-fff u-border-none u-padding-5px-12px u-font-size-11px u-font-weight-600 u-cursor-pointer u-display-inline-flex u-align-items-center u-gap-5px u-box-shadow-0-2px-4px-rgba-139-92-246-0-3">
+                <span>✨</span><span>OmniWrapped</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Quick Metrics Grid -->
+    <div class="u-display-grid u-grid-template-columns-repeat-auto-fit-minmax-130px-1fr u-gap-10px u-margin-bottom-14px">
+        <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px-12px">
+            <div class="u-font-size-11px u-color-text-muted u-text-transform-uppercase u-font-weight-600 u-margin-bottom-2px">Watch Time</div>
+            <div class="u-font-size-18px u-font-weight-700 u-color-accent-color">{{WATCH_TIME}}</div>
+            <div class="u-font-size-10px u-color-text-muted u-margin-top-2px">Across all devices</div>
+        </div>
+        <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px-12px">
+            <div class="u-font-size-11px u-color-text-muted u-text-transform-uppercase u-font-weight-600 u-margin-bottom-2px">Completed Scrobbles</div>
+            <div class="u-font-size-18px u-font-weight-700 u-color-text-main">{{TOTAL_SCROBBLES}}</div>
+            <div class="u-font-size-10px u-color-text-muted u-margin-top-2px">{{SCROBBLES_SUB}}</div>
+        </div>
+        <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px-12px">
+            <div class="u-font-size-11px u-color-text-muted u-text-transform-uppercase u-font-weight-600 u-margin-bottom-2px">Co-Watch Ratio</div>
+            <div class="u-font-size-18px u-font-weight-700 u-color-c084fc">{{CW_PCT}}%</div>
+            <div class="u-font-size-10px u-color-text-muted u-margin-top-2px">{{COWATCH_HOURS}}h shared / {{SOLO_HOURS}}h solo</div>
+        </div>
+        <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px-12px">
+            <div class="u-font-size-11px u-color-text-muted u-text-transform-uppercase u-font-weight-600 u-margin-bottom-2px">Star Ratings</div>
+            <div class="u-font-size-18px u-font-weight-700 u-color-fbbf24">{{RATINGS}}</div>
+            <div class="u-font-size-10px u-color-text-muted u-margin-top-2px">Synced across trackers</div>
+        </div>
+    </div>
+
+    <!-- Co-Watch Ratio Progress Bar -->
+    <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px-12px u-margin-bottom-12px">
+        <div class="u-display-flex u-justify-content-space-between u-align-items-center u-font-size-11px u-margin-bottom-6px">
+            <span class="u-color-text-muted"><span class="u-display-inline-block u-width-8px u-height-8px u-border-radius-50 u-background-38bdf8 u-margin-right-4px"></span>Solo Viewing ({{SOLO_PCT}}%)</span>
+            <span class="u-color-text-muted"><span class="u-display-inline-block u-width-8px u-height-8px u-border-radius-50 u-background-c084fc u-margin-right-4px"></span>Shared Co-Watching ({{CW_PCT}}%)</span>
+        </div>
+        <div class="u-width-100 u-height-6px u-background-bg-surface u-border-radius-9999px u-overflow-hidden u-display-flex">
+            <div class="tracker-share-segment tracker-share-solo" style="width:{{SOLO_PCT}}%;"></div>
+            <div class="tracker-share-segment tracker-share-cowatch" style="width:{{CW_PCT}}%;"></div>
+        </div>
+    </div>
+
+    <!-- Distribution & Highlights Footer -->
+    <div class="u-display-flex u-justify-content-space-between u-align-items-center u-flex-wrap-wrap u-gap-10px u-font-size-12px u-color-text-muted">
+        <div class="u-display-flex u-align-items-center u-flex-wrap-wrap u-gap-4px">
+            <span class="u-color-text-muted u-margin-right-4px">Servers:</span>
+            {{SERVER_BADGES}}
+        </div>
+        <div class="u-display-flex u-align-items-center u-flex-wrap-wrap u-gap-6px">
+            <strong class="u-color-text-heading u-font-size-11px">{{TOP_SHOW_LABEL}}</strong>
+            {{GENRE_TAGS}}
+        </div>
+    </div>
+</div>

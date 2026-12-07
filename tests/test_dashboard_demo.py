@@ -899,7 +899,7 @@ def test_command_palette_shortcut_toggles_open_state():
     palette = (modules / "command_palette.js").read_text(encoding="utf-8")
 
     assert "e.preventDefault();\n                toggleCommandPalette();" in core
-    assert "if (modal.style.display === 'flex') closeCommandPalette();" in palette
+    assert "if (isModalOpen('command-palette-modal')) closeCommandPalette();" in palette
     assert "else openCommandPalette();" in palette
 
 

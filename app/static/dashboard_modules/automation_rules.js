@@ -1,5 +1,6 @@
         import { fetchEvents } from './activity.js';
         import { apiFetch, isAdmin, isDemo } from './api.js';
+        import { confirmAction } from './ui.js';
 
         let automationRuleDrafts = [];
 
@@ -225,7 +226,7 @@
 
         async function decideAutomationReview(eventId, decision, actions) {
             const verb = decision === 'approve' ? 'dispatch this held event' : 'reject this held event';
-            if (!confirm(`Are you sure you want to ${verb}?`)) return;
+            if (!confirmAction(`Are you sure you want to ${verb}?`)) return;
             const buttons = actions ? [...actions.querySelectorAll("button")] : [];
             buttons.forEach(button => { button.disabled = true; });
             try {

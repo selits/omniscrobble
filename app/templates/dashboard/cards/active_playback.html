@@ -1,0 +1,41 @@
+<div id="active-playback-card" class="card playback-card playback-state-{{PLAYBACK_STATE}}" {{CARD_HIDDEN}}>
+    <!-- Frosted Ambient Backdrop -->
+    <div id="stream-ambient-backdrop" class="playback-ambient-backdrop" style="{{BACKDROP_STYLE}}"></div>
+
+    <!-- Content Area -->
+    <div class="playback-content">
+        <!-- Leading Poster Thumbnail -->
+        <div id="stream-poster-container" class="playback-poster">
+            <img id="stream-poster-img" src="{{POSTER_SRC}}" alt="Poster" class="playback-poster-image" {{POSTER_IMG_HIDDEN}} onerror="this.hidden=true; document.getElementById('stream-poster-fallback').hidden=false;" />
+            <div id="stream-poster-fallback" class="playback-poster-fallback" {{POSTER_FALLBACK_HIDDEN}}>
+                🎬
+            </div>
+        </div>
+
+        <!-- Playback Details & Progress -->
+        <div class="playback-details">
+            <div class="playback-heading-row">
+                <div>
+                    <div class="playback-state-line">
+                        <span id="stream-pulse-indicator" class="pulse-indicator"></span>
+                        <span class="playback-state-label" id="stream-state-badge">{{BADGE_TEXT}}</span>
+                        <span class="playback-user-device" id="stream-user-device">{{USER_DEV}}</span>
+                    </div>
+                    <h2 class="playback-title" id="stream-title">{{STREAM_TITLE}}</h2>
+                </div>
+                <div id="stream-actions">
+                    <a id="stream-trakt-link" href="{{STREAM_URL}}" target="_blank" rel="noopener noreferrer" class="btn-sm playback-link">View on Trakt ↗</a>
+                </div>
+            </div>
+            <div class="playback-progress">
+                <div class="playback-progress-labels">
+                    <span>Playback Progress</span>
+                    <span id="stream-progress-text" class="playback-progress-value">{{STREAM_PROG_TEXT}}</span>
+                </div>
+                <div class="playback-progress-track">
+                    <div id="stream-progress-bar" class="playback-progress-bar" style="width:{{STREAM_PROG_WIDTH}};"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

@@ -55,7 +55,8 @@ if [ -f ".venv/bin/python" ]; then
         app/routes/accounts.py app/routes/incognito.py app/routes/route_binding.py app/routes/system.py app/routes/backups.py app/routes/media.py app/routes/household.py app/routes/analytics.py app/routes/dashboard.py \
         tests/test_dashboard_auth_manager.py tests/test_route_modules.py \
         app/services/incognito_manager.py app/services/incognito_store.py app/services/eligibility.py app/services/operation_conversion.py app/services/manual_scrobble.py \
-        tests/helpers.py tests/test_incognito_api.py tests/test_incognito_manager.py tests/test_viewing_eligibility.py tests/test_operations.py tests/test_manual_scrobble.py tests/test_webhook_media.py
+        tests/helpers.py tests/test_incognito_api.py tests/test_incognito_manager.py tests/test_viewing_eligibility.py tests/test_operations.py tests/test_manual_scrobble.py tests/test_webhook_media.py \
+        scripts/build_dashboard_bundle.py tests/test_dashboard_bundle.py app/services/dashboard_renderer.py app/services/dashboard_cards tests/test_dashboard_templates_and_cards.py
     .venv/bin/python -m mypy
 else
     python3 scripts/build_dashboard_bundle.py --check
@@ -75,8 +76,14 @@ else
         app/routes/accounts.py app/routes/incognito.py app/routes/route_binding.py app/routes/system.py app/routes/backups.py app/routes/media.py app/routes/household.py app/routes/analytics.py app/routes/dashboard.py \
         tests/test_dashboard_auth_manager.py tests/test_route_modules.py \
         app/services/incognito_manager.py app/services/incognito_store.py app/services/eligibility.py app/services/operation_conversion.py app/services/manual_scrobble.py \
-        tests/helpers.py tests/test_incognito_api.py tests/test_incognito_manager.py tests/test_viewing_eligibility.py tests/test_operations.py tests/test_manual_scrobble.py tests/test_webhook_media.py
+        tests/helpers.py tests/test_incognito_api.py tests/test_incognito_manager.py tests/test_viewing_eligibility.py tests/test_operations.py tests/test_manual_scrobble.py tests/test_webhook_media.py \
+        scripts/build_dashboard_bundle.py tests/test_dashboard_bundle.py app/services/dashboard_renderer.py app/services/dashboard_cards tests/test_dashboard_templates_and_cards.py
     python3 -m mypy
+fi
+if [ -x "node_modules/.bin/eslint" ]; then
+    npm run lint:js
+else
+    echo "⚠ WARNING: node_modules/.bin/eslint not installed; run 'npm ci' to enable JS linting."
 fi
 
 echo "==> [Gate 4/7] Running Pytest Unit Test Suite..."

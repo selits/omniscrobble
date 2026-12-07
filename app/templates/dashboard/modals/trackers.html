@@ -1,0 +1,54 @@
+    <!-- Simkl Integration Modal -->
+    <div id="simkl-modal" class="modal" onclick="if(event.target===this)closeSimklModal()">
+        <div class="modal-dialog modal-dialog-md">
+            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-12px">
+                <h3 class="u-margin-0 u-font-size-18px u-color-text-main u-display-flex u-align-items-center u-gap-8px">
+                    <span>✨</span> Simkl Multi-Tracker Settings
+                </h3>
+                <button onclick="closeSimklModal()" class="u-background-none u-border-none u-color-text-muted u-font-size-20px u-cursor-pointer">&times;</button>
+            </div>
+            <p class="u-color-text-muted u-font-size-13px u-margin-0-0-16px u-line-height-1-4">
+                Link your Simkl account to automatically dual-scrobble movies, TV shows, and anime alongside Trakt.
+            </p>
+            <div id="simkl-modal-content" class="u-display-flex u-flex-direction-column u-gap-12px">
+                <div class="u-color-text-muted u-text-align-center u-padding-20px u-font-size-13px">Checking Simkl status...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- AniList Integration Modal -->
+    <div id="anilist-modal" class="modal" onclick="if(event.target===this)closeAnilistModal()">
+        <div class="modal-dialog modal-dialog-md">
+            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-12px">
+                <h3 class="u-margin-0 u-font-size-18px u-color-text-main u-display-flex u-align-items-center u-gap-8px">
+                    <span>⚡</span> AniList Anime Tracker Settings
+                </h3>
+                <button onclick="closeAnilistModal()" class="u-background-none u-border-none u-color-text-muted u-font-size-20px u-cursor-pointer">&times;</button>
+            </div>
+            <p class="u-color-text-muted u-font-size-13px u-margin-0-0-16px u-line-height-1-4">
+                Link your AniList account to scrobble anime episode progress and sync ratings via AniList's official GraphQL API.
+            </p>
+            <div id="anilist-modal-content" class="u-display-flex u-flex-direction-column u-gap-12px">
+                <div class="u-color-text-muted u-text-align-center u-padding-20px u-font-size-13px">Checking AniList status...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MyAnimeList Integration Modal -->
+    <div id="mal-modal" class="modal" onclick="if(event.target===this)closeMalModal()">
+        <div class="modal-dialog modal-dialog-md">
+            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-12px">
+                <h3 class="u-margin-0 u-font-size-18px u-color-text-main u-display-flex u-align-items-center u-gap-8px">
+                    <span>🎌</span> MyAnimeList (MAL) Settings
+                </h3>
+                <button onclick="closeMalModal()" class="u-background-none u-border-none u-color-text-muted u-font-size-20px u-cursor-pointer">&times;</button>
+            </div>
+            <p class="u-color-text-muted u-font-size-13px u-margin-0-0-16px u-line-height-1-4">
+                Link your MyAnimeList account to scrobble anime episode progress and sync user ratings via the MAL v2 API.
+            </p>
+            <div id="mal-modal-content" class="u-display-flex u-flex-direction-column u-gap-12px">
+                <div class="u-color-text-muted u-text-align-center u-padding-20px u-font-size-13px">Checking MyAnimeList status...</div>
+            </div>
+        </div>
+    </div>
+

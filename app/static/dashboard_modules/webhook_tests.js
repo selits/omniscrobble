@@ -1,20 +1,22 @@
         import { fetchEvents } from './activity.js';
         import { apiFetch, escapeHtml, isAdmin, isDemo } from './api.js';
-        import { closeAddArrModal, closeArrModal } from './arr.js';
-        import { closeScrobbleModal, closeUnlockModal, openUnlockModal } from './core.js';
-        import { closeLogsModal, openLogsModal } from './diagnostics.js';
-        import { closeReconcileSettingsModal, closeSettingsModal, openSettingsModal } from './settings.js';
-        import { closeAnilistModal, closeCrossSyncModal, closeMalModal, closeSimklModal } from './tracker_auth.js';
+        import { openUnlockModal } from './core.js';
+        import { openLogsModal } from './diagnostics.js';
+        import { openSettingsModal } from './settings.js';
+        import { closeAllModals, closeModal, confirmAction, openModal, registerModal, syncSelectionState } from './ui.js';
+
+        registerModal('test-modal');
+        registerModal('theme-modal');
+        registerModal('shortcuts-modal');
+        registerModal('reconcile-modal');
 
         function openTestWebhookModal() {
             if (!isAdmin && !isDemo) { openUnlockModal(); return; }
-            const modal = document.getElementById('test-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('test-modal');
         }
 
         function closeTestWebhookModal() {
-            const modal = document.getElementById('test-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('test-modal');
         }
 
         function toggleTestMediaFields(type) {
@@ -369,7 +371,7 @@
                 const parsed = JSON.parse(localStorage.getItem(key) || 'null');
                 if (Array.isArray(fallback)) return Array.isArray(parsed) ? parsed : fallback;
                 return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : fallback;
-            } catch (e) { return fallback; }
+            } catch (_e) { return fallback; }
         }
 
         function orderedDashboardCards(workspace, ids) {
@@ -441,7 +443,7 @@
             try {
                 const stored = localStorage.getItem('omniscrobble_hidden_cards');
                 return stored ? JSON.parse(stored) : [];
-            } catch (e) {
+            } catch (_e) {
                 return [];
             }
         }
@@ -525,26 +527,21 @@
         }
 
         function openThemeModal() {
-            const modal = document.getElementById('theme-modal');
-            if (modal) {
-                modal.style.display = 'flex';
+            if (openModal('theme-modal')) {
                 renderThemePickers();
             }
         }
 
         function closeThemeModal() {
-            const modal = document.getElementById('theme-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('theme-modal');
         }
 
         function openShortcutsModal() {
-            const modal = document.getElementById('shortcuts-modal');
-            if (modal) modal.style.display = 'flex';
+            openModal('shortcuts-modal');
         }
 
         function closeShortcutsModal() {
-            const modal = document.getElementById('shortcuts-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('shortcuts-modal');
         }
 
         // Global Keyboard Shortcuts
@@ -556,21 +553,7 @@
             }
 
             if (e.key === 'Escape') {
-                if (typeof closeThemeModal === 'function') closeThemeModal();
-                if (typeof closeShortcutsModal === 'function') closeShortcutsModal();
-                if (typeof closeSettingsModal === 'function') closeSettingsModal();
-                if (typeof closeLogsModal === 'function') closeLogsModal();
-                if (typeof closeScrobbleModal === 'function') closeScrobbleModal();
-                if (typeof closeArrModal === 'function') closeArrModal();
-                if (typeof closeAddArrModal === 'function') closeAddArrModal();
-                if (typeof closeSimklModal === 'function') closeSimklModal();
-                if (typeof closeCrossSyncModal === 'function') closeCrossSyncModal();
-                if (typeof closeAnilistModal === 'function') closeAnilistModal();
-                if (typeof closeMalModal === 'function') closeMalModal();
-                if (typeof closeReconcileModal === 'function') closeReconcileModal();
-                if (typeof closeReconcileSettingsModal === 'function') closeReconcileSettingsModal();
-                if (typeof closeTestWebhookModal === 'function') closeTestWebhookModal();
-                if (typeof closeUnlockModal === 'function') closeUnlockModal();
+                closeAllModals();
                 return;
             }
 
@@ -677,9 +660,7 @@
         }
 
         function openReconcileModal(force = false, server = null) {
-            const modal = document.getElementById('reconcile-modal');
-            if (!modal) return;
-            modal.style.display = 'flex';
+            if (!openModal('reconcile-modal')) return;
             if (server && ['plex', 'jellyfin', 'emby'].includes(String(server).toLowerCase())) {
                 switchReconcileServer(String(server).toLowerCase());
             } else {
@@ -688,8 +669,7 @@
         }
 
         function closeReconcileModal() {
-            const modal = document.getElementById('reconcile-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('reconcile-modal');
         }
 
         async function fetchDiscrepancies(force = false, srv = null) {
@@ -786,29 +766,23 @@
                 const srvWatched = item.server_watched !== undefined ? item.server_watched : item.plex_watched;
                 const srvRating = item.server_rating !== undefined ? item.server_rating : item.plex_rating;
 
-                let srvStatusHtml = '';
-                if (srvWatched) {
-                    srvStatusHtml = '<span class="u-color-10b981 u-font-weight-600">✓ Watched</span>';
-                } else {
-                    srvStatusHtml = '<span class="u-color-text-muted">Unwatched</span>';
-                }
+                let srvStatusHtml = srvWatched
+                    ? '<span class="u-color-10b981 u-font-weight-600">✓ Watched</span>'
+                    : '<span class="u-color-text-muted">Unwatched</span>';
                 if (srvRating !== null && srvRating !== undefined) {
                     srvStatusHtml += ` <span class="u-background-bg-surface u-border-1px-solid-var-border-color u-color-facc15 u-padding-1px-5px u-border-radius-4px u-font-size-11px">★ ${escapeHtml(srvRating)}</span>`;
                 }
 
-                let traktStatusHtml = '';
-                if (item.trakt_watched) {
-                    traktStatusHtml = '<span class="u-color-10b981 u-font-weight-600">✓ Watched</span>';
-                } else {
-                    traktStatusHtml = '<span class="u-color-text-muted">Unwatched</span>';
-                }
+                let traktStatusHtml = item.trakt_watched
+                    ? '<span class="u-color-10b981 u-font-weight-600">✓ Watched</span>'
+                    : '<span class="u-color-text-muted">Unwatched</span>';
                 if (item.trakt_rating !== null && item.trakt_rating !== undefined) {
                     traktStatusHtml += ` <span class="u-background-bg-surface u-border-1px-solid-var-border-color u-color-facc15 u-padding-1px-5px u-border-radius-4px u-font-size-11px">★ ${escapeHtml(item.trakt_rating)}</span>`;
                 }
 
-                let actionBadge = '';
                 const itemSrvName = (item.server || activeReconcileServer || 'Plex');
                 const capSrv = escapeHtml(itemSrvName.charAt(0).toUpperCase() + itemSrvName.slice(1));
+                let actionBadge;
                 if (item.action_recommended && item.action_recommended.startsWith('mark_')) {
                     actionBadge = `<span class="u-background-065f46 u-color-a7f3d0 u-border-1px-solid-059669 u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">&rarr; Mark ${capSrv}</span>`;
                 } else if (item.action_recommended === 'sync_to_trakt') {
@@ -858,14 +832,13 @@
         }
 
         function updateSelectedCount() {
-            const countEl = document.getElementById('reconcile-selected-count');
-            const syncBtn = document.getElementById('reconcile-selected-btn');
-            const count = reconcileSelectedIds.size;
-            if (countEl) countEl.innerText = count;
-            if (syncBtn) {
-                syncBtn.disabled = count === 0;
-                syncBtn.innerText = `⚡ Sync Selected (${count})`;
-            }
+            syncSelectionState({
+                totalCount: reconcileDiffItems.length,
+                selectedIds: reconcileSelectedIds,
+                countElementId: 'reconcile-selected-count',
+                actionButtonId: 'reconcile-selected-btn',
+                actionButtonLabel: (count) => `⚡ Sync Selected (${count})`,
+            });
         }
 
         async function executeSelectedReconcile() {
@@ -880,7 +853,7 @@
                 return;
             }
             const srvDisplayName = activeReconcileServer.charAt(0).toUpperCase() + activeReconcileServer.slice(1);
-            if (!confirm(`Reconcile all ${reconcileDiffItems.length} discrepancies between ${srvDisplayName} and Trakt?`)) return;
+            if (!confirmAction(`Reconcile all ${reconcileDiffItems.length} discrepancies between ${srvDisplayName} and Trakt?`)) return;
             await runReconciliation({ direction: 'all', server: activeReconcileServer });
         }
 
@@ -963,7 +936,7 @@
                 const actionSummary = Object.entries(preview.actions || {}).map(([action, count]) => `${count} ${action.replaceAll('_', ' ')}`).join(', ');
                 const uncertain = (preview.warnings || []).map(item => item.title).filter(Boolean);
                 const caution = uncertain.length ? `\n\n${uncertain.length} item(s) rely on title matching and need careful review: ${uncertain.slice(0, 5).join(', ')}${uncertain.length > 5 ? ', …' : ''}.` : '';
-                if (!confirm(`Review ${preview.total} proposed reconciliation change(s): ${actionSummary}.${caution}\n\nApply this exact preview?`)) {
+                if (!confirmAction(`Review ${preview.total} proposed reconciliation change(s): ${actionSummary}.${caution}\n\nApply this exact preview?`)) {
                     if (pMsg) pMsg.innerText = 'Preview reviewed; no changes applied.';
                     if (pBar) pBar.style.width = '100%';
                     return;

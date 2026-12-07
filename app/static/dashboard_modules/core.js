@@ -1,13 +1,16 @@
-        import { closeAccountModal } from './accounts.js';
         import { fetchEvents } from './activity.js';
         import { apiFetch, encodeURIComponentForInlineJs, escapeHtml, isAdmin, isDemo } from './api.js';
-        import { closeAddArrModal, closeArrModal } from './arr.js';
-        import { closeCommandPalette, toggleCommandPalette } from './command_palette.js';
-        import { closeLogsModal } from './diagnostics.js';
+        import { toggleCommandPalette } from './command_palette.js';
         import { fetchPlayback } from './playback.js';
-        import { closeReconcileSettingsModal, closeSettingsModal } from './settings.js';
-        import { closeAnilistModal, closeCrossSyncModal, closeMalModal, closeSimklModal } from './tracker_auth.js';
-        import { closeReconcileModal, closeTestWebhookModal } from './webhook_tests.js';
+        import {
+            closeAllModals,
+            closeModal,
+            confirmAction,
+            hideStatusBanner,
+            openModal,
+            registerModal,
+            setStatusBanner,
+        } from './ui.js';
 
         function copyWebhookUrl() {
             const input = document.getElementById('webhook-url-input');
@@ -41,20 +44,21 @@
         if (window.location.search && window.location.search.includes('token=')) {
             try {
                 window.history.replaceState({}, document.title, window.location.pathname);
-            } catch (e) {}
+            } catch (_e) {}
         }
 
+        registerModal('unlock-modal');
+
         function openUnlockModal() {
-            const modal = document.getElementById('unlock-modal');
-            modal.style.display = 'flex';
+            openModal('unlock-modal');
             const input = document.getElementById('admin-secret-input');
             input.value = '';
-            document.getElementById('unlock-error').style.display = 'none';
+            hideStatusBanner('unlock-error');
             setTimeout(() => input.focus(), 50);
         }
 
         function closeUnlockModal() {
-            document.getElementById('unlock-modal').style.display = 'none';
+            closeModal('unlock-modal');
         }
 
         async function submitUnlock() {
@@ -101,21 +105,7 @@
                 return;
             }
             if (e.key === 'Escape') {
-                closeCommandPalette();
-                if (typeof closeAccountModal === "function") closeAccountModal();
-                closeUnlockModal();
-                closeScrobbleModal();
-                closeLogsModal();
-                closeTestWebhookModal();
-                if (typeof closeReconcileModal === 'function') closeReconcileModal();
-                if (typeof closeSettingsModal === 'function') closeSettingsModal();
-                if (typeof closeReconcileSettingsModal === 'function') closeReconcileSettingsModal();
-                if (typeof closeArrModal === 'function') closeArrModal();
-                if (typeof closeAddArrModal === 'function') closeAddArrModal();
-                if (typeof closeSimklModal === 'function') closeSimklModal();
-                if (typeof closeAnilistModal === 'function') closeAnilistModal();
-                if (typeof closeMalModal === 'function') closeMalModal();
-                if (typeof closeCrossSyncModal === 'function') closeCrossSyncModal();
+                closeAllModals();
                 const box = document.getElementById('sonarr-suggestions');
                 if (box) box.style.display = 'none';
             }
@@ -203,12 +193,19 @@
             if (startBtn) startBtn.style.display = isEp ? 'none' : 'inline-flex';
         }
 
+        registerModal('scrobble-modal', {
+            onClose: () => {
+                hideStatusBanner('direct-status-msg');
+                cancelDisambiguation();
+            },
+        });
+
         function openManualScrobbleModal() {
             if (!isAdmin) {
                 openUnlockModal();
                 return;
             }
-            document.getElementById('scrobble-modal').style.display = 'flex';
+            openModal('scrobble-modal');
             const input = document.getElementById('scrobble-search-input');
             if (input) input.value = '';
             const resBox = document.getElementById('scrobble-search-results');
@@ -238,10 +235,7 @@
         }
 
         function closeScrobbleModal() {
-            document.getElementById('scrobble-modal').style.display = 'none';
-            const msg = document.getElementById('direct-status-msg');
-            if (msg) msg.style.display = 'none';
-            cancelDisambiguation();
+            closeModal('scrobble-modal');
         }
 
         let searchTypeFilter = '';
@@ -389,7 +383,7 @@
                 });
                 let data = res.ok ? await res.json() : null;
                 if (res.ok && data.override_available && !isStart && !cowatch && trackers.length === 1 && !isDemo
-                    && confirm(`Incognito is holding this saved viewing. Send a one-time manual history write for "${payload.title || payload.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
+                    && confirmAction(`Incognito is holding this saved viewing. Send a one-time manual history write for "${payload.title || payload.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
                     body.incognito_override_confirmed = true;
                     res = await apiFetch(url, {
                         method: 'POST',
@@ -429,7 +423,7 @@
 
         async function submitSearchUnscrobble(mediaJsonEncoded, btn) {
             try {
-                if (!confirm('Remove / Unscrobble this item across selected trackers?')) return;
+                if (!confirmAction('Remove / Unscrobble this item across selected trackers?')) return;
                 const payload = JSON.parse(decodeURIComponent(mediaJsonEncoded));
                 btn.disabled = true;
                 btn.innerHTML = 'Removing...';
@@ -541,7 +535,7 @@
                                 if (cand.ids?.tmdb) ids.tmdb = cand.ids.tmdb;
                             }
                         }
-                    } catch (e) {
+                    } catch (_e) {
                         // Offline or network error: proceed with title
                     }
                 }
@@ -577,7 +571,7 @@
                 });
                 let data = res.ok ? await res.json() : null;
                 if (res.ok && data.override_available && !isStart && !cowatch && trackers.length === 1 && !isDemo
-                    && confirm(`Incognito is holding this saved viewing. Send a one-time manual history write for "${media.title || media.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
+                    && confirmAction(`Incognito is holding this saved viewing. Send a one-time manual history write for "${media.title || media.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
                     body.incognito_override_confirmed = true;
                     res = await apiFetch(url, {
                         method: 'POST',
@@ -597,10 +591,7 @@
                         btn.disabled = !skipped;
                     }
                     if (msgBox) {
-                        msgBox.style.display = 'block';
-                        msgBox.style.background = successful ? 'var(--status-success-bg)' : (queued ? '#78350f' : 'var(--status-error-bg)');
-                        msgBox.style.color = successful ? 'var(--status-success-text)' : (queued ? '#ffedd5' : 'var(--status-error-text)');
-                        msgBox.textContent = (isStart && successful)
+                        const statusText = (isStart && successful)
                             ? `▶️ Playback started for "${media.title}". Visible in Active Sessions!`
                             : (successful
                                 ? `✓ Successfully marked "${media.title}" as watched across selected trackers!`
@@ -611,6 +602,7 @@
                                         : state === 'partial'
                                         ? `Some trackers did not confirm "${media.title}". Check Activity for destination details before retrying.`
                                         : `The tracker did not confirm "${media.title}". Check Activity for the error and safe retry options.`)));
+                        setStatusBanner(msgBox, statusText, { tone: successful ? 'success' : (queued ? 'warning' : 'error') });
                     }
                     fetchEvents();
                     fetchPlayback();
@@ -621,28 +613,18 @@
                         btn.disabled = false;
                         btn.textContent = isStart ? '▶️ Just Started Watching' : '✓ Mark Watched';
                     }
-                    if (msgBox) {
-                        msgBox.style.display = 'block';
-                        msgBox.style.background = 'var(--status-error-bg)';
-                        msgBox.style.color = 'var(--status-error-text)';
-                        msgBox.textContent = 'Error: ' + (err.detail || 'Failed to scrobble');
-                    }
+                    setStatusBanner(msgBox, 'Error: ' + (err.detail || 'Failed to scrobble'), { tone: 'error' });
                 }
             } catch (e) {
                 if (btn) {
                     btn.disabled = false;
                     btn.textContent = isStart ? '▶️ Just Started Watching' : '✓ Mark Watched';
                 }
-                if (msgBox) {
-                    msgBox.style.display = 'block';
-                    msgBox.style.background = 'var(--status-error-bg)';
-                    msgBox.style.color = 'var(--status-error-text)';
-                    msgBox.textContent = 'Error: ' + e.message;
-                }
+                setStatusBanner(msgBox, 'Error: ' + e.message, { tone: 'error' });
             }
         }
 
-        function renderDisambiguationList(results, action, queryTitle) {
+        function renderDisambiguationList(results, action, _queryTitle) {
             const container = document.getElementById('scrobble-disambig-container');
             const list = document.getElementById('scrobble-disambig-list');
             const form = document.getElementById('direct-scrobble-form');

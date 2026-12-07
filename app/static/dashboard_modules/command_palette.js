@@ -14,6 +14,7 @@
         import { openIncognitoControls } from './incognito.js';
         import { openSettingsModal } from './settings.js';
         import { updateDynamicSubtitle } from './tracker_auth.js';
+        import { closeModal, isModalOpen, openModal, registerModal } from './ui.js';
         import { openWebhookDebuggerModal } from './webhook_inspector.js';
         import { applyDashboardCardLayout, openReconcileModal, openThemeModal, workspaceCards } from './webhook_tests.js';
 
@@ -34,7 +35,7 @@
             document.querySelectorAll('.workspace-panel').forEach((panel) => {
                 panel.hidden = panel.id !== `view-${name}`;
             });
-            try { localStorage.setItem('omniscrobble_workspace', name); } catch (e) {}
+            try { localStorage.setItem('omniscrobble_workspace', name); } catch (_e) {}
             if (name === 'diagnostics' && isAdmin && !document.getElementById('recovery-checks-list')?.dataset.loaded) refreshRecoveryChecks();
             if (name === 'automation') loadAutomationRules();
         }
@@ -391,23 +392,21 @@
         ];
         let commandPaletteMatches = [];
         let commandPaletteIndex = 0;
+        registerModal('command-palette-modal');
+
         function openCommandPalette() {
-            const modal = document.getElementById('command-palette-modal');
-            if (!modal) return;
-            modal.style.display = 'flex';
+            if (!openModal('command-palette-modal')) return;
             const input = document.getElementById('command-palette-search');
             input.value = '';
             renderCommandPalette('');
             window.setTimeout(() => input.focus(), 20);
         }
         function closeCommandPalette() {
-            const modal = document.getElementById('command-palette-modal');
-            if (modal) modal.style.display = 'none';
+            closeModal('command-palette-modal');
         }
         function toggleCommandPalette() {
-            const modal = document.getElementById('command-palette-modal');
-            if (!modal) return;
-            if (modal.style.display === 'flex') closeCommandPalette();
+            if (!document.getElementById('command-palette-modal')) return;
+            if (isModalOpen('command-palette-modal')) closeCommandPalette();
             else openCommandPalette();
         }
         function renderCommandPalette(query) {
@@ -491,7 +490,7 @@
                 switchWorkspace(tabs[next].id.replace('tab-', ''), true);
             });
             let saved = 'operations';
-            try { saved = localStorage.getItem('omniscrobble_workspace') || saved; } catch (e) {}
+            try { saved = localStorage.getItem('omniscrobble_workspace') || saved; } catch (_e) {}
             switchWorkspace(saved);
             updateSetupChecklist();
             const serverCard = document.getElementById('card-server-config');
@@ -509,6 +508,7 @@
             const listenerStatus = document.getElementById('health-listener-status');
             if (listenerStatus) listenerStatus.textContent = listeners ? `${listeners} active` : 'None active';
             updateSetupChecklist();
+            document.documentElement.dataset.workspacesReady = 'true';
         }
         function initModalAccessibility() {
             const activeDialogs = new Map();
@@ -557,14 +557,19 @@
                 else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) { event.preventDefault(); first.focus(); }
             });
         }
-        window.addEventListener('pageshow', resetCowatchScroll);
-        document.addEventListener('DOMContentLoaded', () => {
+        function bootstrapDashboard() {
             initModalAccessibility();
             initWorkspaces();
             resetCowatchScroll();
             fetchEvents();
             updateDynamicSubtitle();
-        });
+        }
+        window.addEventListener('pageshow', resetCowatchScroll);
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', bootstrapDashboard);
+        } else {
+            bootstrapDashboard();
+        }
 
         // PWA Service Worker Registration
         if (!isDemo && 'serviceWorker' in navigator) {

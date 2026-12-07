@@ -1,0 +1,186 @@
+    <!-- Two-Way Reconciliation Settings Modal -->
+    <div id="reconcile-settings-modal" class="modal" onclick="if(event.target===this)closeReconcileSettingsModal()">
+        <div class="modal-dialog modal-dialog-md">
+            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-12px">
+                <h3 class="u-margin-0 u-font-size-18px u-color-text-main u-display-flex u-align-items-center u-gap-8px">
+                    <span>⚙️</span> Reconciliation &amp; Direct Connection
+                </h3>
+                <button onclick="closeReconcileSettingsModal()" class="u-background-none u-border-none u-color-text-muted u-font-size-20px u-cursor-pointer">&times;</button>
+            </div>
+            <p class="u-color-text-muted u-font-size-13px u-margin-0-0-14px u-line-height-1-4">
+                Configure media server credentials for live discrepancy scanning, automated reverse sync, and user rating synchronization without restarting.
+            </p>
+
+            <!-- Server Selector Tabs -->
+            <div class="u-display-flex u-gap-6px u-margin-bottom-12px u-border-bottom-1px-solid-334155 u-padding-bottom-10px u-flex-wrap-wrap">
+                <button type="button" id="recon-tab-btn-plex" onclick="switchReconSettingsTab('plex')" class="btn-sm recon-cfg-tab u-background-accent-color u-color-fff u-font-weight-600 u-padding-6px-14px u-border-radius-6px u-display-flex u-align-items-center u-gap-6px">
+                    <span>🎬</span> Plex
+                </button>
+                <button type="button" id="recon-tab-btn-jellyfin" onclick="switchReconSettingsTab('jellyfin')" class="btn-sm recon-cfg-tab u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-6px-14px u-border-radius-6px u-display-flex u-align-items-center u-gap-6px">
+                    <span>🟣</span> Jellyfin
+                </button>
+                <button type="button" id="recon-tab-btn-emby" onclick="switchReconSettingsTab('emby')" class="btn-sm recon-cfg-tab u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-6px-14px u-border-radius-6px u-display-flex u-align-items-center u-gap-6px">
+                    <span>🟢</span> Emby
+                </button>
+            </div>
+
+            <form onsubmit="event.preventDefault();saveReconcileSettings();" class="u-display-flex u-flex-direction-column u-gap-12px u-margin-0">
+                <!-- Plex Server Section -->
+                <div id="recon-panel-plex" class="recon-server-panel u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
+                    <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-margin-bottom-8px u-display-flex u-align-items-center u-gap-6px">
+                        <span>📺</span> Media Server Direct API (Plex)
+                    </div>
+                    <div class="u-display-flex u-flex-direction-column u-gap-8px">
+                        <div>
+                            <label class="u-display-block u-font-size-11px u-color-text-muted u-margin-bottom-4px">Server URL</label>
+                            <input type="text" id="recon-plex-url" placeholder="http://<your-server-ip-or-domain>:32400"
+                                   class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
+                        </div>
+                        <div>
+                            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-4px">
+                                <label class="u-font-size-11px u-color-text-muted">Plex Token</label>
+                                <span id="recon-token-badge-plex" class="u-font-size-11px u-color-text-muted">Not Configured</span>
+                            </div>
+                            <div class="u-display-flex u-gap-6px">
+                                <input type="password" id="recon-plex-token" placeholder="Enter Plex X-Plex-Token"
+                                       class="u-flex-1 u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
+                                <button type="button" onclick="toggleReconTokenVisibility('recon-plex-token','recon-token-toggle-btn-plex')" id="recon-token-toggle-btn-plex" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-padding-8px-10px">👁️</button>
+                            </div>
+                        </div>
+                        <div class="u-display-flex u-align-items-center u-justify-content-space-between u-margin-top-4px u-flex-wrap-wrap u-gap-6px">
+                            <button type="button" onclick="testReconcileConnection('plex')" id="recon-test-btn-plex" class="btn-sm u-background-bg-surface u-border-1px-solid-3b82f6 u-color-60a5fa u-font-weight-600 u-padding-6px-12px">
+                                🔌 Test Connection
+                            </button>
+                            <span id="recon-test-status-plex" class="u-font-size-11px u-color-text-muted"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Jellyfin Server Section -->
+                <div id="recon-panel-jellyfin" class="recon-server-panel u-display-none u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
+                    <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-margin-bottom-8px u-display-flex u-align-items-center u-gap-6px">
+                        <span>🟣</span> Media Server Direct API (Jellyfin)
+                    </div>
+                    <div class="u-display-flex u-flex-direction-column u-gap-8px">
+                        <div>
+                            <label class="u-display-block u-font-size-11px u-color-text-muted u-margin-bottom-4px">Server URL</label>
+                            <input type="text" id="recon-jellyfin-url" placeholder="http://<your-server-ip-or-domain>:8096"
+                                   class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
+                        </div>
+                        <div>
+                            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-4px">
+                                <label class="u-font-size-11px u-color-text-muted">API Key / Access Token</label>
+                                <span id="recon-token-badge-jellyfin" class="u-font-size-11px u-color-text-muted">Not Configured</span>
+                            </div>
+                            <div class="u-display-flex u-gap-6px">
+                                <input type="password" id="recon-jellyfin-token" placeholder="Enter Jellyfin API Key"
+                                       class="u-flex-1 u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
+                                <button type="button" onclick="toggleReconTokenVisibility('recon-jellyfin-token','recon-token-toggle-btn-jellyfin')" id="recon-token-toggle-btn-jellyfin" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-padding-8px-10px">👁️</button>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="u-display-block u-font-size-11px u-color-text-muted u-margin-bottom-4px">User ID (Optional)</label>
+                            <input type="text" id="recon-jellyfin-user-id" placeholder="Optional (auto-discovers administrator)"
+                                   class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
+                        </div>
+                        <div class="u-display-flex u-align-items-center u-justify-content-space-between u-margin-top-4px u-flex-wrap-wrap u-gap-6px">
+                            <button type="button" onclick="testReconcileConnection('jellyfin')" id="recon-test-btn-jellyfin" class="btn-sm u-background-bg-surface u-border-1px-solid-8b5cf6 u-color-c084fc u-font-weight-600 u-padding-6px-12px">
+                                🔌 Test Connection
+                            </button>
+                            <span id="recon-test-status-jellyfin" class="u-font-size-11px u-color-text-muted"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Emby Server Section -->
+                <div id="recon-panel-emby" class="recon-server-panel u-display-none u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
+                    <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-margin-bottom-8px u-display-flex u-align-items-center u-gap-6px">
+                        <span>🟢</span> Media Server Direct API (Emby)
+                    </div>
+                    <div class="u-display-flex u-flex-direction-column u-gap-8px">
+                        <div>
+                            <label class="u-display-block u-font-size-11px u-color-text-muted u-margin-bottom-4px">Server URL</label>
+                            <input type="text" id="recon-emby-url" placeholder="http://<your-server-ip-or-domain>:8096"
+                                   class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
+                        </div>
+                        <div>
+                            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-4px">
+                                <label class="u-font-size-11px u-color-text-muted">API Key / Access Token</label>
+                                <span id="recon-token-badge-emby" class="u-font-size-11px u-color-text-muted">Not Configured</span>
+                            </div>
+                            <div class="u-display-flex u-gap-6px">
+                                <input type="password" id="recon-emby-token" placeholder="Enter Emby API Key"
+                                       class="u-flex-1 u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
+                                <button type="button" onclick="toggleReconTokenVisibility('recon-emby-token','recon-token-toggle-btn-emby')" id="recon-token-toggle-btn-emby" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-padding-8px-10px">👁️</button>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="u-display-block u-font-size-11px u-color-text-muted u-margin-bottom-4px">User ID (Optional)</label>
+                            <input type="text" id="recon-emby-user-id" placeholder="Optional (auto-discovers administrator)"
+                                   class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
+                        </div>
+                        <div class="u-display-flex u-align-items-center u-justify-content-space-between u-margin-top-4px u-flex-wrap-wrap u-gap-6px">
+                            <button type="button" onclick="testReconcileConnection('emby')" id="recon-test-btn-emby" class="btn-sm u-background-bg-surface u-border-1px-solid-10b981 u-color-6ee7b7 u-font-weight-600 u-padding-6px-12px">
+                                🔌 Test Connection
+                            </button>
+                            <span id="recon-test-status-emby" class="u-font-size-11px u-color-text-muted"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Automation & Preferences Section -->
+                <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
+                    <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-margin-bottom-8px u-display-flex u-align-items-center u-gap-6px">
+                        <span>⏱️</span> Automation &amp; Sync Preferences
+                    </div>
+                    <div class="u-display-grid u-grid-template-columns-1fr-1fr u-gap-10px">
+                        <div>
+                            <label class="u-display-block u-font-size-11px u-color-text-muted u-margin-bottom-4px">Primary Sync Server</label>
+                            <select id="recon-server-type-select" class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-7px-8px u-color-text-main u-font-size-12px u-outline-none">
+                                <option value="plex">🎬 Plex Media Server</option>
+                                <option value="jellyfin">🟣 Jellyfin</option>
+                                <option value="emby">🟢 Emby</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="u-display-block u-font-size-11px u-color-text-muted u-margin-bottom-4px">Periodic Sync Interval</label>
+                            <select id="recon-interval-select" class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-7px-8px u-color-text-main u-font-size-12px u-outline-none">
+                                <option value="0">Manual Only (0m)</option>
+                                <option value="15">Every 15 minutes</option>
+                                <option value="30">Every 30 minutes</option>
+                                <option value="60">Every 1 hour (60m)</option>
+                                <option value="180">Every 3 hours (180m)</option>
+                                <option value="360">Every 6 hours (360m)</option>
+                                <option value="720">Every 12 hours (720m)</option>
+                                <option value="1440">Every 24 hours (1440m)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="u-margin-top-10px">
+                        <label class="u-display-block u-font-size-11px u-color-text-muted u-margin-bottom-4px">Default Sync Direction</label>
+                        <select id="recon-direction-select" class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-7px-8px u-color-text-main u-font-size-12px u-outline-none">
+                            <option value="all">Bi-directional (All)</option>
+                            <option value="trakt_to_server">Trakt &rarr; Media Server Only</option>
+                            <option value="server_to_trakt">Media Server &rarr; Trakt Only</option>
+                        </select>
+                    </div>
+                    <div class="u-display-flex u-flex-direction-column u-gap-6px u-margin-top-10px">
+                        <label class="u-display-flex u-align-items-center u-gap-6px u-cursor-pointer u-font-size-12px u-color-text-heading">
+                            <input type="checkbox" id="recon-ratings-check" checked> Sync User Ratings (1-10 bi-directionally)
+                        </label>
+                        <label class="u-display-flex u-align-items-center u-gap-6px u-cursor-pointer u-font-size-12px u-color-text-heading">
+                            <input type="checkbox" id="recon-startup-check"> Scan &amp; Sync on Service Startup
+                        </label>
+                    </div>
+                </div>
+
+                <div id="recon-settings-msg" class="u-display-none u-padding-8px-12px u-border-radius-6px u-font-size-12px"></div>
+
+                <div class="u-display-flex u-justify-content-flex-end u-gap-8px u-margin-top-4px u-flex-wrap-wrap">
+                    <button type="button" onclick="closeReconcileSettingsModal()" class="btn-sm u-background-334155 u-color-text-heading">Cancel</button>
+                    <button type="submit" id="recon-save-btn" class="btn-sm u-background-10b981 u-color-fff u-font-weight-600 u-padding-8px-18px">💾 Save Settings</button>
+                </div>
+            </form>
+        </div>
+    </div>
+

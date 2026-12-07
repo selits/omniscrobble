@@ -1,0 +1,31 @@
+<div class="card" id="card-reconciliation">
+    <div class="reconcile-heading">
+        <h3 class="reconcile-title">
+            <span>🔄</span> Two-Way Library Reconciliation & Reverse Sync
+        </h3>
+        <div class="reconcile-status-group">
+            {{SERVER_BADGES_HTML}}
+            {{AUTO_SYNC_BADGE}}
+        </div>
+    </div>
+    <p class="reconcile-description">
+        Bi-directional sync matches watched history and ratings between your media servers (Plex, Jellyfin, Emby) and Trakt with automatic echo-loop suppression.
+    </p>
+    <div class="reconcile-summary-panel">
+        <div>
+            <div class="reconcile-summary-title">
+                <span>Pending Discrepancies</span>
+                <span id="reconcile-diff-badge" class="cowatch-count-badge">{{DIFF_COUNT}}</span>
+            </div>
+            <div class="reconcile-summary-note">
+                Ratings sync: {{RATINGS_TXT}} &bull; Startup sync: {{STARTUP_TXT}}
+            </div>
+        </div>
+        <div class="reconcile-actions">
+            {{CFG_BTN}}
+            {{REVIEW_BTN}}
+            {{QUICK_SYNC_BTN}}
+        </div>
+    </div>
+    {{CLOUD_SYNC_PANEL_HTML}}
+</div>

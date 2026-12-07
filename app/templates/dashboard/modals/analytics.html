@@ -1,0 +1,55 @@
+    <!-- Personal Analytics OmniWrapped Modal -->
+    <div id="omniwrapped-modal" class="modal" onclick="if(event.target===this)closeOmniWrappedModal()">
+        <div class="modal-dialog modal-dialog-md u-max-height-88vh u-background-linear-gradient-145deg-0f172a-1e1b4b u-border-1px-solid-6366f1 u-box-shadow-0-10px-25px-5px-rgba-99-102-241-0-4">
+            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-12px">
+                <div class="u-display-flex u-align-items-center u-gap-8px">
+                    <span class="u-font-size-24px">✨</span>
+                    <h3 id="omniwrapped-headline" class="u-margin-0 u-font-size-20px u-color-fff u-font-weight-700">Your 2026 OmniWrapped</h3>
+                </div>
+                <button onclick="closeOmniWrappedModal()" class="u-background-none u-border-none u-color-text-heading u-font-size-22px u-cursor-pointer">&times;</button>
+            </div>
+
+            <!-- Archetype Badge -->
+            <div class="u-text-align-center u-padding-16px-12px u-background-rgba-255-255-255-0-05 u-border-1px-solid-rgba-255-255-255-0-1 u-border-radius-10px u-margin-bottom-14px">
+                <div class="u-font-size-11px u-text-transform-uppercase u-color-a5b4fc u-font-weight-700 u-letter-spacing-1px u-margin-bottom-4px">Your Viewing Archetype</div>
+                <div id="omniwrapped-archetype" class="u-font-size-20px u-font-weight-800 u-color-fbcfe8 u-text-shadow-0-0-12px-rgba-244-114-182-0-4">The Living Room Co-Watcher</div>
+                <div id="omniwrapped-description" class="u-font-size-12px u-color-text-heading u-margin-top-6px u-max-width-380px u-margin-left-auto u-margin-right-auto u-line-height-1-4">
+                    You cherish shared cinema moments, watching nearly half your media together with family and partners.
+                </div>
+            </div>
+
+            <!-- Big Stats Grid -->
+            <div class="u-display-grid u-grid-template-columns-1fr-1fr u-gap-10px u-margin-bottom-14px">
+                <div class="u-background-rgba-0-0-0-0-3 u-border-1px-solid-rgba-255-255-255-0-08 u-border-radius-8px u-padding-12px u-text-align-center">
+                    <div class="u-font-size-11px u-color-text-muted">Total Watch Time</div>
+                    <div id="omniwrapped-watchtime" class="u-font-size-22px u-font-weight-800 u-color-accent-color u-margin-top-2px">146h 30m</div>
+                </div>
+                <div class="u-background-rgba-0-0-0-0-3 u-border-1px-solid-rgba-255-255-255-0-08 u-border-radius-8px u-padding-12px u-text-align-center">
+                    <div class="u-font-size-11px u-color-text-muted">Completed Scrobbles</div>
+                    <div id="omniwrapped-titles" class="u-font-size-22px u-font-weight-800 u-color-text-main u-margin-top-2px">182</div>
+                    <div id="omniwrapped-titles-sub" class="u-font-size-10px u-color-text-muted">46 unique titles</div>
+                </div>
+                <div class="u-background-rgba-0-0-0-0-3 u-border-1px-solid-rgba-255-255-255-0-08 u-border-radius-8px u-padding-12px u-text-align-center">
+                    <div class="u-font-size-11px u-color-text-muted">Top Binge Series</div>
+                    <div id="omniwrapped-top-show" class="u-font-size-14px u-font-weight-700 u-color-c084fc u-margin-top-4px">Severance</div>
+                    <div id="omniwrapped-top-show-sub" class="u-font-size-10px u-color-text-muted">18 episodes logged</div>
+                </div>
+                <div class="u-background-rgba-0-0-0-0-3 u-border-1px-solid-rgba-255-255-255-0-08 u-border-radius-8px u-padding-12px u-text-align-center">
+                    <div class="u-font-size-11px u-color-text-muted">Co-Watch Share</div>
+                    <div id="omniwrapped-cowatch-pct" class="u-font-size-18px u-font-weight-700 u-color-f472b6 u-margin-top-4px">37% Shared</div>
+                    <div id="omniwrapped-cowatch-partner" class="u-font-size-10px u-color-text-muted">with @demo_partner</div>
+                </div>
+            </div>
+
+            <!-- Footer Action Buttons -->
+            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-top-8px">
+                <button onclick="downloadOmniWrappedJson()" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-font-size-11px u-cursor-pointer">
+                    📥 Export JSON
+                </button>
+                <button onclick="closeOmniWrappedModal()" class="btn-sm u-background-4f46e5 u-color-fff u-font-weight-600 u-border-none u-padding-6px-16px u-cursor-pointer">
+                    Close
+                </button>
+            </div>
+        </div>
+    </div>
+
