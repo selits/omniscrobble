@@ -285,10 +285,7 @@ class RecoveryDiagnostics:
             "tmdb": ("api_key", "access_token", "session_id"),
             "anilist": ("client_id", "client_secret"),
             "mal": ("client_id", "client_secret"),
-            "kitsu": ("api_token",),
             "letterboxd": ("username",),
-            "serializd": ("token", "username"),
-            "mdblist": ("api_key",),
         }
         credentials = all_settings.get("credentials", {})
         for tracker_id, required_keys in credential_keys.items():
@@ -344,10 +341,7 @@ class RecoveryDiagnostics:
             "Simkl": self.trackers.simkl,
             "AniList": self.trackers.anilist,
             "MyAnimeList": self.trackers.mal,
-            "Kitsu": self.trackers.kitsu,
             "Letterboxd": self.trackers.letterboxd,
-            "Serializd": self.trackers.serializd,
-            "MDBList": self.trackers.mdblist,
         }
         active_trackers = [
             name

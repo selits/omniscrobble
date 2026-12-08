@@ -70,11 +70,8 @@ class ProductionServices(ApplicationServices):
             self.trackers.simkl,
             self.trackers.anilist,
             self.trackers.mal,
-            self.trackers.kitsu,
             self.trackers.tmdb,
             self.trackers.letterboxd,
-            self.trackers.serializd,
-            self.trackers.mdblist,
             self.notifications,
         ]
         results: list[BaseException | None] = []
@@ -113,12 +110,9 @@ def build_services(
     service-module exports remain available during the handler migration.
     """
     from app.clients.anilist_client import AniListClient
-    from app.clients.kitsu_client import KitsuClient
     from app.clients.letterboxd_client import LetterboxdClient
     from app.clients.mal_client import MyAnimeListClient
-    from app.clients.mdblist_client import MDBListClient
     from app.clients.radarr_client import RadarrClient
-    from app.clients.serializd_client import SerializdClient
     from app.clients.simkl_client import SimklClient
     from app.clients.sonarr_client import SonarrClient
     from app.clients.tmdb_client import TMDbClient
@@ -170,7 +164,6 @@ def build_services(
         simkl = SimklClient(config, settings=settings, crypto=crypto, clock=clock, transport_factory=transport_factory)
         anilist = AniListClient(config, settings=settings, crypto=crypto, transport_factory=transport_factory)
         mal = MyAnimeListClient(config, settings=settings, crypto=crypto, transport_factory=transport_factory)
-        kitsu = KitsuClient(config, transport_factory=transport_factory)
         tmdb = TMDbClient(config, transport_factory=transport_factory, sleep=sleep)
 
         def admit_observation(media: ParsedMedia, entrypoint: str) -> bool:
@@ -205,11 +198,7 @@ def build_services(
             clock=clock,
             eligibility_policy=tracker_eligibility,
         )
-        serializd = SerializdClient(config, transport_factory=transport_factory)
-        mdblist = MDBListClient(config, transport_factory=transport_factory)
-        resolver = AnimeResolver(
-            config, anilist_client=anilist, mal_client=mal, kitsu_client=kitsu, transport_factory=transport_factory
-        )
+        resolver = AnimeResolver(config, anilist_client=anilist, mal_client=mal, transport_factory=transport_factory)
         loops = LoopPreventionManager(clock=clock)
         reconciliation = ReverseSyncManager(
             config=config,
@@ -251,7 +240,7 @@ def build_services(
             household=HouseholdManager(config, shared_movie_matcher=watch_lists.find_shared_movie_list),
             reconciliation=reconciliation,
             notifications=notifications,
-            trackers=TrackerClients(trakt, simkl, anilist, mal, kitsu, tmdb, letterboxd, serializd, mdblist),
+            trackers=TrackerClients(trakt, simkl, anilist, mal, tmdb, letterboxd),
             auth=auth,
             incognito=incognito,
             acquisition=acquisition,
@@ -271,11 +260,8 @@ def build_services(
                 simkl_client=simkl,
                 anilist_client=anilist,
                 mal_client=mal,
-                kitsu_client=kitsu,
                 tmdb_client=tmdb,
                 letterboxd_client=letterboxd,
-                serializd_client=serializd,
-                mdblist_client=mdblist,
                 anime_resolver=resolver,
                 settings=settings,
                 eligibility_policy=tracker_eligibility,

@@ -27,7 +27,9 @@ def migrate_settings(
     """Read the unversioned and current shapes without rewriting the source file."""
     state = deepcopy(defaults)
     state["servers"].update(toggle_settings(document.get("servers")))
-    state["trackers"].update(toggle_settings(document.get("trackers"), trackers=True))
+    for tracker_name, enabled in toggle_settings(document.get("trackers"), trackers=True).items():
+        if tracker_name in state["trackers"]:
+            state["trackers"][tracker_name] = enabled
     for key, domain in (
         ("reconciliation", ReconciliationSettings),
         ("arr", AcquisitionSettings),
@@ -40,7 +42,10 @@ def migrate_settings(
         for tracker, values in credentials.items():
             if isinstance(values, dict):
                 key = tracker.lower().strip()
-                target = state["credentials"].setdefault("mal" if key == "myanimelist" else key, {})
+                normalized = "mal" if key == "myanimelist" else key
+                if normalized not in state["credentials"]:
+                    continue
+                target = state["credentials"][normalized]
                 for field, raw in values.items():
                     value = validate_credential(raw)
                     if value is not None:

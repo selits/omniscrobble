@@ -24,11 +24,8 @@ _TRACKER_LABELS: dict[str, str] = {
     "anilist": "ANL",
     "mal": "MAL",
     "myanimelist": "MAL",
-    "kitsu": "KTS",
     "tmdb": "TMDB",
     "letterboxd": "LBD",
-    "serializd": "SER",
-    "mdblist": "MDB",
 }
 
 _TRACKER_STATES: dict[str, tuple[str, str, str]] = {

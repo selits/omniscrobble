@@ -2,11 +2,9 @@
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx
 import pytest
 
 from app.clients.anilist_client import AniListClient
-from app.clients.kitsu_client import KitsuClient
 from app.clients.mal_client import MyAnimeListClient
 from app.plex_parser import ParsedMedia
 from app.services.anime_resolver import AnimeResolver
@@ -118,20 +116,19 @@ async def test_anime_progress_does_not_imply_private_episode(
         rating_key="episode-item",
         raw_payload={"ServerId": "server", "UserId": "account", "PlaySessionId": "later-episode"},
     )
-    clients = {"anilist": runtime.anilist, "mal": runtime.mal, "kitsu": runtime.kitsu}
+    clients = {"anilist": runtime.anilist, "mal": runtime.mal}
     writes = {tracker: AsyncMock(return_value={"status": "success"}) for tracker in clients}
     for tracker, client in clients.items():
         runtime.settings_mgr.set_tracker_enabled(tracker, True)
         monkeypatch.setattr(client, "is_enabled", lambda: True)
         monkeypatch.setattr(client, "is_authenticated", lambda: True)
         monkeypatch.setattr(client, "update_progress", writes[tracker])
-    monkeypatch.setattr(runtime.kitsu, "is_configured", lambda: True)
     monkeypatch.setattr(runtime.user_mgr, "get_tracker_client", lambda _user, tracker: clients.get(tracker))
     monkeypatch.setattr(
         runtime.anime_resolver,
         "resolve",
         AsyncMock(return_value={
-            "is_anime": True, "anilist_id": 11, "mal_id": 22, "kitsu_id": 33, "episode_number": episode, "episodes": 12
+            "is_anime": True, "anilist_id": 11, "mal_id": 22, "episode_number": episode, "episodes": 12
         }),
     )
     if dispatch == "live":
@@ -148,16 +145,15 @@ async def test_anime_progress_does_not_imply_private_episode(
         assert bool(result["synced_trackers"]) == should_send
         assert result["status"] == ("success" if should_send else "skipped")
         if not should_send:
-            assert set(result["skipped"]) == {"anilist", "myanimelist", "kitsu"}
+            assert set(result["skipped"]) == {"anilist", "myanimelist"}
     else:
         result = await runtime.multi_tracker.dispatch_scrobble(
             "scrobble", media, runtime.trakt, media.progress, selected_trackers=list(clients)
         )
         assert bool(result["trackers"]) == should_send
 
-    for tracker, write in writes.items():
-        expected = should_send and (tracker != "kitsu" or dispatch in {"selected", "coordinator"})
-        assert write.await_count == int(expected)
+    for _tracker, write in writes.items():
+        assert write.await_count == int(should_send)
 
     if dispatch == "live" and not should_send:
         rating = AsyncMock(return_value={"status": "success"})
@@ -169,30 +165,6 @@ async def test_anime_progress_does_not_imply_private_episode(
         rating.assert_awaited_once_with(11, 8.0)
         mal_rating.assert_awaited_once_with(22, 8)
     assert runtime.multi_tracker.eligibility.execution(media, "trakt", "history").eligible
-
-
-@pytest.mark.asyncio
-async def test_kitsu_rechecks_incognito_before_mutation_after_library_lookup(runtime):
-    runtime.settings_mgr.set_tracker_enabled("kitsu", True)
-    media = ParsedMedia(
-        event="media.scrobble", username="viewer", media_type="episode", title="Example Episode", season=1, episode=3
-    )
-    requests = []
-
-    def transport(request):
-        requests.append(request.method)
-        if request.method == "GET":
-            protect_anime_episode(runtime.incognito_mgr, {"kitsu": 33})
-        return httpx.Response(200, json={"data": [{"id": "fixture-entry"}]})
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
-        client = KitsuClient(config=runtime.Config, api_token="fixture", user_id="viewer", client=http)
-        result = await runtime.multi_tracker.eligibility.send_anime_progress(
-            media, "kitsu", {"kitsu_id": 33, "episode_number": 3}, lambda: client.update_progress(33, 3)
-        )
-
-    assert result["send_blocked"] is True
-    assert requests == ["GET"]
 
 
 def test_anime_progress_distinguishes_series_by_canonical_series_ids(runtime):

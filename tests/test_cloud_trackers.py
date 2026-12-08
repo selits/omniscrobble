@@ -69,77 +69,6 @@ async def test_tmdb_client_operations(monkeypatch, runtime):
 
 
 @pytest.mark.asyncio
-async def test_kitsu_client_operations(monkeypatch, runtime):
-    """Verify KitsuClient anime search, progress updates, ratings, and delete progress."""
-    from app.clients.kitsu_client import KitsuClient
-
-    monkeypatch.setattr(runtime.Config, "KITSU_API_KEY", "test_kitsu_token")
-    monkeypatch.setattr(runtime.Config, "KITSU_USER_ID", "999")
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        if "/anime" in url and "filter%5Btext%5D=Attack" in url:
-            return httpx.Response(
-                200,
-                json={
-                    "data": [
-                        {
-                            "id": "7442",
-                            "type": "anime",
-                            "attributes": {
-                                "canonicalTitle": "Attack on Titan",
-                                "startDate": "2013-04-07",
-                                "episodeCount": 25,
-                            },
-                        }
-                    ]
-                },
-            )
-        elif "/library-entries" in url and request.method == "GET":
-            return httpx.Response(
-                200, json={"data": [{"id": "entry_1", "attributes": {"progress": 4, "ratingTwenty": 18}}]}
-            )
-        elif "/library-entries" in url and request.method == "PATCH":
-            return httpx.Response(200, json={"data": {"id": "entry_1", "attributes": {"progress": 5}}})
-        elif "/library-entries/entry_1" in url and request.method == "DELETE":
-            return httpx.Response(204)
-        elif "/users" in url:
-            return httpx.Response(200, json={"data": [{"id": "999", "attributes": {"name": "kitsu_otaku"}}]})
-        return httpx.Response(200, json={"data": []})
-
-    transport = httpx.MockTransport(handler)
-    client = KitsuClient(runtime.Config, transport=transport)
-
-    assert client.is_configured() is True
-    conn = await client.check_connection()
-    assert conn["status"] == "connected"
-    assert conn["user"] == "kitsu_otaku"
-
-    # Search anime
-    search_res = await client.search_anime("Attack on Titan", 2013)
-    assert search_res is not None
-    assert search_res["id"] == "7442"
-    assert search_res["title"] == "Attack on Titan"
-    assert search_res["episode_count"] == 25
-
-    # Update progress
-    prog_res = await client.update_progress(anime_id="7442", episode_number=5, total_episodes=25)
-    assert prog_res["status"] == "success"
-    assert prog_res["progress"] == 5
-
-    # Update rating (converted to ratingTwenty)
-    rate_res = await client.update_rating(anime_id="7442", rating=9)
-    assert rate_res["status"] == "success"
-    assert rate_res["ratingTwenty"] == 18
-
-    # Delete progress
-    del_res = await client.delete_progress(anime_id="7442")
-    assert del_res["status"] == "deleted"
-
-    await client.close()
-
-
-@pytest.mark.asyncio
 async def test_letterboxd_client_diary_and_csv(tmp_path, monkeypatch, runtime):
     """Verify LetterboxdClient persistent diary store and RFC-4180 CSV export."""
     from app.clients.letterboxd_client import LetterboxdClient
@@ -194,115 +123,14 @@ async def test_letterboxd_client_diary_and_csv(tmp_path, monkeypatch, runtime):
 
 
 @pytest.mark.asyncio
-async def test_serializd_client_operations(monkeypatch, runtime):
-    """Verify SerializdClient TV episode diary logging and ratings."""
-    from app.clients.serializd_client import SerializdClient
-
-    monkeypatch.setattr(runtime.Config, "SERIALIZD_USERNAME", "binger_test")
-    monkeypatch.setattr(runtime.Config, "SERIALIZD_TOKEN", "serializd_jwt_token")
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        if "/me" in url or "/user/binger_test" in url:
-            return httpx.Response(200, json={"username": "binger_test", "total_episodes": 340})
-        elif "/log" in url:
-            return httpx.Response(200, json={"success": True, "id": "log_123"})
-        elif "/review" in url or "/rating" in url:
-            return httpx.Response(200, json={"success": True, "rating": 4.5})
-        return httpx.Response(200, json={"success": True})
-
-    transport = httpx.MockTransport(handler)
-    client = SerializdClient(runtime.Config, transport=transport)
-
-    assert client.is_configured() is True
-    conn = await client.check_connection()
-    assert conn["status"] == "connected"
-    assert conn["user"] == "binger_test"
-
-    # Log TV episode
-    res_ep = await client.log_episode(
-        show_title="Severance",
-        season=1,
-        episode=1,
-        tmdb_id=95396,
-        rating=10,
-    )
-    assert res_ep["status"] == "success"
-    assert res_ep["show"] == "Severance"
-    assert res_ep["rating"] == 5.0
-
-    # Sync show rating
-    res_r = await client.sync_rating(show_title="Severance", tmdb_id=95396, rating=9)
-    assert res_r["status"] == "success"
-    assert res_r["rating"] == 4.5
-
-    await client.close()
-
-
-@pytest.mark.asyncio
-async def test_mdblist_client_operations(monkeypatch, runtime):
-    """Verify MDBListClient external score enrichment and watchlist ingestion."""
-    from app.clients.mdblist_client import MDBListClient
-
-    monkeypatch.setattr(runtime.Config, "MDBLIST_API_KEY", "test_mdblist_key")
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        if "/user" in url:
-            return httpx.Response(200, json={"user": "collector_test", "valid": True})
-        elif "/watchlist" in url:
-            return httpx.Response(200, json={"status": "added", "title": "Inception"})
-        else:
-            return httpx.Response(
-                200,
-                json={
-                    "id": 27205,
-                    "title": "Inception",
-                    "year": 2010,
-                    "score": 87,
-                    "ratings": [
-                        {"source": "imdb", "value": 8.8, "score": 88},
-                        {"source": "tomatoes", "value": 87, "score": 87},
-                        {"source": "metacritic", "value": 74, "score": 74},
-                        {"source": "letterboxd", "value": 4.2, "score": 84},
-                    ],
-                },
-            )
-
-    transport = httpx.MockTransport(handler)
-    client = MDBListClient(runtime.Config, transport=transport)
-
-    assert client.is_configured() is True
-    conn = await client.check_connection()
-    assert conn["status"] == "connected"
-
-    # Get aggregated ratings
-    ratings = await client.get_item_ratings(media_type="movie", imdb_id="tt1375666", tmdb_id=27205)
-    assert ratings is not None
-    assert ratings["score"] == 87
-    assert ratings["imdb"] == 8.8
-    assert ratings["tomatoes"] == 87
-    assert ratings["letterboxd"] == 4.2
-
-    # Watchlist ingestion
-    watch_res = await client.add_to_watchlist(media_type="movie", imdb_id="tt1375666", tmdb_id=27205)
-    assert watch_res["status"] == "success"
-
-    await client.close()
-
-
-@pytest.mark.asyncio
 async def test_multi_tracker_categorized_status_and_capabilities(tmp_path, monkeypatch, runtime):
-    """Verify MultiTrackerManager 4-category taxonomy and registry."""
+    """Verify MultiTrackerManager 3-category taxonomy and registry."""
     from unittest.mock import AsyncMock
 
     from app.clients import (
         AniListClient,
-        KitsuClient,
         LetterboxdClient,
-        MDBListClient,
         MyAnimeListClient,
-        SerializdClient,
         SimklClient,
         TMDbClient,
     )
@@ -319,26 +147,20 @@ async def test_multi_tracker_categorized_status_and_capabilities(tmp_path, monke
         mal_client=MyAnimeListClient(
             runtime.Config, settings=runtime.settings_mgr, crypto=runtime.application_services.settings.crypto
         ),
-        kitsu_client=KitsuClient(runtime.Config),
         tmdb_client=TMDbClient(runtime.Config),
         letterboxd_client=LetterboxdClient(runtime.Config, diary_file=tmp_path / "diary.json"),
-        serializd_client=SerializdClient(runtime.Config),
-        mdblist_client=MDBListClient(runtime.Config),
         settings=runtime.settings_mgr,
         notifier_service=runtime.notifier,
     )
 
     reg = mt.get_registered_trackers()
-    assert len(reg) == 9
+    assert len(reg) == 6
     assert reg["trakt"]["category"] == "universal"
     assert reg["simkl"]["category"] == "universal"
     assert reg["tmdb"]["category"] == "universal"
     assert reg["anilist"]["category"] == "anime"
     assert reg["myanimelist"]["category"] == "anime"
-    assert reg["kitsu"]["category"] == "anime"
     assert reg["letterboxd"]["category"] == "social_diary"
-    assert reg["serializd"]["category"] == "social_diary"
-    assert reg["mdblist"]["category"] == "lists_ratings"
     assert reg["trakt"]["capabilities"] == [
         "realtime_playback",
         "history",
@@ -349,7 +171,7 @@ async def test_multi_tracker_categorized_status_and_capabilities(tmp_path, monke
         "search",
     ]
     assert reg["simkl"]["supports_watchlist"] is False
-    assert reg["mdblist"]["supports_ratings"] is False
+    assert reg["tmdb"]["supports_history"] is False
     assert reg["anilist"]["supports_progress"] is True
     reg["trakt"]["capabilities"].clear()
     assert "history" in mt.get_registered_trackers()["trakt"]["capabilities"]
@@ -358,11 +180,8 @@ async def test_multi_tracker_categorized_status_and_capabilities(tmp_path, monke
         mt.simkl_client,
         mt.anilist_client,
         mt.mal_client,
-        mt.kitsu_client,
         mt.tmdb_client,
         mt.letterboxd_client,
-        mt.serializd_client,
-        mt.mdblist_client,
     ):
         monkeypatch.setattr(
             client, "check_connection", AsyncMock(return_value={"authenticated": False, "enabled": False})
@@ -370,14 +189,13 @@ async def test_multi_tracker_categorized_status_and_capabilities(tmp_path, monke
     status = await mt.get_status()
     assert "categories" in status
     assert status["categories"]["universal"] == ["trakt", "simkl", "tmdb"]
-    assert status["categories"]["anime"] == ["anilist", "myanimelist", "kitsu"]
-    assert status["categories"]["social_diary"] == ["letterboxd", "serializd"]
-    assert status["categories"]["lists_ratings"] == ["mdblist"]
+    assert status["categories"]["anime"] == ["anilist", "myanimelist"]
+    assert status["categories"]["social_diary"] == ["letterboxd"]
     assert "trackers" in status
-    assert len(status["trackers"]) == 9
+    assert len(status["trackers"]) == 6
     assert "collection" in status["trackers"]["trakt"]["capabilities"]
     assert status["trackers"]["simkl"]["supports_watchlist"] is False
-    assert status["trackers"]["mdblist"]["supports_ratings"] is False
+    assert status["trackers"]["tmdb"]["supports_history"] is False
 
     await mt.close()
 
@@ -408,7 +226,7 @@ async def test_tracker_capability_skip_reason_is_recorded_in_delivery_details(ru
 
 @pytest.mark.asyncio
 async def test_cloud_tracker_api_endpoints(runtime):
-    """Verify HTTP API endpoints for all cloud trackers, Letterboxd CSV export, and relay."""
+    """Verify HTTP API endpoints for cloud trackers and Letterboxd CSV export."""
     client = make_async_test_client(runtime.app)
 
     # 1. Structured Multi-Tracker status
@@ -419,7 +237,6 @@ async def test_cloud_tracker_api_endpoints(runtime):
     assert "universal" in data["categories"]
     assert "anime" in data["categories"]
     assert "social_diary" in data["categories"]
-    assert "lists_ratings" in data["categories"]
     assert "trackers" in data
 
     # 2. TMDb status
@@ -427,12 +244,7 @@ async def test_cloud_tracker_api_endpoints(runtime):
     assert res_tmdb.status_code == 200
     assert "status" in res_tmdb.json()
 
-    # 3. Kitsu status
-    res_kitsu = await client.get("/api/kitsu/status")
-    assert res_kitsu.status_code == 200
-    assert "status" in res_kitsu.json()
-
-    # 4. Letterboxd status & diary
+    # 3. Letterboxd status & diary
     res_lb = await client.get("/api/letterboxd/status")
     assert res_lb.status_code == 200
 
@@ -445,24 +257,15 @@ async def test_cloud_tracker_api_endpoints(runtime):
     assert "text/csv" in res_export.headers.get("content-type", "")
     assert "Title,Year,WatchedDate" in res_export.text
 
-    # 5. Serializd status
-    res_ser = await client.get("/api/serializd/status")
-    assert res_ser.status_code == 200
-
-    # 6. MDBList status & ratings endpoint (demo and unconfigured behaviors)
-    res_mdb = await client.get("/api/mdblist/status")
-    assert res_mdb.status_code == 200
-
-    res_mdb_r = await client.get("/api/mdblist/ratings?demo=true")
-    assert res_mdb_r.status_code == 200
-    assert res_mdb_r.json().get("title") == "Dune: Part Two"
-
-    # 7. Relay status
-    res_relay = await client.get("/api/relay/status")
-    assert res_relay.status_code == 200
-    relay_data = res_relay.json()
-    assert "SeriesGuide" in relay_data.get("supported_apps", [])
-    assert "Showly" in relay_data.get("supported_apps", [])
+    # 4. Retired endpoints return 404
+    for retired in (
+        "/api/kitsu/status",
+        "/api/serializd/status",
+        "/api/mdblist/status",
+        "/api/mdblist/ratings",
+        "/api/relay/status",
+    ):
+        assert (await client.get(retired)).status_code == 404
 
 
 @pytest.mark.asyncio
@@ -581,51 +384,21 @@ async def test_cloud_tracker_security_and_privacy(monkeypatch, tmp_path, runtime
     assert len(res_diary_demo.json()) >= 1
 
     # 2. Non-admin privacy masking for usernames across tracker status endpoints
-    runtime.kitsu.user_name = "kitsu_otaku_master"
     runtime.letterboxd.username = "letterboxd_cinephile"
-    runtime.serializd.username = "serializd_binger"
-
-    async def mock_kitsu_check():
-        return {
-            "name": "Kitsu",
-            "configured": True,
-            "authenticated": True,
-            "enabled": True,
-            "status": "connected",
-            "user": "kitsu_otaku_master",
-            "username": "kitsu_otaku_master",
-            "message": "Connected as @kitsu_otaku_master",
-        }
-
-    monkeypatch.setattr(runtime.kitsu, "check_connection", mock_kitsu_check)
 
     # Non-admin status view masks usernames
-    res_kitsu_masked = await client.get("/api/kitsu/status")
-    assert res_kitsu_masked.status_code == 200
-    assert res_kitsu_masked.json().get("user") != "kitsu_otaku_master"
-
     res_lb_masked = await client.get("/api/letterboxd/status")
     assert res_lb_masked.status_code == 200
     assert res_lb_masked.json().get("user") != "letterboxd_cinephile"
 
-    res_ser_masked = await client.get("/api/serializd/status")
-    assert res_ser_masked.status_code == 200
-    assert res_ser_masked.json().get("user") != "serializd_binger"
-
     # Admin view with header x-webhook-secret reveals full username
-    res_kitsu_admin = await client.get(
-        "/api/kitsu/status", headers={"x-webhook-secret": "super_secret_webhook_key_123"}
+    res_lb_admin = await client.get(
+        "/api/letterboxd/status", headers={"x-webhook-secret": "super_secret_webhook_key_123"}
     )
-    assert res_kitsu_admin.status_code == 200
-    assert res_kitsu_admin.json().get("user") == "kitsu_otaku_master"
+    assert res_lb_admin.status_code == 200
+    assert res_lb_admin.json().get("user") == "letterboxd_cinephile"
 
-    # 3. Parameter validation on /api/mdblist/ratings: 400 when missing both ids
-    monkeypatch.setattr(runtime.mdblist, "is_configured", lambda: True)
-    res_mdb_bad = await client.get("/api/mdblist/ratings?token=super_secret_webhook_key_123")
-    assert res_mdb_bad.status_code == 400
-    assert "Either imdb_id or tmdb_id" in res_mdb_bad.json().get("detail", "")
-
-    # 4. Backup zip includes letterboxd_diary.json when present
+    # 3. Backup zip includes letterboxd_diary.json when present
     diary_file = tmp_path / "letterboxd_diary.json"
     diary_file.write_text('[{"title": "Inception", "year": 2010}]', encoding="utf-8")
     monkeypatch.setattr(runtime.letterboxd, "data_file", diary_file)
@@ -656,9 +429,6 @@ async def test_cloud_tracker_security_and_privacy(monkeypatch, tmp_path, runtime
 @pytest.mark.asyncio
 async def test_cloud_tracker_resilience_and_errors(monkeypatch, runtime):
     """Verify error handling, HTTP error tolerances, and non-blocking resilience across trackers."""
-    from app.clients.kitsu_client import KitsuClient
-    from app.clients.mdblist_client import MDBListClient
-    from app.clients.serializd_client import SerializdClient
     from app.clients.tmdb_client import TMDbClient
 
     def error_handler(request: httpx.Request) -> httpx.Response:
@@ -667,15 +437,8 @@ async def test_cloud_tracker_resilience_and_errors(monkeypatch, runtime):
     transport = httpx.MockTransport(error_handler)
 
     monkeypatch.setattr(runtime.Config, "TMDB_API_KEY", "key")
-    monkeypatch.setattr(runtime.Config, "KITSU_API_KEY", "token")
-    monkeypatch.setattr(runtime.Config, "SERIALIZD_USERNAME", "user")
-    monkeypatch.setattr(runtime.Config, "SERIALIZD_TOKEN", "token")
-    monkeypatch.setattr(runtime.Config, "MDBLIST_API_KEY", "key")
 
     tmdb_c = TMDbClient(runtime.Config, transport=transport)
-    kitsu_c = KitsuClient(runtime.Config, transport=transport)
-    ser_c = SerializdClient(runtime.Config, transport=transport)
-    mdb_c = MDBListClient(runtime.Config, transport=transport)
 
     res_t_rate = await tmdb_c.sync_rating(media_type="movie", tmdb_id=123, rating=8)
     assert res_t_rate["status"] == "error"
@@ -683,31 +446,7 @@ async def test_cloud_tracker_resilience_and_errors(monkeypatch, runtime):
     res_t_watch = await tmdb_c.sync_watchlist(media_type="movie", tmdb_id=123, watchlist=True)
     assert res_t_watch["status"] == "error"
 
-    res_k_search = await kitsu_c.search_anime("NonExistentShow", 2025)
-    assert res_k_search is None
-
-    res_k_prog = await kitsu_c.update_progress(anime_id=999, episode_number=1)
-    assert res_k_prog["status"] == "error"
-
-    res_k_rate = await kitsu_c.update_rating(anime_id=999, rating=8)
-    assert res_k_rate["status"] == "error"
-
-    res_k_del = await kitsu_c.delete_progress(anime_id=999)
-    assert res_k_del["status"] in ("ignored", "error")
-
-    res_s_log = await ser_c.log_episode(show_title="TestShow", season=1, episode=1)
-    assert res_s_log["status"] == "error"
-
-    res_m_ratings = await mdb_c.get_item_ratings(imdb_id="tt0000000")
-    assert res_m_ratings is None
-
-    res_m_watchlist = await mdb_c.add_to_watchlist(media_type="movie", imdb_id="tt0000000")
-    assert res_m_watchlist["status"] == "error"
-
     await tmdb_c.close()
-    await kitsu_c.close()
-    await ser_c.close()
-    await mdb_c.close()
 
 
 @pytest.mark.asyncio

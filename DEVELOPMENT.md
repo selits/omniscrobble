@@ -273,7 +273,7 @@ media servers, acquisition, resolver/coordinator fallbacks and temporary connect
 probes. Construction and unused shutdown do not invoke it. Sessions open lazily,
 reuse their transport and close through the owning lifecycle. A supplied
 `httpx.AsyncClient` takes precedence and stays caller-owned, including Trakt.
-Kitsu, TMDb, Serializd and MDBList retain their `transport=` input; its session is
+TMDb retains its `transport=` input; its session is
 now lazy and closes the transport when used.
 
 `sleep` accepts seconds and returns an awaitable. Its default delegates to
@@ -370,7 +370,7 @@ Omniscrobble maintains a strict and transparent distinction between integrations
   - **Platforms**: Plex, Trakt.tv, Simkl, Sonarr, Radarr.
   - **Scope**: Continuously tested and verified in the maintainer's primary homelab against physical media playback and real user account APIs.
 - **Tier 2 (Community Beta / Mock Tested)**:
-  - **Platforms**: Jellyfin, Emby, AniList, MyAnimeList, Kitsu, Letterboxd, Serializd, TMDb, MDBList, and SeriesGuide/Showly.
+  - **Platforms**: Jellyfin, Emby, AniList, MyAnimeList, Letterboxd, and TMDb.
   - **Scope**: Implemented to official vendor API specifications and rigorously verified via provider unit tests and synthetic webhook simulations (`scripts/simulate_webhook.py`). **Not yet live-tested with active user accounts in production**.
 
 For complete details on testing scenarios and simulator flags, consult [**`docs/LOCAL_TESTING.md`**](./docs/LOCAL_TESTING.md).

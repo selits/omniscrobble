@@ -833,10 +833,7 @@ SIMKL_ENABLED=true</pre>
                     mal: 'MAL',
                     myanimelist: 'MAL',
                     tmdb: 'TMDb',
-                    kitsu: 'Kitsu',
-                    letterboxd: 'Letterboxd',
-                    serializd: 'Serializd',
-                    mdblist: 'MDBList'
+                    letterboxd: 'Letterboxd'
                 };
                 const trackers = (data.active_trackers || []).map(t => trackerMap[t.toLowerCase()] || (t.charAt(0).toUpperCase() + t.slice(1)));
 

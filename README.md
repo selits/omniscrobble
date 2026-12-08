@@ -55,21 +55,17 @@ Omniscrobble is developed in an active daily homelab environment. The matrix bel
 | | **Emby** | Webhook Ingestion, Scrobble, Rating Sync, Library Reconciliation | 🧪 **Community Beta** (Unit-tested to MediaBrowser spec; simulated) |
 | **Universal Trackers** | **Trakt.tv** | Playback Scrobble, Rating Sync, Two-Way Library Reconciliation | ✅ **Verified** (Primary cloud tracker; live production) |
 | | **Simkl** | Simultaneous Dual-Scrobble, Rating Sync, Cross-Tracker Sync | ✅ **Verified** (Live API verified; multi-tracker engine) |
+| | **TMDb** | Watchlist & Star Rating Sync (API v3/v4) | 🧪 **Community Beta** (Unit-tested to TMDb spec; mock-verified; not live-tested) |
 | **Anime Trackers** | **AniList** | Dedicated GraphQL Anime Scrobble & List Synchronization | 🧪 **Community Beta** (Unit-tested to GraphQL spec with mock fixtures) |
 | | **MyAnimeList** | REST v2 Anime Scrobble & Rating Synchronization | 🧪 **Community Beta** (Unit-tested to REST spec with mock fixtures) |
-| | **Kitsu** | JSON:API v1 Anime Progress & Rating Synchronization | 🧪 **Community Beta** (Unit-tested to spec; mock-verified; not live-tested) |
 | **Social Diaries** | **Letterboxd** | Automated CSV Diary Exporter & Watched History Sync | 🧪 **Community Beta** (Unit-tested CSV format; awaiting live import verification) |
-| | **Serializd** | TV Diary & Episode Progress Sync | 🧪 **Community Beta** (Unit-tested to REST spec; mock-verified; not live-tested) |
-| **Lists & Ratings** | **TMDb** | Watchlist & Star Rating Sync (API v3/v4) | 🧪 **Community Beta** (Unit-tested to TMDb spec; mock-verified; not live-tested) |
-| | **MDBList** | Multi-Platform Aggregated Critic & User Ratings | 🧪 **Community Beta** (Unit-tested to API spec; mock-verified; not live-tested) |
-| | **SeriesGuide / Showly** | Mobile Trakt Relay & Quick Scrobble Sync | 🧪 **Community Beta** (Unit-tested Trakt relay) |
 | **Automation Stack** | **Sonarr & Radarr** | Trakt Watchlist Auto-Grab, Download & Collection Sync, Co-Watch Autocomplete | ✅ **Verified** (Maintainer daily driver; live production) |
 
 > [!IMPORTANT]
 > **Live Production vs. Unit/Mock Testing Disclosure**:
 >
 > - **Live Tested (Verified)**: Plex, Trakt.tv, Simkl, Sonarr, and Radarr are actively run and validated against real production accounts and physical hardware playback in the maintainer's daily homelab.
-> - **Unit & Simulated Tested (Community Beta)**: The newly added cloud trackers (Kitsu, Letterboxd, Serializd, TMDb, MDBList), secondary media servers (Jellyfin, Emby), and anime engines (AniList, MyAnimeList) are fully implemented and verified via automated unit, integration, contract, and browser test suites (1,490+ tests) and synthetic webhook simulations. They have **not yet been live-tested with real upstream user accounts**.
+> - **Unit & Simulated Tested (Community Beta)**: The secondary cloud trackers (Letterboxd, TMDb), secondary media servers (Jellyfin, Emby), and anime engines (AniList, MyAnimeList) are fully implemented and verified via automated unit, integration, contract, and browser test suites (1,450+ tests) and synthetic webhook simulations. They have **not yet been live-tested with real upstream user accounts**.
 > - **Community Testers Welcome**: If you use any Community Beta integrations, please report your experience or open an issue on GitHub! Your real-world feedback validates and refines each platform integration.
 
 ---
@@ -159,7 +155,7 @@ For in-depth guides, variable references, and operational walk-throughs, explore
 | [**Feature Guides**](./docs/FEATURES.md) | Deep dives for household roles and shared watch lists, Co-Watching, Two-Way Reconciliation, Content Bridge, Queue, and Notifications. |
 | [**Incognito Mode Guide**](./docs/INCOGNITO.md) | Global and personal viewing pauses, active session skip, retroactive sync protection, provider limitations, and fail-closed recovery. |
 | [**Architecture Blueprint**](./docs/ARCHITECTURE.md) | Complete component layers, data flows, and file-by-file directory manifest. |
-| [**REST API Specification**](./docs/API.md) | Documentation for 179 registered method/path operations across 155 paths, webhook payloads, and Prometheus scrape metrics. |
+| [**REST API Specification**](./docs/API.md) | Documentation for 174 registered method/path operations across 150 paths, webhook payloads, and Prometheus scrape metrics. |
 | [**Troubleshooting & FAQ**](./docs/TROUBLESHOOTING.md) | Solutions for common errors (422, 409, 80%), health diagnostics, and networking setup. |
 
 ---
@@ -198,7 +194,7 @@ omniscrobble/
 The proposed reliability and maintainability sequence—including recovery UX, gradual modularization, safer retries, and a gated P2P evaluation—is documented in [**Reliability and Maintainability Plan**](./docs/ROADMAP_RELIABILITY.md).
 
 - [x] **Universal Media Server Ingestion & Auto-Registration**: Multi-server webhooks and 1-click webhook auto-registration for Plex, Jellyfin, and Emby.
-- [x] **Multi-Tracker Synchronization**: Simultaneous dispatch across Trakt, Simkl, AniList, MyAnimeList, TMDb, Letterboxd, Kitsu, Serializd, and MDBList.
+- [x] **Multi-Tracker Synchronization**: Simultaneous dispatch across Trakt, Simkl, AniList, MyAnimeList, TMDb, and Letterboxd.
 - [x] **Bi-Directional Library Reconciliation**: Discrepancy diffing and played/rating sync across Plex, Jellyfin, Emby, Trakt, and Simkl.
 - [x] **Watch Together / Co-Watch**: Dynamic multi-user partner scrobbling with show and device whitelists.
 - [x] **Content Bridge & Request Engine**: Automated Trakt Watchlist sync to Overseerr/Jellyseerr requests or direct Sonarr/Radarr grabs.

@@ -68,18 +68,8 @@ def default_credentials(config: type[Config]) -> dict[str, dict[str, str]]:
             "access_token": getattr(config, "TMDB_ACCESS_TOKEN", "") or "",
             "session_id": getattr(config, "TMDB_SESSION_ID", "") or "",
         },
-        "kitsu": {
-            "api_token": getattr(config, "KITSU_API_TOKEN", "") or "",
-        },
         "letterboxd": {
             "username": getattr(config, "LETTERBOXD_USERNAME", "") or "",
-        },
-        "serializd": {
-            "token": getattr(config, "SERIALIZD_TOKEN", "") or "",
-            "username": getattr(config, "SERIALIZD_USERNAME", "") or "",
-        },
-        "mdblist": {
-            "api_key": getattr(config, "MDBLIST_API_KEY", "") or "",
         },
     }
 

@@ -146,19 +146,11 @@ class Config:
     TMDB_SESSION_ID: str
     TMDB_ACCOUNT_ID: str
     TMDB_ENABLED: bool
-    KITSU_API_KEY: str
-    KITSU_USER_ID: str
-    KITSU_ENABLED: bool
     LETTERBOXD_USERNAME: str
     LETTERBOXD_ENABLED: bool
     _letterboxd_diary_env: Optional[str]
     LETTERBOXD_DIARY_FILE: Path
     LETTERBOXD_DATA_FILE: Path
-    SERIALIZD_USERNAME: str
-    SERIALIZD_TOKEN: str
-    SERIALIZD_ENABLED: bool
-    MDBLIST_API_KEY: str
-    MDBLIST_ENABLED: bool
     SSL_CERTFILE: str
     SSL_KEYFILE: str
     EXTERNAL_URL: str
@@ -376,9 +368,6 @@ class Config:
         cls.TMDB_SESSION_ID = os.getenv("TMDB_SESSION_ID", "").strip()
         cls.TMDB_ACCOUNT_ID = os.getenv("TMDB_ACCOUNT_ID", "").strip()
         cls.TMDB_ENABLED = os.getenv("TMDB_ENABLED", "true").lower() in ("true", "1", "yes")
-        cls.KITSU_API_KEY = os.getenv("KITSU_API_KEY", "").strip()
-        cls.KITSU_USER_ID = os.getenv("KITSU_USER_ID", "").strip()
-        cls.KITSU_ENABLED = os.getenv("KITSU_ENABLED", "true").lower() in ("true", "1", "yes")
         cls.LETTERBOXD_USERNAME = os.getenv("LETTERBOXD_USERNAME", "").strip()
         cls.LETTERBOXD_ENABLED = os.getenv("LETTERBOXD_ENABLED", "true").lower() in ("true", "1", "yes")
         cls._letterboxd_diary_env = os.getenv("LETTERBOXD_DIARY_FILE", "data/letterboxd_diary.json")
@@ -388,11 +377,6 @@ class Config:
             else (cls.BASE_DIR / cls._letterboxd_diary_env)
         )
         cls.LETTERBOXD_DATA_FILE = cls.LETTERBOXD_DIARY_FILE
-        cls.SERIALIZD_USERNAME = os.getenv("SERIALIZD_USERNAME", "").strip()
-        cls.SERIALIZD_TOKEN = os.getenv("SERIALIZD_TOKEN", "").strip()
-        cls.SERIALIZD_ENABLED = os.getenv("SERIALIZD_ENABLED", "true").lower() in ("true", "1", "yes")
-        cls.MDBLIST_API_KEY = os.getenv("MDBLIST_API_KEY", "").strip()
-        cls.MDBLIST_ENABLED = os.getenv("MDBLIST_ENABLED", "true").lower() in ("true", "1", "yes")
         cls.SSL_CERTFILE = os.getenv("SSL_CERTFILE", "").strip()
         cls.SSL_KEYFILE = os.getenv("SSL_KEYFILE", "").strip()
         cls.EXTERNAL_URL = os.getenv("EXTERNAL_URL", "").strip()

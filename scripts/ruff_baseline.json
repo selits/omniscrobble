@@ -164,12 +164,6 @@
       "count": 1
     },
     {
-      "fingerprint": "1da475d1af8aec8227e9caeaf36c364b9ca70db3fe729dca83b57bcfcdf475d0",
-      "path": "app/routes/integrations.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "38c585efb0da92fcf95ae332a116c0f67420641d169c893b75eaf272c1a64592",
       "path": "app/routes/integrations.py",
       "code": "E501",
@@ -206,19 +200,7 @@
       "count": 1
     },
     {
-      "fingerprint": "9619403f1145b072264f7929e231073b9ab01eb6a2fab75ac8695aca924789e5",
-      "path": "app/routes/integrations.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "a8f5d0038a7f83f02fb17262ce7fc9fdf16828a62ab7b4732efed8c35c7c799a",
-      "path": "app/routes/integrations.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "b7c4e2854974dff5b67398b27c73f829d1edcddb0f8d1a8a01e9771cd38d10c4",
       "path": "app/routes/integrations.py",
       "code": "E501",
       "count": 1
@@ -248,19 +230,7 @@
       "count": 1
     },
     {
-      "fingerprint": "f19447d32bb2dfe803c19731b9589e816676a04e4a2e1d7b50020165fc8030f1",
-      "path": "app/routes/integrations.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "f73d826ca57fd834c32f067b5da87a89f6f51e543fa64184d11bcccd2b891b9b",
-      "path": "app/routes/integrations.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "fb73b75dd7b7d1c614980b9ac904186c060ff95e9f24dd39d1ced7b22b18d31e",
       "path": "app/routes/integrations.py",
       "code": "E501",
       "count": 1
@@ -1058,12 +1028,6 @@
       "count": 1
     },
     {
-      "fingerprint": "012647f47e40d8e69957109808889a5d98697a5a724b0f4c637c3405772a10bc",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "01c80d4e55dbda6d0945eecc86e9cfb618cda7ef5b94020ff37bd01a2f98ac38",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
@@ -1095,12 +1059,6 @@
     },
     {
       "fingerprint": "05921d17d4f31928a2099d60c1d455e28572744ed4ff4c96fd17e4efe04b8b11",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "0791693f229cf99f7c6fbdbec3e43fee768a3afefed28d186493f1260c0b93f0",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
       "count": 1
@@ -1244,18 +1202,6 @@
       "count": 1
     },
     {
-      "fingerprint": "1f269a10d1a3e5b4abac9c97c61115d349b0248dc06b6d3cd88352c9c3e89776",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "1fa91b696af69a6991dcfa69cdea4e5418c1e9a99b98095270864fe61ced9acc",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "2129472312db43d4ed6a712a55df11be625c7a5b21277282249f817009b09103",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
@@ -1265,7 +1211,7 @@
       "fingerprint": "22e1327883551c28251a41d1d783a6844b8968b22a519de8a209cfc2a5d4109f",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
-      "count": 3
+      "count": 2
     },
     {
       "fingerprint": "239dc82defb59367aeed41617cc86617cee78060c31face2cdb2cfeb7fb9918b",
@@ -1322,12 +1268,6 @@
       "count": 1
     },
     {
-      "fingerprint": "2e3c3e652e5ca3bfc4cdba01fd8493a5bf80129f2842883fe9fe73094779e812",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "2ed181da4b2918e34d25b3fc69422216850aabd9a99ac88dadbf8435a922ce6f",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
@@ -1341,12 +1281,6 @@
     },
     {
       "fingerprint": "3171e25a55cb865bd9292f282005de55b9167b82b557bd5cb8283e95c8af2bdf",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "31785a17333dedffbd353ae49ef08f7fe75bf823ac46d6458f0c258f8c0e4667",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
       "count": 1
@@ -1484,18 +1418,6 @@
       "count": 1
     },
     {
-      "fingerprint": "515171fe4f60fb2853844e1f22357110c2ad5a0858fe96bb73963c0462e65834",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "52c168c6702dbc3ce6a73fb8424585107f7c9900d5d18bbe0e24263abfc26f95",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "5666dda1647c80a52a9393fb2d7f0e2ece79bd64ac175c6f8f223e9e5fcf1990",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
@@ -1569,12 +1491,6 @@
     },
     {
       "fingerprint": "663d9f5729cb69ddca5c5203e8b51f708584cb52b59cc34d3c318ef8ddedd1c7",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "6698199e1de56bad9c45659e20c772e56b00df9d21da5d70f86bb9ac0bec92d0",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
       "count": 1
@@ -1844,12 +1760,6 @@
       "count": 1
     },
     {
-      "fingerprint": "91c2e5b931c7dd698572d833d7e47bb6544c28393584f51059df70c3e7936b80",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "923617b465becd6ad16dcc7290ff822027040a627e7903a2b7ce90f0bccfb76f",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
@@ -1871,7 +1781,7 @@
       "fingerprint": "9448e2e4de0c267349a473081dbca881b9ed17713beceb9fc1649e2f7c19f4de",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
-      "count": 2
+      "count": 1
     },
     {
       "fingerprint": "96879f29cebbf37cd9e7516a46c047b3db3db816ec3c669f47dac4637ce4a896",
@@ -1881,12 +1791,6 @@
     },
     {
       "fingerprint": "9999a1cbcdf4f4e6179c76cb4e92f3eaa0b23cfd51fa96a262503a76863dfdb8",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "9b9f898b152aaa2968ff7bb309610acce1f986183d751d807bad6d842e2285a6",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
       "count": 1
@@ -2048,12 +1952,6 @@
       "count": 5
     },
     {
-      "fingerprint": "c2dc9ec9b01262a25363abbccf5fc53dba5a4e59d1d2d62160947c7ec14c403a",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "c43bdc156b04b3fd09fa8fd84bb2d27fd2459c41472430fccc46da91354c7126",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
@@ -2099,7 +1997,7 @@
       "fingerprint": "cc3b91356dceefd8ebe39c5633d25359afc469863a81ead3d61eabfdcd9a0f4c",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
-      "count": 3
+      "count": 2
     },
     {
       "fingerprint": "cc53728c599f3e54bf8958da9a963996ffe8b5a95a5a65d08028a238cc060ebd",
@@ -2258,12 +2156,6 @@
       "count": 1
     },
     {
-      "fingerprint": "ee586aa7174ab3a2b1259b075e114b42ce59fd1645759fa24b6ff95bcb6b4d2c",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "ee7e75f4e23560acd2e15471c7052b544c0105fc10334db7d9aca78c0a4f0835",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
@@ -2283,12 +2175,6 @@
     },
     {
       "fingerprint": "f455903b5a931b9e989672d0088caf6783ecf1e01984b7111d5061e7d3b5ba8a",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "f5c6feaaebdd03d69dbfe6518b98e038311e37238706c3167a8875644e05ee40",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
       "count": 1

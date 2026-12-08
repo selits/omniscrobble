@@ -582,33 +582,19 @@ class DashboardViewBuilder:
             tmdb_configured = True
             anilist_configured = True
             mal_configured = True
-            kitsu_configured = True
             letterboxd_configured = True
-            serializd_configured = True
-            mdblist_configured = True
         else:
             trakt_configured = bool(auth_status and self.settings_mgr.is_tracker_enabled("trakt"))
             simkl_configured = bool(simkl_auth and self.settings_mgr.is_tracker_enabled("simkl"))
             tmdb_configured = bool(self.trackers.tmdb.is_configured() and self.settings_mgr.is_tracker_enabled("tmdb"))
             anilist_configured = bool(ani_auth and self.settings_mgr.is_tracker_enabled("anilist"))
             mal_configured = bool(mal_auth and self.settings_mgr.is_tracker_enabled("mal"))
-            kitsu_configured = bool(
-                self.trackers.kitsu.is_configured() and self.settings_mgr.is_tracker_enabled("kitsu")
-            )
             letterboxd_configured = bool(
                 self.trackers.letterboxd.is_configured() and self.settings_mgr.is_tracker_enabled("letterboxd")
             )
-            serializd_configured = bool(
-                self.trackers.serializd.is_configured() and self.settings_mgr.is_tracker_enabled("serializd")
-            )
-            mdblist_configured = bool(
-                self.trackers.mdblist.is_configured() and self.settings_mgr.is_tracker_enabled("mdblist")
-            )
 
         if member_profile:
-            tmdb_configured = kitsu_configured = letterboxd_configured = serializd_configured = mdblist_configured = (
-                False
-            )
+            tmdb_configured = letterboxd_configured = False
             own_trackers = self.user_mgr.get_user_trackers_status(member_profile)
             simkl_configured = bool(own_trackers.get("simkl", {}).get("authenticated"))
             anilist_configured = bool(own_trackers.get("anilist", {}).get("authenticated"))
@@ -690,19 +676,13 @@ class DashboardViewBuilder:
             "{{SCROBBLE_CHECKED_TMDB}}": ("checked" if tmdb_configured else ""),
             "{{SCROBBLE_CHECKED_ANILIST}}": ("checked" if anilist_configured else ""),
             "{{SCROBBLE_CHECKED_MAL}}": ("checked" if mal_configured else ""),
-            "{{SCROBBLE_CHECKED_KITSU}}": ("checked" if kitsu_configured else ""),
             "{{SCROBBLE_CHECKED_LETTERBOXD}}": ("checked" if letterboxd_configured else ""),
-            "{{SCROBBLE_CHECKED_SERIALIZD}}": ("checked" if serializd_configured else ""),
-            "{{SCROBBLE_CHECKED_MDBLIST}}": ("checked" if mdblist_configured else ""),
             "{{SCROBBLE_CHECKED_TRAKT_JS}}": ("true" if trakt_configured else "false"),
             "{{SCROBBLE_CHECKED_SIMKL_JS}}": ("true" if simkl_configured else "false"),
             "{{SCROBBLE_CHECKED_TMDB_JS}}": ("true" if tmdb_configured else "false"),
             "{{SCROBBLE_CHECKED_ANILIST_JS}}": ("true" if anilist_configured else "false"),
             "{{SCROBBLE_CHECKED_MAL_JS}}": ("true" if mal_configured else "false"),
-            "{{SCROBBLE_CHECKED_KITSU_JS}}": ("true" if kitsu_configured else "false"),
             "{{SCROBBLE_CHECKED_LETTERBOXD_JS}}": ("true" if letterboxd_configured else "false"),
-            "{{SCROBBLE_CHECKED_SERIALIZD_JS}}": ("true" if serializd_configured else "false"),
-            "{{SCROBBLE_CHECKED_MDBLIST_JS}}": ("true" if mdblist_configured else "false"),
             "{{SCROBBLE_BADGE_TRAKT}}": (
                 "" if trakt_configured else ' <span style="font-size:10px;color:#64748b;">(Not Linked)</span>'
             ),
@@ -718,17 +698,8 @@ class DashboardViewBuilder:
             "{{SCROBBLE_BADGE_MAL}}": (
                 "" if mal_configured else ' <span style="font-size:10px;color:#64748b;">(Not Linked)</span>'
             ),
-            "{{SCROBBLE_BADGE_KITSU}}": (
-                "" if kitsu_configured else ' <span style="font-size:10px;color:#64748b;">(Not Linked)</span>'
-            ),
             "{{SCROBBLE_BADGE_LETTERBOXD}}": (
                 "" if letterboxd_configured else ' <span style="font-size:10px;color:#64748b;">(Not Configured)</span>'
-            ),
-            "{{SCROBBLE_BADGE_SERIALIZD}}": (
-                "" if serializd_configured else ' <span style="font-size:10px;color:#64748b;">(Not Configured)</span>'
-            ),
-            "{{SCROBBLE_BADGE_MDBLIST}}": (
-                "" if mdblist_configured else ' <span style="font-size:10px;color:#64748b;">(Not Configured)</span>'
             ),
             "{{SCROBBLE_BADGE_COWATCH}}": (
                 f' <span style="font-size:10px;color:#d8b4fe;">(@{esc(cowatch_disp)})</span>'

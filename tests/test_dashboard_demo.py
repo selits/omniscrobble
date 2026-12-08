@@ -256,7 +256,7 @@ async def test_dashboard_mobile_responsiveness(runtime):
         assert "grid-template-columns: 1fr !important" in css
         assert "word-break: break-word" in css
         assert "settings-trk-cat-btn" in html
-        assert "scrobble-trk-kitsu" in html
+        assert "scrobble-trk-letterboxd" in html
 
 
 @pytest.mark.asyncio

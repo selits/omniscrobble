@@ -475,19 +475,34 @@ def generate_static_demo(output_dir: Path = None) -> Path:
             <div style="display:flex;align-items:center;gap:8px;">
                 <span style="background:#0f172a;border:1px solid #334155;color:#10b981;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
                     <span style="width:7px;height:7px;border-radius:50%;background:#10b981;display:inline-block;"></span>
-                    9/9 Trackers Active
+                    6/6 Trackers Active
                 </span>
             </div>
         </div>
         <p style="color:#94a3b8;font-size:13px;margin-bottom:14px;line-height:1.5;">
-            Broadcast playback scrobbles, ratings, and diary entries across universal trackers, dedicated anime services, social diaries, and curated lists in real time.
+            Broadcast playback scrobbles, ratings, and diary entries across universal trackers,
+            dedicated anime services, and social film diaries in real time.
         </p>
         <div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;">
-            <button class="btn-sm hub-cat-tab" onclick="filterHubTrackers('all', this)" style="background:#0284c7;border:1px solid #0284c7;color:#fff;font-weight:600;padding:5px 12px;font-size:12px;border-radius:6px;cursor:pointer;">All Trackers (9)</button>
+            <button
+                class="btn-sm hub-cat-tab"
+                onclick="filterHubTrackers('all', this)"
+                style="background:#0284c7;border:1px solid #0284c7;color:#fff;font-weight:600;
+                       padding:5px 12px;font-size:12px;border-radius:6px;cursor:pointer;"
+            >All Trackers (6)</button>
             <button class="btn-sm hub-cat-tab" onclick="filterHubTrackers('universal', this)" style="background:#1e293b;border:1px solid #334155;color:#cbd5e1;padding:5px 12px;font-size:12px;border-radius:6px;cursor:pointer;">Universal (3)</button>
-            <button class="btn-sm hub-cat-tab" onclick="filterHubTrackers('anime', this)" style="background:#1e293b;border:1px solid #334155;color:#cbd5e1;padding:5px 12px;font-size:12px;border-radius:6px;cursor:pointer;">Anime (3)</button>
-            <button class="btn-sm hub-cat-tab" onclick="filterHubTrackers('social_diary', this)" style="background:#1e293b;border:1px solid #334155;color:#cbd5e1;padding:5px 12px;font-size:12px;border-radius:6px;cursor:pointer;">Social Diaries (2)</button>
-            <button class="btn-sm hub-cat-tab" onclick="filterHubTrackers('lists_ratings', this)" style="background:#1e293b;border:1px solid #334155;color:#cbd5e1;padding:5px 12px;font-size:12px;border-radius:6px;cursor:pointer;">Lists &amp; Ratings (1)</button>
+            <button
+                class="btn-sm hub-cat-tab"
+                onclick="filterHubTrackers('anime', this)"
+                style="background:#1e293b;border:1px solid #334155;color:#cbd5e1;
+                       padding:5px 12px;font-size:12px;border-radius:6px;cursor:pointer;"
+            >Anime (2)</button>
+            <button
+                class="btn-sm hub-cat-tab"
+                onclick="filterHubTrackers('social_diary', this)"
+                style="background:#1e293b;border:1px solid #334155;color:#cbd5e1;
+                       padding:5px 12px;font-size:12px;border-radius:6px;cursor:pointer;"
+            >Social Diaries (1)</button>
         </div>
         <div id="hub-trackers-grid" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:10px;margin-bottom:14px;">
             <div class="hub-tracker-item" data-cat="universal" style="display:flex;align-items:center;justify-content:space-between;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px 14px;gap:8px;">
@@ -555,19 +570,6 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                     <button onclick="openSettingsModal('trackers', 'myanimelist')" class="btn-sm" style="background:#1e293b;border:1px solid #475569;color:#818cf8;padding:2px 7px;font-size:11px;border-radius:4px;cursor:pointer;" title="MyAnimeList Settings">⚙️</button>
                 </div>
             </div>
-            <div class="hub-tracker-item" data-cat="anime" style="display:flex;align-items:center;justify-content:space-between;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px 14px;gap:8px;">
-                <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                    <span style="font-size:18px;flex-shrink:0;">🟠</span>
-                    <div style="min-width:0;">
-                        <div style="font-size:13px;font-weight:600;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Kitsu</div>
-                        <div style="font-size:11px;color:#64748b;">Anime &bull; Progress &amp; Ratings</div>
-                    </div>
-                </div>
-                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-                    <span style="background:#064e3b;border:1px solid #059669;color:#a7f3d0;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;">● Active (@demo_otaku)</span>
-                    <button onclick="openSettingsModal('trackers', 'kitsu')" class="btn-sm" style="background:#1e293b;border:1px solid #475569;color:#fb923c;padding:2px 7px;font-size:11px;border-radius:4px;cursor:pointer;" title="Kitsu Settings">⚙️</button>
-                </div>
-            </div>
             <div class="hub-tracker-item" data-cat="social_diary" style="display:flex;align-items:center;justify-content:space-between;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px 14px;gap:8px;">
                 <div style="display:flex;align-items:center;gap:10px;min-width:0;">
                     <span style="font-size:18px;flex-shrink:0;">🟢</span>
@@ -581,36 +583,10 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                     <button onclick="openSettingsModal('trackers', 'letterboxd')" class="btn-sm" style="background:#1e293b;border:1px solid #475569;color:#34d399;padding:2px 7px;font-size:11px;border-radius:4px;cursor:pointer;" title="Letterboxd Settings">⚙️</button>
                 </div>
             </div>
-            <div class="hub-tracker-item" data-cat="social_diary" style="display:flex;align-items:center;justify-content:space-between;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px 14px;gap:8px;">
-                <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                    <span style="font-size:18px;flex-shrink:0;">🟨</span>
-                    <div style="min-width:0;">
-                        <div style="font-size:13px;font-weight:600;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Serializd</div>
-                        <div style="font-size:11px;color:#64748b;">Social Diary &bull; TV Episode Diary</div>
-                    </div>
-                </div>
-                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-                    <span style="background:#064e3b;border:1px solid #059669;color:#a7f3d0;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;">● Active (@demo_binger)</span>
-                    <button onclick="openSettingsModal('trackers', 'serializd')" class="btn-sm" style="background:#1e293b;border:1px solid #475569;color:#facc15;padding:2px 7px;font-size:11px;border-radius:4px;cursor:pointer;" title="Serializd Settings">⚙️</button>
-                </div>
-            </div>
-            <div class="hub-tracker-item" data-cat="lists_ratings" style="display:flex;align-items:center;justify-content:space-between;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px 14px;gap:8px;">
-                <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                    <span style="font-size:18px;flex-shrink:0;">🟣</span>
-                    <div style="min-width:0;">
-                        <div style="font-size:13px;font-weight:600;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">MDBList</div>
-                        <div style="font-size:11px;color:#64748b;">Lists &amp; Ratings &bull; Score Aggregation</div>
-                    </div>
-                </div>
-                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-                    <span style="background:#064e3b;border:1px solid #059669;color:#a7f3d0;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;">● Active (@demo_collector)</span>
-                    <button onclick="openSettingsModal('trackers', 'mdblist')" class="btn-sm" style="background:#1e293b;border:1px solid #475569;color:#c084fc;padding:2px 7px;font-size:11px;border-radius:4px;cursor:pointer;" title="MDBList Settings">⚙️</button>
-                </div>
-            </div>
         </div>
         <div style="background:#0f172a;border:1px solid #334155;border-radius:8px;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
             <div style="font-size:12px;color:#cbd5e1;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                <span>Active Trackers: <strong>9/9 Connected</strong></span>
+                <span>Active Trackers: <strong>6/6 Connected</strong></span>
                 <span style="color:#64748b;">&bull;</span>
                 <span>Anime Tracking Engine: <strong>Auto-Detect Active</strong></span>
                 <span style="color:#64748b;">&bull;</span>
@@ -821,28 +797,19 @@ def generate_static_demo(output_dir: Path = None) -> Path:
         '{{SCROBBLE_CHECKED_TMDB}}': 'checked',
         '{{SCROBBLE_CHECKED_ANILIST}}': 'checked',
         '{{SCROBBLE_CHECKED_MAL}}': 'checked',
-        '{{SCROBBLE_CHECKED_KITSU}}': 'checked',
         '{{SCROBBLE_CHECKED_LETTERBOXD}}': 'checked',
-        '{{SCROBBLE_CHECKED_SERIALIZD}}': 'checked',
-        '{{SCROBBLE_CHECKED_MDBLIST}}': 'checked',
         '{{SCROBBLE_CHECKED_TRAKT_JS}}': 'true',
         '{{SCROBBLE_CHECKED_SIMKL_JS}}': 'true',
         '{{SCROBBLE_CHECKED_TMDB_JS}}': 'true',
         '{{SCROBBLE_CHECKED_ANILIST_JS}}': 'true',
         '{{SCROBBLE_CHECKED_MAL_JS}}': 'true',
-        '{{SCROBBLE_CHECKED_KITSU_JS}}': 'true',
         '{{SCROBBLE_CHECKED_LETTERBOXD_JS}}': 'true',
-        '{{SCROBBLE_CHECKED_SERIALIZD_JS}}': 'true',
-        '{{SCROBBLE_CHECKED_MDBLIST_JS}}': 'true',
         '{{SCROBBLE_BADGE_TRAKT}}': '',
         '{{SCROBBLE_BADGE_SIMKL}}': '',
         '{{SCROBBLE_BADGE_TMDB}}': '',
         '{{SCROBBLE_BADGE_ANILIST}}': '',
         '{{SCROBBLE_BADGE_MAL}}': '',
-        '{{SCROBBLE_BADGE_KITSU}}': '',
         '{{SCROBBLE_BADGE_LETTERBOXD}}': '',
-        '{{SCROBBLE_BADGE_SERIALIZD}}': '',
-        '{{SCROBBLE_BADGE_MDBLIST}}': '',
         '{{SCROBBLE_BADGE_COWATCH}}': ' <span style="font-size:10px;color:#d8b4fe;">(@demo_partner)</span>',
     }
 

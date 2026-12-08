@@ -69,10 +69,7 @@ class SettingsManager:
                 "anilist": True,
                 "mal": True,
                 "tmdb": True,
-                "kitsu": True,
                 "letterboxd": True,
-                "serializd": True,
-                "mdblist": True,
             },
             "credentials": default_credentials(self.config),
             "reconciliation": default_reconciliation(self.config),
@@ -623,7 +620,7 @@ class SettingsManager:
             "trackers": dict(self._settings["trackers"]),
             "credentials": {
                 t: self.get_tracker_credentials(t, mask=mask_token)
-                for t in ("trakt", "simkl", "tmdb", "anilist", "mal", "kitsu", "letterboxd", "serializd", "mdblist")
+                for t in ("trakt", "simkl", "tmdb", "anilist", "mal", "letterboxd")
             },
             "reconciliation": self.get_reconciliation_settings(mask_token=mask_token),
             "arr": self.get_arr_settings(mask=mask_token),

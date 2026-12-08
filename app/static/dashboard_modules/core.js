@@ -163,10 +163,7 @@
             if (document.getElementById('scrobble-trk-tmdb')?.checked) trks.push('tmdb');
             if (document.getElementById('scrobble-trk-anilist')?.checked) trks.push('anilist');
             if (document.getElementById('scrobble-trk-mal')?.checked) trks.push('mal');
-            if (document.getElementById('scrobble-trk-kitsu')?.checked) trks.push('kitsu');
             if (document.getElementById('scrobble-trk-letterboxd')?.checked) trks.push('letterboxd');
-            if (document.getElementById('scrobble-trk-serializd')?.checked) trks.push('serializd');
-            if (document.getElementById('scrobble-trk-mdblist')?.checked) trks.push('mdblist');
             return trks.length > 0 ? trks : ['trakt'];
         }
 
@@ -223,10 +220,7 @@
                 'scrobble-trk-tmdb': window.dashboardConfig.trackerDefaults.tmdb,
                 'scrobble-trk-anilist': window.dashboardConfig.trackerDefaults.anilist,
                 'scrobble-trk-mal': window.dashboardConfig.trackerDefaults.mal,
-                'scrobble-trk-kitsu': window.dashboardConfig.trackerDefaults.kitsu,
                 'scrobble-trk-letterboxd': window.dashboardConfig.trackerDefaults.letterboxd,
-                'scrobble-trk-serializd': window.dashboardConfig.trackerDefaults.serializd,
-                'scrobble-trk-mdblist': window.dashboardConfig.trackerDefaults.mdblist,
             };
             for (const [id, isChecked] of Object.entries(defaultTrackers)) {
                 const el = document.getElementById(id);
