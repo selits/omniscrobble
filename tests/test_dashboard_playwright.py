@@ -112,11 +112,15 @@ async def dashboard_page(browser: Browser, runtime) -> Page:
     """Load the rendered demo and assets while isolating API calls from user data."""
     client = TestClient(runtime.app)
     context = None
+    page = None
+    closed = False
     try:
         context = await browser.new_context(viewport={"width": 390, "height": 844})
         page = await context.new_page()
 
         async def serve_dashboard(route: Route) -> None:
+            if closed:
+                return
             parsed = urlparse(route.request.url)
             if parsed.hostname != "dashboard.test":
                 await route.abort()
@@ -155,6 +159,9 @@ async def dashboard_page(browser: Browser, runtime) -> Page:
         await page.locator("#events-tbody .activity-row").first.wait_for(state="visible")
         yield page
     finally:
+        closed = True
+        if page is not None:
+            await page.unroute_all(behavior="ignoreErrors")
         if context is not None:
             await context.close()
         client.close()
@@ -166,11 +173,15 @@ async def admin_dashboard_page(browser: Browser, tmp_path: Path, monkeypatch: py
     monkeypatch.setattr(runtime, "watch_list_mgr", WatchListManager(tmp_path / "watch-lists.json"))
     client = TestClient(runtime.app)
     context = None
+    page = None
+    closed = False
     try:
         context = await browser.new_context(viewport={"width": 1280, "height": 900})
         page = await context.new_page()
 
         async def serve_dashboard(route: Route) -> None:
+            if closed:
+                return
             parsed = urlparse(route.request.url)
             if parsed.hostname != "dashboard.test":
                 await route.abort()
@@ -182,6 +193,8 @@ async def admin_dashboard_page(browser: Browser, tmp_path: Path, monkeypatch: py
                 "x-webhook-secret": route.request.headers.get("x-webhook-secret", ""),
             }
             browser_headers = await route.request.all_headers()
+            if closed:
+                return
             for header in ("cookie", "x-csrf-token"):
                 if header in browser_headers:
                     headers[header] = browser_headers[header]
@@ -189,6 +202,8 @@ async def admin_dashboard_page(browser: Browser, tmp_path: Path, monkeypatch: py
                 # WebKit can omit cookies from intercepted requests. Mirror the
                 # browser's cookies for this URL into the in-process ASGI request.
                 cookies = await page.context.cookies(route.request.url)
+                if closed:
+                    return
                 if cookies:
                     headers["cookie"] = "; ".join(f"{cookie['name']}={cookie['value']}" for cookie in cookies)
             if path == "/" or path.startswith("/static/") or path == "/manifest.json":
@@ -214,6 +229,9 @@ async def admin_dashboard_page(browser: Browser, tmp_path: Path, monkeypatch: py
         await page.locator("#view-watch-lists #card-watch-lists #watch-list-select").wait_for(state="attached")
         yield page
     finally:
+        closed = True
+        if page is not None:
+            await page.unroute_all(behavior="ignoreErrors")
         if context is not None:
             await context.close()
         client.close()
@@ -417,6 +435,8 @@ async def test_mobile_emulation_keeps_activity_content_inside_cells(browser: Bro
 
     client = TestClient(runtime.app)
     context = None
+    page = None
+    closed = False
     try:
         context = await browser.new_context(
             viewport={"width": 390, "height": 844},
@@ -427,6 +447,8 @@ async def test_mobile_emulation_keeps_activity_content_inside_cells(browser: Bro
         page = await context.new_page()
 
         async def serve_dashboard(route: Route) -> None:
+            if closed:
+                return
             parsed = urlparse(route.request.url)
             if parsed.hostname != "dashboard.test":
                 await route.abort()
@@ -449,6 +471,9 @@ async def test_mobile_emulation_keeps_activity_content_inside_cells(browser: Bro
         assert await row.evaluate("element => getComputedStyle(element).flexDirection") == "column"
         assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     finally:
+        closed = True
+        if page is not None:
+            await page.unroute_all(behavior="ignoreErrors")
         if context is not None:
             await context.close()
         client.close()
@@ -990,6 +1015,8 @@ async def test_trakt_auth_page_sends_csrf_header_for_start_and_poll(browser: Bro
     """The browser auth flow includes the CSRF header required by admin cookies."""
     csrf_token = "playwright-csrf-token"
     context = None
+    page = None
+    closed = False
     try:
         context = await browser.new_context(viewport={"width": 390, "height": 844})
         page = await context.new_page()
@@ -1002,6 +1029,8 @@ async def test_trakt_auth_page_sends_csrf_header_for_start_and_poll(browser: Bro
         poll_request_seen = asyncio.Event()
 
         async def serve_auth(route: Route) -> None:
+            if closed:
+                return
             request = route.request
             parsed = urlparse(request.url)
             headers = {
@@ -1047,6 +1076,9 @@ async def test_trakt_auth_page_sends_csrf_header_for_start_and_poll(browser: Bro
         assert observed_headers["/api/auth/start"] == csrf_token
         assert observed_headers["/api/auth/poll"] == csrf_token
     finally:
+        closed = True
+        if page is not None:
+            await page.unroute_all(behavior="ignoreErrors")
         if context is not None:
             await context.close()
 
