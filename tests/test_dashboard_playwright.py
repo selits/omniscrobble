@@ -839,9 +839,11 @@ async def test_settings_modal_traps_and_returns_keyboard_focus(dashboard_page: P
         "elements => elements.flatMap((element, index) => element.getClientRects().length ? [index] : [])"
     )
     assert visible_focusable_indices
-    first = focusable.first
+    first = focusable.nth(visible_focusable_indices[0])
     last = focusable.nth(visible_focusable_indices[-1])
-    await first.focus()
+    first_handle = await first.element_handle()
+    assert first_handle is not None
+    await page.wait_for_function("element => element === document.activeElement", arg=first_handle)
     await page.keyboard.press("Shift+Tab")
     assert await last.evaluate("element => element === document.activeElement")
 
