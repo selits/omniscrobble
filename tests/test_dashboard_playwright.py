@@ -1,6 +1,7 @@
 """Real-browser dashboard layout and keyboard interaction checks."""
 
 import asyncio
+import os
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -16,130 +17,224 @@ from app.services.dashboard_auth_manager import DashboardAuthManager
 from app.services.operation_conversion import saved_observation_context, source_facts_from_media
 from app.services.watch_list_manager import WatchListManager
 
+_ALL_ENGINES = ("chromium", "firefox", "webkit")
 
-@pytest_asyncio.fixture(params=("chromium", "firefox", "webkit"), ids=("chromium", "firefox", "webkit"))
-async def browser(request: pytest.FixtureRequest) -> Browser:
-    """Launch each installed Playwright engine on pytest's asyncio loop."""
-    async with async_playwright() as playwright:
-        engine_name = request.param
-        engine = getattr(playwright, engine_name)
-        launch_options = {}
+
+def _resolve_selected_engines() -> tuple[str, ...]:
+    raw = os.environ.get("PLAYWRIGHT_BROWSERS", "").strip()
+    if not raw:
+        return _ALL_ENGINES
+    tokens = [token.strip().lower() for token in raw.split(",") if token.strip()]
+    invalid = [token for token in tokens if token not in _ALL_ENGINES]
+    if invalid:
+        raise ValueError(
+            f"Unknown PLAYWRIGHT_BROWSERS value(s): {', '.join(invalid)}. Expected one of: {', '.join(_ALL_ENGINES)}."
+        )
+    return tuple(dict.fromkeys(tokens)) or _ALL_ENGINES
+
+
+_SELECTED_ENGINES = _resolve_selected_engines()
+
+
+class _BrowserPool:
+    """Lazily launch and reuse one browser process per engine for the test session."""
+
+    def __init__(self, playwright) -> None:
+        self._playwright = playwright
+        self._browsers: dict[str, Browser] = {}
+        self._skip_reasons: dict[str, str] = {}
+
+    async def get(self, engine_name: str) -> Browser:
+        if engine_name in self._skip_reasons:
+            pytest.skip(self._skip_reasons[engine_name])
+        cached = self._browsers.get(engine_name)
+        if cached is not None:
+            if cached.is_connected():
+                return cached
+            self._browsers.pop(engine_name, None)
+
+        engine = getattr(self._playwright, engine_name)
+        launch_options: dict[str, object] = {}
         if not Path(engine.executable_path).is_file():
-            pytest.skip(f"Playwright {engine_name} browser is not installed")
+            reason = f"Playwright {engine_name} browser is not installed"
+            self._skip_reasons[engine_name] = reason
+            pytest.skip(reason)
         if engine_name == "chromium":
             launch_options["args"] = ["--disable-breakpad", "--disable-crash-reporter"]
         try:
-            launched_browser = await engine.launch(**launch_options)
+            launched = await engine.launch(**launch_options)
         except PlaywrightError as error:
             if "Host system is missing dependencies to run browsers" in str(error):
-                pytest.skip(f"Playwright {engine_name} host dependencies are unavailable")
+                reason = f"Playwright {engine_name} host dependencies are unavailable"
+                self._skip_reasons[engine_name] = reason
+                pytest.skip(reason)
             if engine_name == "chromium" and "setsockopt: Operation not permitted" in str(error):
-                pytest.skip("System Chromium crash reporting is blocked by this host's sandbox")
+                reason = "System Chromium crash reporting is blocked by this host's sandbox"
+                self._skip_reasons[engine_name] = reason
+                pytest.skip(reason)
             raise
-        yield launched_browser
-        await launched_browser.close()
+        self._browsers[engine_name] = launched
+        return launched
+
+    async def close_all(self) -> None:
+        first_error: Exception | None = None
+        for launched in list(self._browsers.values()):
+            try:
+                if launched.is_connected():
+                    await launched.close()
+            except Exception as error:  # pragma: no cover - defensive teardown
+                if first_error is None:
+                    first_error = error
+        self._browsers.clear()
+        if first_error is not None:
+            raise first_error
 
 
-@pytest_asyncio.fixture
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
+async def _playwright_pool():
+    """Keep a single Playwright driver and browser pool open across the test session."""
+    async with async_playwright() as playwright:
+        pool = _BrowserPool(playwright)
+        try:
+            yield pool
+        finally:
+            await pool.close_all()
+
+
+@pytest_asyncio.fixture(loop_scope="session", params=_SELECTED_ENGINES, ids=_SELECTED_ENGINES)
+async def browser(request: pytest.FixtureRequest, _playwright_pool: _BrowserPool) -> Browser:
+    """Return the session-reused Playwright engine; each test isolates via a fresh context."""
+    return await _playwright_pool.get(request.param)
+
+
+@pytest_asyncio.fixture(loop_scope="session")
 async def dashboard_page(browser: Browser, runtime) -> Page:
     """Load the rendered demo and assets while isolating API calls from user data."""
     client = TestClient(runtime.app)
-    page = await browser.new_page(viewport={"width": 390, "height": 844})
+    context = None
+    page = None
+    closed = False
+    try:
+        context = await browser.new_context(viewport={"width": 390, "height": 844})
+        page = await context.new_page()
 
-    async def serve_dashboard(route: Route) -> None:
-        parsed = urlparse(route.request.url)
-        if parsed.hostname != "dashboard.test":
-            await route.abort()
-            return
+        async def serve_dashboard(route: Route) -> None:
+            if closed:
+                return
+            parsed = urlparse(route.request.url)
+            if parsed.hostname != "dashboard.test":
+                await route.abort()
+                return
 
-        path = parsed.path
-        if path == "/demo" or path.startswith("/static/") or path == "/manifest.json":
-            response = client.get(path + (f"?{parsed.query}" if parsed.query else ""))
+            path = parsed.path
+            if path == "/demo" or path.startswith("/static/") or path == "/manifest.json":
+                response = client.get(path + (f"?{parsed.query}" if parsed.query else ""))
+                await route.fulfill(
+                    status=response.status_code,
+                    content_type=response.headers.get("content-type", "text/plain"),
+                    body=response.content,
+                )
+                return
+
+            if path.startswith("/api/"):
+                response = client.request(
+                    route.request.method,
+                    path + (f"?{parsed.query}" if parsed.query else ""),
+                    content=route.request.post_data,
+                    headers={"content-type": route.request.headers.get("content-type", "application/json")},
+                )
+                await route.fulfill(
+                    status=response.status_code,
+                    content_type=response.headers.get("content-type", "application/json"),
+                    body=response.content,
+                )
+                return
+
+            await route.fulfill(status=204, body="")
+
+        await page.route("**/*", serve_dashboard)
+        await page.goto("http://dashboard.test/demo", wait_until="domcontentloaded")
+        await page.locator("#workspace-nav").wait_for(state="visible")
+        await page.wait_for_function("document.documentElement.dataset.workspacesReady === 'true'")
+        await page.locator("#events-tbody .activity-row").first.wait_for(state="visible")
+        yield page
+    finally:
+        closed = True
+        if page is not None:
+            await page.unroute_all(behavior="ignoreErrors")
+        if context is not None:
+            await context.close()
+        client.close()
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def admin_dashboard_page(browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime) -> Page:
+    """Use admin UI with an isolated watch-list file for write-flow coverage."""
+    monkeypatch.setattr(runtime, "watch_list_mgr", WatchListManager(tmp_path / "watch-lists.json"))
+    client = TestClient(runtime.app)
+    context = None
+    page = None
+    closed = False
+    try:
+        context = await browser.new_context(viewport={"width": 1280, "height": 900})
+        page = await context.new_page()
+
+        async def serve_dashboard(route: Route) -> None:
+            if closed:
+                return
+            parsed = urlparse(route.request.url)
+            if parsed.hostname != "dashboard.test":
+                await route.abort()
+                return
+            path = parsed.path
+            query = f"?{parsed.query}" if parsed.query else ""
+            headers = {
+                "content-type": route.request.headers.get("content-type", "application/json"),
+                "x-webhook-secret": route.request.headers.get("x-webhook-secret", ""),
+            }
+            browser_headers = await route.request.all_headers()
+            if closed:
+                return
+            for header in ("cookie", "x-csrf-token"):
+                if header in browser_headers:
+                    headers[header] = browser_headers[header]
+            if "cookie" not in headers:
+                # WebKit can omit cookies from intercepted requests. Mirror the
+                # browser's cookies for this URL into the in-process ASGI request.
+                cookies = await page.context.cookies(route.request.url)
+                if closed:
+                    return
+                if cookies:
+                    headers["cookie"] = "; ".join(f"{cookie['name']}={cookie['value']}" for cookie in cookies)
+            if path == "/" or path.startswith("/static/") or path == "/manifest.json":
+                response = client.get(path + query, headers=headers)
+            elif path.startswith("/api/"):
+                response = client.request(
+                    route.request.method, path + query, content=route.request.post_data, headers=headers
+                )
+            else:
+                await route.fulfill(status=204, body="")
+                return
             await route.fulfill(
                 status=response.status_code,
                 content_type=response.headers.get("content-type", "text/plain"),
                 body=response.content,
             )
-            return
 
-        if path.startswith("/api/"):
-            response = client.request(
-                route.request.method,
-                path + (f"?{parsed.query}" if parsed.query else ""),
-                content=route.request.post_data,
-                headers={"content-type": route.request.headers.get("content-type", "application/json")},
-            )
-            await route.fulfill(
-                status=response.status_code,
-                content_type=response.headers.get("content-type", "application/json"),
-                body=response.content,
-            )
-            return
-
-        await route.fulfill(status=204, body="")
-
-    await page.route("**/*", serve_dashboard)
-    await page.goto("http://dashboard.test/demo", wait_until="domcontentloaded")
-    await page.locator("#workspace-nav").wait_for(state="visible")
-    await page.wait_for_function("document.documentElement.dataset.workspacesReady === 'true'")
-    await page.locator("#events-tbody .activity-row").first.wait_for(state="visible")
-    yield page
-    await page.close()
-    client.close()
-
-
-@pytest_asyncio.fixture
-async def admin_dashboard_page(browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime) -> Page:
-    """Use admin UI with an isolated watch-list file for write-flow coverage."""
-    monkeypatch.setattr(runtime, "watch_list_mgr", WatchListManager(tmp_path / "watch-lists.json"))
-    client = TestClient(runtime.app)
-    page = await browser.new_page(viewport={"width": 1280, "height": 900})
-
-    async def serve_dashboard(route: Route) -> None:
-        parsed = urlparse(route.request.url)
-        if parsed.hostname != "dashboard.test":
-            await route.abort()
-            return
-        path = parsed.path
-        query = f"?{parsed.query}" if parsed.query else ""
-        headers = {
-            "content-type": route.request.headers.get("content-type", "application/json"),
-            "x-webhook-secret": route.request.headers.get("x-webhook-secret", ""),
-        }
-        browser_headers = await route.request.all_headers()
-        for header in ("cookie", "x-csrf-token"):
-            if header in browser_headers:
-                headers[header] = browser_headers[header]
-        if "cookie" not in headers:
-            # WebKit can omit cookies from intercepted requests. Mirror the
-            # browser's cookies for this URL into the in-process ASGI request.
-            cookies = await page.context.cookies(route.request.url)
-            if cookies:
-                headers["cookie"] = "; ".join(f"{cookie['name']}={cookie['value']}" for cookie in cookies)
-        if path == "/" or path.startswith("/static/") or path == "/manifest.json":
-            response = client.get(path + query, headers=headers)
-        elif path.startswith("/api/"):
-            response = client.request(
-                route.request.method, path + query, content=route.request.post_data, headers=headers
-            )
-        else:
-            await route.fulfill(status=204, body="")
-            return
-        await route.fulfill(
-            status=response.status_code,
-            content_type=response.headers.get("content-type", "text/plain"),
-            body=response.content,
-        )
-
-    await page.route("**/*", serve_dashboard)
-    await page.set_extra_http_headers({"x-webhook-secret": runtime.Config.WEBHOOK_SECRET or ""})
-    await page.goto("http://dashboard.test/", wait_until="domcontentloaded")
-    await page.locator("#workspace-nav").wait_for(state="visible")
-    await page.wait_for_function("document.documentElement.dataset.workspacesReady === 'true'")
-    await page.locator("#view-watch-lists #card-watch-lists #watch-list-select").wait_for(state="attached")
-    yield page
-    await page.close()
-    client.close()
+        await page.route("**/*", serve_dashboard)
+        await page.set_extra_http_headers({"x-webhook-secret": runtime.Config.WEBHOOK_SECRET or ""})
+        await page.goto("http://dashboard.test/", wait_until="domcontentloaded")
+        await page.locator("#workspace-nav").wait_for(state="visible")
+        await page.wait_for_function("document.documentElement.dataset.workspacesReady === 'true'")
+        await page.locator("#view-watch-lists #card-watch-lists #watch-list-select").wait_for(state="attached")
+        yield page
+    finally:
+        closed = True
+        if page is not None:
+            await page.unroute_all(behavior="ignoreErrors")
+        if context is not None:
+            await context.close()
+        client.close()
 
 
 @pytest.mark.parametrize(
@@ -151,7 +246,7 @@ async def admin_dashboard_page(browser: Browser, tmp_path: Path, monkeypatch: py
         (1440, 1000, False),
     ],
 )
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_dashboard_layout_at_common_viewports(
     dashboard_page: Page, width: int, height: int, mobile: bool
 ) -> None:
@@ -191,7 +286,7 @@ async def test_dashboard_layout_at_common_viewports(
 
 
 @pytest.mark.parametrize("width", [320, 390, 768])
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_mobile_activity_fields_do_not_overlap_and_controls_have_consistent_height(
     dashboard_page: Page, width: int
 ) -> None:
@@ -252,7 +347,7 @@ async def test_mobile_activity_fields_do_not_overlap_and_controls_have_consisten
         assert len(set(measurements["filterButtonHeights"])) == 1
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_logs_copy_uses_legacy_fallback_when_clipboard_api_is_unavailable(dashboard_page: Page) -> None:
     page = dashboard_page
     await page.evaluate("""() => {
@@ -273,7 +368,7 @@ async def test_logs_copy_uses_legacy_fallback_when_clipboard_api_is_unavailable(
     assert await page.evaluate("window.copyFallbackText.length > 0")
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_playback_state_label_keeps_text_background_transparent(dashboard_page: Page) -> None:
     page = dashboard_page
     styles = await page.evaluate("""() => {
@@ -302,7 +397,7 @@ async def test_playback_state_label_keeps_text_background_transparent(dashboard_
         assert state["indicatorBackground"] != "rgba(0, 0, 0, 0)"
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_quick_mark_modal_scrolls_to_bottom_on_mobile(dashboard_page: Page) -> None:
     """Keep the direct-entry fields reachable inside a phone-sized modal."""
     page = dashboard_page
@@ -332,49 +427,59 @@ async def test_quick_mark_modal_scrolls_to_bottom_on_mobile(dashboard_page: Page
     assert await dialog.evaluate("element => element.scrollTop > 0")
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_mobile_emulation_keeps_activity_content_inside_cells(browser: Browser, runtime) -> None:
     """Exercise responsive activity layout with Chromium's mobile viewport behavior."""
     if browser.browser_type.name != "chromium":
         pytest.skip("mobile emulation is covered with Chromium")
 
-    context = await browser.new_context(
-        viewport={"width": 390, "height": 844},
-        device_scale_factor=2,
-        is_mobile=True,
-        has_touch=True,
-    )
-    page = await context.new_page()
     client = TestClient(runtime.app)
+    context = None
+    page = None
+    closed = False
+    try:
+        context = await browser.new_context(
+            viewport={"width": 390, "height": 844},
+            device_scale_factor=2,
+            is_mobile=True,
+            has_touch=True,
+        )
+        page = await context.new_page()
 
-    async def serve_dashboard(route: Route) -> None:
-        parsed = urlparse(route.request.url)
-        if parsed.hostname != "dashboard.test":
-            await route.abort()
-            return
-        if parsed.path == "/demo" or parsed.path.startswith("/static/") or parsed.path == "/manifest.json":
-            response = client.get(parsed.path + (f"?{parsed.query}" if parsed.query else ""))
-            await route.fulfill(
-                status=response.status_code,
-                content_type=response.headers.get("content-type", "text/plain"),
-                body=response.content,
-            )
-            return
-        await route.fulfill(status=204, body="")
+        async def serve_dashboard(route: Route) -> None:
+            if closed:
+                return
+            parsed = urlparse(route.request.url)
+            if parsed.hostname != "dashboard.test":
+                await route.abort()
+                return
+            if parsed.path == "/demo" or parsed.path.startswith("/static/") or parsed.path == "/manifest.json":
+                response = client.get(parsed.path + (f"?{parsed.query}" if parsed.query else ""))
+                await route.fulfill(
+                    status=response.status_code,
+                    content_type=response.headers.get("content-type", "text/plain"),
+                    body=response.content,
+                )
+                return
+            await route.fulfill(status=204, body="")
 
-    await page.route("**/*", serve_dashboard)
-    await page.goto("http://dashboard.test/demo", wait_until="domcontentloaded")
-    row = page.locator("#events-tbody .activity-row").first
-    await row.wait_for(state="visible")
-    assert await page.evaluate("window.matchMedia('(max-width: 640px)').matches")
-    assert await row.evaluate("element => getComputedStyle(element).flexDirection") == "column"
-    assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+        await page.route("**/*", serve_dashboard)
+        await page.goto("http://dashboard.test/demo", wait_until="domcontentloaded")
+        row = page.locator("#events-tbody .activity-row").first
+        await row.wait_for(state="visible")
+        assert await page.evaluate("window.matchMedia('(max-width: 640px)').matches")
+        assert await row.evaluate("element => getComputedStyle(element).flexDirection") == "column"
+        assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    finally:
+        closed = True
+        if page is not None:
+            await page.unroute_all(behavior="ignoreErrors")
+        if context is not None:
+            await context.close()
+        client.close()
 
-    await context.close()
-    client.close()
 
-
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_workspace_tabs_support_arrow_keys_and_health_shortcuts(dashboard_page: Page) -> None:
     """Arrow keys switch tabs, and health controls open their linked workspace."""
     page = dashboard_page
@@ -393,7 +498,7 @@ async def test_workspace_tabs_support_arrow_keys_and_health_shortcuts(dashboard_
     assert await page.locator("#view-operations").is_visible()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_automation_workspace_saves_rules_and_previews_sample_events(
     admin_dashboard_page: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime
 ) -> None:
@@ -425,7 +530,7 @@ async def test_automation_workspace_saves_rules_and_previews_sample_events(
     )
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_plex_authorization_restart_reuses_controls(admin_dashboard_page: Page) -> None:
     page = admin_dashboard_page
     await page.route(
@@ -463,7 +568,7 @@ async def test_plex_authorization_restart_reuses_controls(admin_dashboard_page: 
     )
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_incognito_pause_and_resume_on_mobile(admin_dashboard_page: Page, runtime) -> None:
     """Exercise the real dashboard controls and API from a narrow viewport."""
     page = admin_dashboard_page
@@ -537,7 +642,7 @@ async def test_incognito_pause_and_resume_on_mobile(admin_dashboard_page: Page, 
     await page.wait_for_function("document.activeElement === document.querySelector('#incognito-status-button')")
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_member_can_resume_incognito_after_unlinking_last_profile(
     admin_dashboard_page: Page, runtime, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -592,7 +697,7 @@ async def test_member_can_resume_incognito_after_unlinking_last_profile(
     assert not runtime.incognito_mgr.active_pauses("personal-member")
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("refresh_method", ["poll", "stale-skip"])
 async def test_admin_can_skip_eligible_playback_during_another_members_pause(
     admin_dashboard_page: Page, runtime, refresh_method: str
@@ -654,7 +759,7 @@ async def test_admin_can_skip_eligible_playback_during_another_members_pause(
     assert not runtime.incognito_mgr.allows_operation(replacement_context)
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_incognito_recovery_keeps_restore_hold_visible_after_resume(admin_dashboard_page: Page, runtime) -> None:
     page = admin_dashboard_page
     runtime.incognito_mgr.activate_pause("global")
@@ -677,7 +782,7 @@ async def test_incognito_recovery_keeps_restore_hold_visible_after_resume(admin_
     assert await dialog.get_by_role("button", name="Pause tracking").is_enabled()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_webhook_inspector_revalidates_a_cached_payload_before_opening(admin_dashboard_page: Page) -> None:
     page = admin_dashboard_page
     available = True
@@ -713,7 +818,7 @@ async def test_webhook_inspector_revalidates_a_cached_payload_before_opening(adm
     assert await page.locator("#payload-viewer-wh_fixture").count() == 0
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_settings_modal_traps_and_returns_keyboard_focus(dashboard_page: Page) -> None:
     """Keep keyboard focus in settings while open and restore its opener on close."""
     page = dashboard_page
@@ -734,9 +839,11 @@ async def test_settings_modal_traps_and_returns_keyboard_focus(dashboard_page: P
         "elements => elements.flatMap((element, index) => element.getClientRects().length ? [index] : [])"
     )
     assert visible_focusable_indices
-    first = focusable.first
+    first = focusable.nth(visible_focusable_indices[0])
     last = focusable.nth(visible_focusable_indices[-1])
-    await first.focus()
+    first_handle = await first.element_handle()
+    assert first_handle is not None
+    await page.wait_for_function("element => element === document.activeElement", arg=first_handle)
     await page.keyboard.press("Shift+Tab")
     assert await last.evaluate("element => element === document.activeElement")
 
@@ -748,7 +855,7 @@ async def test_settings_modal_traps_and_returns_keyboard_focus(dashboard_page: P
     assert await opener.evaluate("element => element === document.activeElement")
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_settings_modal_fits_short_landscape_viewport(dashboard_page: Page) -> None:
     """The settings content remains within a short phone viewport."""
     page = dashboard_page
@@ -766,7 +873,7 @@ async def test_settings_modal_fits_short_landscape_viewport(dashboard_page: Page
 
 
 @pytest.mark.parametrize("width", [320, 360, 390])
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_settings_footer_stays_within_narrow_mobile_viewport(dashboard_page: Page, width: int) -> None:
     """Keep settings guidance and save controls visible without horizontal overflow."""
     page = dashboard_page
@@ -817,7 +924,7 @@ async def test_settings_footer_stays_within_narrow_mobile_viewport(dashboard_pag
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_notification_routes_render_as_cards_without_template_syntax(dashboard_page: Page) -> None:
     """Render each notification route in the composed dashboard and keep controls usable."""
     page = dashboard_page
@@ -835,7 +942,7 @@ async def test_notification_routes_render_as_cards_without_template_syntax(dashb
     assert await routes.first.evaluate("element => element.getBoundingClientRect().width > 0")
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_appearance_text_scale_and_card_visibility_persist_in_browser(dashboard_page: Page) -> None:
     """Apply text scaling without page zoom and persist per-browser visibility toggles."""
     page = dashboard_page
@@ -868,7 +975,7 @@ async def test_appearance_text_scale_and_card_visibility_persist_in_browser(dash
     assert await page.locator("html").evaluate("element => element.classList.contains('text-size-large')")
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_webhook_empty_filter_updates_visible_count(dashboard_page: Page) -> None:
     """Show zero matching events rather than leaving the prior visible count behind."""
     page = dashboard_page
@@ -881,7 +988,7 @@ async def test_webhook_empty_filter_updates_visible_count(dashboard_page: Page) 
     assert "No webhook events match these filters." in await page.locator("#webhook-debugger-list").inner_text()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_activity_details_panel_has_clear_gap_below_event_row(dashboard_page: Page) -> None:
     """Keep the expanded activity details panel visually separate from its event row."""
     page = dashboard_page
@@ -905,70 +1012,80 @@ async def test_activity_details_panel_has_clear_gap_below_event_row(dashboard_pa
     assert spacing >= 7, f"expanded details panel is too close to event row: {spacing}px"
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_trakt_auth_page_sends_csrf_header_for_start_and_poll(browser: Browser, runtime) -> None:
     """The browser auth flow includes the CSRF header required by admin cookies."""
     csrf_token = "playwright-csrf-token"
-    page = await browser.new_page(viewport={"width": 390, "height": 844})
-    await page.context.add_cookies(
-        [
-            {"name": "csrf_token", "value": csrf_token, "url": "http://auth.test"},
-        ]
-    )
-    observed_headers: dict[str, str] = {}
-    poll_request_seen = asyncio.Event()
-
-    async def serve_auth(route: Route) -> None:
-        request = route.request
-        parsed = urlparse(request.url)
-        headers = {
-            "x-csrf-token": request.headers.get("x-csrf-token", ""),
-        }
-        if parsed.path == "/auth":
-            auth_html = (
-                runtime.AUTH_HTML.replace("{{PAGE_TITLE}}", "Link Trakt Account")
-                .replace("{{H1_TEXT}}", "Link Trakt Account")
-                .replace(
-                    "{{P_DESC}}",
-                    "Authorize this scrobbler to record playback and sync history with your Trakt profile.",
-                )
-                .replace("{{ALREADY_CONNECTED_BANNER}}", "")
-                .replace("{{TARGET_UNAME}}", "")
-            )
-            await route.fulfill(status=200, content_type="text/html", body=auth_html)
-            return
-        elif parsed.path == "/api/auth/start":
-            observed_headers[parsed.path] = headers["x-csrf-token"]
-            await route.fulfill(
-                status=200,
-                content_type="application/json",
-                body=(
-                    '{"device_code":"test-device-code","user_code":"ABCD1234",'
-                    '"verification_url":"https://trakt.tv/activate","expires_in":600,"interval":1}'
-                ),
-            )
-            return
-        elif parsed.path == "/api/auth/poll":
-            observed_headers[parsed.path] = headers["x-csrf-token"]
-            poll_request_seen.set()
-            await route.fulfill(status=200, content_type="application/json", body='{"status":"pending"}')
-            return
-        else:
-            await route.fulfill(status=204, body="")
-            return
-
-    await page.route("**/*", serve_auth)
+    context = None
+    page = None
+    closed = False
     try:
+        context = await browser.new_context(viewport={"width": 390, "height": 844})
+        page = await context.new_page()
+        await context.add_cookies(
+            [
+                {"name": "csrf_token", "value": csrf_token, "url": "http://auth.test"},
+            ]
+        )
+        observed_headers: dict[str, str] = {}
+        poll_request_seen = asyncio.Event()
+
+        async def serve_auth(route: Route) -> None:
+            if closed:
+                return
+            request = route.request
+            parsed = urlparse(request.url)
+            headers = {
+                "x-csrf-token": request.headers.get("x-csrf-token", ""),
+            }
+            if parsed.path == "/auth":
+                auth_html = (
+                    runtime.AUTH_HTML.replace("{{PAGE_TITLE}}", "Link Trakt Account")
+                    .replace("{{H1_TEXT}}", "Link Trakt Account")
+                    .replace(
+                        "{{P_DESC}}",
+                        "Authorize this scrobbler to record playback and sync history with your Trakt profile.",
+                    )
+                    .replace("{{ALREADY_CONNECTED_BANNER}}", "")
+                    .replace("{{TARGET_UNAME}}", "")
+                )
+                await route.fulfill(status=200, content_type="text/html", body=auth_html)
+                return
+            elif parsed.path == "/api/auth/start":
+                observed_headers[parsed.path] = headers["x-csrf-token"]
+                await route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=(
+                        '{"device_code":"test-device-code","user_code":"ABCD1234",'
+                        '"verification_url":"https://trakt.tv/activate","expires_in":600,"interval":1}'
+                    ),
+                )
+                return
+            elif parsed.path == "/api/auth/poll":
+                observed_headers[parsed.path] = headers["x-csrf-token"]
+                poll_request_seen.set()
+                await route.fulfill(status=200, content_type="application/json", body='{"status":"pending"}')
+                return
+            else:
+                await route.fulfill(status=204, body="")
+                return
+
+        await page.route("**/*", serve_auth)
         await page.goto("http://auth.test/auth", wait_until="domcontentloaded")
         await page.get_by_text("ABCD1234").wait_for(state="visible")
         await asyncio.wait_for(poll_request_seen.wait(), timeout=7)
         assert observed_headers["/api/auth/start"] == csrf_token
         assert observed_headers["/api/auth/poll"] == csrf_token
     finally:
-        await page.close()
+        closed = True
+        if page is not None:
+            await page.unroute_all(behavior="ignoreErrors")
+        if context is not None:
+            await context.close()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_activity_filters_search_and_setup_checklist(dashboard_page: Page) -> None:
     """Activity filters narrow visible results and setup links open the right workspace."""
     page = dashboard_page
@@ -1013,7 +1130,7 @@ async def test_activity_filters_search_and_setup_checklist(dashboard_page: Page)
     assert await checklist.is_hidden()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_sync_detail_shows_destination_reason_and_attempt_history(admin_dashboard_page: Page) -> None:
     """The activity detail panel presents the persisted destination outcome in the browser."""
     page = admin_dashboard_page
@@ -1046,7 +1163,7 @@ async def test_sync_detail_shows_destination_reason_and_attempt_history(admin_da
     assert "Saved for retry" in panel_text
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_guided_diagnostics_renders_checks_and_connection_test(admin_dashboard_page: Page) -> None:
     """The System workspace renders read-only findings and an explicit, stubbed test action."""
     page = admin_dashboard_page
@@ -1123,7 +1240,7 @@ async def test_guided_diagnostics_renders_checks_and_connection_test(admin_dashb
     assert await footer.evaluate("element => element.scrollWidth <= element.clientWidth")
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_reconciliation_preview_confirmation_applies_preview_id(admin_dashboard_page: Page) -> None:
     """The browser confirms a preview summary and submits its preview ID for apply."""
     page = admin_dashboard_page
@@ -1192,7 +1309,7 @@ async def test_reconciliation_preview_confirmation_applies_preview_id(admin_dash
     await page.get_by_text("Reconciliation completed: 1 succeeded, 0 failed.").wait_for()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_cross_tracker_modal_shows_tmdb_match_and_source(admin_dashboard_page: Page) -> None:
     """Expose exact TMDb matching and the selected source of truth in the diff UI."""
     page = admin_dashboard_page
@@ -1243,7 +1360,7 @@ async def test_cross_tracker_modal_shows_tmdb_match_and_source(admin_dashboard_p
     assert "Matched by shared TMDb ID; Trakt is the source" in await row.inner_text()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_queue_recovery_clears_filters_and_focuses_failed_row(dashboard_page: Page) -> None:
     """Queue recovery reveals a failure even when prior filters excluded it."""
     page = dashboard_page
@@ -1280,7 +1397,7 @@ async def test_queue_recovery_clears_filters_and_focuses_failed_row(dashboard_pa
     assert await page.evaluate("window.scrollY > 0")
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_dashboard_accessibility_scan_has_no_serious_violations(dashboard_page: Page) -> None:
     """Run axe-core against the rendered dashboard and reject serious WCAG issues."""
     axe_script = Path(__file__).resolve().parents[1] / "node_modules" / "axe-core" / "axe.min.js"
@@ -1294,7 +1411,7 @@ async def test_dashboard_accessibility_scan_has_no_serious_violations(dashboard_
     assert report == [], f"Serious accessibility violations: {report}"
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_watch_list_create_edit_and_import_flow(
     admin_dashboard_page: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime
 ) -> None:
@@ -1339,7 +1456,7 @@ async def test_watch_list_create_edit_and_import_flow(
     await page.locator("#watch-list-select option").filter(has_text="Imported picks").wait_for(state="attached")
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_explicit_api_helper_csrf_errors_loading_and_cancellation_without_fetch_patch(
     admin_dashboard_page: Page,
 ) -> None:
@@ -1496,7 +1613,7 @@ async def test_explicit_api_helper_csrf_errors_loading_and_cancellation_without_
     assert post_csrf == ["cq030-csrf-fixture", "cq030-csrf-fixture"]
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_es_module_bundle_registers_explicit_exports_and_encapsulates_private_state(
     admin_dashboard_page: Page,
 ) -> None:
@@ -1546,7 +1663,7 @@ async def test_es_module_bundle_registers_explicit_exports_and_encapsulates_priv
     assert result["leakedPrivate"] == []
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_shared_ui_primitives_manage_modals_banners_selection_search_and_pagination(
     admin_dashboard_page: Page,
 ) -> None:
