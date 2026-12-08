@@ -6,13 +6,18 @@ on:
   pull_request:
     branches: [ main ]
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
 jobs:
-  test:
+  quality:
+    name: Quality & Security
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.12", "3.13", "3.14"]
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
@@ -31,24 +36,22 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.13"
           cache: "pip"
           cache-dependency-path: |
             requirements.txt
             requirements-dev.txt
 
-      - name: Set up Node.js for axe-core accessibility scans
-        if: matrix.python-version == '3.13'
+      - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
           cache: "npm"
 
-      - name: Install JavaScript test dependencies
-        if: matrix.python-version == '3.13'
+      - name: Install JavaScript dependencies
         run: npm ci
 
-      - name: Install dependencies
+      - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           pip install --require-hashes -r requirements.txt
@@ -75,27 +78,111 @@ jobs:
           python -m ruff format --check app/routes/accounts.py app/routes/incognito.py app/routes/route_binding.py app/routes/system.py app/routes/backups.py app/routes/media.py app/routes/household.py app/routes/analytics.py app/routes/dashboard.py tests/test_dashboard_auth_manager.py tests/test_route_modules.py app/services/incognito_manager.py app/services/incognito_store.py app/services/eligibility.py app/services/operation_conversion.py app/services/manual_scrobble.py tests/helpers.py tests/test_incognito_api.py tests/test_incognito_manager.py tests/test_viewing_eligibility.py tests/test_operations.py tests/test_manual_scrobble.py tests/test_webhook_media.py scripts/build_dashboard_bundle.py tests/test_dashboard_bundle.py app/services/dashboard_renderer.py app/services/dashboard_cards tests/test_dashboard_templates_and_cards.py
           python -m mypy
 
-      - name: Check Markdown documentation
-        if: matrix.python-version == '3.13'
-        run: ./scripts/lint_markdown.sh
-
-      - name: Install Playwright browsers
-        if: matrix.python-version == '3.13'
-        run: python -m playwright install --with-deps chromium firefox webkit
-
       - name: Check dashboard source bundle
         run: python scripts/build_dashboard_bundle.py --check
 
       - name: Lint dashboard JavaScript modules
-        if: matrix.python-version == '3.13'
         run: npm run lint:js
+
+      - name: Check Markdown documentation
+        run: ./scripts/lint_markdown.sh
+
+  unit:
+    name: Unit Tests (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13", "3.14"]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.txt
+          pip install -r requirements-dev.txt
 
       - name: Run unit and integration tests
         if: matrix.python-version != '3.13'
         run: pytest -v --ignore=tests/test_dashboard_playwright.py --test-order-seed=20261130
 
-      - name: Run complete suite and coverage gates
+      - name: Run unit and integration tests with coverage gates
         if: matrix.python-version == '3.13'
         run: |
-          pytest -v --test-order-seed=20261130 --cov=app --cov-report=term-missing --cov-report=xml
+          pytest -v --ignore=tests/test_dashboard_playwright.py --test-order-seed=20261130 --cov=app --cov-report=term-missing --cov-report=xml
           python -m coverage report --include=app/services/result_normalizer.py --fail-under=90
+
+  browser:
+    name: Browser Tests (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: ["chromium", "firefox", "webkit"]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Set up Node.js for axe-core accessibility scans
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install JavaScript test dependencies
+        run: npm ci
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.txt
+          pip install -r requirements-dev.txt
+
+      - name: Install Playwright ${{ matrix.browser }} browser
+        run: python -m playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Run Playwright browser and accessibility suite
+        env:
+          PLAYWRIGHT_BROWSERS: ${{ matrix.browser }}
+        run: pytest -v tests/test_dashboard_playwright.py --test-order-seed=20261130
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [quality, unit, browser]
+    if: ${{ !cancelled() }}
+
+    steps:
+      - name: Verify all CI gates passed
+        run: |
+          echo "quality=${{ needs.quality.result }}"
+          echo "unit=${{ needs.unit.result }}"
+          echo "browser=${{ needs.browser.result }}"
+          test "${{ needs.quality.result }}" = "success"
+          test "${{ needs.unit.result }}" = "success"
+          test "${{ needs.browser.result }}" = "success"

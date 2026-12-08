@@ -105,7 +105,7 @@ npm run lint:js
 
 `npm ci` installs dev-only JavaScript tooling (`axe-core` for Playwright accessibility scans and `eslint` for `npm run lint:js` against `app/static/dashboard_modules/`); normal Python/Docker production deployments do not require Node.js.
 
-The regular CI workflow installs axe-core, Chromium, Firefox, WebKit, and their host dependencies automatically and runs the same browser checks with the full pytest suite. Layout and accessibility cases load the demo dashboard; watch-list write flows use a temporary file so local user data is not touched. Locally, cases for browsers that are missing or cannot launch because the operating system lacks their dependencies are skipped with a reason.
+The regular CI workflow runs `quality`, `unit` (Python 3.12–3.14), and parallel `browser` jobs (installing axe-core and each engine—Chromium, Firefox, WebKit—separately on Python 3.13) before the final `test` gatekeeper job. Each engine reuses a single browser process across the session while isolating every test inside a fresh `BrowserContext`. Layout and accessibility cases load the demo dashboard; watch-list write flows use a temporary file so local user data is not touched. Locally, cases for browsers that are missing or cannot launch because the operating system lacks their dependencies are skipped with a reason, and you can target specific engines with `PLAYWRIGHT_BROWSERS=chromium` (or a comma-separated list).
 
 Install only the browser engine you need while developing; install all three before checking the full UI matrix. Playwright's browser binaries must match the installed Python package, so use its installer rather than downloading a browser manually. On Linux, add `--with-deps` if the browser launches fail because operating-system libraries are missing. See the [Playwright browser installation guide](https://playwright.dev/python/docs/browsers) for platform-specific details.
 
@@ -113,6 +113,7 @@ For a quick iteration, run the focused test file or one test node instead of the
 
 ```bash
 .venv/bin/pytest tests/test_result_normalizer.py -q
+PLAYWRIGHT_BROWSERS=chromium .venv/bin/pytest tests/test_dashboard_playwright.py -q
 .venv/bin/pytest 'tests/test_dashboard_playwright.py::test_settings_modal_traps_and_returns_keyboard_focus[chromium]' -q
 ```
 

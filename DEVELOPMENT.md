@@ -161,11 +161,12 @@ floor (currently >85% overall) and a 90% floor on `app/services/result_normalize
 ```
 
 CI is configured for Python 3.12, 3.13, and 3.14 (push triggers filtered to `main`,
-plus pull requests targeting `main`). Every version runs the Python lint/type/bundle
-gates and non-browser suite. Python 3.13 (matching the Docker `python:3.13-slim`
-runtime) additionally runs ESLint (`npm run lint:js`), the Chromium/Firefox/WebKit
-Playwright and axe-core suite, coverage floors, and Markdown validation. Secret
-scanning (`gitleaks`) and dependency auditing (`pip-audit`) run on every job.
+plus pull requests targeting `main`, with PR concurrency cancellation). It runs
+parallel `quality` (Python 3.13: `gitleaks`, `pip-audit`, Ruff, `mypy`, dashboard
+bundle, ESLint, and Markdown validation), `unit` (`3.12`/`3.13`/`3.14`
+non-browser suite with coverage floors enforced on `3.13`), and `browser`
+(`chromium`, `firefox`, and `webkit` Playwright + axe-core jobs in parallel on
+Python 3.13), aggregated by a final `test` gatekeeper job.
 
 ### Reproducible test ordering
 
