@@ -131,7 +131,9 @@ def build_threshold_step(
     if event == "media.rate":
         return make_trace_step("threshold", "pass", "Rating event")
     if event == "media.scrobble":
-        return make_trace_step("threshold", "pass", f"100.0% >= {threshold:.1f}% {kind} threshold")
+        if progress >= threshold:
+            return make_trace_step("threshold", "pass", f"{progress:.1f}% >= {threshold:.1f}% {kind} threshold")
+        return make_trace_step("threshold", "skip", f"{progress:.1f}% < {threshold:.1f}% {kind} threshold")
     if scrobble_mode != "scrobble" and event in {"media.play", "media.resume", "media.pause", "media.stop"}:
         return make_trace_step("threshold", "skip", f"SCROBBLE_MODE={scrobble_mode} ignores {event}")
     if event in {"media.play", "media.resume"}:

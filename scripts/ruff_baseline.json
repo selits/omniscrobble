@@ -686,18 +686,6 @@
       "count": 1
     },
     {
-      "fingerprint": "228ac992a1dee19a2f3e20fa183842269e2c4eeaabb9316eccaad3af0d2db563",
-      "path": "app/services/queue_manager.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "34705815fdfef421d638bb00f4bab35d726f7a05f39d206c59d4a46960e5ef89",
-      "path": "app/services/queue_manager.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "be3081f4f2e42ada1a4d14500c3db11f0f035af85c76719c5cd7c7eeb0e6760a",
       "path": "app/services/queue_manager.py",
       "code": "E501",

@@ -27,6 +27,7 @@ from app.clocks import Clock, Sleep, resolve_clock, resolve_sleep
 from app.config import Config
 from app.plex_parser import ParsedMedia
 from app.services.anime_resolver import AnimeResolver
+from app.services.completion_policy import CompletionPolicy
 from app.services.eligibility import EligibilityPolicy
 from app.services.result_normalizer import normalize_result
 from app.services.tracker_adapters import SimklDeliveryAdapter, TraktDeliveryAdapter
@@ -63,6 +64,7 @@ class MultiTrackerManager:
         self.config = config
         self.task_factory = task_factory or asyncio.create_task
         self._settings = settings
+        self._completion_policy = CompletionPolicy(settings or self.settings, fallback_config=config)
         self.eligibility = eligibility_policy or EligibilityPolicy(
             media_filter=self.settings.is_media_allowed,
             tracker_enabled=lambda tracker: self.settings.is_tracker_enabled(tracker),
@@ -95,6 +97,14 @@ class MultiTrackerManager:
         from app.services.settings_manager import settings_mgr
 
         return settings_mgr
+
+    @property
+    def completion_policy(self) -> CompletionPolicy:
+        policy = getattr(self, "_completion_policy", None)
+        if policy is None:
+            policy = CompletionPolicy(self.settings, fallback_config=self.config)
+            self._completion_policy = policy
+        return policy
 
     @property
     def notifier(self):
@@ -139,8 +149,9 @@ class MultiTrackerManager:
         if "myanimelist" in targets and "mal" not in targets:
             targets.append("mal")
 
-        threshold = self.config.get_threshold(media.media_type)
-        is_completion = action == "scrobble" or (action == "stop" and progress >= threshold)
+        completion = self.completion_policy.decide(media.media_type, progress, progress_source="dispatch")
+        threshold = completion.required_threshold
+        is_completion = completion.eligible and action in {"scrobble", "stop"}
         playback_capability = "history" if is_completion else "realtime_playback"
 
         results: dict[str, Any] = {
@@ -157,6 +168,17 @@ class MultiTrackerManager:
             "is_anime": False,
             "skipped": {},
         }
+
+        if action == "scrobble" and not completion.eligible:
+            reason = "Playback is below the effective completion threshold; no watched history was sent."
+            results["status"] = "skipped"
+            results["reason"] = reason
+            for target in targets:
+                results["skipped"]["mal" if target == "myanimelist" else target] = {
+                    "status": "skipped",
+                    "reason": reason,
+                }
+            return results
 
         if action in ("start", "pause"):
             for target in targets:
@@ -176,6 +198,15 @@ class MultiTrackerManager:
                     }
         elif action == "stop" and progress < threshold:
             for target in targets:
+                if target in {"trakt", "simkl"} and progress >= 80.0:
+                    results["skipped"][target] = {
+                        "status": "skipped",
+                        "reason": (
+                            f"{target.title()} may mark playback watched at 80%; stop was withheld below "
+                            "Omniscrobble's threshold."
+                        ),
+                    }
+                    continue
                 if target not in ("trakt", "simkl"):
                     results["skipped"]["mal" if target == "myanimelist" else target] = {
                         "status": "skipped",
@@ -205,6 +236,7 @@ class MultiTrackerManager:
         # -------------------------------------------------------------
         if (
             "trakt" in targets
+            and not (action == "stop" and not completion.eligible and progress >= 80.0)
             and self._write_allowed(media, "trakt", playback_capability, results["skipped"])
             and trakt_client.is_authenticated()
         ):
@@ -238,6 +270,7 @@ class MultiTrackerManager:
         # -------------------------------------------------------------
         if (
             "simkl" in targets
+            and not (action == "stop" and not completion.eligible and progress >= 80.0)
             and self._write_allowed(media, "simkl", playback_capability, results["skipped"])
             and self.simkl_client.is_enabled()
             and self.simkl_client.is_authenticated()

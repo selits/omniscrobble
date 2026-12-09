@@ -33,7 +33,7 @@ A lightweight, high-performance Python service that receives media server webhoo
 
 ## 🌟 Core Capabilities
 
-- **🎬 Universal Media Server Ingestion**: Native webhook support for **Plex** (`/webhook`), **Jellyfin** (`/webhook/jellyfin`), and **Emby** (`/webhook/emby`), standardizing metadata, provider GUIDs (IMDb, TMDb, TVDb), and playback states into a unified scrobble pipeline with media-specific thresholds (`EPISODE_SCROBBLE_THRESHOLD=80`, `MOVIE_SCROBBLE_THRESHOLD=90`).
+- **🎬 Universal Media Server Ingestion**: Native webhook support for **Plex** (`/webhook`), **Jellyfin** (`/webhook/jellyfin`), and **Emby** (`/webhook/emby`), standardizing metadata, provider GUIDs (IMDb, TMDb, TVDb), and playback states into a unified scrobble pipeline. Effective episode and movie thresholds gate automatic watched-history submissions; server completion signals preserve reported playback progress.
 - **🎯 Multi-Tracker & Anime Engine**: Broadcast playback scrobbles and ratings across **Trakt.tv**, **Simkl**, **AniList (GraphQL)**, and **MyAnimeList (REST v2)** simultaneously. Features automated anime detection heuristics, negative caching (`data/anime_cache.json`), individual runtime tracker pause toggles, and per-event tracker delivery indicators.
 - **🔄 Two-Way Library Reconciliation**: Bi-directional matching of watched history and star ratings between media servers and cloud trackers (`/api/sync/*`). Includes interactive discrepancy diff modals, selective batch syncing, and automated echo loop suppression (`LoopPreventionManager`).
 - **🏠 Household Accounts**: Admin account management, member-scoped activity and analytics, personal tracker connections, and account backups with session revocation on restore.

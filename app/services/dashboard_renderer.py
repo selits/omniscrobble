@@ -109,10 +109,12 @@ class DashboardRenderer:
         active_sessions: Sequence[Mapping[str, Any]],
         recently_finished: Mapping[str, Any] | None,
         is_admin: bool,
+        movie_threshold: float = 90.0,
+        episode_threshold: float = 80.0,
     ) -> str:
         """Render active playback stream banner card with progress bar."""
         view = ActivePlaybackCardView.from_raw(active_sessions, recently_finished, is_admin=is_admin)
-        return render_active_playback_card(view)
+        return render_active_playback_card(view, movie_threshold, episode_threshold)
 
     @staticmethod
     def render_cowatch_card(

@@ -427,6 +427,8 @@ class DashboardViewBuilder:
             active_sessions=active_sessions,
             recently_finished=recently_finished,
             is_admin=is_admin,
+            movie_threshold=self.dashboard_renderer.settings.get_effective_threshold("movie"),
+            episode_threshold=self.dashboard_renderer.settings.get_effective_threshold("episode"),
         )
 
         # Co-Watching & Multi-User configuration

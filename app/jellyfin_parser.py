@@ -219,7 +219,6 @@ def parse_jellyfin_webhook(
         progress = min(100.0, max(0.0, (float(pos_ticks or 0) / float(runtime_ticks)) * 100.0))
 
     if payload.get("PlayedToCompletion") or item.get("PlayedToCompletion"):
-        progress = 100.0
         if event == "media.stop":
             event = "media.scrobble"
 

@@ -23,7 +23,9 @@ def render_webhook_section(view: WebhookSectionView) -> str:
     )
 
 
-def render_active_playback_card(view: ActivePlaybackCardView) -> str:
+def render_active_playback_card(
+    view: ActivePlaybackCardView, movie_threshold: float = 90.0, episode_threshold: float = 80.0
+) -> str:
     """Render active playback stream banner card with progress bar."""
     poster_url: str | None = None
     backdrop_url: str | None = None
@@ -75,6 +77,15 @@ def render_active_playback_card(view: ActivePlaybackCardView) -> str:
             "var(--accent-glow, rgba(56, 189, 248, 0.3)), transparent 60%);"
         )
 
+    threshold_status = ""
+    if view.active_session is not None:
+        threshold = movie_threshold if view.active_session.media_type == "movie" else episode_threshold
+        remaining = max(0.0, threshold - view.active_session.progress)
+        until_eligible = ""
+        if view.active_session.duration_ms > 0 and remaining > 0:
+            seconds = round(view.active_session.duration_ms / 1000 * remaining / 100)
+            until_eligible = f" · about {seconds // 60}m until eligible"
+        threshold_status = f"Threshold: {threshold:g}% · {remaining:g}% remaining{until_eligible}"
     return render_card_template(
         "active_playback.html",
         {
@@ -90,5 +101,6 @@ def render_active_playback_card(view: ActivePlaybackCardView) -> str:
             "{{STREAM_URL}}": safe_http_url(stream_url, default="https://trakt.tv"),
             "{{STREAM_PROG_TEXT}}": esc(stream_prog_text),
             "{{STREAM_PROG_WIDTH}}": stream_prog_width,
+            "{{THRESHOLD_STATUS}}": esc(threshold_status),
         },
     )

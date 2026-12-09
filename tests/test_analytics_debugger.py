@@ -273,7 +273,7 @@ async def test_filtered_viewings_are_absent_from_live_diagnostics_and_backup(run
     private_short = "Excluded Short Observation"
     private_path = "Excluded Path Observation"
     ordinary = "Allowed Feature Observation"
-    standalone = {"title": private_short, "action": "scrobble", "duration_ms": 90_000}
+    standalone = {"title": private_short, "action": "scrobble", "duration_ms": 90_000, "progress": 100}
     plex = {
         "event": "media.scrobble",
         "Account": {"title": "sample"},

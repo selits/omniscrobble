@@ -120,6 +120,14 @@ async def test_emby_parser_and_webhook(runtime):
 
     client = make_async_test_client(runtime.app)
 
+    premature = parse_emby_webhook({
+        "Event": "playback.scrobble",
+        "User": {"Name": "selits"},
+        "Item": {"Type": "Movie", "Name": "Example", "RunTimeTicks": 1030000000},
+        "PlaybackInfo": {"PositionTicks": 824000000},
+    })
+    assert premature is not None and premature.progress == pytest.approx(80.0)
+
     # Info GET endpoint
     info_res = await client.get("/webhook/emby")
     assert info_res.status_code == 200

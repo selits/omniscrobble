@@ -1211,6 +1211,8 @@ async def test_later_pause_keeps_confirmed_recently_finished_watch_visible(
     monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", secret)
     monkeypatch.setattr(runtime.Config, "PLEX_ALLOWED_USERS", [])
     runtime.settings_mgr.set_server_enabled("jellyfin", True)
+    runtime.dashboard_auth_mgr.create_account("viewer-owner", "synthetic-viewer-pass", role="member")
+    runtime.dashboard_auth_mgr.bind_media_account("viewer-owner", "jellyfin", "jf-server", "jf-user")
     manager = runtime.incognito_mgr
     now = 1_800_000_000.0
     monkeypatch.setattr(manager, "_clock", lambda: now)
@@ -1229,15 +1231,16 @@ async def test_later_pause_keeps_confirmed_recently_finished_watch_visible(
             headers={"x-webhook-secret": secret},
             json={
                 "NotificationType": "PlaybackStart",
-                "UtcTimestamp": iso(now),
                 "ServerId": "jf-server",
                 "UserId": "jf-user",
                 "User": {"Name": "viewer"},
                 "PlaySessionId": "finished-before-pause",
+                "RunTimeTicks": 4000000000,
+                "PlaybackPositionTicks": 0,
                 "Item": {"Id": "item-finished", "Type": "Movie", "Name": "Pre-Pause Film"},
             },
         )
-        assert start_res.status_code == 200 and start_res.json()["status"] == "success"
+        assert start_res.status_code == 200 and start_res.json()["status"] == "success", start_res.json()
         now += 1800
         stop_res = await client.post(
             "/webhook/jellyfin",
@@ -1249,6 +1252,8 @@ async def test_later_pause_keeps_confirmed_recently_finished_watch_visible(
                 "UserId": "jf-user",
                 "User": {"Name": "viewer"},
                 "PlaySessionId": "finished-before-pause",
+                "RunTimeTicks": 4000000000,
+                "PlaybackPositionTicks": 3800000000,
                 "Item": {"Id": "item-finished", "Type": "Movie", "Name": "Pre-Pause Film"},
                 "PlayedToCompletion": True,
             },

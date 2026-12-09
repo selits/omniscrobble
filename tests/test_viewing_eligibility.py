@@ -527,7 +527,18 @@ async def test_private_standalone_scrobble_is_not_captured_or_dispatched(runtime
 
 @pytest.mark.asyncio
 async def test_pause_during_tracker_write_holds_automatic_viewing_notifications(runtime, monkeypatch):
+    runtime.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 90})
     runtime.settings_mgr.set_server_enabled("jellyfin", True)
+    runtime.incognito_mgr.decide_viewing(
+        PlaybackSessionIdentity(
+            "jellyfin", "fixture-server", "fixture-account", "fixture-session", native_item_id="fixture-item"
+        ),
+        owner_id=None,
+        started_at=runtime.incognito_mgr._clock() - 60,
+        media_type="movie",
+        canonical_ids={},
+        explicit_start=True,
+    )
     monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
     monkeypatch.setattr(
         runtime.settings_mgr,
@@ -560,14 +571,16 @@ async def test_pause_during_tracker_write_holds_automatic_viewing_notifications(
         "ServerId": "fixture-server",
         "UserId": "fixture-account",
         "PlaySessionId": "fixture-session",
-        "Item": {"Id": "fixture-item", "Type": "Movie", "Name": "Fixture film"},
+        "RunTimeTicks": 61800000000,
+        "PlaybackPositionTicks": 55620000000,
+        "Item": {"Id": "fixture-item", "Type": "Movie", "Name": "Fixture film", "RunTimeTicks": 61800000000},
     }
     async with httpx.AsyncClient(transport=httpx.MockTransport(notify)) as notifications:
         monkeypatch.setattr(runtime.notifier, "get_client", lambda: notifications)
         async with make_async_test_client(runtime.app) as client:
             completion = await client.post("/webhook/jellyfin", json=payload)
         assert completion.status_code == 200
-        assert completion.json()["action"] == "mark_watched"
+        assert completion.json().get("action") == "mark_watched", completion.json()
         await drain_runtime_tasks(runtime)
         assert not requests
         history.assert_not_awaited()

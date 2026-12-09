@@ -66,6 +66,7 @@ def test_parse_episode_scrobble():
     assert parsed.season == 5
     assert parsed.episode == 14
     assert parsed.ids["imdb"] == "tt2301451"
+    assert parsed.progress == pytest.approx(2900000 / 3000000 * 100)
 
     # Test conversion to Trakt scrobble format
     scrobble_data = parsed.to_trakt_scrobble_payload()

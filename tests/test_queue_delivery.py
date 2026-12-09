@@ -35,6 +35,41 @@ async def test_queue_collection_retry(tmp_path, runtime):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("event", ["media.scrobble", "media.stop"])
+async def test_live_completion_retry_rechecks_current_threshold(runtime, tmp_path, event):
+    queue = QueueManager(tmp_path / "threshold_retry.db")
+    media = ParsedMedia(
+        event=event,
+        username="default",
+        media_type="movie",
+        title="Example",
+        progress=85,
+        duration_ms=100000,
+        view_offset_ms=85000,
+    )
+    queue.enqueue(
+        "sync_history",
+        {"movies": [{"title": "Example"}]},
+        eligibility_media=media,
+        live_completion=True,
+    )
+    runtime.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 90})
+    history = AsyncMock(return_value={"status": 201})
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "sync_history", history),
+    ):
+        stats = await process_queue(
+            runtime.trakt,
+            queue,
+            eligibility_policy=runtime.multi_tracker.eligibility,
+            settings_manager=runtime.settings_mgr,
+        )
+    assert stats["failed"] == 1
+    history.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_process_queue_sync_watchlist(runtime):
     """Verify that queued sync_watchlist events are properly dequeued and sent to Trakt."""
     runtime.queue_mgr.clear_queue()
@@ -661,7 +696,9 @@ async def test_webhook_filter_dispatch_and_queue_retry_end_to_end(tmp_path, monk
         retry_client.scrobble_stop = AsyncMock(return_value={"status": 201})
         retry_client.sync_history = AsyncMock(return_value={"status": 201})
         retry_result = await process_queue(
-            retry_client, test_queue, on_result=runtime.record_queue_delivery,
+            retry_client,
+            test_queue,
+            on_result=runtime.record_queue_delivery,
             eligibility_policy=runtime.multi_tracker.eligibility,
         )
 

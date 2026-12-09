@@ -133,9 +133,6 @@ def parse_emby_webhook(
         view_offset_ms = int(pos_ticks or 0) // 10000
         progress = min(100.0, max(0.0, (float(pos_ticks or 0) / float(runtime_ticks)) * 100.0))
 
-    if event == "media.scrobble":
-        progress = 100.0
-
     # Device & Client
     device = playback_info.get("DeviceName") or payload.get("DeviceName")
     player = playback_info.get("ClientName") or payload.get("ClientName") or device
