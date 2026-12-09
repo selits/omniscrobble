@@ -1,4 +1,4 @@
-        import { apiFetch, apiJson, cancelApiRequest, escapeHtml, isAbortError, isAdmin, isDemo } from './api.js';
+        import { apiFetch, apiJson, cancelApiRequest, escapeHtml, extractApiErrorMessage, isAbortError, isAdmin, isDemo } from './api.js';
         import { openUnlockModal } from './core.js';
         import { closeModal, openModal, registerModal } from './ui.js';
         import { loadDebugWebhooks } from './webhook_inspector.js';
@@ -242,10 +242,83 @@
             navigator.clipboard.writeText(text).then(showCopied).catch(fallbackOrFail);
         }
 
+        function parseBundleFilename(disposition) {
+            const fallback = 'omniscrobble-diagnostics.json';
+            if (!disposition) return fallback;
+            let raw;
+            const starMatch = disposition.match(/(?:^|;\s*)filename\*\s*=\s*(?:[^']*'(?:[^']*)?')?([^;\r\n]+)/i);
+            if (starMatch && starMatch[1]) {
+                const candidate = starMatch[1].trim().replace(/^"(.*)"$/, '$1');
+                try {
+                    raw = decodeURIComponent(candidate);
+                } catch (_err) {
+                    raw = candidate;
+                }
+            } else {
+                const plainMatch = disposition.match(/(?:^|;\s*)filename\s*=\s*(?:"([^"\r\n]+)"|([^;\r\n]+))/i);
+                raw = (plainMatch && (plainMatch[1] || plainMatch[2]) || '').trim();
+            }
+            const sanitized = raw
+                .replace(/[\r\n\t/\\]/g, '')
+                .replace(/[^\x20-\x7E]/g, '')
+                .trim();
+            return sanitized || fallback;
+        }
+
+        async function downloadDiagnosticsBundle(button) {
+            if (!isAdmin && !isDemo) {
+                openUnlockModal();
+                return;
+            }
+            const targetBtn = button || document.getElementById('download-diagnostics-bundle-btn');
+            const status = document.getElementById('diagnostics-bundle-status');
+            if (targetBtn) {
+                targetBtn.disabled = true;
+                targetBtn.setAttribute('aria-busy', 'true');
+            }
+            if (status) status.textContent = 'Building redacted support bundle…';
+            try {
+                const url = isDemo ? '/api/diagnostics/bundle?demo=true' : '/api/diagnostics/bundle';
+                const res = await apiFetch(url, { cache: 'no-store' });
+                if (res.status === 401) {
+                    if (status) status.textContent = 'Admin access is required to download a diagnostic bundle.';
+                    openUnlockModal();
+                    return;
+                }
+                if (!res.ok) {
+                    const errData = await res.json().catch(() => null);
+                    throw new Error(extractApiErrorMessage(errData, res.status, 'Could not generate diagnostic bundle.'));
+                }
+                const filename = parseBundleFilename(res.headers.get('Content-Disposition') || '');
+                const bytes = await res.arrayBuffer();
+                const blob = new Blob([bytes], { type: 'application/octet-stream' });
+                const objectUrl = URL.createObjectURL(blob);
+                try {
+                    const link = document.createElement('a');
+                    link.href = objectUrl;
+                    link.download = filename;
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                } finally {
+                    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+                }
+                if (status) status.textContent = `Downloaded ${filename} (redacted, secret-free).`;
+            } catch (error) {
+                if (status) status.textContent = `Download failed: ${error.message || 'Unknown error'}`;
+            } finally {
+                if (targetBtn) {
+                    targetBtn.disabled = false;
+                    targetBtn.removeAttribute('aria-busy');
+                }
+            }
+        }
+
         export {
             closeDiagnosticsDrawer,
             closeLogsModal,
             copyLogsToClipboard,
+            downloadDiagnosticsBundle,
             fetchLogs,
             filterLogs,
             openDiagnosticsDrawer,

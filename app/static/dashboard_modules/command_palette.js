@@ -513,7 +513,7 @@
         function initModalAccessibility() {
             const activeDialogs = new Map();
             const getDialog = (overlay) => overlay.querySelector('.modal-dialog, [role="dialog"]') || overlay;
-            const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+            const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), details > summary:first-of-type, [tabindex]:not([tabindex="-1"])';
             const syncOverlay = (overlay) => {
                 const dialog = getDialog(overlay);
                 const isOpen = getComputedStyle(overlay).display !== 'none';

@@ -4327,6 +4327,26 @@
         "summary": "Get Debug Webhooks"
       }
     },
+    "/api/diagnostics/bundle": {
+      "get": {
+        "description": "Download a read-only, redacted, Incognito-filtered diagnostic support bundle.",
+        "operationId": "get_diagnostics_bundle_api_diagnostics_bundle_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Diagnostics Bundle",
+        "tags": [
+          "Recovery"
+        ]
+      }
+    },
     "/api/ecosystem": {
       "get": {
         "description": "Return current media server and tracker ecosystem status.",

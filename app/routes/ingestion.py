@@ -15,7 +15,9 @@ from pydantic import BaseModel, Field
 from app.emby_parser import parse_emby_webhook
 from app.jellyfin_parser import parse_jellyfin_webhook
 from app.plex_parser import ParsedMedia, parse_plex_webhook
+from app.services.decision_trace import capture_decision_trace, make_trace_step
 from app.services.eligibility import OBSERVATION_EXCLUDED_REASON
+from app.services.log_manager import sanitize_credentials
 
 if TYPE_CHECKING:
     from app.config import Config
@@ -189,6 +191,11 @@ class IngestionHandlers:
         """Receives webhook notifications from Emby Media Server."""
         return await self._server_webhook(request, "emby", "webhook_emby", "/webhook/emby", parse_emby_webhook)
 
+    def _sanitize_error_text(self, exc: Exception) -> str:
+        cleaned = sanitize_credentials(str(exc))
+        secret = getattr(self.config, "WEBHOOK_SECRET", "")
+        return cleaned.replace(secret, "●●●●●●●●") if secret else cleaned
+
     async def standalone_scrobble_endpoint(
         self, request: Request, payload: StandaloneScrobblePayload
     ) -> dict[str, Any]:
@@ -208,13 +215,30 @@ class IngestionHandlers:
             status="processing",
             media=parsed,
         )
-        try:
-            res = await self.process_media_event(parsed, endpoint_name="api_scrobble")
-            self.webhook_debugger.update_status(debug_entry["id"], status="processed", reason=res.get("status"))
-            return res
-        except Exception as exc:
-            self.webhook_debugger.update_status(debug_entry["id"], status="error", reason=str(exc))
-            raise
+        with capture_decision_trace() as trace:
+            try:
+                res = await self.process_media_event(parsed, endpoint_name="api_scrobble")
+                res_status = res.get("status")
+                status = "ignored" if res_status == "ignored" else "error" if res_status == "error" else "processed"
+                self.webhook_debugger.update_status(
+                    debug_entry["id"],
+                    status=status,
+                    reason=res.get("reason") or res.get("message") or res.get("status"),
+                    decision_trace=trace,
+                )
+                return res
+            except Exception as exc:
+                safe_exc = self._sanitize_error_text(exc)
+                if not trace:
+                    trace[:] = [
+                        make_trace_step("auth", "pass"),
+                        make_trace_step("server_enabled", "pass", "standalone"),
+                        make_trace_step("delivery", "fail", safe_exc[:180]),
+                    ]
+                self.webhook_debugger.update_status(
+                    debug_entry["id"], status="error", reason=safe_exc, decision_trace=trace
+                )
+                raise
 
     async def _server_webhook(
         self,
@@ -272,13 +296,39 @@ class IngestionHandlers:
                 debug_entry["id"],
                 status="ignored",
                 reason="Non-media event, filtered user/library, or unsupported media type",
+                decision_trace=[
+                    make_trace_step("auth", "pass"),
+                    make_trace_step("server_enabled", "pass", server),
+                    make_trace_step(
+                        "user_allowed",
+                        "skip",
+                        "Non-media event, filtered user/library, or unsupported media type",
+                    ),
+                ],
             )
             return {"status": "ignored", "reason": "Non-media event, filtered user/library, or unsupported media type"}
 
-        try:
-            res = await self.process_media_event(parsed, endpoint_name=endpoint_name)
-            self.webhook_debugger.update_status(debug_entry["id"], status="processed", reason=res.get("status"))
-            return res
-        except Exception as exc:
-            self.webhook_debugger.update_status(debug_entry["id"], status="error", reason=str(exc))
-            raise
+        with capture_decision_trace() as trace:
+            try:
+                res = await self.process_media_event(parsed, endpoint_name=endpoint_name)
+                res_status = res.get("status")
+                status = "ignored" if res_status == "ignored" else "error" if res_status == "error" else "processed"
+                self.webhook_debugger.update_status(
+                    debug_entry["id"],
+                    status=status,
+                    reason=res.get("reason") or res.get("message") or res.get("status"),
+                    decision_trace=trace,
+                )
+                return res
+            except Exception as exc:
+                safe_exc = self._sanitize_error_text(exc)
+                if not trace:
+                    trace[:] = [
+                        make_trace_step("auth", "pass"),
+                        make_trace_step("server_enabled", "pass", server),
+                        make_trace_step("delivery", "fail", safe_exc[:180]),
+                    ]
+                self.webhook_debugger.update_status(
+                    debug_entry["id"], status="error", reason=safe_exc, decision_trace=trace
+                )
+                raise

@@ -335,7 +335,9 @@ __registerModule('./api.js', (__exports, __require, __export) => {
 
 // ---- ui.js ----
 __registerModule('./ui.js', (__exports, __require, __export) => {
-    __export(__exports, { registerModal: () => registerModal, openModal: () => openModal, closeModal: () => closeModal, isModalOpen: () => isModalOpen, closeAllModals: () => closeAllModals, setStatusBanner: () => setStatusBanner, hideStatusBanner: () => hideStatusBanner, setStatusText: () => setStatusText, confirmAction: () => confirmAction, syncSelectionState: () => syncSelectionState, toggleAllSelection: () => toggleAllSelection, filterElementsByQuery: () => filterElementsByQuery, paginateList: () => paginateList });
+    __export(__exports, { registerModal: () => registerModal, openModal: () => openModal, closeModal: () => closeModal, isModalOpen: () => isModalOpen, closeAllModals: () => closeAllModals, setStatusBanner: () => setStatusBanner, hideStatusBanner: () => hideStatusBanner, setStatusText: () => setStatusText, confirmAction: () => confirmAction, syncSelectionState: () => syncSelectionState, toggleAllSelection: () => toggleAllSelection, filterElementsByQuery: () => filterElementsByQuery, paginateList: () => paginateList, summarizeDecisionTrace: () => summarizeDecisionTrace, renderDecisionTrace: () => renderDecisionTrace });
+    const { escapeHtml } = __require('./api.js');
+
         const modalRegistry = new Map();
         const closingModals = new Set();
 
@@ -503,6 +505,71 @@ __registerModule('./ui.js', (__exports, __require, __export) => {
             };
         }
 
+        const DECISION_GATE_LABELS = Object.assign(Object.create(null), {
+            auth: 'Auth',
+            server_enabled: 'Server',
+            loop_prevention: 'Loop Guard',
+            user_allowed: 'User',
+            media_filter: 'Filter',
+            incognito: 'Incognito',
+            automation_rule: 'Rule',
+            threshold: 'Threshold',
+            delivery: 'Delivery',
+        });
+
+        const DECISION_STATUS_META = Object.assign(Object.create(null), {
+            pass: { icon: '✓', label: 'Passed' },
+            skip: { icon: '⊘', label: 'Skipped' },
+            hold: { icon: '⧗', label: 'Held / Queued' },
+            fail: { icon: '✕', label: 'Failed' },
+        });
+
+        function validTraceSteps(trace) {
+            if (!Array.isArray(trace)) return [];
+            return trace.filter((step) => step && typeof step === 'object' && typeof step.gate === 'string' && step.gate.trim());
+        }
+
+        function formatGateLabel(gateKey) {
+            return Object.hasOwn(DECISION_GATE_LABELS, gateKey)
+                ? DECISION_GATE_LABELS[gateKey]
+                : gateKey.replaceAll('_', ' ');
+        }
+
+        function summarizeDecisionTrace(trace) {
+            const steps = validTraceSteps(trace);
+            if (!steps.length) return '';
+            const stopper = steps.find((step) => ['fail', 'hold', 'skip'].includes(String(step.status || '').toLowerCase()));
+            if (!stopper) return 'All gates passed';
+            const gateKey = String(stopper.gate).trim();
+            const gateName = formatGateLabel(gateKey);
+            const rawStatus = String(stopper.status || '').toLowerCase();
+            const statusKey = Object.hasOwn(DECISION_STATUS_META, rawStatus) ? rawStatus : 'pass';
+            const detail = String(stopper.detail ?? '').trim();
+            return detail ? `${gateName}: ${detail}` : `${gateName}: ${DECISION_STATUS_META[statusKey].label}`;
+        }
+
+        function renderDecisionTrace(trace, { showLabel = true } = {}) {
+            const steps = validTraceSteps(trace);
+            if (!steps.length) return '';
+            const items = steps
+                .map((step) => {
+                    const rawStatus = String(step.status || '').toLowerCase();
+                    const statusKey = Object.hasOwn(DECISION_STATUS_META, rawStatus) ? rawStatus : 'pass';
+                    const meta = DECISION_STATUS_META[statusKey];
+                    const gateKey = String(step.gate).trim();
+                    const gateLabel = formatGateLabel(gateKey);
+                    const detail = String(step.detail ?? '').trim();
+                    const titleText = detail ? `${gateLabel} (${meta.label}): ${detail}` : `${gateLabel}: ${meta.label}`;
+                    const detailHtml = detail
+                        ? `<span class="decision-gate-sep" aria-hidden="true">·</span><span class="decision-gate-detail">${escapeHtml(detail)}</span>`
+                        : '';
+                    return `<li class="decision-gate decision-gate-${statusKey}" title="${escapeHtml(titleText)}"><span class="decision-gate-icon" aria-hidden="true">${meta.icon}</span><span class="sr-only">${escapeHtml(meta.label)}: </span><span class="decision-gate-name">${escapeHtml(gateLabel)}</span>${detailHtml}</li>`;
+                })
+                .join('');
+            const labelHtml = showLabel ? '<span class="decision-trace-label">Pipeline trace</span>' : '';
+            return `<div class="decision-trace-strip">${labelHtml}<ol class="decision-trace-steps" role="list" aria-label="Decision pipeline trace">${items}</ol></div>`;
+        }
+
         window.OmniscrobbleUi = Object.freeze({
             registerModal,
             openModal,
@@ -517,6 +584,8 @@ __registerModule('./ui.js', (__exports, __require, __export) => {
             toggleAllSelection,
             filterElementsByQuery,
             paginateList,
+            renderDecisionTrace,
+            summarizeDecisionTrace,
         });
 });
 
@@ -3469,7 +3538,7 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
     const updateSetupChecklist = (...__args) => __omniExports['./command_palette.js'].updateSetupChecklist(...__args);
     const { openUnlockModal } = __require('./core.js');
     const { fetchPlayback } = __require('./playback.js');
-    const { confirmAction, paginateList } = __require('./ui.js');
+    const { confirmAction, paginateList, renderDecisionTrace } = __require('./ui.js');
 
         let allEvents = null;
         let eventsCurrentPage = 1;
@@ -3776,6 +3845,10 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                 const memberRule = !isAdmin && ev.rule_evaluation
                     ? `<details class="activity-rule-inline"><summary>Rule: ${escapeHtml(ev.rule_evaluation.decision || 'allow')}</summary><span>${escapeHtml(ev.rule_evaluation.reason || 'No explanation recorded.')}</span></details>`
                     : '';
+                const memberTraceRendered = !isAdmin ? renderDecisionTrace(ev.decision_trace, { showLabel: false }) : '';
+                const memberTrace = memberTraceRendered
+                    ? `<details class="activity-trace-inline"><summary>Pipeline trace</summary>${memberTraceRendered}</details>`
+                    : '';
 
                 const srv = (ev.server || 'plex').toLowerCase();
                 let serverBadge = '<span class="activity-server-badge activity-server-plex">Plex</span>';
@@ -3800,7 +3873,7 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                     <td class="activity-title" data-label="Title">${escapeHtml(ev.title)}</td>
                     <td data-label="Type"><span class="activity-type">${escapeHtml(ev.type)}</span></td>
                     <td class="activity-user" data-label="User"><div class="activity-user-content">${serverBadge}<span>${escapeHtml(ev.user)}</span></div></td>
-                    <td data-label="Action"><span class="activity-action">${escapeHtml(actionText)}</span>${memberRule}</td>
+                    <td data-label="Action"><div class="activity-action-content"><span class="activity-action">${escapeHtml(actionText)}</span>${memberRule}${memberTrace}</div></td>
                     <td data-label="Status"><div class="activity-status-group">${statusBadgeHtml}${renderTrackerDeliveryBadges(ev.tracker_delivery)}</div></td>
                     ${actionCol}
                 </tr>`;
@@ -3826,9 +3899,10 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                     }).join('');
                     const deliveryDetails = detailRows || '<li>No per-destination details were recorded for this event.</li>';
                     const source = `${ev.server || 'unknown'} · ${ev.event || 'event'} · operation ${eventId}`;
+                    const traceHtml = renderDecisionTrace(ev.decision_trace);
                     const rule = ev.rule_evaluation;
                     const ruleDetails = rule ? `<p><strong>Automation:</strong> ${escapeHtml(rule.decision || 'allow')} — ${escapeHtml(rule.reason || 'No explanation recorded.')}${rule.conflicts?.length ? ` <span class="activity-detail-category">${rule.conflicts.length} conflicting rule(s)</span>` : ''}</p>` : '';
-                    html += `<tr id="event-details-${eventId}" class="activity-details-row" hidden><td colspan="${colSpan}"><div class="activity-details-panel"><strong>${escapeHtml(source)}</strong>${ruleDetails}<ul>${deliveryDetails}</ul></div></td></tr>`;
+                    html += `<tr id="event-details-${eventId}" class="activity-details-row" hidden><td colspan="${colSpan}"><div class="activity-details-panel"><strong>${escapeHtml(source)}</strong>${traceHtml}${ruleDetails}<ul>${deliveryDetails}</ul></div></td></tr>`;
                 }
             }
             tbody.innerHTML = html;
@@ -4454,8 +4528,8 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
 
 // ---- diagnostics.js ----
 __registerModule('./diagnostics.js', (__exports, __require, __export) => {
-    __export(__exports, { closeDiagnosticsDrawer: () => closeDiagnosticsDrawer, closeLogsModal: () => closeLogsModal, copyLogsToClipboard: () => copyLogsToClipboard, fetchLogs: () => fetchLogs, filterLogs: () => filterLogs, openDiagnosticsDrawer: () => openDiagnosticsDrawer, openLogsModal: () => openLogsModal, saveLogArchiveSettings: () => saveLogArchiveSettings, setLogAutoRefresh: () => setLogAutoRefresh, switchDiagnosticsTab: () => switchDiagnosticsTab, updateLogArchiveEstimate: () => updateLogArchiveEstimate });
-    const { apiFetch, apiJson, cancelApiRequest, escapeHtml, isAbortError, isAdmin, isDemo } = __require('./api.js');
+    __export(__exports, { closeDiagnosticsDrawer: () => closeDiagnosticsDrawer, closeLogsModal: () => closeLogsModal, copyLogsToClipboard: () => copyLogsToClipboard, downloadDiagnosticsBundle: () => downloadDiagnosticsBundle, fetchLogs: () => fetchLogs, filterLogs: () => filterLogs, openDiagnosticsDrawer: () => openDiagnosticsDrawer, openLogsModal: () => openLogsModal, saveLogArchiveSettings: () => saveLogArchiveSettings, setLogAutoRefresh: () => setLogAutoRefresh, switchDiagnosticsTab: () => switchDiagnosticsTab, updateLogArchiveEstimate: () => updateLogArchiveEstimate });
+    const { apiFetch, apiJson, cancelApiRequest, escapeHtml, extractApiErrorMessage, isAbortError, isAdmin, isDemo } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
     const { closeModal, openModal, registerModal } = __require('./ui.js');
     const loadDebugWebhooks = (...__args) => __omniExports['./webhook_inspector.js'].loadDebugWebhooks(...__args);
@@ -4697,6 +4771,78 @@ __registerModule('./diagnostics.js', (__exports, __require, __export) => {
                 return;
             }
             navigator.clipboard.writeText(text).then(showCopied).catch(fallbackOrFail);
+        }
+
+        function parseBundleFilename(disposition) {
+            const fallback = 'omniscrobble-diagnostics.json';
+            if (!disposition) return fallback;
+            let raw;
+            const starMatch = disposition.match(/(?:^|;\s*)filename\*\s*=\s*(?:[^']*'(?:[^']*)?')?([^;\r\n]+)/i);
+            if (starMatch && starMatch[1]) {
+                const candidate = starMatch[1].trim().replace(/^"(.*)"$/, '$1');
+                try {
+                    raw = decodeURIComponent(candidate);
+                } catch (_err) {
+                    raw = candidate;
+                }
+            } else {
+                const plainMatch = disposition.match(/(?:^|;\s*)filename\s*=\s*(?:"([^"\r\n]+)"|([^;\r\n]+))/i);
+                raw = (plainMatch && (plainMatch[1] || plainMatch[2]) || '').trim();
+            }
+            const sanitized = raw
+                .replace(/[\r\n\t/\\]/g, '')
+                .replace(/[^\x20-\x7E]/g, '')
+                .trim();
+            return sanitized || fallback;
+        }
+
+        async function downloadDiagnosticsBundle(button) {
+            if (!isAdmin && !isDemo) {
+                openUnlockModal();
+                return;
+            }
+            const targetBtn = button || document.getElementById('download-diagnostics-bundle-btn');
+            const status = document.getElementById('diagnostics-bundle-status');
+            if (targetBtn) {
+                targetBtn.disabled = true;
+                targetBtn.setAttribute('aria-busy', 'true');
+            }
+            if (status) status.textContent = 'Building redacted support bundle…';
+            try {
+                const url = isDemo ? '/api/diagnostics/bundle?demo=true' : '/api/diagnostics/bundle';
+                const res = await apiFetch(url, { cache: 'no-store' });
+                if (res.status === 401) {
+                    if (status) status.textContent = 'Admin access is required to download a diagnostic bundle.';
+                    openUnlockModal();
+                    return;
+                }
+                if (!res.ok) {
+                    const errData = await res.json().catch(() => null);
+                    throw new Error(extractApiErrorMessage(errData, res.status, 'Could not generate diagnostic bundle.'));
+                }
+                const filename = parseBundleFilename(res.headers.get('Content-Disposition') || '');
+                const bytes = await res.arrayBuffer();
+                const blob = new Blob([bytes], { type: 'application/octet-stream' });
+                const objectUrl = URL.createObjectURL(blob);
+                try {
+                    const link = document.createElement('a');
+                    link.href = objectUrl;
+                    link.download = filename;
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                } finally {
+                    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+                }
+                if (status) status.textContent = `Downloaded ${filename} (redacted, secret-free).`;
+            } catch (error) {
+                if (status) status.textContent = `Download failed: ${error.message || 'Unknown error'}`;
+            } finally {
+                if (targetBtn) {
+                    targetBtn.disabled = false;
+                    targetBtn.removeAttribute('aria-busy');
+                }
+            }
         }
 });
 
@@ -6862,7 +7008,7 @@ __registerModule('./webhook_inspector.js', (__exports, __require, __export) => {
     const { apiFetch, apiJson, encodeURIComponentForInlineJs, escapeHtml, isAbortError, isAdmin, isDemo } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
     const { closeDiagnosticsDrawer, openDiagnosticsDrawer } = __require('./diagnostics.js');
-    const { confirmAction } = __require('./ui.js');
+    const { confirmAction, renderDecisionTrace, summarizeDecisionTrace } = __require('./ui.js');
     const { openTestWebhookModal } = __require('./webhook_tests.js');
 
         let currentDebugWebhooks = [];
@@ -6969,6 +7115,16 @@ __registerModule('./webhook_inspector.js', (__exports, __require, __export) => {
                     statusBadge = '<span class="u-background-7f1d1d u-color-fca5a5 u-padding-1px-6px u-border-radius-4px u-font-size-10px">Error</span>';
                 }
 
+                const traceSteps = (Array.isArray(wh.decision_trace) ? wh.decision_trace : []).filter(
+                    (step) => step && typeof step === 'object' && typeof step.gate === 'string' && step.gate.trim()
+                );
+                const traceRendered = renderDecisionTrace(traceSteps, { showLabel: false });
+                const traceHasStop = traceSteps.some((step) => ['skip', 'hold', 'fail'].includes(String(step.status || '').toLowerCase()));
+                const traceSummary = summarizeDecisionTrace(traceSteps);
+                const traceHtml = traceRendered
+                    ? `<details class="webhook-trace-details"${traceHasStop ? ' open' : ''}><summary>Pipeline trace (${traceSteps.length} gate${traceSteps.length === 1 ? '' : 's'}${traceSummary ? ` — ${escapeHtml(traceSummary)}` : ''})</summary>${traceRendered}</details>`
+                    : '';
+
                 return `
                 <div class="debug-webhook-card u-background-bg-page u-border-1px-solid-var-border-color u-border-radius-8px u-padding-10px-12px u-margin-bottom-8px">
                     <div class="debug-webhook-heading">
@@ -6989,6 +7145,7 @@ __registerModule('./webhook_inspector.js', (__exports, __require, __export) => {
                         </div>
                     </div>
                     ${reason ? `<div class="u-font-size-11px u-color-text-muted u-margin-bottom-6px">${reason}</div>` : ''}
+                    ${traceHtml}
                     <div id="payload-viewer-${wid}" class="u-display-none u-margin-top-8px u-background-bg-subtle u-border-1px-solid-var-border-subtle u-border-radius-6px u-padding-8px-10px">
                         <pre class="u-margin-0 u-font-size-11px u-color-accent-color u-font-family-monospace u-white-space-pre-wrap u-word-break-break-all u-max-height-220px u-overflow-y-auto">${payloadJson}</pre>
                     </div>
@@ -8296,7 +8453,7 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
         function initModalAccessibility() {
             const activeDialogs = new Map();
             const getDialog = (overlay) => overlay.querySelector('.modal-dialog, [role="dialog"]') || overlay;
-            const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+            const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), details > summary:first-of-type, [tabindex]:not([tabindex="-1"])';
             const syncOverlay = (overlay) => {
                 const dialog = getDialog(overlay);
                 const isOpen = getComputedStyle(overlay).display !== 'none';

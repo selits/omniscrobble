@@ -17,6 +17,7 @@ from app.routes.ingestion import ProcessMediaEvent
 from app.services.atomic_writer import atomic_write_json
 from app.services.automation_review import REVIEW_EVIDENCE_KEY, REVIEW_MEDIA_EXCLUDED_FIELDS, ReviewEvidence
 from app.services.automation_rules import AutomationRuleError, AutomationRulesManager
+from app.services.decision_trace import make_trace_step
 from app.services.eligibility import OBSERVATION_EXCLUDED_REASON, EligibilityPolicy
 from app.services.retained_activity import ActivityProjection
 
@@ -128,6 +129,15 @@ class AutomationHandlers:
             target_event["reviewed_at"] = self.now(timezone.utc).isoformat()
             target_event["action"] = "review_rejected"
             target_event["result_status"] = "ignored"
+            existing_trace = target_event.get("decision_trace")
+            if isinstance(existing_trace, list) and existing_trace:
+                rejected_step = make_trace_step("delivery", "skip", "Rejected by administrator")
+                for idx, step in enumerate(existing_trace):
+                    if isinstance(step, dict) and step.get("gate") == "delivery":
+                        existing_trace[idx] = rejected_step
+                        break
+                else:
+                    existing_trace.append(rejected_step)
             self.save_recent_events()
             return {"status": "rejected", "event_id": event_id}
         try:
@@ -167,6 +177,15 @@ class AutomationHandlers:
         target_event["approved_event_id"] = replay_result.get("event_id")
         target_event["action"] = "review_approved"
         target_event["result_status"] = "approved"
+        existing_trace = target_event.get("decision_trace")
+        if isinstance(existing_trace, list) and existing_trace:
+            approved_step = make_trace_step("delivery", "pass", "Approved by administrator")
+            for idx, step in enumerate(existing_trace):
+                if isinstance(step, dict) and step.get("gate") == "delivery":
+                    existing_trace[idx] = approved_step
+                    break
+            else:
+                existing_trace.append(approved_step)
         self.save_recent_events()
         return {"status": "approved", "event_id": event_id, "result": replay_result}
 

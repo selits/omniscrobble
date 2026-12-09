@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterable
 from typing import Any, Optional
 
 from app.clocks import Clock, resolve_clock
+from app.services.decision_trace import update_trace_delivery
 from app.services.log_manager import sanitize_diagnostic_data
 from app.services.operation_conversion import LegacyActivityOperation, from_activity_record
 from app.services.result_normalizer import (
@@ -19,7 +20,7 @@ from app.services.result_normalizer import (
 
 def sanitize_activity_delivery_fields(entry: dict[str, Any], sanitize_text: Callable[[str], str]) -> None:
     """Mask credentials in diagnostics while leaving media and routing facts intact."""
-    for field in ("raw_result", "result_status", "cowatch_status", "tracker_delivery_details"):
+    for field in ("raw_result", "result_status", "cowatch_status", "tracker_delivery_details", "decision_trace"):
         if field in entry:
             entry[field] = sanitize_diagnostic_data(entry[field], sanitize_text)
 
@@ -150,6 +151,9 @@ class ActivityDeliveryManager:
                 history.append({"state": state, "category": category, "reason": reason, "timestamp": now})
                 del history[:-10]
             event_entry["delivery_status"] = self._aggregate_delivery_status(current)
+            if isinstance(event_entry.get("decision_trace"), list) and event_entry["decision_trace"]:
+                update_trace_delivery(event_entry["decision_trace"], current)
+                sanitize_activity_delivery_fields(event_entry, self.log_manager.sanitize_line)
             self.save_events()
             return
 

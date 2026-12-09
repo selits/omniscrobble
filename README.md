@@ -155,7 +155,7 @@ For in-depth guides, variable references, and operational walk-throughs, explore
 | [**Feature Guides**](./docs/FEATURES.md) | Deep dives for household roles and shared watch lists, Co-Watching, Two-Way Reconciliation, Content Bridge, Queue, and Notifications. |
 | [**Incognito Mode Guide**](./docs/INCOGNITO.md) | Global and personal viewing pauses, active session skip, retroactive sync protection, provider limitations, and fail-closed recovery. |
 | [**Architecture Blueprint**](./docs/ARCHITECTURE.md) | Complete component layers, data flows, and file-by-file directory manifest. |
-| [**REST API Specification**](./docs/API.md) | Documentation for 174 registered method/path operations across 150 paths, webhook payloads, and Prometheus scrape metrics. |
+| [**REST API Specification**](./docs/API.md) | Documentation for 175 registered method/path operations across 151 paths, webhook payloads, and Prometheus scrape metrics. |
 | [**Troubleshooting & FAQ**](./docs/TROUBLESHOOTING.md) | Solutions for common errors (422, 409, 80%), health diagnostics, and networking setup. |
 
 ---

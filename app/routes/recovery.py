@@ -15,6 +15,7 @@ from app.routes.acquisition import ArrTestConnectionRequest
 from app.routes.reconciliation import MediaServerTestConnectionRequest
 
 if TYPE_CHECKING:
+    from app.services.demo_manager import DemoManager
     from app.services.recovery_diagnostics import RecoveryDiagnostics
 
 
@@ -43,6 +44,15 @@ async def test_recovery_connection(payload: RecoveryConnectionTestRequest, reque
     return await handler(payload, request)
 
 
+@router.get("/api/diagnostics/bundle", response_model=None)
+async def get_diagnostics_bundle(request: Request) -> Any:
+    """Download a read-only, redacted, Incognito-filtered diagnostic support bundle."""
+    handler = getattr(request.app.state, "diagnostics_bundle_handler", None)
+    if handler is None:
+        raise HTTPException(status_code=503, detail="Diagnostic bundle export is unavailable")
+    return await handler(request)
+
+
 @dataclass(kw_only=True)
 class RecoveryHandlers:
     diagnostics: RecoveryDiagnostics
@@ -51,11 +61,37 @@ class RecoveryHandlers:
     test_sync_connection: Callable[[MediaServerTestConnectionRequest, Request], Awaitable[Any]]
     test_arr_connection: Callable[[ArrTestConnectionRequest, Request], Awaitable[Any]]
     test_notification_channel: Callable[[str, Request], Awaitable[Any]]
+    demo_mgr: DemoManager | None = None
 
     async def get_recovery_health(self, request: Request) -> dict[str, Any]:
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         return self.diagnostics.recovery_health()
+
+    async def get_diagnostics_bundle(self, request: Request) -> JSONResponse:
+        if request.query_params.get("demo") == "true":
+            if self.demo_mgr is not None:
+                bundle = self.demo_mgr.get_demo_diagnostics_bundle(app_version=self.diagnostics.APP_VERSION)
+            else:
+                bundle = {"bundle_version": 1, "demo": True, "runtime": {"app_version": self.diagnostics.APP_VERSION}}
+            return JSONResponse(
+                content=bundle,
+                headers={
+                    "Content-Disposition": 'attachment; filename="omniscrobble-diagnostics-demo.json"',
+                    "Cache-Control": "no-store",
+                },
+            )
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        bundle = self.diagnostics.diagnostic_bundle()
+        stamp = self.diagnostics.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
+        return JSONResponse(
+            content=bundle,
+            headers={
+                "Content-Disposition": f'attachment; filename="omniscrobble-diagnostics-{stamp}.json"',
+                "Cache-Control": "no-store",
+            },
+        )
 
     async def get_token_health(self, request: Request) -> dict[str, Any]:
         if not self.is_admin_request(request):

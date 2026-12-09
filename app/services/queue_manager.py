@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
@@ -497,6 +498,133 @@ class QueueManager:
             if status == "processing":
                 counts["pending"] += int(r["cnt"])
         return counts
+
+    @staticmethod
+    def _extract_payload_titles(payload: Any) -> list[str]:
+        """Collect non-empty media titles embedded in a queue payload for error scrubbing."""
+        titles: set[str] = set()
+
+        def collect(obj: Any) -> None:
+            if isinstance(obj, dict):
+                for key in ("title", "show_title", "grandparent_title", "name"):
+                    val = obj.get(key)
+                    if isinstance(val, str):
+                        cleaned = val.strip()
+                        if len(cleaned) >= 3:
+                            titles.add(cleaned)
+                for nested_key in (
+                    "movies",
+                    "shows",
+                    "seasons",
+                    "season",
+                    "episodes",
+                    "media",
+                    "movie",
+                    "show",
+                    "episode",
+                ):
+                    if nested_key in obj:
+                        collect(obj[nested_key])
+            elif isinstance(obj, list):
+                for item in obj:
+                    collect(item)
+
+        collect(payload)
+        return sorted(titles, key=len, reverse=True)
+
+    def get_diagnostic_summary(
+        self,
+        *,
+        max_errors: int = 10,
+        item_allowed: Callable[[dict[str, Any]], bool] | None = None,
+    ) -> dict[str, Any]:
+        """Return payload-free queue counts and redacted recent error messages."""
+        if self._future_schema_version is not None:
+            return {
+                "status": "unsupported",
+                "counts_by_status": {},
+                "counts_by_event_type": {},
+                "recent_errors": [],
+            }
+        try:
+            counts_by_status = self.get_all_count()
+            counts_by_event_type: dict[str, dict[str, int]] = {}
+            recent_errors: list[dict[str, Any]] = []
+            with self._get_connection() as conn:
+                type_rows = conn.execute(
+                    "SELECT event_type, status, COUNT(*) as cnt FROM queued_events GROUP BY event_type, status"
+                ).fetchall()
+                for row in type_rows:
+                    event_type = str(row["event_type"])
+                    status = str(row["status"])
+                    bucket = counts_by_event_type.setdefault(event_type, {})
+                    bucket[status] = int(row["cnt"])
+                error_rows = conn.execute(
+                    """
+                    SELECT id, username, event_type, status, retry_count, last_error, created_at, event_id, payload,
+                           source_context
+                    FROM queued_events
+                    WHERE status IN ('failed', 'pending') AND TRIM(COALESCE(last_error, '')) != ''
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT ?
+                    """,
+                    (max(1, min(int(max_errors) * 3, 50)),),
+                ).fetchall()
+        except (RuntimeError, sqlite3.Error):
+            return {
+                "status": "unsupported" if self._future_schema_version is not None else "unavailable",
+                "counts_by_status": {},
+                "counts_by_event_type": {},
+                "recent_errors": [],
+            }
+        for row in error_rows:
+            if len(recent_errors) >= max(0, int(max_errors)):
+                break
+            error_text = self.sanitize_error(str(row["last_error"] or "")).strip()
+            if not error_text:
+                continue
+            payload, eligibility = _decode_queue_payload(row["payload"])
+            if item_allowed is not None:
+                candidate = {
+                    "id": row["id"],
+                    "username": row["username"],
+                    "event_type": row["event_type"],
+                    "payload": payload,
+                    "created_at": row["created_at"],
+                    "status": row["status"],
+                    "event_id": row["event_id"],
+                }
+                if eligibility is not None:
+                    candidate[ELIGIBILITY_MEDIA_KEY] = eligibility
+                if row["source_context"] is not None:
+                    try:
+                        parsed_ctx = json.loads(row["source_context"])
+                    except (TypeError, ValueError):
+                        parsed_ctx = None
+                    if isinstance(parsed_ctx, dict):
+                        candidate[_SOURCE_CONTEXT] = parsed_ctx
+                try:
+                    allowed = bool(item_allowed(candidate))
+                except Exception:
+                    allowed = False
+                if not allowed:
+                    continue
+            for title in self._extract_payload_titles(payload):
+                error_text = re.sub(re.escape(title), "[redacted-title]", error_text, flags=re.IGNORECASE)
+            recent_errors.append(
+                {
+                    "event_type": str(row["event_type"]),
+                    "status": str(row["status"]),
+                    "retry_count": int(row["retry_count"] or 0),
+                    "last_error": error_text[:240],
+                }
+            )
+        return {
+            "status": "supported",
+            "counts_by_status": counts_by_status,
+            "counts_by_event_type": counts_by_event_type,
+            "recent_errors": recent_errors,
+        }
 
     def prune_queue(self, days: int = 90) -> int:
         """Prune completed and failed records older than the specified retention days (default 90)."""

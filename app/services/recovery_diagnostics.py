@@ -4,12 +4,24 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import platform
+import re
+import sqlite3
 import sys
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone, tzinfo
-from typing import TYPE_CHECKING, Any, Optional
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Optional, cast
+from urllib.parse import quote, quote_plus, urlparse
+
+from app.plex_parser import ParsedMedia
+from app.services.incognito_store import INCOGNITO_SCHEMA_VERSION
+from app.services.log_manager import is_sensitive_key, sanitize_credentials
+from app.services.operation_conversion import from_queue_record
+from app.services.queue_manager import ELIGIBILITY_MEDIA_KEY, QUEUE_SCHEMA_VERSION
 
 if TYPE_CHECKING:
     from app.clients.sonarr_client import SonarrClient
@@ -19,6 +31,7 @@ if TYPE_CHECKING:
     from app.services.compatibility_manager import CompatibilityManager
     from app.services.dashboard_auth_manager import DashboardAuthManager
     from app.services.incognito_manager import IncognitoManager
+    from app.services.log_manager import LogManager
     from app.services.multi_tracker import MultiTrackerManager
     from app.services.notifier import Notifier
     from app.services.queue_manager import QueueManager
@@ -27,6 +40,50 @@ if TYPE_CHECKING:
     from app.services.user_manager import UserClientManager
     from app.services.watch_list_manager import WatchListManager
     from app.services.webhook_debugger import WebhookDebugger
+
+
+_BUNDLE_URL_RE = re.compile(r"(?:https?|wss?|rtsp|smb)://[^\s\"'<>)\]]+", flags=re.IGNORECASE)
+_BUNDLE_QUERY_PARAM_RE = re.compile(
+    r"([?&](?:token|api_key|apikey|secret|key|x-plex-token|user|username|password|passwd)=)[^&\s\"'<>]+",
+    flags=re.IGNORECASE,
+)
+_BUNDLE_IPV4_RE = re.compile(r"(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?(?!\d)")
+_BUNDLE_IPV6_RE = re.compile(
+    r"(?:"
+    r"\[(?:"
+    r"(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}"
+    r"|(?:[0-9a-f]{1,4}:){1,7}:"
+    r"|:(?::[0-9a-f]{1,4}){1,7}"
+    r"|(?:[0-9a-f]{1,4}:){1,6}:[0-9a-f]{1,4}"
+    r"|(?:[0-9a-f]{1,4}:){1,5}(?::[0-9a-f]{1,4}){1,2}"
+    r"|(?:[0-9a-f]{1,4}:){1,4}(?::[0-9a-f]{1,4}){1,3}"
+    r"|(?:[0-9a-f]{1,4}:){1,3}(?::[0-9a-f]{1,4}){1,4}"
+    r"|(?:[0-9a-f]{1,4}:){1,2}(?::[0-9a-f]{1,4}){1,5}"
+    r"|[0-9a-f]{1,4}:(?::[0-9a-f]{1,4}){1,6}"
+    r"|::ffff:(?:\d{1,3}\.){3}\d{1,3}"
+    r"|::"
+    r")(?:%[A-Za-z0-9._-]+)?\](?::\d{1,5})?"
+    r"|(?<![0-9a-fA-F])(?:"
+    r"(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}"
+    r"|(?:[0-9a-f]{1,4}:){1,7}:"
+    r"|:(?::[0-9a-f]{1,4}){1,7}"
+    r"|(?:[0-9a-f]{1,4}:){1,6}:[0-9a-f]{1,4}"
+    r"|(?:[0-9a-f]{1,4}:){1,5}(?::[0-9a-f]{1,4}){1,2}"
+    r"|(?:[0-9a-f]{1,4}:){1,4}(?::[0-9a-f]{1,4}){1,3}"
+    r"|(?:[0-9a-f]{1,4}:){1,3}(?::[0-9a-f]{1,4}){1,4}"
+    r"|(?:[0-9a-f]{1,4}:){1,2}(?::[0-9a-f]{1,4}){1,5}"
+    r"|[0-9a-f]{1,4}:(?::[0-9a-f]{1,4}){1,6}"
+    r"|::ffff:(?:\d{1,3}\.){3}\d{1,3}"
+    r")(?:%[A-Za-z0-9._-]+)?(?![0-9a-fA-F:]))",
+    flags=re.IGNORECASE,
+)
+_PUBLIC_WEBHOOK_HOSTS = frozenset({"discord.com", "discordapp.com", "hooks.slack.com", "api.telegram.org"})
+_ALPHA_NUM_RE = re.compile(r"[^a-z0-9]")
+_BUNDLE_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_QUEUE_NON_VIEWING_EVENTS = frozenset({"sync_ratings", "sync_collection", "sync_watchlist"})
+_CREDENTIAL_SCALAR_KEYS = frozenset(
+    {"client_id", "session_id", "user_key", "user_id", "account_id", "chat_id", "room_id", "api_key"}
+)
 
 
 @dataclass(kw_only=True)
@@ -58,6 +115,7 @@ class RecoveryDiagnostics:
     worker_tasks: Mapping[str, asyncio.Task[Any]]
     worker_states: Mapping[str, Mapping[str, Any]] | None = None
     dispatch_state: Mapping[str, Any] | None = None
+    log_mgr: LogManager | None = None
     monotonic: Callable[[], float] = time.monotonic
 
     async def health_check(self) -> dict[str, Any]:
@@ -324,8 +382,19 @@ class RecoveryDiagnostics:
     def recovery_health(self) -> dict[str, Any]:
         """Return a read-only, secret-free snapshot of local setup and recovery signals."""
         checked_at = self.now(timezone.utc).isoformat()
-        queue_unavailable = self.queue_mgr._future_schema_version is not None
-        queue_counts = {} if queue_unavailable else self.queue_mgr.get_all_count()
+        queue_future_schema = self.queue_mgr._future_schema_version is not None
+        queue_error = False
+        queue_counts: dict[str, int] = {}
+        if not queue_future_schema:
+            try:
+                queue_counts = self.queue_mgr.get_all_count()
+            except RuntimeError:
+                queue_future_schema = self.queue_mgr._future_schema_version is not None
+                queue_error = not queue_future_schema
+                queue_counts = {}
+            except sqlite3.Error:
+                queue_error = True
+                queue_counts = {}
         incognito = self.incognito_mgr.global_status()
         incognito_summary = {
             "complete": "Incognito protection coverage is complete.",
@@ -563,12 +632,16 @@ class RecoveryDiagnostics:
                 "id": "queue",
                 "label": "Offline delivery queue",
                 "status": "unsupported"
-                if queue_unavailable
+                if queue_future_schema
+                else "unavailable"
+                if queue_error
                 else "warning"
                 if queue_counts.get("failed", 0)
                 else "healthy",
                 "summary": "Queue access is disabled: its schema is newer than this application supports."
-                if queue_unavailable
+                if queue_future_schema
+                else "Queue database is temporarily unavailable or unreadable."
+                if queue_error
                 else f"{queue_counts.get('pending', 0)} pending, {queue_counts.get('failed', 0)} failed.",
                 "next_action": "queue",
                 "last_checked": checked_at,
@@ -647,3 +720,807 @@ class RecoveryDiagnostics:
             return float(interval * 3600 * 5)
         # Reverse sync can intentionally wait indefinitely for a settings update.
         return None
+
+    def _collect_bundle_redaction_terms(
+        self,
+    ) -> tuple[list[str], list[str], list[str], list[str], list[str], list[str]]:
+        """Collect configured secrets, hosts/URLs, usernames, libraries, and path patterns for scrubbing."""
+        secrets_set: set[str] = set()
+        hosts_set: set[str] = set()
+        users_set: set[str] = set()
+        short_users_set: set[str] = set()
+        libraries_set: set[str] = set()
+        paths_set: set[str] = set()
+
+        def add_secret(value: Any) -> None:
+            if isinstance(value, str):
+                cleaned = value.strip()
+                if len(cleaned) >= 4:
+                    secrets_set.add(cleaned)
+                    for encoded in (quote(cleaned, safe=""), quote_plus(cleaned)):
+                        if len(encoded) >= 4 and encoded != cleaned:
+                            secrets_set.add(encoded)
+
+        def add_host_or_url(value: Any, *, treat_webhook_secret: bool = False) -> None:
+            if not isinstance(value, str):
+                return
+            cleaned = value.strip()
+            if not cleaned:
+                return
+            if "://" in cleaned:
+                parsed = urlparse(cleaned)
+                if parsed.password:
+                    add_secret(parsed.password)
+                if parsed.username:
+                    add_user(parsed.username)
+                hostname_lower = (parsed.hostname or "").lower()
+                if treat_webhook_secret:
+                    add_secret(cleaned)
+                    for segment in (parsed.path or "").split("/"):
+                        seg = segment.strip()
+                        if len(seg) >= 8 and seg.lower() not in {"api", "webhooks", "webhook"}:
+                            add_secret(seg)
+                if hostname_lower and hostname_lower not in _PUBLIC_WEBHOOK_HOSTS:
+                    hosts_set.add(cleaned)
+                    if hostname_lower not in {"localhost", "127.0.0.1", "0.0.0.0", "::1"}:
+                        hosts_set.add(parsed.hostname or "")
+                    if parsed.netloc and hostname_lower not in {"localhost", "127.0.0.1"}:
+                        hosts_set.add(parsed.netloc)
+            elif cleaned.lower() not in {"localhost", "127.0.0.1", "0.0.0.0", "::", "::1"} and len(cleaned) >= 4:
+                hosts_set.add(cleaned)
+
+        def add_user(value: Any) -> None:
+            if isinstance(value, str):
+                cleaned = value.strip()
+                if not cleaned or cleaned.lower() in {
+                    "default",
+                    "admin",
+                    "user",
+                    "plex",
+                    "jellyfin",
+                    "emby",
+                }:
+                    return
+                if len(cleaned) >= 3:
+                    users_set.add(cleaned)
+                    for encoded in (quote(cleaned, safe=""), quote_plus(cleaned)):
+                        if len(encoded) >= 3 and encoded != cleaned:
+                            users_set.add(encoded)
+                else:
+                    short_users_set.add(cleaned)
+
+        def add_library(value: Any) -> None:
+            if isinstance(value, str):
+                cleaned = value.strip()
+                if len(cleaned) >= 3 and cleaned.lower() not in {"movies", "shows", "tv", "anime"}:
+                    libraries_set.add(cleaned)
+
+        def add_path(value: Any) -> None:
+            if isinstance(value, str):
+                cleaned = value.strip()
+                if len(cleaned) >= 4:
+                    paths_set.add(cleaned)
+
+        for attr in (
+            "WEBHOOK_SECRET",
+            "CONFIG_ENCRYPTION_KEY",
+            "TRAKT_CLIENT_ID",
+            "TRAKT_CLIENT_SECRET",
+            "SIMKL_CLIENT_ID",
+            "SIMKL_CLIENT_SECRET",
+            "TMDB_API_KEY",
+            "TMDB_READ_ACCESS_TOKEN",
+            "TMDB_SESSION_ID",
+            "TMDB_ACCOUNT_ID",
+            "ANILIST_CLIENT_ID",
+            "ANILIST_CLIENT_SECRET",
+            "MAL_CLIENT_ID",
+            "MAL_CLIENT_SECRET",
+            "PLEX_TOKEN",
+            "JELLYFIN_TOKEN",
+            "JELLYFIN_USER_ID",
+            "EMBY_TOKEN",
+            "EMBY_USER_ID",
+            "SONARR_API_KEY",
+            "RADARR_API_KEY",
+            "OVERSEERR_API_KEY",
+            "DISCORD_WEBHOOK_URL",
+            "TELEGRAM_BOT_TOKEN",
+            "TELEGRAM_CHAT_ID",
+            "NTFY_AUTH_TOKEN",
+            "PUSHOVER_USER_KEY",
+            "PUSHOVER_API_TOKEN",
+            "GOTIFY_TOKEN",
+            "MATRIX_ACCESS_TOKEN",
+            "MATRIX_ROOM_ID",
+        ):
+            add_secret(getattr(self.config, attr, None))
+
+        for attr in (
+            "EXTERNAL_URL",
+            "SERVER_HOST",
+            "PLEX_URL",
+            "JELLYFIN_URL",
+            "EMBY_URL",
+            "SONARR_URL",
+            "RADARR_URL",
+            "OVERSEERR_URL",
+            "NTFY_URL",
+            "GOTIFY_URL",
+            "MATRIX_HOMESERVER_URL",
+        ):
+            add_host_or_url(getattr(self.config, attr, None))
+
+        for user in getattr(self.config, "PLEX_ALLOWED_USERS", ()) or ():
+            add_user(user)
+        add_user(getattr(self.config, "CO_WATCH_USER", None))
+        add_user(getattr(self.config, "LETTERBOXD_USERNAME", None))
+
+        for lib in getattr(self.config, "ALLOWED_LIBRARIES", ()) or ():
+            add_library(lib)
+        for lib in getattr(self.config, "EXCLUDED_LIBRARIES", ()) or ():
+            add_library(lib)
+
+        try:
+            all_settings = self.settings_mgr.get_all_settings(mask_token=False)
+        except Exception:
+            all_settings = {}
+
+        def walk_settings(obj: Any, parent_key: str = "", *, in_credentials: bool = False) -> None:
+            if isinstance(obj, dict):
+                for key, val in obj.items():
+                    key_lower = str(key).lower()
+                    child_in_creds = in_credentials or key_lower == "credentials"
+                    if isinstance(val, dict):
+                        if key_lower == "notification_routes":
+                            for route_cfg in val.values():
+                                if isinstance(route_cfg, dict):
+                                    for profile in route_cfg.get("profiles") or ():
+                                        add_user(profile)
+                        walk_settings(val, key_lower, in_credentials=child_in_creds)
+                        continue
+                    if isinstance(val, list):
+                        if key_lower == "ignore_libraries":
+                            for item in val:
+                                add_library(item)
+                        elif key_lower == "ignore_path_patterns":
+                            for item in val:
+                                add_path(item)
+                        else:
+                            walk_settings(val, key_lower, in_credentials=child_in_creds)
+                        continue
+                    if key_lower in {"username", "user", "account"}:
+                        add_user(val)
+                    elif key_lower.endswith("_root_folder"):
+                        add_path(val)
+                    elif "webhook" in key_lower:
+                        add_host_or_url(val, treat_webhook_secret=True)
+                    elif (
+                        child_in_creds
+                        or is_sensitive_key(key)
+                        or key_lower in _CREDENTIAL_SCALAR_KEYS
+                        or any(
+                            suffix in key_lower for suffix in ("_key", "_secret", "_token", "_id", "chat_id", "room_id")
+                        )
+                        and key_lower not in {"theme_id"}
+                    ):
+                        if "url" in key_lower:
+                            add_host_or_url(val)
+                        add_secret(val)
+                    elif "url" in key_lower or "host" in key_lower:
+                        add_host_or_url(val)
+            elif isinstance(obj, list):
+                for item in obj:
+                    walk_settings(item, parent_key, in_credentials=in_credentials)
+
+        walk_settings(all_settings)
+
+        # Read live OAuth tokens from primary clients WITHOUT mutating non-Trakt clients
+        for client in (
+            self.trackers.trakt,
+            self.trackers.simkl,
+            self.trackers.anilist,
+            self.trackers.mal,
+            self.trackers.tmdb,
+            self.trackers.letterboxd,
+        ):
+            for attr in ("access_token", "refresh_token", "client_secret", "api_key", "session_id"):
+                add_secret(getattr(client, attr, None))
+            for attr in ("user_name", "username"):
+                add_user(getattr(client, attr, None))
+        trakt_loader = getattr(self.trackers.trakt, "load_tokens", None)
+        if callable(trakt_loader):
+            try:
+                loaded = trakt_loader() or {}
+                if isinstance(loaded, dict):
+                    for key, val in loaded.items():
+                        if is_sensitive_key(key):
+                            add_secret(val)
+            except Exception:
+                pass
+
+        # Collect partner usernames and token secrets read-only from tokens_dir (no client mutation)
+        tokens_dir = getattr(self.user_mgr, "tokens_dir", None)
+        user_crypto = getattr(self.user_mgr, "crypto", None) or getattr(self.settings_mgr, "crypto", None)
+        if isinstance(tokens_dir, Path) and tokens_dir.exists():
+            for path in sorted(tokens_dir.glob("*.json")):
+                stem = path.stem
+                if stem == "default":
+                    continue
+                for suffix in ("_simkl_tokens", "_anilist_tokens", "_mal_tokens", "_tokens"):
+                    if stem.endswith(suffix):
+                        partner_name = stem[: -len(suffix)]
+                        if partner_name and partner_name != "default":
+                            add_user(partner_name)
+                        break
+                if user_crypto is not None and callable(getattr(user_crypto, "read_secure_json", None)):
+                    try:
+                        token_data = user_crypto.read_secure_json(path) or {}
+                        if isinstance(token_data, dict):
+                            for key, val in token_data.items():
+                                if is_sensitive_key(key):
+                                    add_secret(val)
+                                elif str(key).lower() in {"username", "user", "user_name"}:
+                                    add_user(val)
+                    except Exception:
+                        pass
+
+        # Also inspect cached Trakt and multi-tracker clients without constructing new ones
+        cached_clients = getattr(self.user_mgr, "_clients", None)
+        if isinstance(cached_clients, dict):
+            for uname, client in cached_clients.items():
+                add_user(uname)
+                for attr in ("access_token", "refresh_token"):
+                    add_secret(getattr(client, attr, None))
+        cached_tracker_clients = getattr(self.user_mgr, "_tracker_clients", None)
+        if isinstance(cached_tracker_clients, dict):
+            for cache_key, client in cached_tracker_clients.items():
+                if isinstance(cache_key, tuple) and cache_key:
+                    add_user(cache_key[0])
+                for attr in ("access_token", "refresh_token", "client_secret"):
+                    add_secret(getattr(client, attr, None))
+                for attr in ("user_name", "username"):
+                    add_user(getattr(client, attr, None))
+
+        list_accounts = getattr(self.dashboard_auth_mgr, "list_accounts", None)
+        if callable(list_accounts):
+            try:
+                for account in list_accounts() or ():
+                    if isinstance(account, dict):
+                        add_user(account.get("username"))
+            except Exception:
+                pass
+
+        return (
+            sorted(secrets_set, key=len, reverse=True),
+            sorted(hosts_set, key=len, reverse=True),
+            sorted(users_set, key=len, reverse=True),
+            sorted(short_users_set, key=len, reverse=True),
+            sorted(libraries_set, key=len, reverse=True),
+            sorted(paths_set, key=len, reverse=True),
+        )
+
+    def _build_bundle_redactor(self) -> Callable[[str], str]:
+        """Return a text redactor that removes secrets, URLs, IPs, hostnames, usernames, and libraries."""
+        secrets_list, hosts_list, users_list, short_users_list, libraries_list, paths_list = (
+            self._collect_bundle_redaction_terms()
+        )
+        log_sanitize = self.log_mgr.sanitize_line if self.log_mgr is not None else sanitize_credentials
+        user_patterns = [
+            re.compile(rf"(?<![A-Za-z0-9]){re.escape(user)}(?![A-Za-z0-9])", flags=re.IGNORECASE) for user in users_list
+        ]
+        short_user_patterns = [
+            re.compile(
+                rf"(@|user=|user '|for |partner_|/)({re.escape(user)})(?![A-Za-z0-9])",
+                flags=re.IGNORECASE,
+            )
+            for user in short_users_list
+        ]
+        host_patterns = [re.compile(re.escape(host), flags=re.IGNORECASE) for host in hosts_list]
+        library_patterns = [
+            re.compile(rf"(?<![A-Za-z0-9]){re.escape(lib)}(?![A-Za-z0-9])", flags=re.IGNORECASE)
+            for lib in libraries_list
+        ]
+        path_patterns = [re.compile(re.escape(path), flags=re.IGNORECASE) for path in paths_list]
+
+        def redact(text: str) -> str:
+            if not text:
+                return ""
+            cleaned = log_sanitize(str(text))
+            for secret in secrets_list:
+                if secret in cleaned:
+                    cleaned = cleaned.replace(secret, "[REDACTED]")
+            cleaned = _BUNDLE_URL_RE.sub("[redacted-url]", cleaned)
+            cleaned = _BUNDLE_QUERY_PARAM_RE.sub(r"\1[REDACTED]", cleaned)
+            cleaned = _BUNDLE_IPV6_RE.sub("[redacted-ip]", cleaned)
+            cleaned = _BUNDLE_IPV4_RE.sub("[redacted-ip]", cleaned)
+            cleaned = _BUNDLE_EMAIL_RE.sub("[redacted-email]", cleaned)
+            for pattern in host_patterns:
+                cleaned = pattern.sub("[redacted-host]", cleaned)
+            for pattern in path_patterns:
+                cleaned = pattern.sub("[redacted-path]", cleaned)
+            for pattern in library_patterns:
+                cleaned = pattern.sub("[redacted-library]", cleaned)
+            for pattern in user_patterns:
+                cleaned = pattern.sub("[redacted-user]", cleaned)
+            for pattern in short_user_patterns:
+                cleaned = pattern.sub(r"\1[redacted-user]", cleaned)
+            return cleaned
+
+        return redact
+
+    def _inspect_incognito_schema(self) -> dict[str, Any]:
+        """Read-only inspection of the Incognito SQLite schema version and coverage."""
+        status = self.incognito_mgr.global_status()
+        store = getattr(self.incognito_mgr, "store", None)
+        db_path = getattr(store, "db_path", None)
+        init_marker = getattr(store, "_initialization_marker", None)
+        init_error = getattr(store, "_initialization_error", None)
+        future_version = getattr(store, "_future_schema_version", None)
+        observed: int | None = int(future_version) if isinstance(future_version, int) else None
+        schema_status = (
+            "unsupported" if (observed is not None and observed > INCOGNITO_SCHEMA_VERSION) else "unavailable"
+        )
+        if db_path is not None and schema_status != "unsupported":
+            path = Path(db_path)
+            if path.is_symlink():
+                schema_status = "unavailable"
+            elif not path.exists():
+                marker_exists = isinstance(init_marker, Path) and init_marker.exists()
+                schema_status = "unavailable" if (marker_exists or status.coverage == "unavailable") else "not_created"
+            else:
+                try:
+                    file_size = path.stat().st_size
+                except OSError:
+                    file_size = 0
+                if file_size == 0:
+                    schema_status = "unavailable"
+                else:
+                    try:
+                        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+                            observed = int(conn.execute("PRAGMA user_version").fetchone()[0])
+                        if observed > INCOGNITO_SCHEMA_VERSION:
+                            schema_status = "unsupported"
+                        elif init_error is not None or status.coverage == "unavailable" or observed <= 0:
+                            schema_status = "unavailable"
+                        elif observed < INCOGNITO_SCHEMA_VERSION:
+                            schema_status = "legacy_supported"
+                        else:
+                            schema_status = "supported"
+                    except (OSError, sqlite3.Error, TypeError, ValueError):
+                        schema_status = "unavailable" if status.coverage == "unavailable" else "unknown"
+        return {
+            "observed_version": observed,
+            "current_version": INCOGNITO_SCHEMA_VERSION,
+            "status": schema_status,
+            "coverage": status.coverage,
+            "viewing_held": bool(status.viewing_held),
+            "global_pause_active": status.pause is not None,
+        }
+
+    def _token_health_summary(self) -> dict[str, Any]:
+        """Return a strictly local, secret-free, username-free token health summary."""
+        now_ts = self.now(timezone.utc).timestamp()
+
+        def summarize_oauth(
+            client: Any,
+            *,
+            enabled_key: str,
+            configured: bool,
+            token_loader: Callable[[], dict[str, Any] | None] | None = None,
+            created_at: Any = None,
+            expires_in: Any = None,
+        ) -> dict[str, Any]:
+            enabled = bool(self.settings_mgr.is_tracker_enabled(enabled_key))
+            authenticated = bool(callable(getattr(client, "is_authenticated", None)) and client.is_authenticated())
+            if not authenticated:
+                return {
+                    "enabled": enabled,
+                    "configured": bool(configured),
+                    "authenticated": False,
+                    "status": "not_authenticated" if configured else "unconfigured",
+                    "days_remaining": 0,
+                    "needs_reauth": bool(enabled and configured),
+                }
+            if token_loader is not None:
+                try:
+                    tokens = token_loader() or {}
+                    created_at = tokens.get("created_at")
+                    expires_in = tokens.get("expires_in")
+                except Exception:
+                    created_at, expires_in = None, None
+            if (
+                isinstance(created_at, (int, float))
+                and isinstance(expires_in, (int, float))
+                and created_at > 0
+                and expires_in > 0
+            ):
+                seconds_remaining = (created_at + expires_in) - now_ts
+                days_remaining = max(0, int(seconds_remaining // 86400))
+                if seconds_remaining <= 0:
+                    status = "expired"
+                elif seconds_remaining <= 86400:
+                    status = "near_expiry"
+                elif days_remaining < 7:
+                    status = "expiring_soon"
+                else:
+                    status = "healthy"
+                return {
+                    "enabled": enabled,
+                    "configured": True,
+                    "authenticated": True,
+                    "status": status,
+                    "days_remaining": days_remaining,
+                    "needs_reauth": status in {"expired", "near_expiry"},
+                }
+            return {
+                "enabled": enabled,
+                "configured": True,
+                "authenticated": True,
+                "status": "healthy",
+                "days_remaining": None,
+                "needs_reauth": False,
+            }
+
+        trakt_client = self.trackers.trakt
+        simkl_client = self.trackers.simkl
+        anilist_client = self.trackers.anilist
+        mal_client = self.trackers.mal
+        tmdb_client = self.trackers.tmdb
+        letterboxd_client = self.trackers.letterboxd
+
+        letterboxd_auth_fn = getattr(letterboxd_client, "is_authenticated", None)
+        letterboxd_authenticated = bool(callable(letterboxd_auth_fn) and letterboxd_auth_fn())
+        trackers_summary: dict[str, Any] = {
+            "trakt": summarize_oauth(
+                trakt_client,
+                enabled_key="trakt",
+                configured=bool(getattr(trakt_client, "client_id", None)),
+                token_loader=getattr(trakt_client, "load_tokens", None),
+            ),
+            "simkl": summarize_oauth(
+                simkl_client,
+                enabled_key="simkl",
+                configured=bool(getattr(simkl_client, "effective_client_id", None)),
+                created_at=getattr(simkl_client, "created_at", None),
+                expires_in=getattr(simkl_client, "expires_in", None),
+            ),
+            "anilist": summarize_oauth(
+                anilist_client,
+                enabled_key="anilist",
+                configured=bool(
+                    getattr(anilist_client, "effective_client_id", None) or getattr(anilist_client, "client_id", None)
+                ),
+            ),
+            "mal": summarize_oauth(
+                mal_client,
+                enabled_key="mal",
+                configured=bool(getattr(mal_client, "effective_client_id", None)),
+            ),
+            "tmdb": summarize_oauth(
+                tmdb_client,
+                enabled_key="tmdb",
+                configured=bool(
+                    getattr(tmdb_client, "api_key", None)
+                    or getattr(tmdb_client, "access_token", None)
+                    or getattr(tmdb_client, "effective_api_key", None)
+                ),
+            ),
+            "letterboxd": {
+                "enabled": bool(self.settings_mgr.is_tracker_enabled("letterboxd")),
+                "configured": letterboxd_authenticated,
+                "authenticated": letterboxd_authenticated,
+                "status": "healthy" if letterboxd_authenticated else "unconfigured",
+                "days_remaining": None,
+                "needs_reauth": False,
+            },
+        }
+
+        # Summarize partner accounts by aggregate count only (read-only, zero partner usernames)
+        partner_groups: dict[str, set[str]] = {}
+        clean_user_fn = getattr(self.user_mgr, "_clean_username", None)
+
+        def register_partner(raw_name: Any) -> None:
+            text = str(raw_name or "").strip()
+            if not text:
+                return
+            key = clean_user_fn(text) if callable(clean_user_fn) else text.lower()
+            if not key or key == "default":
+                return
+            alpha_key = _ALPHA_NUM_RE.sub("", key) or key
+            partner_groups.setdefault(alpha_key, set()).add(key)
+
+        register_partner(getattr(self.config, "CO_WATCH_USER", ""))
+        tokens_dir = getattr(self.user_mgr, "tokens_dir", None)
+        if isinstance(tokens_dir, Path) and tokens_dir.exists():
+            for path in sorted(tokens_dir.glob("*.json")):
+                stem = path.stem
+                if stem == "default":
+                    continue
+                for suffix in ("_simkl_tokens", "_anilist_tokens", "_mal_tokens", "_tokens"):
+                    if stem.endswith(suffix):
+                        register_partner(stem[: -len(suffix)])
+                        break
+        cached_clients = getattr(self.user_mgr, "_clients", None)
+        if isinstance(cached_clients, dict):
+            for uname in cached_clients:
+                register_partner(uname)
+        cached_tracker_clients = getattr(self.user_mgr, "_tracker_clients", None)
+        if isinstance(cached_tracker_clients, dict):
+            for cache_key in cached_tracker_clients:
+                if isinstance(cache_key, tuple) and cache_key:
+                    register_partner(cache_key[0])
+
+        partner_authenticated = 0
+        partner_healthy = 0
+        partner_needs_reauth = 0
+        user_crypto = getattr(self.user_mgr, "crypto", None) or getattr(self.settings_mgr, "crypto", None)
+        for alpha_key in sorted(partner_groups):
+            candidate_names = sorted(partner_groups[alpha_key] | {alpha_key})
+            p_tokens: dict[str, Any] = {}
+            p_authenticated = False
+            if isinstance(cached_clients, dict):
+                for cname in candidate_names:
+                    if cname in cached_clients:
+                        pclient = cached_clients[cname]
+                        if callable(getattr(pclient, "is_authenticated", None)) and pclient.is_authenticated():
+                            p_authenticated = True
+                            loader = getattr(pclient, "load_tokens", None)
+                            if callable(loader):
+                                try:
+                                    loaded = loader()
+                                    if isinstance(loaded, dict):
+                                        p_tokens = loaded
+                                except Exception:
+                                    p_tokens = {}
+                            break
+            if not p_authenticated and isinstance(cached_tracker_clients, dict):
+                for cname in candidate_names:
+                    for tracker_id in ("simkl", "anilist", "mal"):
+                        tclient = cached_tracker_clients.get((cname, tracker_id))
+                        if tclient is not None and callable(getattr(tclient, "is_authenticated", None)):
+                            if tclient.is_authenticated():
+                                p_authenticated = True
+                                break
+                    if p_authenticated:
+                        break
+            if not p_authenticated and isinstance(tokens_dir, Path) and user_crypto is not None:
+                for cname in candidate_names:
+                    for suffix in ("_tokens.json", "_simkl_tokens.json", "_anilist_tokens.json", "_mal_tokens.json"):
+                        token_file = tokens_dir / f"{cname}{suffix}"
+                        if not token_file.exists():
+                            continue
+                        try:
+                            loaded = user_crypto.read_secure_json(token_file)
+                            if isinstance(loaded, dict) and loaded.get("access_token"):
+                                p_tokens = loaded
+                                p_authenticated = True
+                                break
+                        except Exception:
+                            continue
+                    if p_authenticated:
+                        break
+
+            if not p_authenticated:
+                if bool(getattr(self.trackers.trakt, "client_id", None)) and self.settings_mgr.is_tracker_enabled(
+                    "trakt"
+                ):
+                    partner_needs_reauth += 1
+                continue
+
+            partner_authenticated += 1
+            created_at = p_tokens.get("created_at")
+            expires_in = p_tokens.get("expires_in")
+            if (
+                isinstance(created_at, (int, float))
+                and isinstance(expires_in, (int, float))
+                and created_at > 0
+                and expires_in > 0
+            ):
+                seconds_remaining = (created_at + expires_in) - now_ts
+                days_remaining = max(0, int(seconds_remaining // 86400))
+                if seconds_remaining <= 86400:
+                    partner_needs_reauth += 1
+                elif days_remaining >= 7:
+                    partner_healthy += 1
+            else:
+                partner_healthy += 1
+
+        return {
+            "trackers": trackers_summary,
+            "partners": {
+                "configured_count": len(partner_groups),
+                "authenticated_count": partner_authenticated,
+                "healthy_count": partner_healthy,
+                "needs_reauth_count": partner_needs_reauth,
+            },
+        }
+
+    def _queue_item_allowed_for_bundle(self, candidate: dict[str, Any]) -> bool:
+        """Fail closed for Incognito-protected or unverifiable viewing queue errors."""
+        event_type = str(candidate.get("event_type") or "")
+        if event_type in _QUEUE_NON_VIEWING_EVENTS:
+            return True
+        if self.incognito_mgr.global_status().coverage != "complete":
+            return False
+        eligibility = getattr(self.multi_tracker, "eligibility", None)
+        if eligibility is None:
+            return False
+        eligibility_data = candidate.get(ELIGIBILITY_MEDIA_KEY)
+        if not isinstance(eligibility_data, dict):
+            return False
+        try:
+            operation = from_queue_record(candidate, source_context=candidate.get("_source_context"))
+            queued_media = ParsedMedia(
+                event="queue.retry",
+                username=operation.context.provenance.source_profile or "",
+                server_type=operation.context.source.service or "",
+                media_type=str(eligibility_data.get("media_type") or "movie"),
+                title="",
+                duration_ms=eligibility_data.get("duration_ms"),
+                library_section_title=eligibility_data.get("library_section_title"),
+                file_path=eligibility_data.get("file_path"),
+            )
+            effective_occurred_at = (
+                operation.context.timing.occurred_at
+                if operation.context.timing.occurred_at is not None
+                else candidate.get("created_at")
+            )
+            decision = eligibility.saved_viewing(
+                queued_media,
+                context=operation.context,
+                occurred_at=effective_occurred_at,
+                persist=False,
+            )
+            return bool(decision.eligible)
+        except Exception:
+            return False
+
+    def _scrub_incognito_recovery_errors(
+        self, recovery_snapshot: dict[str, Any], permits_time: Callable[[str | None], bool]
+    ) -> None:
+        """Withhold worker and dispatch error strings recorded during Incognito windows."""
+        coverage_complete = self.incognito_mgr.global_status().coverage == "complete"
+        for check in recovery_snapshot.get("checks", []):
+            if not isinstance(check, dict):
+                continue
+            workers = check.get("workers")
+            if isinstance(workers, list):
+                for worker in workers:
+                    if not isinstance(worker, dict) or "last_error" not in worker:
+                        continue
+                    timestamps = [
+                        worker.get(field)
+                        for field in ("last_restart_at", "finished_at", "last_heartbeat_at")
+                        if isinstance(worker.get(field), str) and worker.get(field)
+                    ]
+                    if not coverage_complete or not timestamps or any(not permits_time(ts) for ts in timestamps):
+                        worker["last_error"] = "[redacted-by-privacy-policy]"
+            dispatches = check.get("dispatches")
+            if isinstance(dispatches, dict) and "last_failure" in dispatches:
+                failure_at = dispatches.get("last_failure_at")
+                if not coverage_complete or not isinstance(failure_at, str) or not permits_time(failure_at):
+                    dispatches["last_failure"] = "[redacted-by-privacy-policy]"
+
+    def diagnostic_bundle(self) -> dict[str, Any]:
+        """Build a read-only, strictly redacted, Incognito-filtered support bundle."""
+        redact = self._build_bundle_redactor()
+        permits_time = self.incognito_mgr.log_disclosure()
+        generated_at = self.now(timezone.utc).isoformat()
+        recovery_snapshot = self.recovery_health()
+        self._scrub_incognito_recovery_errors(recovery_snapshot, permits_time)
+        compatibility_check: dict[str, Any] = next(
+            (item for item in recovery_snapshot.get("checks", []) if item.get("id") == "compatibility"),
+            {},
+        )
+        compat_by_id = {
+            row["id"]: {
+                "observed_version": row.get("observed_version"),
+                "current_version": row.get("current_version"),
+                "status": row.get("status"),
+            }
+            for row in compatibility_check.get("compatibility_items", [])
+            if isinstance(row, dict) and row.get("id")
+        }
+        rules = self.settings_mgr.get_rules_settings()
+        notifications = self.notifier.get_status()
+        configured_channels = [
+            channel
+            for channel in ("discord", "telegram", "ntfy", "pushover", "gotify", "matrix")
+            if notifications.get(channel)
+        ]
+
+        is_docker = Path("/.dockerenv").exists() or bool(self.environment.get("CONTAINER"))
+        log_entries = self.log_mgr.get_buffer_entries(lines=200) if self.log_mgr is not None else []
+        raw_log_lines = [entry.get("line", "") for entry in log_entries if permits_time(entry.get("timestamp"))]
+
+        queue_summary = self.queue_mgr.get_diagnostic_summary(
+            max_errors=10,
+            item_allowed=self._queue_item_allowed_for_bundle,
+        )
+
+        bundle: dict[str, Any] = {
+            "bundle_version": 1,
+            "generated_at": generated_at,
+            "redaction_notice": {
+                "included": [
+                    "Application, Python, OS/runtime mode, and local schema versions",
+                    "Feature flags, server/tracker enablement, and scrobble thresholds",
+                    "Read-only setup and recovery check summary",
+                    "Webhook auth rejection counts by endpoint",
+                    "Local tracker token health summary (without usernames or URLs)",
+                    "Offline queue status/event-type counts and redacted recent errors",
+                    "Last 200 sanitized and Incognito-filtered application log lines",
+                ],
+                "excluded": [
+                    "OAuth tokens, API keys, passwords, and WEBHOOK_SECRET",
+                    "Server URLs, hostnames, IP addresses, and webhook URLs",
+                    "Usernames, partner accounts, email addresses, and library names",
+                    "Queue payloads, media titles in queue items, and Incognito-protected viewings or logs",
+                ],
+            },
+            "runtime": {
+                "app_name": "Omniscrobble",
+                "app_version": self.APP_VERSION,
+                "python_version": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
+                "os_system": platform.system(),
+                "os_machine": platform.machine(),
+                "runtime_mode": "docker" if is_docker else "host",
+                "uptime": self.get_uptime_str(),
+            },
+            "schema_versions": {
+                "queue_db": compat_by_id.get(
+                    "offline_queue",
+                    {"observed_version": None, "current_version": QUEUE_SCHEMA_VERSION, "status": "unknown"},
+                ),
+                "incognito_db": self._inspect_incognito_schema(),
+                "watch_lists_json": compat_by_id.get("watch_lists", {"status": "unknown"}),
+                "settings_json": compat_by_id.get("settings", {"status": "unknown"}),
+                "automation_rules_json": compat_by_id.get("automation_rules", {"status": "unknown"}),
+                "dashboard_accounts_json": compat_by_id.get("dashboard_accounts", {"status": "unknown"}),
+            },
+            "feature_flags": {
+                "servers": {
+                    server: bool(self.settings_mgr.is_server_enabled(server)) for server in ("plex", "jellyfin", "emby")
+                },
+                "trackers": {
+                    tracker: bool(self.settings_mgr.is_tracker_enabled(tracker))
+                    for tracker in ("trakt", "simkl", "anilist", "mal", "tmdb", "letterboxd")
+                },
+                "scrobble_mode": str(self.config.SCROBBLE_MODE),
+                "thresholds": {
+                    "episode": rules.get("scrobble_threshold", self.config.EPISODE_SCROBBLE_THRESHOLD),
+                    "movie": rules.get("movie_scrobble_threshold", self.config.MOVIE_SCROBBLE_THRESHOLD),
+                    "min_duration_seconds": rules.get("min_duration_seconds", self.config.MIN_DURATION_SECONDS),
+                },
+                "multi_server_mirroring": bool(self.settings_mgr.is_multi_server_mirroring_enabled()),
+                "sync_collection": bool(self.config.SYNC_COLLECTION),
+                "webhook_secret_enabled": bool(self.config.WEBHOOK_SECRET),
+                "allow_open_admin": bool(getattr(self.config, "ALLOW_OPEN_ADMIN", False)),
+                "cookie_samesite": str(getattr(self.config, "COOKIE_SAMESITE", "lax") or "lax"),
+                "allowed_users_configured": bool(self.config.PLEX_ALLOWED_USERS),
+                "allowed_libraries_configured": bool(self.config.ALLOWED_LIBRARIES),
+                "excluded_libraries_configured": bool(self.config.EXCLUDED_LIBRARIES or rules.get("ignore_libraries")),
+                "configured_notification_channels": configured_channels,
+            },
+            "recovery_summary": recovery_snapshot,
+            "webhook_auth_rejections": self.webhook_debugger.get_auth_rejection_summary(),
+            "token_health": self._token_health_summary(),
+            "offline_queue": queue_summary,
+            "logs": {
+                "source": "app_buffer",
+                "line_count": len(raw_log_lines),
+                "lines": raw_log_lines,
+            },
+        }
+
+        def redact_strings(value: Any) -> Any:
+            if isinstance(value, dict):
+                return {key: redact_strings(item) for key, item in value.items()}
+            if isinstance(value, (list, tuple)):
+                return [redact_strings(item) for item in value]
+            if isinstance(value, str):
+                return redact(value)
+            return value
+
+        return cast(dict[str, Any], redact_strings(bundle))

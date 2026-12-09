@@ -9,7 +9,7 @@
         } from './api.js';
         import { openUnlockModal } from './core.js';
         import { closeDiagnosticsDrawer, openDiagnosticsDrawer } from './diagnostics.js';
-        import { confirmAction } from './ui.js';
+        import { confirmAction, renderDecisionTrace, summarizeDecisionTrace } from './ui.js';
         import { openTestWebhookModal } from './webhook_tests.js';
 
         let currentDebugWebhooks = [];
@@ -116,6 +116,16 @@
                     statusBadge = '<span class="u-background-7f1d1d u-color-fca5a5 u-padding-1px-6px u-border-radius-4px u-font-size-10px">Error</span>';
                 }
 
+                const traceSteps = (Array.isArray(wh.decision_trace) ? wh.decision_trace : []).filter(
+                    (step) => step && typeof step === 'object' && typeof step.gate === 'string' && step.gate.trim()
+                );
+                const traceRendered = renderDecisionTrace(traceSteps, { showLabel: false });
+                const traceHasStop = traceSteps.some((step) => ['skip', 'hold', 'fail'].includes(String(step.status || '').toLowerCase()));
+                const traceSummary = summarizeDecisionTrace(traceSteps);
+                const traceHtml = traceRendered
+                    ? `<details class="webhook-trace-details"${traceHasStop ? ' open' : ''}><summary>Pipeline trace (${traceSteps.length} gate${traceSteps.length === 1 ? '' : 's'}${traceSummary ? ` — ${escapeHtml(traceSummary)}` : ''})</summary>${traceRendered}</details>`
+                    : '';
+
                 return `
                 <div class="debug-webhook-card u-background-bg-page u-border-1px-solid-var-border-color u-border-radius-8px u-padding-10px-12px u-margin-bottom-8px">
                     <div class="debug-webhook-heading">
@@ -136,6 +146,7 @@
                         </div>
                     </div>
                     ${reason ? `<div class="u-font-size-11px u-color-text-muted u-margin-bottom-6px">${reason}</div>` : ''}
+                    ${traceHtml}
                     <div id="payload-viewer-${wid}" class="u-display-none u-margin-top-8px u-background-bg-subtle u-border-1px-solid-var-border-subtle u-border-radius-6px u-padding-8px-10px">
                         <pre class="u-margin-0 u-font-size-11px u-color-accent-color u-font-family-monospace u-white-space-pre-wrap u-word-break-break-all u-max-height-220px u-overflow-y-auto">${payloadJson}</pre>
                     </div>
