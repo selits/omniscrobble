@@ -1630,9 +1630,7 @@ class ProductionRuntime:
         """Dispatch playback scrobble event asynchronously to Simkl."""
         completion = self.multi_tracker.completion_policy.decide(
             parsed.media_type, parsed.progress, progress_source="runtime_event"
-        ).eligible and (
-            event == "media.scrobble" or action_taken == "scrobble_stop"
-        )
+        ).eligible and (event == "media.scrobble" or action_taken == "scrobble_stop")
         policy = self.multi_tracker.eligibility
 
         def skip_reason(capability: str) -> str | None:

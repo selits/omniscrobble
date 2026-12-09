@@ -255,9 +255,7 @@ async def test_missing_scrobble_offset_recovers_progress_from_matching_session(e
     p = events.processor
     p.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 90})
     await p.process_media_event(media("media.play", progress=95, view_offset_ms=950000, duration_ms=1000000))
-    result = await p.process_media_event(
-        media("media.scrobble", progress=0, view_offset_ms=None, duration_ms=1000000)
-    )
+    result = await p.process_media_event(media("media.scrobble", progress=0, view_offset_ms=None, duration_ms=1000000))
     assert result["action"] == "mark_watched"
     p.trakt.sync_history.assert_awaited_once()
 
