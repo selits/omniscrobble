@@ -109,3 +109,28 @@ async def test_token_alert_releases_in_flight_service_after_cancellation():
             await task
         blocker.set()
         assert await notifier.send_token_expiry_alert("trakt", "details", "/auth/trakt", client=client)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reauth_url", [None, "/auth/simkl", "javascript:alert(1)"])
+async def test_token_alert_without_safe_external_url_uses_manual_instructions(reauth_url):
+    overrides = {
+        "notification_routes": {
+            "token_expiry": {"destinations": ["discord", "telegram", "ntfy", "pushover", "matrix", "gotify"]}
+        }
+    }
+    notifier = Notifier(DeliveryConfig, settings=SimpleNamespace(get_custom_notifications=lambda: overrides))
+    requests = []
+
+    async def respond(request):
+        requests.append(request)
+        return httpx.Response(200)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        assert await notifier.send_token_expiry_alert("Simkl", "refresh failed", reauth_url, client=client)
+
+    assert len(requests) == 6
+    assert all(b"localhost" not in request.content for request in requests)
+    assert any(b"Settings" in request.content for request in requests)
+    pushover = next(request for request in requests if "pushover" in request.url.host)
+    assert b"url=" not in pushover.content

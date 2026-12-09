@@ -30,6 +30,7 @@ from app.services.settings_domains import (
     validate_toggle,
 )
 from app.services.settings_migration import migrate_settings
+from app.services.url_resolver import normalize_external_url
 
 logger = logging.getLogger("settings_manager")
 
@@ -78,6 +79,7 @@ class SettingsManager:
             "notifications": {},
             "logs": log_archive_defaults,
             "multi_server_mirroring": bool(getattr(self.config, "MULTI_SERVER_MIRRORING", False)),
+            "external_url": "",
         }
         self._startup_defaults = deepcopy(self._settings)
         self._loaded_schema_version = self.SCHEMA_VERSION
@@ -131,6 +133,10 @@ class SettingsManager:
     def is_multi_server_mirroring_enabled(self) -> bool:
         """Checks if real-time multi-server watched status mirroring is enabled."""
         return bool(self._settings.get("multi_server_mirroring", False))
+
+    def get_external_url_override(self) -> str:
+        """Return the administrator supplied external URL override, if any."""
+        return str(self._settings.get("external_url", "") or "")
 
     @persisted_mutation("_settings", RuntimeError)
     def set_multi_server_mirroring(self, enabled: bool) -> dict[str, Any]:
@@ -628,6 +634,17 @@ class SettingsManager:
             "notifications": self.get_notifications(mask=mask_token),
             "logs": self.get_log_archive_settings(),
             "multi_server_mirroring": self.is_multi_server_mirroring_enabled(),
+            "external_url": self.get_external_url_override(),
+            "external_url_info": {
+                "override": self.get_external_url_override(),
+                "environment": str(getattr(self.config, "EXTERNAL_URL", "") or ""),
+                "effective": self.get_external_url_override() or str(getattr(self.config, "EXTERNAL_URL", "") or ""),
+                "source": "dashboard"
+                if self.get_external_url_override()
+                else "environment"
+                if str(getattr(self.config, "EXTERNAL_URL", "") or "").strip()
+                else "unset",
+            },
         }
 
     def get_log_archive_settings(self) -> dict[str, int]:
@@ -683,6 +700,9 @@ class SettingsManager:
         mirroring = validate_toggle(data.get("multi_server_mirroring"))
         if mirroring is not None:
             self._settings["multi_server_mirroring"] = mirroring
+
+        if "external_url" in data:
+            self._settings["external_url"] = normalize_external_url(data.get("external_url"))
 
         self._save_settings()
         return self.get_all_settings(mask_token=True)

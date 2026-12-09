@@ -22,6 +22,7 @@ from app.services.incognito_store import INCOGNITO_SCHEMA_VERSION
 from app.services.log_manager import is_sensitive_key, sanitize_credentials
 from app.services.operation_conversion import from_queue_record
 from app.services.queue_manager import ELIGIBILITY_MEDIA_KEY, QUEUE_SCHEMA_VERSION
+from app.services.url_resolver import ExternalUrlResolver
 
 if TYPE_CHECKING:
     from app.clients.sonarr_client import SonarrClient
@@ -231,6 +232,16 @@ class RecoveryDiagnostics:
                 "source": "environment" if self.environment.get("SCROBBLE_MODE") is not None else "application default",
             }
         )
+        external_override = self.settings_mgr.get_external_url_override()
+        external_env = str(getattr(self.config, "EXTERNAL_URL", "") or "").strip()
+        external_configured = ExternalUrlResolver(self.config, self.settings_mgr).configured_base_url() is not None
+        effective_settings.append(
+            {
+                "name": "External Server URL",
+                "value": "configured" if external_configured else "not configured",
+                "source": "dashboard" if external_override else "environment" if external_env else "unset",
+            }
+        )
 
         findings: list[dict[str, str]] = []
 
@@ -326,6 +337,22 @@ class RecoveryDiagnostics:
                 "auto_add_from_watchlist",
             )
         notification_state = self.notifier.get_status()
+        if not external_configured and (
+            any(self.settings_mgr.is_server_enabled(server) for server in ("plex", "jellyfin", "emby"))
+            or any(
+                notification_state.get(channel)
+                for channel in ("discord", "telegram", "ntfy", "pushover", "gotify", "matrix")
+            )
+        ):
+            add(
+                "warning",
+                "external_url_missing",
+                (
+                    "Set External Server URL in Settings Hub → General or configure EXTERNAL_URL. "
+                    "Notification action links and prefilled webhook addresses will be unavailable."
+                ),
+                "external_url",
+            )
         if notifications.get("weekly_digest_enabled") and not any(
             notification_state.get(channel)
             for channel in ("discord", "telegram", "ntfy", "pushover", "gotify", "matrix")

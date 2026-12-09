@@ -1533,6 +1533,17 @@
             ],
             "title": "Credentials"
           },
+          "external_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Url"
+          },
           "logs": {
             "anyOf": [
               {

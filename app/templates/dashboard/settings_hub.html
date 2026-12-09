@@ -13,6 +13,9 @@
 
             <!-- Navigation Tabs -->
             <div id="settings-nav-tabs" class="u-display-flex u-gap-6px u-border-bottom-1px-solid-334155 u-padding-bottom-10px u-margin-bottom-14px u-flex-wrap-wrap">
+                <button type="button" id="settings-tab-btn-general" onclick="switchSettingsTab('general')" class="btn-sm settings-nav-tab u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-6px-14px u-border-radius-6px u-display-flex u-align-items-center u-gap-6px">
+                    <span>🌐</span> General
+                </button>
                 <button type="button" id="settings-tab-btn-servers" aria-selected="true" onclick="switchSettingsTab('servers')" class="btn-sm settings-nav-tab u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-6px-14px u-border-radius-6px u-display-flex u-align-items-center u-gap-6px">
                     <span>🖥️</span> Media Servers
                 </button>
@@ -35,6 +38,22 @@
 
             <!-- Scrollable Tab Content Container -->
             <div class="custom-scroll settings-hub-content u-flex-1 u-overflow-y-auto u-padding-right-4px">
+                <div id="settings-panel-general" class="settings-content-panel u-display-none u-flex-direction-column u-gap-14px">
+                    <section class="u-background-bg-subtle u-border-1px-solid-var-border-color u-border-radius-8px u-padding-14px">
+                        <h4 class="u-margin-0-0-6px u-font-size-14px u-color-text-heading">Server Access</h4>
+                        <p class="u-margin-0-0-12px u-font-size-12px u-color-text-muted">Set the address people use to open Omniscrobble. This does not change the address or port the application listens on.</p>
+                        <label for="settings-external-url" class="u-display-block u-margin-bottom-6px u-font-size-12px u-color-text-main">External Server URL</label>
+                        <div class="u-display-flex u-flex-wrap-wrap u-gap-6px">
+                            <input id="settings-external-url" type="text" inputmode="url" autocomplete="url" placeholder="https://omniscrobble.example.com" class="u-flex-1 u-min-width-220px u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-8px-10px u-color-text-main u-font-size-12px" oninput="updateExternalUrlPreview()">
+                            <button type="button" class="btn-sm" onclick="resetExternalUrlOverride()">Use .env value</button>
+                        </div>
+                        <p id="settings-external-url-source" class="u-margin-6px-0 u-font-size-11px u-color-text-muted" aria-live="polite"></p>
+                        <div id="settings-external-url-warning" class="u-margin-6px-0 u-font-size-12px u-color-status-warning" role="status"></div>
+                        <a id="settings-external-url-open" class="btn-sm" href="#" target="_blank" rel="noopener noreferrer" hidden>Open configured URL ↗</a>
+                        <div class="u-margin-top-10px u-font-size-12px u-color-text-muted">Generated link previews</div>
+                        <ul id="settings-external-url-preview" class="u-margin-4px-0-0 u-padding-left-18px u-font-size-12px u-color-text-main"></ul>
+                    </section>
+                </div>
                 <!-- COMPONENT:settings_servers -->
 
                 <!-- COMPONENT:settings_trackers -->

@@ -8,6 +8,12 @@ from app.services.dashboard_cards.models import ActivePlaybackCardView, WebhookS
 
 def render_webhook_section(view: WebhookSectionView) -> str:
     """Render media server webhook URL card with tab switching or masked lock badge."""
+    if not view.full_webhook_url:
+        return (
+            '<div class="u-margin-top-18px"><div class="info-label">Media Server Webhook Endpoints</div>'
+            '<div class="webhook-help">Configure External Server URL in Settings Hub → General to generate '
+            "webhook URLs. The application will not guess a public address from the request host.</div></div>"
+        )
     if view.is_admin:
         return render_card_template(
             "webhook_admin.html",

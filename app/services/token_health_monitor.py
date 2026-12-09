@@ -14,6 +14,7 @@ from functools import lru_cache
 from typing import Any, Optional
 
 from app.config import Config
+from app.services.url_resolver import ExternalUrlResolver
 
 logger = logging.getLogger("omniscrobble.token_monitor")
 
@@ -23,24 +24,18 @@ EXPIRATION_ALERT_THRESHOLD_SECONDS = 86400  # 24 hours
 class TokenHealthMonitor:
     """Evaluates OAuth token lifespans and dispatches proactive health alerts."""
 
-    def __init__(self, config=Config, *, notifications=None, clock=None):
+    def __init__(self, config=Config, *, notifications=None, clock=None, settings=None):
         self.config = config
         if notifications is None:
             from app.services.notifier import notifier
             notifications = notifier
         self.notifications = notifications
         self.clock = clock or (lambda: time.time())
+        self.url_resolver = ExternalUrlResolver(config, settings)
 
-    def _resolve_base_url(self) -> str:
-        """Resolve external or server URL for re-authorization links."""
-        ext = getattr(self.config, "EXTERNAL_URL", "")
-        if ext and ext.startswith(("http://", "https://")):
-            return ext.rstrip("/")
-        host = getattr(self.config, "SERVER_HOST", "localhost")
-        if host == "0.0.0.0":
-            host = "localhost"
-        port = getattr(self.config, "SERVER_PORT", 8080)
-        return f"http://{host}:{port}"
+    def _reauth_url(self, route: str, *, user: str | None = None) -> str | None:
+        """Build a notification action only from a validated external base URL."""
+        return self.url_resolver.build(route, query={"user": user} if user is not None else None)
 
     async def evaluate_trakt(self, trakt_client: Any) -> dict[str, Any]:
         """Evaluate primary Trakt account token health."""
@@ -52,7 +47,7 @@ class TokenHealthMonitor:
                 "status": "not_authenticated",
                 "days_remaining": 0,
                 "needs_reauth": True,
-                "reauth_url": f"{self._resolve_base_url()}/auth",
+                "reauth_url": self._reauth_url("/auth"),
             }
 
         tokens = trakt_client.load_tokens() or {}
@@ -68,7 +63,7 @@ class TokenHealthMonitor:
                 "status": "healthy",
                 "days_remaining": 90,
                 "needs_reauth": False,
-                "reauth_url": f"{self._resolve_base_url()}/auth",
+                "reauth_url": self._reauth_url("/auth"),
             }
 
         seconds_remaining = (created_at + expires_in) - now
@@ -88,7 +83,7 @@ class TokenHealthMonitor:
                         "status": "healthy",
                         "days_remaining": 90,
                         "needs_reauth": False,
-                        "reauth_url": f"{self._resolve_base_url()}/auth",
+                        "reauth_url": self._reauth_url("/auth"),
                     }
             except Exception as e:
                 logger.error("Proactive Trakt refresh failed: %s", e)
@@ -103,7 +98,7 @@ class TokenHealthMonitor:
                 "days_remaining": days_remaining,
                 "seconds_remaining": max(0, int(seconds_remaining)),
                 "needs_reauth": True,
-                "reauth_url": f"{self._resolve_base_url()}/auth",
+                "reauth_url": self._reauth_url("/auth"),
             }
 
         return {
@@ -114,7 +109,7 @@ class TokenHealthMonitor:
             "days_remaining": days_remaining,
             "seconds_remaining": int(seconds_remaining),
             "needs_reauth": False,
-            "reauth_url": f"{self._resolve_base_url()}/auth",
+            "reauth_url": self._reauth_url("/auth"),
         }
 
     async def evaluate_simkl(self, simkl_client: Any) -> dict[str, Any]:
@@ -127,7 +122,7 @@ class TokenHealthMonitor:
                 "status": "not_authenticated",
                 "days_remaining": 0,
                 "needs_reauth": True,
-                "reauth_url": f"{self._resolve_base_url()}/auth/simkl",
+                "reauth_url": self._reauth_url("/auth/simkl"),
             }
 
         created_at = getattr(simkl_client, "created_at", None)
@@ -142,7 +137,7 @@ class TokenHealthMonitor:
                 "status": "healthy",
                 "days_remaining": 30,
                 "needs_reauth": False,
-                "reauth_url": f"{self._resolve_base_url()}/auth/simkl",
+                "reauth_url": self._reauth_url("/auth/simkl"),
             }
 
         seconds_remaining = (created_at + expires_in) - now
@@ -161,7 +156,7 @@ class TokenHealthMonitor:
                         "status": "healthy",
                         "days_remaining": 30,
                         "needs_reauth": False,
-                        "reauth_url": f"{self._resolve_base_url()}/auth/simkl",
+                        "reauth_url": self._reauth_url("/auth/simkl"),
                     }
             except Exception as e:
                 logger.error("Proactive Simkl refresh failed: %s", e)
@@ -175,7 +170,7 @@ class TokenHealthMonitor:
                 "days_remaining": days_remaining,
                 "seconds_remaining": max(0, int(seconds_remaining)),
                 "needs_reauth": True,
-                "reauth_url": f"{self._resolve_base_url()}/auth/simkl",
+                "reauth_url": self._reauth_url("/auth/simkl"),
             }
 
         return {
@@ -186,7 +181,7 @@ class TokenHealthMonitor:
             "days_remaining": days_remaining,
             "seconds_remaining": int(seconds_remaining),
             "needs_reauth": False,
-            "reauth_url": f"{self._resolve_base_url()}/auth/simkl",
+            "reauth_url": self._reauth_url("/auth/simkl"),
         }
 
     async def evaluate_mal(self, mal_client: Any) -> dict[str, Any]:
@@ -199,7 +194,7 @@ class TokenHealthMonitor:
                 "status": "not_authenticated",
                 "days_remaining": 0,
                 "needs_reauth": True,
-                "reauth_url": f"{self._resolve_base_url()}/auth/mal",
+                "reauth_url": self._reauth_url("/auth/mal"),
             }
 
         return {
@@ -209,7 +204,7 @@ class TokenHealthMonitor:
             "status": "healthy",
             "days_remaining": 30,
             "needs_reauth": False,
-            "reauth_url": f"{self._resolve_base_url()}/auth/mal",
+            "reauth_url": self._reauth_url("/auth/mal"),
         }
 
     async def run_check_cycle(
@@ -227,7 +222,10 @@ class TokenHealthMonitor:
         results["trakt"] = trakt_status
         if trakt_status.get("needs_reauth") and trakt_status.get("status") in ("near_expiry", "expired"):
             hours = max(1, trakt_status.get("seconds_remaining", 0) // 3600)
-            msg = f"Trakt.tv OAuth access token {trakt_status['status'].replace('_', ' ')} (approx {hours}h remaining or auto-refresh failed)."
+            msg = (
+                f"Trakt.tv OAuth access token {trakt_status['status'].replace('_', ' ')} "
+                f"(approx {hours}h remaining or auto-refresh failed)."
+            )
             await self.notifications.send_token_expiry_alert("Trakt.tv", msg, trakt_status["reauth_url"])
 
         # 2. Simkl
@@ -236,7 +234,10 @@ class TokenHealthMonitor:
             results["simkl"] = simkl_status
             if simkl_status.get("needs_reauth") and simkl_status.get("status") in ("near_expiry", "expired"):
                 hours = max(1, simkl_status.get("seconds_remaining", 0) // 3600)
-                msg = f"Simkl OAuth access token {simkl_status['status'].replace('_', ' ')} (approx {hours}h remaining or auto-refresh failed)."
+                msg = (
+                    f"Simkl OAuth access token {simkl_status['status'].replace('_', ' ')} "
+                    f"(approx {hours}h remaining or auto-refresh failed)."
+                )
                 await self.notifications.send_token_expiry_alert("Simkl", msg, simkl_status["reauth_url"])
 
         # 3. MyAnimeList
@@ -251,11 +252,14 @@ class TokenHealthMonitor:
             if partner_client:
                 partner_status = await self.evaluate_trakt(partner_client)
                 partner_status["service"] = f"Partner Trakt (@{partner_username})"
-                partner_status["reauth_url"] = f"{self._resolve_base_url()}/auth?user={partner_username}"
+                partner_status["reauth_url"] = self._reauth_url("/auth", user=partner_username)
                 results[f"partner_{partner_username}"] = partner_status
                 if partner_status.get("needs_reauth") and partner_status.get("status") in ("near_expiry", "expired"):
                     hours = max(1, partner_status.get("seconds_remaining", 0) // 3600)
-                    msg = f"Partner Trakt (@{partner_username}) token {partner_status['status'].replace('_', ' ')} (approx {hours}h remaining)."
+                    msg = (
+                        f"Partner Trakt (@{partner_username}) token {partner_status['status'].replace('_', ' ')} "
+                        f"(approx {hours}h remaining)."
+                    )
                     await self.notifications.send_token_expiry_alert(
                         f"Partner Trakt (@{partner_username})", msg, partner_status["reauth_url"]
                     )

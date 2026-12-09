@@ -65,6 +65,7 @@
         }
         // -------------------------------------------------------------
         let currentSettingsData = null;
+        let externalUrlEnvironmentValue = '';
         let activeSettingsServerSubTab = 'plex';
 
         function previewNotificationRoute(event) {
@@ -124,7 +125,7 @@
         }
 
         function switchSettingsTab(tabName) {
-            const tabs = ['servers', 'trackers', 'automation', 'notifications', 'rules', 'appearance'];
+            const tabs = ['general', 'servers', 'trackers', 'automation', 'notifications', 'rules', 'appearance'];
             if (tabName === 'appearance') {
                 renderThemePickers();
                 if (typeof updateDensityUI === 'function') updateDensityUI();
@@ -202,6 +203,12 @@
                 const raw = await res.json();
                 const data = raw.settings || raw;
                 currentSettingsData = data;
+
+                const external = data.external_url_info || {};
+                externalUrlEnvironmentValue = external.environment || '';
+                const externalInput = document.getElementById('settings-external-url');
+                if (externalInput) externalInput.value = external.override || '';
+                updateExternalUrlPreview();
 
                 // 1. Server Ingestion Listeners
                 const servers = data.servers || {};
@@ -610,6 +617,7 @@
 
             try {
                 const payload = {
+                    external_url: document.getElementById('settings-external-url')?.value.trim() || '',
                     credentials: {
                         trakt: {
                             client_id: document.getElementById('settings-trakt-client-id')?.value.trim() || '',
@@ -745,6 +753,53 @@
                     statusMsg.innerText = 'Error: ' + err.message;
                 }
             }
+        }
+
+        function resetExternalUrlOverride() {
+            const input = document.getElementById('settings-external-url');
+            if (input) input.value = '';
+            updateExternalUrlPreview();
+        }
+
+        function updateExternalUrlPreview() {
+            const input = document.getElementById('settings-external-url');
+            const source = document.getElementById('settings-external-url-source');
+            const warning = document.getElementById('settings-external-url-warning');
+            const list = document.getElementById('settings-external-url-preview');
+            const openLink = document.getElementById('settings-external-url-open');
+            if (!input || !list) return;
+            const override = input.value.trim();
+            const effective = override || externalUrlEnvironmentValue;
+            if (source) source.textContent = override ? 'Effective value: dashboard setting.' : (effective ? 'Effective value: .env EXTERNAL_URL.' : 'No external URL is configured.');
+            list.replaceChildren();
+            if (warning) warning.textContent = '';
+            if (!effective) {
+                if (warning) warning.textContent = 'Without an external URL, notifications will include manual re-authorization instructions and no action link.';
+                if (openLink) openLink.hidden = true;
+                return;
+            }
+            let parsed;
+            try {
+                parsed = new URL(effective);
+                if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password || parsed.search || parsed.hash) throw new Error('Use an absolute HTTP(S) URL without credentials, query, or fragment.');
+            } catch (error) {
+                if (warning) warning.textContent = `Invalid external URL: ${error.message}`;
+                if (openLink) openLink.hidden = true;
+                return;
+            }
+            const base = effective.replace(/\/+$/, '');
+            if (openLink) {
+                openLink.href = `${base}/`;
+                openLink.hidden = false;
+            }
+            if (['localhost', '127.0.0.1', '::1', '0.0.0.0'].includes(parsed.hostname.toLowerCase()) && warning) {
+                warning.textContent = 'This address is local to the server and may not open from another device.';
+            }
+            ['/','/auth','/auth/simkl','/auth/anilist','/auth/mal'].forEach(path => {
+                const item = document.createElement('li');
+                item.textContent = `${path === '/' ? 'Dashboard' : path}: ${base}${path === '/' ? '/' : path}`;
+                list.appendChild(item);
+            });
         }
 
         async function testSettingsServerConnection(server = 'plex') {

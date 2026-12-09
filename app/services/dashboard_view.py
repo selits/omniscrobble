@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from app.services.dashboard_cards.html_utils import esc
+from app.services.url_resolver import ExternalUrlResolver
 
 if TYPE_CHECKING:
     from app.clients.sonarr_client import SonarrClient
@@ -328,24 +329,22 @@ class DashboardViewBuilder:
                 allowed_users_display = "All Users"
 
             # Base URL for webhooks
-            if self.config.EXTERNAL_URL:
-                base_url = self.config.EXTERNAL_URL.rstrip("/")
-            else:
-                base_url = scope.base_url.rstrip("/")
-                if scope.is_https and base_url.startswith("http://"):
-                    base_url = "https://" + base_url[len("http://") :]
-            if self.config.WEBHOOK_SECRET:
-                full_webhook_url = f"{base_url}/webhook?token={self.config.WEBHOOK_SECRET}"
-                full_jellyfin_url = f"{base_url}/webhook/jellyfin?token={self.config.WEBHOOK_SECRET}"
-                full_emby_url = f"{base_url}/webhook/emby?token={self.config.WEBHOOK_SECRET}"
-                scheme = scope.scheme or "http"
-                port_suffix = ":●●●●" if scope.port else ""
-                masked_webhook_url = f"{scheme}://●●●●●●●●{port_suffix}/webhook?token=●●●●●●●●"
-            else:
-                full_webhook_url = f"{base_url}/webhook"
-                full_jellyfin_url = f"{base_url}/webhook/jellyfin"
-                full_emby_url = f"{base_url}/webhook/emby"
+            url_resolver = ExternalUrlResolver(self.config, self.settings_mgr)
+            base_url = url_resolver.configured_base_url()
+            webhook_query = {"token": self.config.WEBHOOK_SECRET} if self.config.WEBHOOK_SECRET else None
+            if base_url and self.config.WEBHOOK_SECRET:
+                full_webhook_url = url_resolver.build("/webhook", query=webhook_query) or ""
+                full_jellyfin_url = url_resolver.build("/webhook/jellyfin", query=webhook_query) or ""
+                full_emby_url = url_resolver.build("/webhook/emby", query=webhook_query) or ""
+                masked_webhook_url = "●●●●●●●●/webhook?token=●●●●●●●●"
+            elif base_url:
+                full_webhook_url = url_resolver.build("/webhook") or ""
+                full_jellyfin_url = url_resolver.build("/webhook/jellyfin") or ""
+                full_emby_url = url_resolver.build("/webhook/emby") or ""
                 masked_webhook_url = full_webhook_url
+            else:
+                full_webhook_url = full_jellyfin_url = full_emby_url = ""
+                masked_webhook_url = "External Server URL not configured"
 
         settings_header_btn = (
             '<button onclick="openSettingsModal()" class="btn-sm settings-hub-header-button" '

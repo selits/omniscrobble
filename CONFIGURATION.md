@@ -80,6 +80,7 @@ flowchart TD
 - **On Clean Installation**: Omniscrobble reads initial defaults from `.env`. All media server listeners remain disabled (`false`) by default for privacy and safety.
 - **When Saving via Settings Hub**: Modified settings are committed to `data/settings.json`.
 - **Precedence**: Valid stored values in `data/settings.json` supersede `.env` defaults on startup and backup restore. Missing or invalid fields use startup defaults. An unsupported newer settings schema blocks saves to protect the file. [Settings persistence contract](./docs/SETTINGS_DOMAINS.md).
+- **External Server URL**: `SERVER_HOST`/`SERVER_PORT` are bind settings. For notification links and webhook setup, set `EXTERNAL_URL` to the address reachable by users. The Settings Hub **General → Server Access** override takes precedence at runtime; clear it with **Use .env value**. The app does not infer this address from request headers.
 - **State Isolation**: `data/settings.json` is stored in the persistent `data/` volume and is never tracked by git.
 
 ### Programmatic Configuration
@@ -684,6 +685,16 @@ WEEKLY_DIGEST_HOUR=20
 ---
 
 ## 7. Complete Environment Variable Reference
+
+### Server Access URL
+
+`SERVER_HOST` and `SERVER_PORT` control where Omniscrobble listens. They do not
+identify an address that notification recipients or media servers can reach.
+Set `EXTERNAL_URL` to the browser-accessible address, including a custom port or
+reverse-proxy path when needed (for example, `https://omniscrobble.example.com/app`).
+The Settings Hub **General → Server Access** setting can override this value at
+runtime; choosing **Use .env value** clears that override. Without a valid external
+URL, token notifications provide manual instructions and omit action links.
 
 | Variable | Default | Type | Runtime Editable? | Description |
 | --- | --- | --- | :---: | --- |
