@@ -152,6 +152,7 @@ from app.services.dashboard_renderer import (
     should_display_cowatch_badge as should_display_cowatch_badge,
 )
 from app.services.dashboard_view import DashboardViewBuilder
+from app.services.decision_trace import update_trace_delivery
 from app.services.demo_manager import DemoManager
 from app.services.eligibility import EligibilityDecision, is_viewing_observation, send_with_eligibility
 from app.services.household_manager import HouseholdManager as HouseholdManager
@@ -739,6 +740,7 @@ class ProductionRuntime:
         )
         self.app.state.recovery_health_handler = self._get_recovery_health
         self.app.state.recovery_connection_test_handler = self._test_recovery_connection
+        self.app.state.diagnostics_bundle_handler = self._get_diagnostics_bundle
         self.app.include_router(recovery_router)
         self.app.include_router(
             create_watch_lists_router(
@@ -1869,6 +1871,7 @@ class ProductionRuntime:
         rule_evaluation: Optional[dict[str, Any]] = None,
         review_payload: Optional[dict[str, Any]] = None,
         review_evidence: ReviewEvidence | None = None,
+        decision_trace: Optional[list[dict[str, Any]]] = None,
     ) -> str:
         if media.media_type == "episode":
             title_str = f"{media.show_title} S{media.season:02d}E{media.episode:02d} - {media.title}"
@@ -1910,6 +1913,9 @@ class ProductionRuntime:
         }
         if series_ids:
             media_payload["series_ids"] = series_ids
+        normalized_trace = [dict(step) for step in decision_trace if isinstance(step, dict)] if decision_trace else []
+        if normalized_trace and not any(step.get("gate") == "delivery" for step in normalized_trace):
+            update_trace_delivery(normalized_trace, tracker_delivery)
         entry = {
             "event_id": event_id,
             "operation_id": operation.identity.operation_id,
@@ -1938,6 +1944,8 @@ class ProductionRuntime:
             "review_status": "pending" if action == "pending_review" and review_payload else None,
             "review_payload": review_payload,
         }
+        if decision_trace is not None:
+            entry["decision_trace"] = normalized_trace
         if review_evidence is not None:
             entry[REVIEW_EVIDENCE_KEY] = review_evidence.model_dump()
         if is_viewing_observation(media.event):
@@ -2520,6 +2528,7 @@ class ProductionRuntime:
             worker_tasks=self.application_services.worker_tasks,
             worker_states=self.application_services.worker_status,
             dispatch_state=self.application_services.dispatch_status,
+            log_mgr=self.log_mgr,
             monotonic=self.monotonic,
         )
 
@@ -2533,6 +2542,7 @@ class ProductionRuntime:
             test_notification_channel=lambda channel, request: self.test_notification_endpoint(
                 NotificationTestRequest(channel=channel), request
             ),
+            demo_mgr=self.demo_mgr,
         )
 
     async def health_check(self):
@@ -2553,6 +2563,10 @@ class ProductionRuntime:
     async def _test_recovery_connection(self, payload: RecoveryConnectionTestRequest, request: Request):
         """Explicitly test one configured integration and return a redacted result."""
         return await self._recovery_handlers().test_recovery_connection(payload, request)
+
+    async def _get_diagnostics_bundle(self, request: Request):
+        """Download a read-only, redacted, Incognito-filtered diagnostic support bundle."""
+        return await self._recovery_handlers().get_diagnostics_bundle(request)
 
     def get_sw_js(self) -> str:
         """Returns dynamic PWA service worker script tied to APP_VERSION."""

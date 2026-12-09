@@ -117,11 +117,13 @@ class WebhookDebugger:
         event: Optional[str] = None,
         media_title: Optional[str] = None,
         media: ParsedMedia | None = None,
+        decision_trace: Optional[list[dict[str, Any]]] = None,
     ) -> dict[str, Any]:
         """Record an incoming raw webhook event into the ring buffer."""
         now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
         clean_payload = sanitize_payload(payload, sanitize_text=self._sanitize_text)
         clean_headers = sanitize_headers(headers, sanitize_text=self._sanitize_text)
+        clean_trace = sanitize_diagnostic_data(list(decision_trace or []), self._sanitize_text)
         entry_id = f"wh_{uuid.uuid4().hex[:8]}"
 
         # Infer event type if not explicitly supplied
@@ -146,6 +148,7 @@ class WebhookDebugger:
             "reason": self._sanitize_text(str(reason or "")),
             "event": self._sanitize_text(str(inferred_event), redact_bare_bearer=False),
             "media_title": self._sanitize_text(str(inferred_title or ""), redact_bare_bearer=False),
+            "decision_trace": clean_trace,
         }
 
         evidence = None
@@ -199,7 +202,13 @@ class WebhookDebugger:
             if capture.evidence is None or capture.entry["id"] in visible_ids
         ]
 
-    def update_status(self, entry_id: str, status: str, reason: Optional[str] = None) -> bool:
+    def update_status(
+        self,
+        entry_id: str,
+        status: str,
+        reason: Optional[str] = None,
+        decision_trace: Optional[list[dict[str, Any]]] = None,
+    ) -> bool:
         """Update the processing outcome for a captured webhook."""
         with self._lock:
             for capture in self._buffer:
@@ -208,6 +217,10 @@ class WebhookDebugger:
                     item["status"] = self._sanitize_text(status)
                     if reason:
                         item["reason"] = self._sanitize_text(str(reason))
+                    if decision_trace is not None:
+                        item["decision_trace"] = sanitize_diagnostic_data(
+                            list(decision_trace), self._sanitize_text
+                        )
                     return True
         return False
 

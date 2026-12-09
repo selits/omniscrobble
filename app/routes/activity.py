@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from fastapi import APIRouter, HTTPException, Request
 
 from app.services.automation_review import REVIEW_EVIDENCE_KEY, REVIEW_MEDIA_EXCLUDED_FIELDS
+from app.services.decision_trace import project_member_decision_trace
 from app.services.retained_activity import ACTIVITY_SESSION_KEY
 
 if TYPE_CHECKING:
@@ -76,6 +77,10 @@ class ActivityHandlers:
                         for key, value in (ev.get("rule_evaluation") or {}).items()
                         if key not in {"profiles", "trackers"}
                     },
+                    "decision_trace": project_member_decision_trace(
+                        ev.get("decision_trace"),
+                        ev.get("tracker_delivery"),
+                    ),
                 }
                 for ev in raw_events
             ]

@@ -16,8 +16,16 @@ from app.emby_parser import parse_emby_webhook
 from app.jellyfin_parser import parse_jellyfin_webhook
 from app.plex_parser import ParsedMedia, parse_plex_webhook
 from app.routes.ingestion import ProcessMediaEvent, StandaloneScrobblePayload
+from app.services.decision_trace import (
+    build_base_trace,
+    build_delivery_step,
+    capture_decision_trace,
+    make_trace_step,
+)
 from app.services.eligibility import OBSERVATION_EXCLUDED_REASON, EligibilityPolicy, send_with_eligibility
+from app.services.log_manager import sanitize_credentials, sanitize_diagnostic_data
 from app.services.media_events import EventLog
+from app.services.result_normalizer import delivery_outcome
 
 if TYPE_CHECKING:
     from app.clients.trakt_client import TraktClient
@@ -199,20 +207,44 @@ class WebhookHandlers:
         if event_type == "test":
             self.logger.info("Received Sonarr test webhook - connection verified!")
             self.metrics_registry.record_request("sonarr", 200)
-            self.webhook_debugger.update_status(debug_entry["id"], status="test", reason="Connection verified")
+            self.webhook_debugger.update_status(
+                debug_entry["id"],
+                status="test",
+                reason="Connection verified",
+                decision_trace=[
+                    make_trace_step("auth", "pass"),
+                    make_trace_step("server_enabled", "pass", "sonarr"),
+                    make_trace_step("delivery", "pass", "Test webhook verified"),
+                ],
+            )
             return {"status": "success", "message": "Sonarr webhook received successfully"}
 
         if event_type == "ignored" or not trakt_payload or not parsed:
+            event_label = payload.get("eventType") if isinstance(payload, dict) else "unknown"
             self.metrics_registry.record_request("sonarr", 200)
             self.webhook_debugger.update_status(
-                debug_entry["id"], status="ignored", reason=f"Event '{payload.get('eventType')}' ignored"
+                debug_entry["id"],
+                status="ignored",
+                reason=f"Event '{event_label}' ignored",
+                decision_trace=[
+                    make_trace_step("auth", "pass"),
+                    make_trace_step("server_enabled", "pass", "sonarr"),
+                    make_trace_step("threshold", "skip", f"Event '{event_label}' ignored"),
+                ],
             )
-            return {"status": "ignored", "reason": f"Event '{payload.get('eventType')}' ignored"}
+            return {"status": "ignored", "reason": f"Event '{event_label}' ignored"}
 
         if not self.config.SYNC_COLLECTION:
             self.metrics_registry.record_request("sonarr", 200)
             self.webhook_debugger.update_status(
-                debug_entry["id"], status="ignored", reason="Collection sync is disabled (SYNC_COLLECTION=false)"
+                debug_entry["id"],
+                status="ignored",
+                reason="Collection sync is disabled (SYNC_COLLECTION=false)",
+                decision_trace=[
+                    make_trace_step("auth", "pass"),
+                    make_trace_step("server_enabled", "pass", "sonarr"),
+                    make_trace_step("threshold", "skip", "Collection sync disabled (SYNC_COLLECTION=false)"),
+                ],
             )
             return {"status": "ignored", "reason": "Collection sync is disabled (SYNC_COLLECTION=false)"}
 
@@ -245,13 +277,25 @@ class WebhookHandlers:
 
             if not result.get("send_blocked"):
                 self.scrobble_stats["collections"] = self.scrobble_stats.get("collections", 0) + 1
-            self.log_event(parsed, action_taken, result)
+            sonarr_state = "queued" if self.is_temporary_error(result) else delivery_outcome(result).legacy_state
+            sonarr_trace = [
+                make_trace_step("auth", "pass"),
+                make_trace_step("server_enabled", "pass", "sonarr"),
+                make_trace_step("threshold", "pass", "Collection sync enabled"),
+                build_delivery_step({"trakt": sonarr_state}),
+            ]
+            self.log_event(parsed, action_taken, result, decision_trace=sonarr_trace)
 
             if self.config.NOTIFY_ON_COLLECTION and not result.get("send_blocked"):
                 self.create_task(self.notifier.dispatch(parsed, "collection"))
 
             self.metrics_registry.record_request("sonarr", 200)
-            self.webhook_debugger.update_status(debug_entry["id"], status="processed", reason="Collection sync success")
+            self.webhook_debugger.update_status(
+                debug_entry["id"],
+                status="processed",
+                reason="Collection sync success",
+                decision_trace=sonarr_trace,
+            )
             return {"status": "success", "event": "sonarr.download", "action": "collection", "result": result}
         except Exception as e:
             self.logger.error(f"Error processing Sonarr collection sync: {e}")
@@ -264,9 +308,16 @@ class WebhookHandlers:
                 source_service="sonarr",
             )
             self.metrics_registry.record_collection("episode", "queued")
-            self.log_event(parsed, action_taken, {"error": str(e), "queued": True})
+            sonarr_fail_trace = [
+                make_trace_step("auth", "pass"),
+                make_trace_step("server_enabled", "pass", "sonarr"),
+                make_trace_step("delivery", "hold", "Queued for retry after error"),
+            ]
+            self.log_event(parsed, action_taken, {"error": str(e), "queued": True}, decision_trace=sonarr_fail_trace)
             self.metrics_registry.record_request("sonarr", 500)
-            self.webhook_debugger.update_status(debug_entry["id"], status="error", reason=str(e))
+            self.webhook_debugger.update_status(
+                debug_entry["id"], status="error", reason=str(e), decision_trace=sonarr_fail_trace
+            )
             return {"status": "error", "error": str(e), "queued": True}
 
     async def radarr_webhook(self, request: Request) -> dict[str, Any]:
@@ -293,20 +344,44 @@ class WebhookHandlers:
         if event_type == "test":
             self.logger.info("Received Radarr test webhook - connection verified!")
             self.metrics_registry.record_request("radarr", 200)
-            self.webhook_debugger.update_status(debug_entry["id"], status="test", reason="Connection verified")
+            self.webhook_debugger.update_status(
+                debug_entry["id"],
+                status="test",
+                reason="Connection verified",
+                decision_trace=[
+                    make_trace_step("auth", "pass"),
+                    make_trace_step("server_enabled", "pass", "radarr"),
+                    make_trace_step("delivery", "pass", "Test webhook verified"),
+                ],
+            )
             return {"status": "success", "message": "Radarr webhook received successfully"}
 
         if event_type == "ignored" or not trakt_payload or not parsed:
+            event_label = payload.get("eventType") if isinstance(payload, dict) else "unknown"
             self.metrics_registry.record_request("radarr", 200)
             self.webhook_debugger.update_status(
-                debug_entry["id"], status="ignored", reason=f"Event '{payload.get('eventType')}' ignored"
+                debug_entry["id"],
+                status="ignored",
+                reason=f"Event '{event_label}' ignored",
+                decision_trace=[
+                    make_trace_step("auth", "pass"),
+                    make_trace_step("server_enabled", "pass", "radarr"),
+                    make_trace_step("threshold", "skip", f"Event '{event_label}' ignored"),
+                ],
             )
-            return {"status": "ignored", "reason": f"Event '{payload.get('eventType')}' ignored"}
+            return {"status": "ignored", "reason": f"Event '{event_label}' ignored"}
 
         if not self.config.SYNC_COLLECTION:
             self.metrics_registry.record_request("radarr", 200)
             self.webhook_debugger.update_status(
-                debug_entry["id"], status="ignored", reason="Collection sync is disabled (SYNC_COLLECTION=false)"
+                debug_entry["id"],
+                status="ignored",
+                reason="Collection sync is disabled (SYNC_COLLECTION=false)",
+                decision_trace=[
+                    make_trace_step("auth", "pass"),
+                    make_trace_step("server_enabled", "pass", "radarr"),
+                    make_trace_step("threshold", "skip", "Collection sync disabled (SYNC_COLLECTION=false)"),
+                ],
             )
             return {"status": "ignored", "reason": "Collection sync is disabled (SYNC_COLLECTION=false)"}
 
@@ -330,13 +405,25 @@ class WebhookHandlers:
 
             if not result.get("send_blocked"):
                 self.scrobble_stats["collections"] = self.scrobble_stats.get("collections", 0) + 1
-            self.log_event(parsed, action_taken, result)
+            radarr_state = "queued" if self.is_temporary_error(result) else delivery_outcome(result).legacy_state
+            radarr_trace = [
+                make_trace_step("auth", "pass"),
+                make_trace_step("server_enabled", "pass", "radarr"),
+                make_trace_step("threshold", "pass", "Collection sync enabled"),
+                build_delivery_step({"trakt": radarr_state}),
+            ]
+            self.log_event(parsed, action_taken, result, decision_trace=radarr_trace)
 
             if self.config.NOTIFY_ON_COLLECTION and not result.get("send_blocked"):
                 self.create_task(self.notifier.dispatch(parsed, "collection"))
 
             self.metrics_registry.record_request("radarr", 200)
-            self.webhook_debugger.update_status(debug_entry["id"], status="processed", reason="Collection sync success")
+            self.webhook_debugger.update_status(
+                debug_entry["id"],
+                status="processed",
+                reason="Collection sync success",
+                decision_trace=radarr_trace,
+            )
             return {"status": "success", "event": "radarr.download", "action": "collection", "result": result}
         except Exception as e:
             self.logger.error(f"Error processing Radarr collection sync: {e}")
@@ -349,9 +436,16 @@ class WebhookHandlers:
                 source_service="radarr",
             )
             self.metrics_registry.record_collection("movie", "queued")
-            self.log_event(parsed, action_taken, {"error": str(e), "queued": True})
+            radarr_fail_trace = [
+                make_trace_step("auth", "pass"),
+                make_trace_step("server_enabled", "pass", "radarr"),
+                make_trace_step("delivery", "hold", "Queued for retry after error"),
+            ]
+            self.log_event(parsed, action_taken, {"error": str(e), "queued": True}, decision_trace=radarr_fail_trace)
             self.metrics_registry.record_request("radarr", 500)
-            self.webhook_debugger.update_status(debug_entry["id"], status="error", reason=str(e))
+            self.webhook_debugger.update_status(
+                debug_entry["id"], status="error", reason=str(e), decision_trace=radarr_fail_trace
+            )
             return {"status": "error", "error": str(e), "queued": True}
 
     async def _send_trakt(
@@ -440,7 +534,24 @@ class WebhookHandlers:
             "target": primary_target,
             "targets": targets,
         }
-        self.log_event(parsed, action_name, simulated_result, cowatch_status=cw_info)
+        test_trace = build_base_trace(source="plex")
+        test_trace.append(make_trace_step("automation_rule", "pass", "Synthetic test"))
+        test_detail = str(
+            simulated_result.get("reason")
+            or simulated_result.get("error")
+            or simulated_result.get("message")
+            or simulated_result.get("mode")
+            or "ok"
+        )
+        sim_status = str(simulated_result.get("status") or "").lower()
+        if sim_status in {"error", "failed"} or simulated_result.get("error"):
+            test_delivery_status = "fail"
+        elif sim_status in {"skipped", "warning"}:
+            test_delivery_status = "skip"
+        else:
+            test_delivery_status = "pass"
+        test_trace.append(make_trace_step("delivery", test_delivery_status, test_detail))
+        self.log_event(parsed, action_name, simulated_result, cowatch_status=cw_info, decision_trace=test_trace)
 
         return {
             "status": "success",
@@ -562,14 +673,22 @@ class WebhookHandlers:
                 "parsed": parsed_dict,
             }
 
-        dispatch_res = await self.process_media_event(parsed, endpoint_name=entrypoint)
+        with capture_decision_trace() as replay_trace:
+            dispatch_res = await self.process_media_event(parsed, endpoint_name=entrypoint)
         if dispatch_res.get("reason") == OBSERVATION_EXCLUDED_REASON:
             return {"status": "filtered", "message": OBSERVATION_EXCLUDED_REASON}
+
+        def sanitize_replay_text(text: str) -> str:
+            cleaned = sanitize_credentials(text)
+            secret = getattr(self.config, "WEBHOOK_SECRET", "")
+            return cleaned.replace(secret, "●●●●●●●●") if secret else cleaned
+
         return {
             "status": "dispatched",
             "message": "Payload parsed and dispatched through pipeline",
             "parsed": parsed_dict,
-            "result": dispatch_res,
+            "result": sanitize_diagnostic_data(dispatch_res, sanitize_replay_text),
+            "decision_trace": sanitize_diagnostic_data(replay_trace, sanitize_replay_text),
         }
 
 

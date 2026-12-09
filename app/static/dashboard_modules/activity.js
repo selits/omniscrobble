@@ -10,7 +10,7 @@
         import { updateSetupChecklist } from './command_palette.js';
         import { openUnlockModal } from './core.js';
         import { fetchPlayback } from './playback.js';
-        import { confirmAction, paginateList } from './ui.js';
+        import { confirmAction, paginateList, renderDecisionTrace } from './ui.js';
 
         let allEvents = null;
         let eventsCurrentPage = 1;
@@ -317,6 +317,10 @@
                 const memberRule = !isAdmin && ev.rule_evaluation
                     ? `<details class="activity-rule-inline"><summary>Rule: ${escapeHtml(ev.rule_evaluation.decision || 'allow')}</summary><span>${escapeHtml(ev.rule_evaluation.reason || 'No explanation recorded.')}</span></details>`
                     : '';
+                const memberTraceRendered = !isAdmin ? renderDecisionTrace(ev.decision_trace, { showLabel: false }) : '';
+                const memberTrace = memberTraceRendered
+                    ? `<details class="activity-trace-inline"><summary>Pipeline trace</summary>${memberTraceRendered}</details>`
+                    : '';
 
                 const srv = (ev.server || 'plex').toLowerCase();
                 let serverBadge = '<span class="activity-server-badge activity-server-plex">Plex</span>';
@@ -341,7 +345,7 @@
                     <td class="activity-title" data-label="Title">${escapeHtml(ev.title)}</td>
                     <td data-label="Type"><span class="activity-type">${escapeHtml(ev.type)}</span></td>
                     <td class="activity-user" data-label="User"><div class="activity-user-content">${serverBadge}<span>${escapeHtml(ev.user)}</span></div></td>
-                    <td data-label="Action"><span class="activity-action">${escapeHtml(actionText)}</span>${memberRule}</td>
+                    <td data-label="Action"><div class="activity-action-content"><span class="activity-action">${escapeHtml(actionText)}</span>${memberRule}${memberTrace}</div></td>
                     <td data-label="Status"><div class="activity-status-group">${statusBadgeHtml}${renderTrackerDeliveryBadges(ev.tracker_delivery)}</div></td>
                     ${actionCol}
                 </tr>`;
@@ -367,9 +371,10 @@
                     }).join('');
                     const deliveryDetails = detailRows || '<li>No per-destination details were recorded for this event.</li>';
                     const source = `${ev.server || 'unknown'} · ${ev.event || 'event'} · operation ${eventId}`;
+                    const traceHtml = renderDecisionTrace(ev.decision_trace);
                     const rule = ev.rule_evaluation;
                     const ruleDetails = rule ? `<p><strong>Automation:</strong> ${escapeHtml(rule.decision || 'allow')} — ${escapeHtml(rule.reason || 'No explanation recorded.')}${rule.conflicts?.length ? ` <span class="activity-detail-category">${rule.conflicts.length} conflicting rule(s)</span>` : ''}</p>` : '';
-                    html += `<tr id="event-details-${eventId}" class="activity-details-row" hidden><td colspan="${colSpan}"><div class="activity-details-panel"><strong>${escapeHtml(source)}</strong>${ruleDetails}<ul>${deliveryDetails}</ul></div></td></tr>`;
+                    html += `<tr id="event-details-${eventId}" class="activity-details-row" hidden><td colspan="${colSpan}"><div class="activity-details-panel"><strong>${escapeHtml(source)}</strong>${traceHtml}${ruleDetails}<ul>${deliveryDetails}</ul></div></td></tr>`;
                 }
             }
             tbody.innerHTML = html;

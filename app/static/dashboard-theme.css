@@ -243,5 +243,5 @@
         }
         html.high-contrast .card, html.high-contrast .modal-dialog, html.high-contrast input, html.high-contrast select, html.high-contrast textarea, html.high-contrast .btn-sm, html.high-contrast .workspace-tab { border-width: 2px !important; }
         html.high-contrast a:not(.btn-sm) { text-decoration: underline; text-underline-offset: 2px; }
-        html.high-contrast :where(button, a, input, select, textarea, [tabindex]):focus-visible { outline-width: 3px; outline-offset: 3px; }
-        html.high-contrast .activity-status-badge, html.high-contrast .tracker-delivery-badge, html.high-contrast .eco-status-badge { border-width: 2px; }
+        html.high-contrast :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible { outline-width: 3px; outline-offset: 3px; }
+        html.high-contrast .activity-status-badge, html.high-contrast .tracker-delivery-badge, html.high-contrast .eco-status-badge, html.high-contrast .decision-gate { border-width: 2px; }

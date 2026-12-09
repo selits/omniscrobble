@@ -1,6 +1,7 @@
 """Real-browser dashboard layout and keyboard interaction checks."""
 
 import asyncio
+import json
 import os
 from pathlib import Path
 from urllib.parse import urlparse
@@ -143,9 +144,13 @@ async def dashboard_page(browser: Browser, runtime) -> Page:
                     content=route.request.post_data,
                     headers={"content-type": route.request.headers.get("content-type", "application/json")},
                 )
+                fulfill_headers = {}
+                if "content-disposition" in response.headers:
+                    fulfill_headers["content-disposition"] = response.headers["content-disposition"]
                 await route.fulfill(
                     status=response.status_code,
                     content_type=response.headers.get("content-type", "application/json"),
+                    headers=fulfill_headers or None,
                     body=response.content,
                 )
                 return
@@ -215,9 +220,13 @@ async def admin_dashboard_page(browser: Browser, tmp_path: Path, monkeypatch: py
             else:
                 await route.fulfill(status=204, body="")
                 return
+            fulfill_headers = {}
+            if "content-disposition" in response.headers:
+                fulfill_headers["content-disposition"] = response.headers["content-disposition"]
             await route.fulfill(
                 status=response.status_code,
                 content_type=response.headers.get("content-type", "text/plain"),
+                headers=fulfill_headers or None,
                 body=response.content,
             )
 
@@ -1770,3 +1779,92 @@ async def test_shared_ui_primitives_manage_modals_banners_selection_search_and_p
     await dialog.wait_for(state="visible")
     await page.keyboard.press("Escape")
     await dialog.wait_for(state="hidden")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_diagnostics_bundle_download_and_decision_trace_ui(admin_dashboard_page: Page, runtime) -> None:
+    """Admin can download the redacted support bundle and inspect pipeline traces in Activity and Webhook Inspector."""
+    page = admin_dashboard_page
+
+    # Seed one below-threshold stop event + matching webhook capture with a structured decision trace
+    trace = [
+        {"gate": "auth", "status": "pass"},
+        {"gate": "server_enabled", "status": "pass", "detail": "plex"},
+        {"gate": "user_allowed", "status": "pass"},
+        {"gate": "media_filter", "status": "pass"},
+        {"gate": "incognito", "status": "pass"},
+        {"gate": "automation_rule", "status": "pass"},
+        {"gate": "threshold", "status": "skip", "detail": "64.2% < 90.0% movie threshold"},
+        {"gate": "delivery", "status": "pass", "detail": "trakt: ok"},
+    ]
+    media = ParsedMedia(
+        event="media.stop",
+        media_type="movie",
+        title="Dune: Part Two",
+        year=2024,
+        progress=64.2,
+        username="alice",
+        server_type="plex",
+        ids={"imdb": "tt15239678"},
+    )
+    event_id = runtime.log_event(media, "playback_stopped", {"status": "ok"}, decision_trace=trace)
+    runtime.webhook_debugger.record(
+        source="plex",
+        endpoint="/webhook",
+        payload={"event": "media.stop", "Metadata": {"title": "Dune: Part Two"}},
+        status="processed",
+        reason="Stopped below threshold",
+        media_title="Dune: Part Two",
+        decision_trace=trace,
+    )
+
+    # 1. Refresh activity feed and expand Details to verify the decision trace pill strip
+    await page.evaluate("window.fetchEvents()")
+    detail_btn = page.locator(f'[data-event-detail-toggle="{event_id}"]')
+    await detail_btn.wait_for(state="visible")
+    await detail_btn.click()
+
+    details_row = page.locator(f"#event-details-{event_id}")
+    await details_row.wait_for(state="visible")
+    trace_strip = details_row.locator(".decision-trace-strip")
+    await trace_strip.wait_for(state="visible")
+    skip_pill = trace_strip.locator(".decision-gate-skip")
+    assert "64.2% < 90.0% movie threshold" in (await skip_pill.inner_text())
+
+    # 2. Open Webhook Inspector and verify the trace auto-expands for the skipped threshold gate
+    await page.evaluate("window.openWebhookDebuggerModal()")
+    inspector_trace = page.locator("#webhook-debugger-list .webhook-trace-details[open]")
+    await inspector_trace.first.wait_for(state="visible")
+    assert "64.2% < 90.0% movie threshold" in (await inspector_trace.first.inner_text())
+    await page.keyboard.press("Escape")
+    await page.locator("#diagnostics-modal").wait_for(state="hidden")
+
+    # 3. Switch to System workspace and trigger 1-click Download Diagnostic Bundle
+    await page.locator("#tab-diagnostics").click()
+    bundle_btn = page.locator("#download-diagnostics-bundle-btn")
+    await bundle_btn.wait_for(state="visible")
+    assert await bundle_btn.get_attribute("aria-describedby") == "diagnostics-bundle-notice"
+    assert "excluding tokens" in (await page.locator("#diagnostics-bundle-notice").inner_text()).lower()
+
+    async with page.expect_download() as download_info:
+        await bundle_btn.click()
+    download = await download_info.value
+    assert download.suggested_filename.startswith("omniscrobble-diagnostics-")
+    assert download.suggested_filename.endswith(".json")
+    downloaded_path = await download.path()
+    assert downloaded_path is not None
+    bundle_payload = json.loads(Path(downloaded_path).read_text(encoding="utf-8"))
+    assert bundle_payload["bundle_version"] == 1
+    assert "redaction_notice" in bundle_payload
+    await page.wait_for_function(
+        "() => (document.getElementById('diagnostics-bundle-status')?.textContent || '')"
+        ".includes('Downloaded omniscrobble-diagnostics-')"
+    )
+
+    # 4. Verify mobile (390px) Activity card does not crush decision trace pills or overflow
+    await page.set_viewport_size({"width": 390, "height": 844})
+    await page.locator("#tab-operations").click()
+    await details_row.wait_for(state="visible")
+    trace_box = await trace_strip.bounding_box()
+    assert trace_box is not None and trace_box["width"] > 200
+    assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")

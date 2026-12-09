@@ -12,7 +12,17 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 from app.media_identity import echo_keys
 from app.plex_parser import ParsedMedia
 from app.services.automation_review import REVIEW_MEDIA_EXCLUDED_FIELDS, ReviewEvidence
+from app.services.decision_trace import (
+    build_automation_rule_step,
+    build_base_trace,
+    build_delivery_step,
+    build_threshold_step,
+    make_trace_step,
+    normalize_source_label,
+    record_decision_trace,
+)
 from app.services.eligibility import OBSERVATION_EXCLUDED_REASON, is_viewing_observation
+from app.services.log_manager import sanitize_credentials
 from app.services.result_normalizer import RetryDisposition, delivery_outcome, normalize_result
 
 if TYPE_CHECKING:
@@ -41,6 +51,7 @@ class EventLog(Protocol):
         rule_evaluation: dict[str, Any] | None = None,
         review_payload: dict[str, Any] | None = None,
         review_evidence: ReviewEvidence | None = None,
+        decision_trace: list[dict[str, Any]] | None = None,
     ) -> str: ...
 
 
@@ -160,15 +171,28 @@ class MediaEventProcessor:
         return None if decision.eligible else {"status": "skipped", "reason": decision.reason}
 
     async def execute_automation_route(
-        self, parsed: ParsedMedia, evaluation: dict[str, Any], endpoint_name: str
+        self,
+        parsed: ParsedMedia,
+        evaluation: dict[str, Any],
+        endpoint_name: str,
     ) -> dict[str, Any]:
         """Dispatch one matched route rule through existing tracker and household services."""
         if not self.multi_tracker.eligibility.admits_observation(parsed, endpoint_name):
             self.metrics_registry.record_request(endpoint_name, 200)
             return {"status": "ignored", "reason": OBSERVATION_EXCLUDED_REASON}
+        source_label = normalize_source_label(parsed.server_type, endpoint_name)
         decision = self.settings_mgr.is_media_allowed(parsed)
         if not decision[0]:
+            bypass_trace = build_base_trace(
+                source=source_label,
+                media_filter_status="skip",
+                media_filter_detail=decision[1],
+                include_incognito=False,
+            )
+            record_decision_trace(bypass_trace)
             return {"status": "skipped", "reason": decision[1], "rule": evaluation.get("matched_rule")}
+        trace = build_base_trace(source=source_label)
+        trace.append(build_automation_rule_step(evaluation))
         event = parsed.event
         requested_trackers = [str(item).lower() for item in evaluation.get("trackers", [])]
         profiles = [str(item).strip() for item in evaluation.get("profiles", []) if str(item).strip()]
@@ -228,6 +252,16 @@ class MediaEventProcessor:
         elif event in {"media.stop", "media.scrobble"}:
             finished = self.playback_mgr.stop_playback(parsed)
             if finished and finished.get("scrobbled"):
+                threshold_step = build_threshold_step(
+                    event=event,
+                    media_type=parsed.media_type,
+                    progress=parsed.progress,
+                    threshold=self.settings_mgr.get_effective_threshold(parsed.media_type),
+                    already_scrobbled=True,
+                )
+                if threshold_step:
+                    trace.append(threshold_step)
+                record_decision_trace(trace)
                 self.metrics_registry.record_request(endpoint_name, 200)
                 return {
                     "status": "ignored",
@@ -388,6 +422,30 @@ class MediaEventProcessor:
             parsed.model_dump(exclude=REVIEW_MEDIA_EXCLUDED_FIELDS) if action_taken == "pending_review" else None
         )
         self._prepare_retry_status(result, queued_item_ids)
+        threshold_step = build_threshold_step(
+            event=event,
+            media_type=parsed.media_type,
+            progress=parsed.progress,
+            threshold=threshold,
+            scrobble_mode="scrobble",
+            sync_collection=self.config.SYNC_COLLECTION,
+        )
+        if threshold_step:
+            trace.append(threshold_step)
+        delivery = self._tracker_delivery_from_result(result, action_taken)
+        if result.get("queued") and "trakt" in delivery:
+            delivery["trakt"] = "queued"
+        if action_taken == "pending_review":
+            trace.append(make_trace_step("delivery", "hold", str(result.get("reason") or "Held for review")))
+        else:
+            trace.append(
+                build_delivery_step(
+                    delivery,
+                    fallback_status="skip" if result.get("status") == "skipped" else "pass",
+                    fallback_detail=str(result.get("reason") or ""),
+                )
+            )
+        record_decision_trace(trace)
         event_id = self.log_event(
             parsed,
             action_taken,
@@ -396,11 +454,10 @@ class MediaEventProcessor:
             rule_evaluation=evaluation,
             review_payload=review_payload,
             review_evidence=ReviewEvidence.capture(parsed, endpoint_name) if review_payload else None,
+            decision_trace=trace,
         )
-        delivery = self._tracker_delivery_from_result(result, action_taken)
-        if result.get("queued") and "trakt" in delivery:
-            delivery["trakt"] = "queued"
-        self.update_event_tracker_delivery(event_id, delivery, result)
+        if action_taken != "pending_review":
+            self.update_event_tracker_delivery(event_id, delivery, result)
         self._attach_retries(queued_item_ids, event_id)
         if profile_sync:
             profile_trackers = selected
@@ -449,6 +506,7 @@ class MediaEventProcessor:
         queued_item_ids: list[int] = []
         queue_username = parsed.username
         source_service = "standalone" if endpoint_name == "api_scrobble" else None
+        source_label = normalize_source_label(parsed.server_type, endpoint_name)
 
         def enqueue_for_event(
             event_type: str,
@@ -474,8 +532,17 @@ class MediaEventProcessor:
             return item_id
 
         # Scoped keys prevent native IDs and provider IDs from colliding.
+        # HTTP ingestion checks observation admission before calling here, while
+        # direct processor echo guards drop echoed writes ahead of media policy.
         for scoped_key, identifier in echo_keys(parsed.server_type, parsed.rating_key, parsed.ids):
             if self.loop_prevention.is_ignored(scoped_key) or self.loop_prevention.is_ignored(identifier):
+                record_decision_trace(
+                    [
+                        make_trace_step("auth", "pass"),
+                        make_trace_step("server_enabled", "pass", source_label),
+                        make_trace_step("loop_prevention", "skip", "Suppressed echo from recent sync"),
+                    ]
+                )
                 self.metrics_registry.record_request(endpoint_name, 200)
                 return {"status": "ignored", "reason": "loop_prevention", "key": identifier}
 
@@ -491,10 +558,19 @@ class MediaEventProcessor:
                 self.logger.info(
                     f"Rules filter: bypassing event '{parsed.event}' for '{parsed.title}' ({bypass_reason})"
                 )
+                bypass_trace = build_base_trace(
+                    source=source_label,
+                    media_filter_status="skip",
+                    media_filter_detail=bypass_reason,
+                    include_incognito=False,
+                )
+                bypass_trace.append(make_trace_step("delivery", "skip", "trakt: skipped"))
+                record_decision_trace(bypass_trace)
                 self.metrics_registry.record_request(endpoint_name, 200)
-                self.log_event(parsed, "bypassed", {"reason": bypass_reason})
+                self.log_event(parsed, "bypassed", {"reason": bypass_reason}, decision_trace=bypass_trace)
                 return {"status": "ignored", "reason": bypass_reason}
 
+        trace = build_base_trace(source=source_label)
         rule_event = {
             "server": parsed.server_type or endpoint_name,
             "library": parsed.library_section_title,
@@ -511,6 +587,7 @@ class MediaEventProcessor:
         decision = rule_evaluation.get("decision", "allow")
         if decision == "route":
             return await self.execute_automation_route(parsed, rule_evaluation, endpoint_name)
+        trace.append(build_automation_rule_step(rule_evaluation))
         if decision in {"suppress", "review"}:
             if decision == "suppress":
                 action = "suppressed"
@@ -520,6 +597,14 @@ class MediaEventProcessor:
                 action = "pending_review"
                 status = "pending_review"
                 reason = rule_evaluation["reason"]
+            trace.append(
+                make_trace_step(
+                    "delivery",
+                    "hold" if decision == "review" else "skip",
+                    reason,
+                )
+            )
+            record_decision_trace(trace)
             review_payload = parsed.model_dump(exclude=REVIEW_MEDIA_EXCLUDED_FIELDS) if decision == "review" else None
             event_id = self.log_event(
                 parsed,
@@ -528,6 +613,7 @@ class MediaEventProcessor:
                 rule_evaluation=rule_evaluation,
                 review_payload=review_payload,
                 review_evidence=ReviewEvidence.capture(parsed, endpoint_name) if review_payload else None,
+                decision_trace=trace,
             )
             self.metrics_registry.record_request(endpoint_name, 200)
             return {
@@ -553,6 +639,8 @@ class MediaEventProcessor:
                     "h to authorize."
                 )
             )
+            trace.append(make_trace_step("delivery", "fail", "Trakt not authenticated"))
+            record_decision_trace(trace)
             self.metrics_registry.record_request(endpoint_name, 200)
             return {"status": "error", "message": "Trakt not authenticated"}
 
@@ -599,6 +687,16 @@ class MediaEventProcessor:
             session_cowatch_override: str | None = None
             if event == "library.new":
                 if not self.config.SYNC_COLLECTION:
+                    threshold_step = build_threshold_step(
+                        event=event,
+                        media_type=parsed.media_type,
+                        progress=parsed.progress,
+                        threshold=threshold,
+                        sync_collection=False,
+                    )
+                    if threshold_step:
+                        trace.append(threshold_step)
+                    record_decision_trace(trace)
                     self.metrics_registry.record_request(endpoint_name, 200)
                     return {"status": "ignored", "reason": "Collection sync is disabled (SYNC_COLLECTION=false)"}
 
@@ -617,7 +715,20 @@ class MediaEventProcessor:
                 if not collection_skipped:
                     self.scrobble_stats["collections"] = self.scrobble_stats.get("collections", 0) + 1
                 self._prepare_retry_status(result, queued_item_ids)
-                event_id = self.log_event(parsed, action_taken, result, rule_evaluation=rule_evaluation)
+                col_threshold = build_threshold_step(
+                    event=event,
+                    media_type=parsed.media_type,
+                    progress=parsed.progress,
+                    threshold=threshold,
+                    sync_collection=True,
+                )
+                if col_threshold:
+                    trace.append(col_threshold)
+                trace.append(build_delivery_step(self._tracker_delivery_from_result(result, action_taken)))
+                record_decision_trace(trace)
+                event_id = self.log_event(
+                    parsed, action_taken, result, rule_evaluation=rule_evaluation, decision_trace=trace
+                )
                 self._attach_retries(queued_item_ids, event_id)
                 if self.config.NOTIFY_ON_COLLECTION and not collection_skipped:
                     self.create_task(self.notifier.dispatch(parsed, "collection"))
@@ -630,6 +741,16 @@ class MediaEventProcessor:
                 if finished and finished.get("cowatch_override") and not session_cowatch_override:
                     session_cowatch_override = finished.get("cowatch_override")
                 if finished and finished.get("scrobbled"):
+                    dup_step = build_threshold_step(
+                        event=event,
+                        media_type=parsed.media_type,
+                        progress=parsed.progress,
+                        threshold=threshold,
+                        already_scrobbled=True,
+                    )
+                    if dup_step:
+                        trace.append(dup_step)
+                    record_decision_trace(trace)
                     self.metrics_registry.record_request(endpoint_name, 200)
                     return {"status": "ignored", "reason": "Watch already recorded for this playback session"}
                 action_taken = "mark_watched"
@@ -669,6 +790,16 @@ class MediaEventProcessor:
                     self.playback_mgr.update_playback(parsed, state="paused")
                     if parsed.progress >= threshold:
                         if self.playback_mgr.is_scrobbled(parsed):
+                            dup_step = build_threshold_step(
+                                event=event,
+                                media_type=parsed.media_type,
+                                progress=parsed.progress,
+                                threshold=threshold,
+                                already_scrobbled=True,
+                            )
+                            if dup_step:
+                                trace.append(dup_step)
+                            record_decision_trace(trace)
                             self.metrics_registry.record_request(endpoint_name, 200)
                             return {"status": "ignored", "reason": "Watch already recorded for this playback session"}
                         action_taken = "scrobble_stop"
@@ -697,6 +828,16 @@ class MediaEventProcessor:
                     if finished and finished.get("cowatch_override") and not session_cowatch_override:
                         session_cowatch_override = finished.get("cowatch_override")
                     if finished and finished.get("scrobbled"):
+                        dup_step = build_threshold_step(
+                            event=event,
+                            media_type=parsed.media_type,
+                            progress=parsed.progress,
+                            threshold=threshold,
+                            already_scrobbled=True,
+                        )
+                        if dup_step:
+                            trace.append(dup_step)
+                        record_decision_trace(trace)
                         self.metrics_registry.record_request(endpoint_name, 200)
                         return {"status": "ignored", "reason": "Watch already recorded for this playback session"}
                     if finished:
@@ -741,6 +882,16 @@ class MediaEventProcessor:
                 action_taken = f"skipped_{event}"
 
             if action_taken == "none" or action_taken.startswith("skipped_"):
+                skip_step = build_threshold_step(
+                    event=event,
+                    media_type=parsed.media_type,
+                    progress=parsed.progress,
+                    threshold=threshold,
+                    scrobble_mode=self.config.SCROBBLE_MODE,
+                )
+                if skip_step:
+                    trace.append(skip_step)
+                record_decision_trace(trace)
                 self.metrics_registry.record_request(endpoint_name, 200)
                 return {
                     "status": "ignored",
@@ -801,8 +952,28 @@ class MediaEventProcessor:
                 }
 
             self._prepare_retry_status(result, queued_item_ids)
+            threshold_step = build_threshold_step(
+                event=event,
+                media_type=parsed.media_type,
+                progress=parsed.progress,
+                threshold=threshold,
+                scrobble_mode=self.config.SCROBBLE_MODE,
+                sync_collection=self.config.SYNC_COLLECTION,
+            )
+            if threshold_step:
+                trace.append(threshold_step)
+            initial_delivery = self._tracker_delivery_from_result(result, action_taken)
+            if result.get("queued") and "trakt" in initial_delivery:
+                initial_delivery["trakt"] = "queued"
+            trace.append(build_delivery_step(initial_delivery))
+            record_decision_trace(trace)
             event_id = self.log_event(
-                parsed, action_taken, result, cowatch_status=cowatch_info, rule_evaluation=rule_evaluation
+                parsed,
+                action_taken,
+                result,
+                cowatch_status=cowatch_info,
+                rule_evaluation=rule_evaluation,
+                decision_trace=trace,
             )
             self._attach_retries(queued_item_ids, event_id)
 
@@ -872,9 +1043,26 @@ class MediaEventProcessor:
             elif action_taken == "scrobble_stop" and "scrobble_stop" in attempted_writes - completed_writes:
                 enqueue_for_event("scrobble_stop", scrobble_payload, error=str(e), interrupted=True)
                 self.metrics_registry.record_scrobble(parsed.media_type, "queued")
-            failure_result = {"error": str(e), "queued": False}
+            safe_error = sanitize_credentials(str(e))
+            secret = getattr(self.config, "WEBHOOK_SECRET", "")
+            if secret and secret in safe_error:
+                safe_error = safe_error.replace(secret, "●●●●●●●●")
+            failure_result = {"error": safe_error, "queued": False}
             self._prepare_retry_status(failure_result, queued_item_ids)
-            event_id = self.log_event(parsed, action_taken, failure_result)
+            fail_trace = list(trace)
+            fail_step = make_trace_step(
+                "delivery",
+                "hold" if failure_result["queued"] else "fail",
+                "Queued for retry after error" if failure_result["queued"] else safe_error[:180],
+            )
+            for idx, step in enumerate(fail_trace):
+                if isinstance(step, dict) and step.get("gate") == "delivery":
+                    fail_trace[idx] = fail_step
+                    break
+            else:
+                fail_trace.append(fail_step)
+            record_decision_trace(fail_trace)
+            event_id = self.log_event(parsed, action_taken, failure_result, decision_trace=fail_trace)
             self._attach_retries(queued_item_ids, event_id)
             self.metrics_registry.record_request(endpoint_name, 500)
-            return {"status": "error", "error": str(e), "queued": failure_result["queued"]}
+            return {"status": "error", "error": safe_error, "queued": failure_result["queued"]}

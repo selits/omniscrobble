@@ -188,6 +188,18 @@ class DemoManager:
                 },
                 "progress": "100.0%",
                 "result_status": "ok",
+                "event_id": "demo_evt_001",
+                "tracker_delivery": {"trakt": "success", "anilist": "success", "simkl": "success"},
+                "decision_trace": [
+                    {"gate": "auth", "status": "pass"},
+                    {"gate": "server_enabled", "status": "pass", "detail": "plex"},
+                    {"gate": "user_allowed", "status": "pass"},
+                    {"gate": "media_filter", "status": "pass"},
+                    {"gate": "incognito", "status": "pass"},
+                    {"gate": "automation_rule", "status": "pass"},
+                    {"gate": "threshold", "status": "pass", "detail": "100.0% >= 80.0% episode threshold"},
+                    {"gate": "delivery", "status": "pass", "detail": "trakt: ok, anilist: ok, simkl: ok"},
+                ],
             },
             {
                 "timestamp": _time_ago(4),
@@ -207,6 +219,18 @@ class DemoManager:
                 },
                 "progress": "68.4%",
                 "result_status": "ok",
+                "event_id": "demo_evt_002",
+                "tracker_delivery": {"trakt": "success"},
+                "decision_trace": [
+                    {"gate": "auth", "status": "pass"},
+                    {"gate": "server_enabled", "status": "pass", "detail": "plex"},
+                    {"gate": "user_allowed", "status": "pass"},
+                    {"gate": "media_filter", "status": "pass"},
+                    {"gate": "incognito", "status": "pass"},
+                    {"gate": "automation_rule", "status": "pass"},
+                    {"gate": "threshold", "status": "pass", "detail": "Live playback (68.4%)"},
+                    {"gate": "delivery", "status": "pass", "detail": "trakt: ok"},
+                ],
             },
             {
                 "timestamp": _time_ago(38),
@@ -226,7 +250,19 @@ class DemoManager:
                 },
                 "progress": "100.0%",
                 "result_status": "ok",
+                "event_id": "demo_evt_003",
+                "tracker_delivery": {"trakt": "success", "simkl": "success"},
                 "cowatch_status": {"synced": True, "target": "demo_partner", "reason": "Shared show whitelist match"},
+                "decision_trace": [
+                    {"gate": "auth", "status": "pass"},
+                    {"gate": "server_enabled", "status": "pass", "detail": "plex"},
+                    {"gate": "user_allowed", "status": "pass"},
+                    {"gate": "media_filter", "status": "pass"},
+                    {"gate": "incognito", "status": "pass"},
+                    {"gate": "automation_rule", "status": "pass"},
+                    {"gate": "threshold", "status": "pass", "detail": "100.0% >= 80.0% episode threshold"},
+                    {"gate": "delivery", "status": "pass", "detail": "trakt: ok, simkl: ok"},
+                ],
             },
             {
                 "timestamp": _time_ago(85),
@@ -244,7 +280,19 @@ class DemoManager:
                 },
                 "progress": "9/10",
                 "result_status": "ok",
+                "event_id": "demo_evt_004",
+                "tracker_delivery": {"trakt": "success", "tmdb": "success"},
                 "cowatch_status": {"synced": False, "reason": "Movie co-watching is disabled"},
+                "decision_trace": [
+                    {"gate": "auth", "status": "pass"},
+                    {"gate": "server_enabled", "status": "pass", "detail": "plex"},
+                    {"gate": "user_allowed", "status": "pass"},
+                    {"gate": "media_filter", "status": "pass"},
+                    {"gate": "incognito", "status": "pass"},
+                    {"gate": "automation_rule", "status": "pass"},
+                    {"gate": "threshold", "status": "pass", "detail": "Rating event"},
+                    {"gate": "delivery", "status": "pass", "detail": "trakt: ok, tmdb: ok"},
+                ],
             },
             {
                 "timestamp": _time_ago(190),
@@ -461,11 +509,12 @@ class DemoManager:
             },
         ]
         for event in events:
-            event["tracker_delivery"] = {"trakt": "success"}
-            if event.get("is_anime"):
-                event["tracker_delivery"].update({"anilist": "success", "mal": "success"})
-            elif event.get("action") in {"scrobble", "rate"}:
-                event["tracker_delivery"]["simkl"] = "success"
+            if not event.get("tracker_delivery"):
+                event["tracker_delivery"] = {"trakt": "success"}
+                if event.get("is_anime"):
+                    event["tracker_delivery"].update({"anilist": "success", "mal": "success"})
+                elif event.get("action") in {"scrobble", "rate"}:
+                    event["tracker_delivery"]["simkl"] = "success"
         return events
 
     def get_demo_sonarr_shows(self, query: str = "") -> list[dict[str, Any]]:
@@ -942,6 +991,16 @@ class DemoManager:
                 "reason": "Scrobbled to Trakt + Co-Watch dual-sync (@demo_partner)",
                 "event": "media.scrobble",
                 "media_title": "Severance - Good News About Hell",
+                "decision_trace": [
+                    {"gate": "auth", "status": "pass"},
+                    {"gate": "server_enabled", "status": "pass", "detail": "plex"},
+                    {"gate": "user_allowed", "status": "pass"},
+                    {"gate": "media_filter", "status": "pass"},
+                    {"gate": "incognito", "status": "pass"},
+                    {"gate": "automation_rule", "status": "pass"},
+                    {"gate": "threshold", "status": "pass", "detail": "100.0% >= 80.0% episode threshold"},
+                    {"gate": "delivery", "status": "pass", "detail": "trakt: ok, household: ok"},
+                ],
             },
             {
                 "id": "wh_demo002",
@@ -962,6 +1021,16 @@ class DemoManager:
                 "reason": "Scrobbled to Trakt & Simkl (100%)",
                 "event": "PlaybackStop",
                 "media_title": "Dune: Part Two (2024)",
+                "decision_trace": [
+                    {"gate": "auth", "status": "pass"},
+                    {"gate": "server_enabled", "status": "pass", "detail": "jellyfin"},
+                    {"gate": "user_allowed", "status": "pass"},
+                    {"gate": "media_filter", "status": "pass"},
+                    {"gate": "incognito", "status": "pass"},
+                    {"gate": "automation_rule", "status": "pass"},
+                    {"gate": "threshold", "status": "pass", "detail": "100.0% >= 90.0% movie threshold"},
+                    {"gate": "delivery", "status": "pass", "detail": "trakt: ok, simkl: ok"},
+                ],
             },
             {
                 "id": "wh_demo003",
@@ -971,19 +1040,207 @@ class DemoManager:
                 "endpoint": "/api/scrobble",
                 "headers": {"host": "omniscrobble.local:8080", "user-agent": "Infuse/7.7"},
                 "payload": {
-                    "action": "scrobble",
+                    "action": "stop",
                     "media_type": "movie",
                     "title": "Gladiator II",
                     "year": 2024,
-                    "progress": 92.5,
+                    "progress": 64.2,
                     "player": "Infuse Apple TV",
                 },
                 "status": "processed",
-                "reason": "Scrobbled to Trakt (92.5%)",
-                "event": "scrobble",
+                "reason": "Stopped below 90.0% movie threshold (64.2%)",
+                "event": "media.stop",
                 "media_title": "Gladiator II (2024)",
+                "decision_trace": [
+                    {"gate": "auth", "status": "pass"},
+                    {"gate": "server_enabled", "status": "pass", "detail": "standalone"},
+                    {"gate": "user_allowed", "status": "pass"},
+                    {"gate": "media_filter", "status": "pass"},
+                    {"gate": "incognito", "status": "pass"},
+                    {"gate": "automation_rule", "status": "pass"},
+                    {"gate": "threshold", "status": "skip", "detail": "64.2% < 90.0% movie threshold"},
+                    {"gate": "delivery", "status": "pass", "detail": "trakt: ok"},
+                ],
             },
         ]
+
+    def get_demo_diagnostics_bundle(self, app_version: str = "4.0.0") -> dict[str, Any]:
+        """Return a synthetic, secret-free diagnostic support bundle for Demo Mode."""
+        now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
+        return {
+            "bundle_version": 1,
+            "generated_at": now.isoformat(),
+            "demo": True,
+            "redaction_notice": {
+                "included": [
+                    "Application, Python, OS/runtime mode, and local schema versions",
+                    "Feature flags, server/tracker enablement, and scrobble thresholds",
+                    "Read-only setup and recovery check summary",
+                    "Webhook auth rejection counts by endpoint",
+                    "Local tracker token health summary (without usernames or URLs)",
+                    "Offline queue status/event-type counts and redacted recent errors",
+                    "Last 200 sanitized and Incognito-filtered application log lines",
+                ],
+                "excluded": [
+                    "OAuth tokens, API keys, passwords, and WEBHOOK_SECRET",
+                    "Server URLs, hostnames, IP addresses, and webhook URLs",
+                    "Usernames, partner accounts, email addresses, and library names",
+                    "Queue payloads, media titles in queue items, and Incognito-protected viewings or logs",
+                ],
+            },
+            "runtime": {
+                "app_name": "Omniscrobble",
+                "app_version": app_version,
+                "python_version": "3.13.0",
+                "os_system": "Linux",
+                "os_machine": "x86_64",
+                "runtime_mode": "docker",
+                "uptime": "4d 12h 18m",
+            },
+            "schema_versions": {
+                "queue_db": {"observed_version": 3, "current_version": 3, "status": "supported"},
+                "incognito_db": {
+                    "observed_version": 1,
+                    "current_version": 1,
+                    "status": "supported",
+                    "coverage": "complete",
+                    "viewing_held": False,
+                    "global_pause_active": False,
+                },
+                "watch_lists_json": {"observed_version": 1, "current_version": 1, "status": "supported"},
+                "settings_json": {"observed_version": 1, "current_version": 1, "status": "supported"},
+                "automation_rules_json": {"observed_version": 1, "current_version": 1, "status": "supported"},
+                "dashboard_accounts_json": {"observed_version": 1, "current_version": 1, "status": "supported"},
+            },
+            "feature_flags": {
+                "servers": {"plex": True, "jellyfin": True, "emby": False},
+                "trackers": {
+                    "trakt": True,
+                    "simkl": True,
+                    "anilist": True,
+                    "mal": False,
+                    "tmdb": True,
+                    "letterboxd": True,
+                },
+                "scrobble_mode": "scrobble",
+                "thresholds": {"episode": 80.0, "movie": 90.0, "min_duration_seconds": 300},
+                "multi_server_mirroring": True,
+                "sync_collection": True,
+                "webhook_secret_enabled": True,
+                "allow_open_admin": False,
+                "cookie_samesite": "lax",
+                "allowed_users_configured": True,
+                "allowed_libraries_configured": False,
+                "excluded_libraries_configured": True,
+                "configured_notification_channels": ["discord"],
+            },
+            "recovery_summary": {
+                "checked_at": now.isoformat(),
+                "read_only": True,
+                "checks": [
+                    {
+                        "id": "compatibility",
+                        "label": "Version and data compatibility",
+                        "status": "healthy",
+                        "summary": "Runtime and saved local formats are compatible.",
+                        "last_checked": now.isoformat(),
+                    },
+                    {
+                        "id": "trackers",
+                        "label": "Tracker authentication",
+                        "status": "healthy",
+                        "summary": "Connected trackers: Trakt, Simkl, AniList, TMDb, Letterboxd.",
+                        "last_checked": now.isoformat(),
+                    },
+                    {
+                        "id": "incognito",
+                        "label": "Incognito protection",
+                        "status": "healthy",
+                        "summary": "Incognito protection coverage is complete.",
+                        "last_checked": now.isoformat(),
+                    },
+                ],
+            },
+            "webhook_auth_rejections": {
+                "window_seconds": 86400,
+                "count": 0,
+                "last_attempt": None,
+                "by_endpoint": {},
+            },
+            "token_health": {
+                "trackers": {
+                    "trakt": {
+                        "enabled": True,
+                        "configured": True,
+                        "authenticated": True,
+                        "status": "healthy",
+                        "days_remaining": 84,
+                        "needs_reauth": False,
+                    },
+                    "simkl": {
+                        "enabled": True,
+                        "configured": True,
+                        "authenticated": True,
+                        "status": "healthy",
+                        "days_remaining": 28,
+                        "needs_reauth": False,
+                    },
+                    "anilist": {
+                        "enabled": True,
+                        "configured": True,
+                        "authenticated": True,
+                        "status": "healthy",
+                        "days_remaining": None,
+                        "needs_reauth": False,
+                    },
+                    "mal": {
+                        "enabled": False,
+                        "configured": False,
+                        "authenticated": False,
+                        "status": "unconfigured",
+                        "days_remaining": 0,
+                        "needs_reauth": False,
+                    },
+                    "tmdb": {
+                        "enabled": True,
+                        "configured": True,
+                        "authenticated": True,
+                        "status": "healthy",
+                        "days_remaining": None,
+                        "needs_reauth": False,
+                    },
+                    "letterboxd": {
+                        "enabled": True,
+                        "configured": True,
+                        "authenticated": True,
+                        "status": "healthy",
+                        "days_remaining": None,
+                        "needs_reauth": False,
+                    },
+                },
+                "partners": {
+                    "configured_count": 1,
+                    "authenticated_count": 1,
+                    "healthy_count": 1,
+                    "needs_reauth_count": 0,
+                },
+            },
+            "offline_queue": {
+                "status": "supported",
+                "counts_by_status": {"pending": 0, "processing": 0, "failed": 0, "completed": 14},
+                "counts_by_event_type": {"sync_history": {"completed": 10}, "simkl_sync_history": {"completed": 4}},
+                "recent_errors": [],
+            },
+            "logs": {
+                "source": "demo",
+                "line_count": 3,
+                "lines": [
+                    f"{now.isoformat()} [INFO] omniscrobble: Demo diagnostic bundle generated.",
+                    f"{now.isoformat()} [INFO] omniscrobble: Workers healthy (queue, token_monitor, heartbeat).",
+                    f"{now.isoformat()} [INFO] omniscrobble: Offline queue drained (0 pending, 0 failed).",
+                ],
+            },
+        }
 
     def get_demo_analytics_summary(self, period: str = "all") -> dict[str, Any]:
         if self.analytics is not None:

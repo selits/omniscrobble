@@ -1,3 +1,5 @@
+        import { escapeHtml } from './api.js';
+
         const modalRegistry = new Map();
         const closingModals = new Set();
 
@@ -165,6 +167,71 @@
             };
         }
 
+        const DECISION_GATE_LABELS = Object.assign(Object.create(null), {
+            auth: 'Auth',
+            server_enabled: 'Server',
+            loop_prevention: 'Loop Guard',
+            user_allowed: 'User',
+            media_filter: 'Filter',
+            incognito: 'Incognito',
+            automation_rule: 'Rule',
+            threshold: 'Threshold',
+            delivery: 'Delivery',
+        });
+
+        const DECISION_STATUS_META = Object.assign(Object.create(null), {
+            pass: { icon: '✓', label: 'Passed' },
+            skip: { icon: '⊘', label: 'Skipped' },
+            hold: { icon: '⧗', label: 'Held / Queued' },
+            fail: { icon: '✕', label: 'Failed' },
+        });
+
+        function validTraceSteps(trace) {
+            if (!Array.isArray(trace)) return [];
+            return trace.filter((step) => step && typeof step === 'object' && typeof step.gate === 'string' && step.gate.trim());
+        }
+
+        function formatGateLabel(gateKey) {
+            return Object.hasOwn(DECISION_GATE_LABELS, gateKey)
+                ? DECISION_GATE_LABELS[gateKey]
+                : gateKey.replaceAll('_', ' ');
+        }
+
+        export function summarizeDecisionTrace(trace) {
+            const steps = validTraceSteps(trace);
+            if (!steps.length) return '';
+            const stopper = steps.find((step) => ['fail', 'hold', 'skip'].includes(String(step.status || '').toLowerCase()));
+            if (!stopper) return 'All gates passed';
+            const gateKey = String(stopper.gate).trim();
+            const gateName = formatGateLabel(gateKey);
+            const rawStatus = String(stopper.status || '').toLowerCase();
+            const statusKey = Object.hasOwn(DECISION_STATUS_META, rawStatus) ? rawStatus : 'pass';
+            const detail = String(stopper.detail ?? '').trim();
+            return detail ? `${gateName}: ${detail}` : `${gateName}: ${DECISION_STATUS_META[statusKey].label}`;
+        }
+
+        export function renderDecisionTrace(trace, { showLabel = true } = {}) {
+            const steps = validTraceSteps(trace);
+            if (!steps.length) return '';
+            const items = steps
+                .map((step) => {
+                    const rawStatus = String(step.status || '').toLowerCase();
+                    const statusKey = Object.hasOwn(DECISION_STATUS_META, rawStatus) ? rawStatus : 'pass';
+                    const meta = DECISION_STATUS_META[statusKey];
+                    const gateKey = String(step.gate).trim();
+                    const gateLabel = formatGateLabel(gateKey);
+                    const detail = String(step.detail ?? '').trim();
+                    const titleText = detail ? `${gateLabel} (${meta.label}): ${detail}` : `${gateLabel}: ${meta.label}`;
+                    const detailHtml = detail
+                        ? `<span class="decision-gate-sep" aria-hidden="true">·</span><span class="decision-gate-detail">${escapeHtml(detail)}</span>`
+                        : '';
+                    return `<li class="decision-gate decision-gate-${statusKey}" title="${escapeHtml(titleText)}"><span class="decision-gate-icon" aria-hidden="true">${meta.icon}</span><span class="sr-only">${escapeHtml(meta.label)}: </span><span class="decision-gate-name">${escapeHtml(gateLabel)}</span>${detailHtml}</li>`;
+                })
+                .join('');
+            const labelHtml = showLabel ? '<span class="decision-trace-label">Pipeline trace</span>' : '';
+            return `<div class="decision-trace-strip">${labelHtml}<ol class="decision-trace-steps" role="list" aria-label="Decision pipeline trace">${items}</ol></div>`;
+        }
+
         window.OmniscrobbleUi = Object.freeze({
             registerModal,
             openModal,
@@ -179,4 +246,6 @@
             toggleAllSelection,
             filterElementsByQuery,
             paginateList,
+            renderDecisionTrace,
+            summarizeDecisionTrace,
         });

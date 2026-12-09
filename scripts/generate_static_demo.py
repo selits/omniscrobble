@@ -49,6 +49,7 @@ def generate_static_demo(output_dir: Path = None) -> Path:
     demo_logs = demo_mgr.get_demo_logs(lines=60)
     demo_stats = demo_mgr.get_demo_stats()
     demo_reconciliation = demo_mgr.get_demo_reconciliation()
+    demo_diagnostics_bundle = demo_mgr.get_demo_diagnostics_bundle(app_version=APP_VERSION)
     sonarr_catalog = demo_mgr.SONARR_CATALOG
 
     # 2. Render initial static HTML template variables
@@ -1192,6 +1193,18 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                 return jsonResp({{
                     source: 'systemd journalctl (simulated)',
                     logs: demoLogs.slice(-lines)
+                }});
+            }}
+
+            // 7b. Redacted Diagnostic Support Bundle
+            if (path.endsWith('/api/diagnostics/bundle')) {{
+                return new Response(JSON.stringify({json.dumps(demo_diagnostics_bundle)}, null, 2), {{
+                    status: 200,
+                    headers: {{
+                        'Content-Type': 'application/json; charset=utf-8',
+                        'Content-Disposition': 'attachment; filename="omniscrobble-diagnostics-demo.json"',
+                        'Cache-Control': 'no-store'
+                    }}
                 }});
             }}
 
