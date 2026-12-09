@@ -27,8 +27,8 @@ from app.clocks import Clock, Sleep, resolve_clock, resolve_sleep
 from app.config import Config
 from app.plex_parser import ParsedMedia
 from app.services.anime_resolver import AnimeResolver
-from app.services.eligibility import EligibilityPolicy
 from app.services.completion_policy import CompletionPolicy
+from app.services.eligibility import EligibilityPolicy
 from app.services.result_normalizer import normalize_result
 from app.services.tracker_adapters import SimklDeliveryAdapter, TraktDeliveryAdapter
 from app.services.tracker_capabilities import TRACKER_REGISTRY, capability_skip_reason

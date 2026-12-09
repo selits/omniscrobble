@@ -530,7 +530,9 @@ async def test_pause_during_tracker_write_holds_automatic_viewing_notifications(
     runtime.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 90})
     runtime.settings_mgr.set_server_enabled("jellyfin", True)
     runtime.incognito_mgr.decide_viewing(
-        PlaybackSessionIdentity("jellyfin", "fixture-server", "fixture-account", "fixture-session", native_item_id="fixture-item"),
+        PlaybackSessionIdentity(
+            "jellyfin", "fixture-server", "fixture-account", "fixture-session", native_item_id="fixture-item"
+        ),
         owner_id=None,
         started_at=runtime.incognito_mgr._clock() - 60,
         media_type="movie",

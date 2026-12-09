@@ -101,7 +101,6 @@ def render_active_playback_card(
             "{{STREAM_URL}}": safe_http_url(stream_url, default="https://trakt.tv"),
             "{{STREAM_PROG_TEXT}}": esc(stream_prog_text),
             "{{STREAM_PROG_WIDTH}}": stream_prog_width,
-            "{{THRESHOLD_STATUS}}": "",
             "{{THRESHOLD_STATUS}}": esc(threshold_status),
         },
     )

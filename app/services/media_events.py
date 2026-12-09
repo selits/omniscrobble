@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 from app.media_identity import echo_keys
 from app.plex_parser import ParsedMedia
 from app.services.automation_review import REVIEW_MEDIA_EXCLUDED_FIELDS, ReviewEvidence
+from app.services.completion_policy import CompletionPolicy
 from app.services.decision_trace import (
     build_automation_rule_step,
     build_base_trace,
@@ -22,7 +23,6 @@ from app.services.decision_trace import (
     record_decision_trace,
 )
 from app.services.eligibility import OBSERVATION_EXCLUDED_REASON, is_viewing_observation
-from app.services.completion_policy import CompletionPolicy
 from app.services.log_manager import sanitize_credentials
 from app.services.result_normalizer import RetryDisposition, delivery_outcome, normalize_result
 
@@ -207,7 +207,11 @@ class MediaEventProcessor:
             self.logger.info(
                 "Completion deferred: %s; source %s, event %s, progress %.1f%%, required %.1f%%; "
                 "playback session retained: true; watched history dispatched: false.",
-                sanitize_credentials(parsed.title), source_label, event, parsed.progress, threshold,
+                sanitize_credentials(parsed.title),
+                source_label,
+                event,
+                parsed.progress,
+                threshold,
             )
             record_decision_trace(
                 trace
@@ -294,7 +298,11 @@ class MediaEventProcessor:
                 self.logger.info(
                     "Completion deferred: %s; source %s, event %s, progress %.1f%%, required %.1f%%; "
                     "playback session retained: true; watched history dispatched: false.",
-                    sanitize_credentials(parsed.title), source_label, event, parsed.progress, threshold,
+                    sanitize_credentials(parsed.title),
+                    source_label,
+                    event,
+                    parsed.progress,
+                    threshold,
                 )
                 threshold_step = build_threshold_step(
                     event=event,
@@ -307,7 +315,12 @@ class MediaEventProcessor:
                     trace.append(threshold_step)
                 record_decision_trace(trace)
                 self.metrics_registry.record_request(endpoint_name, 200)
-                return {"status": "deferred", "reason": "below_completion_threshold", "progress": parsed.progress, "threshold": threshold}
+                return {
+                    "status": "deferred",
+                    "reason": "below_completion_threshold",
+                    "progress": parsed.progress,
+                    "threshold": threshold,
+                }
             finished = self.playback_mgr.stop_playback(parsed)
             if finished and finished.get("scrobbled"):
                 threshold_step = build_threshold_step(
@@ -591,9 +604,8 @@ class MediaEventProcessor:
                     parsed.event == "media.scrobble"
                     or (
                         parsed.event == "media.stop"
-                        and parsed.progress >= self.completion_policy.decide(
-                            parsed.media_type, parsed.progress
-                        ).required_threshold
+                        and parsed.progress
+                        >= self.completion_policy.decide(parsed.media_type, parsed.progress).required_threshold
                     )
                 ),
             )
@@ -809,7 +821,11 @@ class MediaEventProcessor:
                     self.logger.info(
                         "Completion deferred: %s; source %s, event %s, progress %.1f%%, required %.1f%%; "
                         "playback session retained: true; watched history dispatched: false.",
-                        sanitize_credentials(parsed.title), source_label, event, parsed.progress, threshold,
+                        sanitize_credentials(parsed.title),
+                        source_label,
+                        event,
+                        parsed.progress,
+                        threshold,
                     )
                     threshold_step = build_threshold_step(
                         event=event,
