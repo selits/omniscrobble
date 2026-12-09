@@ -213,18 +213,16 @@ class MediaEventProcessor:
                 parsed.progress,
                 threshold,
             )
-            record_decision_trace(
-                trace
-                + [
-                    build_threshold_step(
-                        event=event,
-                        media_type=parsed.media_type,
-                        progress=parsed.progress,
-                        threshold=threshold,
-                        already_scrobbled=False,
-                    )
-                ]
+            threshold_step = build_threshold_step(
+                event=event,
+                media_type=parsed.media_type,
+                progress=parsed.progress,
+                threshold=threshold,
+                already_scrobbled=False,
             )
+            if threshold_step:
+                trace.append(threshold_step)
+            record_decision_trace(trace)
             self.metrics_registry.record_request(endpoint_name, 200)
             return {
                 "status": "deferred",
