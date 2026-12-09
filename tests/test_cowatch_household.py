@@ -956,6 +956,8 @@ async def test_household_delivery_respects_personal_pause_and_confirmed_viewing_
         "UserId": "fixture-private",
         "NotificationUsername": "fixture-display",
         "PlaySessionId": "fixture-private-session",
+        "RunTimeTicks": 1000000000,
+        "PlaybackPositionTicks": 950000000,
         "DeviceName": "Fixture player",
         "Item": {
             "Id": "fixture-episode",

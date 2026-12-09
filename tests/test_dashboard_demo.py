@@ -1083,7 +1083,10 @@ async def test_ambient_visuals_compact_mode_and_card_visibility(runtime):
         "poster_url": "https://images.metahub.space/poster/medium/tt11280740/img",
         "backdrop_url": "https://images.metahub.space/background/medium/tt11280740/img",
     }
-    card_html = DashboardRenderer.render_active_playback_card([active_session], None, is_admin=True)
+    card_html = DashboardRenderer.render_active_playback_card(
+        [active_session], None, is_admin=True, movie_threshold=90, episode_threshold=80
+    )
+    assert "Threshold: 90%" in card_html
     assert 'id="active-playback-card"' in card_html
     assert 'id="stream-ambient-backdrop"' in card_html
     assert "https://images.metahub.space/background/medium/tt11280740/img" in card_html

@@ -22,6 +22,7 @@ from app.services.decision_trace import (
     record_decision_trace,
 )
 from app.services.eligibility import OBSERVATION_EXCLUDED_REASON, is_viewing_observation
+from app.services.completion_policy import CompletionPolicy
 from app.services.log_manager import sanitize_credentials
 from app.services.result_normalizer import RetryDisposition, delivery_outcome, normalize_result
 
@@ -116,6 +117,10 @@ class MediaEventProcessor:
     _tracker_delivery_from_result: Callable[[dict[str, Any], str], dict[str, str]]
     record_queue_delivery: Callable[[str, str, int, str, str, int], None]
 
+    @property
+    def completion_policy(self) -> CompletionPolicy:
+        return self.multi_tracker.completion_policy
+
     def _enqueue_retry(
         self,
         event_type: str,
@@ -128,6 +133,7 @@ class MediaEventProcessor:
         attempted: bool = True,
         media: ParsedMedia | None = None,
         source_service: str | None = None,
+        live_completion: bool | None = None,
     ) -> int:
         """Save ambiguous history as failed; only rejected or unattempted writes retry."""
         status = "pending"
@@ -148,6 +154,7 @@ class MediaEventProcessor:
             status=status,
             eligibility_media=media,
             source_service=source_service,
+            live_completion=live_completion,
         )
 
     def _prepare_retry_status(self, result: dict[str, Any], item_ids: list[int]) -> None:
@@ -194,6 +201,33 @@ class MediaEventProcessor:
         trace = build_base_trace(source=source_label)
         trace.append(build_automation_rule_step(evaluation))
         event = parsed.event
+        completion = self.completion_policy.decide(parsed.media_type, parsed.progress)
+        threshold = completion.required_threshold
+        if event == "media.scrobble" and not completion.eligible:
+            self.logger.info(
+                "Completion deferred: %s; source %s, event %s, progress %.1f%%, required %.1f%%; "
+                "playback session retained: true; watched history dispatched: false.",
+                sanitize_credentials(parsed.title), source_label, event, parsed.progress, threshold,
+            )
+            record_decision_trace(
+                trace
+                + [
+                    build_threshold_step(
+                        event=event,
+                        media_type=parsed.media_type,
+                        progress=parsed.progress,
+                        threshold=threshold,
+                        already_scrobbled=False,
+                    )
+                ]
+            )
+            self.metrics_registry.record_request(endpoint_name, 200)
+            return {
+                "status": "deferred",
+                "reason": "below_completion_threshold",
+                "progress": parsed.progress,
+                "threshold": threshold,
+            }
         requested_trackers = [str(item).lower() for item in evaluation.get("trackers", [])]
         profiles = [str(item).strip() for item in evaluation.get("profiles", []) if str(item).strip()]
         aliases = {"myanimelist": "mal"}
@@ -224,6 +258,7 @@ class MediaEventProcessor:
                     response=response,
                     media=parsed,
                     source_service=source_service,
+                    live_completion=parsed.event == "media.scrobble",
                 )
             )
 
@@ -250,6 +285,29 @@ class MediaEventProcessor:
                     "pause", parsed, active_client, parsed.progress, selected_trackers=selected
                 )
         elif event in {"media.stop", "media.scrobble"}:
+            completion = self.completion_policy.decide(parsed.media_type, parsed.progress)
+            threshold = completion.required_threshold
+            # A server's watched signal is not proof that Omniscrobble's
+            # configured completion threshold was reached. Defer it and keep
+            # the active playback session available for subsequent progress.
+            if event == "media.scrobble" and not completion.eligible:
+                self.logger.info(
+                    "Completion deferred: %s; source %s, event %s, progress %.1f%%, required %.1f%%; "
+                    "playback session retained: true; watched history dispatched: false.",
+                    sanitize_credentials(parsed.title), source_label, event, parsed.progress, threshold,
+                )
+                threshold_step = build_threshold_step(
+                    event=event,
+                    media_type=parsed.media_type,
+                    progress=parsed.progress,
+                    threshold=threshold,
+                    already_scrobbled=False,
+                )
+                if threshold_step:
+                    trace.append(threshold_step)
+                record_decision_trace(trace)
+                self.metrics_registry.record_request(endpoint_name, 200)
+                return {"status": "deferred", "reason": "below_completion_threshold", "progress": parsed.progress, "threshold": threshold}
             finished = self.playback_mgr.stop_playback(parsed)
             if finished and finished.get("scrobbled"):
                 threshold_step = build_threshold_step(
@@ -278,8 +336,6 @@ class MediaEventProcessor:
                         else finished.get("view_offset_ms"),
                     }
                 )
-            if event == "media.scrobble":
-                parsed = parsed.model_copy(update={"progress": 100.0})
             action = "scrobble" if event == "media.scrobble" else "stop"
             action_taken = (
                 "mark_watched"
@@ -390,7 +446,7 @@ class MediaEventProcessor:
             )
         if not result.get("automation"):
             result["automation"] = evaluation
-        threshold = self.settings_mgr.get_effective_threshold(parsed.media_type)
+        threshold = self.completion_policy.decide(parsed.media_type, parsed.progress).required_threshold
         profile_sync = bool(profiles) and (
             event in {"media.scrobble", "media.rate"} or (event == "media.stop" and parsed.progress >= threshold)
         )
@@ -503,6 +559,10 @@ class MediaEventProcessor:
         endpoint_name: str = "webhook",
         skip_automation_rules: bool = False,
     ) -> dict[str, Any]:
+        if parsed.view_offset_ms is None and parsed.event in {"media.stop", "media.scrobble"}:
+            recovered_progress = self.playback_mgr.recover_progress(parsed)
+            if recovered_progress is not None:
+                parsed = parsed.model_copy(update={"progress": max(parsed.progress, recovered_progress)})
         queued_item_ids: list[int] = []
         queue_username = parsed.username
         source_service = "standalone" if endpoint_name == "api_scrobble" else None
@@ -527,6 +587,15 @@ class MediaEventProcessor:
                 attempted=attempted,
                 media=parsed,
                 source_service=source_service,
+                live_completion=(
+                    parsed.event == "media.scrobble"
+                    or (
+                        parsed.event == "media.stop"
+                        and parsed.progress >= self.completion_policy.decide(
+                            parsed.media_type, parsed.progress
+                        ).required_threshold
+                    )
+                ),
             )
             queued_item_ids.append(item_id)
             return item_id
@@ -648,7 +717,7 @@ class MediaEventProcessor:
         scrobble_payload = parsed.to_trakt_scrobble_payload()
         result: dict[str, Any] = {}
         action_taken = "none"
-        threshold = self.settings_mgr.get_effective_threshold(parsed.media_type)
+        threshold = self.completion_policy.decide(parsed.media_type, parsed.progress).required_threshold
 
         history_payload = (
             parsed.to_trakt_history_payload(watched_at=self.now(timezone.utc).isoformat())
@@ -736,6 +805,29 @@ class MediaEventProcessor:
                 return {"status": "success", "event": "library.new", "action": "collection", "result": result}
 
             elif event == "media.scrobble":
+                if not self.completion_policy.decide(parsed.media_type, parsed.progress).eligible:
+                    self.logger.info(
+                        "Completion deferred: %s; source %s, event %s, progress %.1f%%, required %.1f%%; "
+                        "playback session retained: true; watched history dispatched: false.",
+                        sanitize_credentials(parsed.title), source_label, event, parsed.progress, threshold,
+                    )
+                    threshold_step = build_threshold_step(
+                        event=event,
+                        media_type=parsed.media_type,
+                        progress=parsed.progress,
+                        threshold=threshold,
+                        already_scrobbled=False,
+                    )
+                    if threshold_step:
+                        trace.append(threshold_step)
+                    record_decision_trace(trace)
+                    self.metrics_registry.record_request(endpoint_name, 200)
+                    return {
+                        "status": "deferred",
+                        "reason": "below_completion_threshold",
+                        "progress": parsed.progress,
+                        "threshold": threshold,
+                    }
                 session_cowatch_override = self.playback_mgr.get_cowatch_override(parsed)
                 finished = self.playback_mgr.stop_playback(parsed)
                 if finished and finished.get("cowatch_override") and not session_cowatch_override:

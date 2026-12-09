@@ -263,3 +263,9 @@ If a media server is playing media but no scrobbles appear on Trakt:
 2. Check if your username is listed under `PLEX_ALLOWED_USERS`.
 3. If `WEBHOOK_SECRET` is configured, verify that `?token=YOUR_SECRET` is appended to the webhook URL in your media server settings.
 4. Check the dashboard **Recent Activity** card or `/api/logs` to see the exact incoming event and discard reason.
+
+### Watched events deferred below the scrobble threshold
+
+Omniscrobble checks the effective movie or episode threshold against reported playback progress before automatically sending watched history. A server's `media.scrobble` or played-status event does not by itself prove that the configured threshold was reached. When progress is below the threshold, Omniscrobble defers the automatic completion and retains an active playback session where one exists. Check the event's reported offset and the runtime threshold in Settings. Explicit manual watched-history actions remain available.
+
+When a completion webhook omits its playback offset, Omniscrobble can recover progress from a confidently matching active playback session. Without a matching session, the event remains below threshold and is deferred rather than assuming completion.

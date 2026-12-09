@@ -515,10 +515,6 @@ def parse_plex_webhook(
     if duration > 0:
         progress = min(100.0, max(0.0, (view_offset / duration) * 100.0))
 
-    # If the event is media.scrobble, Plex has determined the media was fully watched
-    if event == "media.scrobble" and progress < 90.0:
-        progress = 100.0
-
     # Extract user rating if present (media.rate event or userRating/rating fields)
     raw_rating = (
         payload.get("rating")

@@ -8,7 +8,6 @@ from urllib.parse import urlparse
 
 import pytest
 import pytest_asyncio
-from fastapi.testclient import TestClient
 from playwright.async_api import Browser, Page, Route, async_playwright
 from playwright.async_api import Error as PlaywrightError
 
@@ -17,6 +16,7 @@ from app.services.automation_rules import AutomationRulesManager
 from app.services.dashboard_auth_manager import DashboardAuthManager
 from app.services.operation_conversion import saved_observation_context, source_facts_from_media
 from app.services.watch_list_manager import WatchListManager
+from tests.helpers import make_async_test_client
 
 _ALL_ENGINES = ("chromium", "firefox", "webkit")
 
@@ -111,7 +111,7 @@ async def browser(request: pytest.FixtureRequest, _playwright_pool: _BrowserPool
 @pytest_asyncio.fixture(loop_scope="session")
 async def dashboard_page(browser: Browser, runtime) -> Page:
     """Load the rendered demo and assets while isolating API calls from user data."""
-    client = TestClient(runtime.app)
+    client = make_async_test_client(runtime.app)
     context = None
     page = None
     closed = False
@@ -129,7 +129,7 @@ async def dashboard_page(browser: Browser, runtime) -> Page:
 
             path = parsed.path
             if path == "/demo" or path.startswith("/static/") or path == "/manifest.json":
-                response = client.get(path + (f"?{parsed.query}" if parsed.query else ""))
+                response = await client.get(path + (f"?{parsed.query}" if parsed.query else ""))
                 await route.fulfill(
                     status=response.status_code,
                     content_type=response.headers.get("content-type", "text/plain"),
@@ -138,7 +138,7 @@ async def dashboard_page(browser: Browser, runtime) -> Page:
                 return
 
             if path.startswith("/api/"):
-                response = client.request(
+                response = await client.request(
                     route.request.method,
                     path + (f"?{parsed.query}" if parsed.query else ""),
                     content=route.request.post_data,
@@ -169,14 +169,14 @@ async def dashboard_page(browser: Browser, runtime) -> Page:
             await page.unroute_all(behavior="ignoreErrors")
         if context is not None:
             await context.close()
-        client.close()
+        await client.aclose()
 
 
 @pytest_asyncio.fixture(loop_scope="session")
 async def admin_dashboard_page(browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime) -> Page:
     """Use admin UI with an isolated watch-list file for write-flow coverage."""
     monkeypatch.setattr(runtime, "watch_list_mgr", WatchListManager(tmp_path / "watch-lists.json"))
-    client = TestClient(runtime.app)
+    client = make_async_test_client(runtime.app)
     context = None
     page = None
     closed = False
@@ -212,9 +212,9 @@ async def admin_dashboard_page(browser: Browser, tmp_path: Path, monkeypatch: py
                 if cookies:
                     headers["cookie"] = "; ".join(f"{cookie['name']}={cookie['value']}" for cookie in cookies)
             if path == "/" or path.startswith("/static/") or path == "/manifest.json":
-                response = client.get(path + query, headers=headers)
+                response = await client.get(path + query, headers=headers)
             elif path.startswith("/api/"):
-                response = client.request(
+                response = await client.request(
                     route.request.method, path + query, content=route.request.post_data, headers=headers
                 )
             else:
@@ -243,7 +243,7 @@ async def admin_dashboard_page(browser: Browser, tmp_path: Path, monkeypatch: py
             await page.unroute_all(behavior="ignoreErrors")
         if context is not None:
             await context.close()
-        client.close()
+        await client.aclose()
 
 
 @pytest.mark.parametrize(
@@ -442,7 +442,7 @@ async def test_mobile_emulation_keeps_activity_content_inside_cells(browser: Bro
     if browser.browser_type.name != "chromium":
         pytest.skip("mobile emulation is covered with Chromium")
 
-    client = TestClient(runtime.app)
+    client = make_async_test_client(runtime.app)
     context = None
     page = None
     closed = False
@@ -463,7 +463,7 @@ async def test_mobile_emulation_keeps_activity_content_inside_cells(browser: Bro
                 await route.abort()
                 return
             if parsed.path == "/demo" or parsed.path.startswith("/static/") or parsed.path == "/manifest.json":
-                response = client.get(parsed.path + (f"?{parsed.query}" if parsed.query else ""))
+                response = await client.get(parsed.path + (f"?{parsed.query}" if parsed.query else ""))
                 await route.fulfill(
                     status=response.status_code,
                     content_type=response.headers.get("content-type", "text/plain"),
@@ -485,7 +485,7 @@ async def test_mobile_emulation_keeps_activity_content_inside_cells(browser: Bro
             await page.unroute_all(behavior="ignoreErrors")
         if context is not None:
             await context.close()
-        client.close()
+        await client.aclose()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -842,19 +842,30 @@ async def test_settings_modal_traps_and_returns_keyboard_focus(dashboard_page: P
 
     focusable = dialog.locator(
         "a[href], button:not([disabled]), input:not([disabled]), "
-        'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        'select:not([disabled]), textarea:not([disabled]), details > summary:first-of-type, '
+        '[tabindex]:not([tabindex="-1"])'
     )
     visible_focusable_indices = await focusable.evaluate_all(
-        "elements => elements.flatMap((element, index) => element.getClientRects().length ? [index] : [])"
+        "elements => elements.flatMap((element, index) => "
+        "element.getClientRects().length && !element.closest('[hidden]') ? [index] : [])"
     )
     assert visible_focusable_indices
     first = focusable.nth(visible_focusable_indices[0])
-    last = focusable.nth(visible_focusable_indices[-1])
     first_handle = await first.element_handle()
     assert first_handle is not None
     await page.wait_for_function("element => element === document.activeElement", arg=first_handle)
     await page.keyboard.press("Shift+Tab")
-    assert await last.evaluate("element => element === document.activeElement")
+    wrap_state = await dialog.evaluate(
+        """dialog => {
+            const candidates = Array.from(dialog.querySelectorAll(
+                'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), '
+                    + 'textarea:not([disabled]), details > summary:first-of-type, [tabindex]:not([tabindex="-1"])'))
+                .filter(element => element.getClientRects().length && !element.closest('[hidden]'));
+            return {activeIsLast: candidates.at(-1) === document.activeElement,
+                activeId: document.activeElement?.id, lastId: candidates.at(-1)?.id};
+        }"""
+    )
+    assert wrap_state["activeIsLast"], wrap_state
 
     await page.keyboard.press("Escape")
     await page.wait_for_function("getComputedStyle(document.querySelector('#settings-modal')).display === 'none'")

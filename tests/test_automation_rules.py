@@ -291,6 +291,7 @@ async def test_review_rechecks_original_path_and_preserves_session_for_retry(run
         title="Held film",
         server_type="jellyfin",
         duration_ms=7_200_000,
+        progress=95,
         raw_payload={
             "ServerId": "fixture-server",
             "UserId": "fixture-account",
@@ -350,6 +351,7 @@ async def test_legacy_review_holds_when_current_rules_need_missing_path(runtime,
         media_type="movie",
         title="Legacy held film",
         duration_ms=7_200_000,
+        progress=95,
     )
     event_id = runtime.log_event(
         media, "pending_review", {"status": "pending_review"}, review_payload=media.model_dump()

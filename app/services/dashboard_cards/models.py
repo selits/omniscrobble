@@ -64,6 +64,8 @@ class PlaybackSessionView:
     title: str
     trakt_url: str
     progress: float
+    media_type: str = "movie"
+    duration_ms: int = 0
     player: str = ""
     device: str = ""
     remaining_str: str = ""
@@ -80,6 +82,8 @@ class PlaybackSessionView:
             title=_as_str(raw.get("title")),
             trakt_url=_as_str(raw.get("trakt_url"), "https://trakt.tv"),
             progress=_as_float(raw.get("progress"), 0.0),
+            media_type=_as_str(raw.get("media_type"), "movie"),
+            duration_ms=_as_int(raw.get("duration_ms"), 0),
             player=_as_str(raw.get("player")),
             device=_as_str(raw.get("device")),
             remaining_str=_as_str(raw.get("remaining_str")),

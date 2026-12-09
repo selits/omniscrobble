@@ -106,6 +106,17 @@ class PlaybackManager:
         previous = session.get("parsed_media") if session else None
         return isinstance(previous, ParsedMedia) and self._same_item(media, previous, allow_legacy_slot=True)
 
+    def recover_progress(self, media: ParsedMedia) -> float | None:
+        """Return progress from a confidently matching active session if offset is absent."""
+        session = self.sessions.get(self._get_key(media))
+        if not self._matches_session(media, session) or session is None:
+            return None
+        estimate = self.estimate_position(session, self._clock())
+        if estimate:
+            current_seconds, duration_seconds = estimate
+            return min(100.0, max(0.0, current_seconds / duration_seconds * 100.0))
+        return float(session.get("progress") or 0.0)
+
     def update_playback(self, media: ParsedMedia, state: str = "playing") -> dict[str, Any]:
         """Record or update active streaming session."""
         key = self._get_key(media)

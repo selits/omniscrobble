@@ -1357,6 +1357,7 @@ class ProductionRuntime:
                         on_result=self.record_queue_delivery,
                         simkl_client=self.simkl,
                         eligibility_policy=self.multi_tracker.eligibility,
+                        settings_manager=self.settings_mgr,
                     )
             except asyncio.CancelledError:
                 break
@@ -1627,8 +1628,10 @@ class ProductionRuntime:
 
     async def execute_simkl_scrobble(self, parsed: ParsedMedia, action_taken: str, event: str):
         """Dispatch playback scrobble event asynchronously to Simkl."""
-        completion = event == "media.scrobble" or (
-            action_taken == "scrobble_stop" and parsed.progress >= self.config.get_threshold(parsed.media_type)
+        completion = self.multi_tracker.completion_policy.decide(
+            parsed.media_type, parsed.progress, progress_source="runtime_event"
+        ).eligible and (
+            event == "media.scrobble" or action_taken == "scrobble_stop"
         )
         policy = self.multi_tracker.eligibility
 
@@ -1734,10 +1737,13 @@ class ProductionRuntime:
         mal_active = (
             self.settings_mgr.is_tracker_enabled("mal") and self.mal.is_enabled() and self.mal.is_authenticated()
         )
+        threshold_completion = self.multi_tracker.completion_policy.decide(
+            parsed.media_type, progress, progress_source="runtime_event"
+        ).eligible
         anime_action = (
             event == "media.rate"
-            or event == "media.scrobble"
-            or (action_taken == "scrobble_stop" and progress >= self.config.get_threshold(parsed.media_type))
+            or (event == "media.scrobble" and threshold_completion)
+            or (action_taken == "scrobble_stop" and threshold_completion)
         )
         if ani_active or mal_active:
             if not anime_action:

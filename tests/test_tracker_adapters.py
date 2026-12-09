@@ -102,9 +102,7 @@ def media(media_type="movie", **kwargs):
     [
         ("start", 5, "scrobble_start"),
         ("pause", 0, "scrobble_pause"),
-        ("stop", 89, "scrobble_stop"),
         ("stop", 90, "scrobble_stop"),
-        ("scrobble", 0, "scrobble_stop"),
     ],
 )
 async def test_coordinator_playback_preserves_provider_calls_and_completion_boundary(
@@ -124,6 +122,61 @@ async def test_coordinator_playback_preserves_provider_calls_and_completion_boun
     assert h.clients["tmdb"].sync_watchlist.await_count == int(completion)
     assert h.clients["letterboxd"].log_movie_entry.await_count == int(completion and media_type == "movie")
     assert m.anime_resolver.resolve.await_count == int(completion)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("media_type", ["movie", "episode", "show"])
+@pytest.mark.parametrize("tracker", ["trakt", "simkl"])
+async def test_native_80_percent_stop_is_withheld_below_effective_threshold(dispatch, media_type, tracker):
+    h = dispatch
+    result = await h.manager.dispatch_scrobble(
+        "stop", media(media_type), h.clients["trakt"], 89, [tracker]
+    )
+    h.clients[tracker].scrobble_stop.assert_not_awaited()
+    assert result["skipped"][tracker]["status"] == "skipped"
+
+
+@pytest.mark.asyncio
+async def test_dispatch_uses_effective_runtime_threshold(dispatch):
+    h = dispatch
+    h.settings.get_effective_threshold.return_value = 80
+    item = media("movie")
+    await h.manager.dispatch_scrobble("stop", item, h.clients["trakt"], 85, selected_trackers=TRACKERS)
+    assert h.clients["tmdb"].sync_watchlist.await_count == 1
+    h.clients["tmdb"].reset_mock()
+    h.settings.get_effective_threshold.return_value = 90
+    await h.manager.dispatch_scrobble("stop", item, h.clients["trakt"], 85, selected_trackers=TRACKERS)
+    assert h.clients["tmdb"].sync_watchlist.await_count == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tracker", ["trakt", "simkl"])
+async def test_native_80_percent_stop_is_withheld_below_runtime_threshold(dispatch, tracker):
+    h = dispatch
+    h.settings.get_effective_threshold.return_value = 90
+    result = await h.manager.dispatch_scrobble("stop", media(), h.clients["trakt"], 85, [tracker])
+    h.clients[tracker].scrobble_stop.assert_not_awaited()
+    assert "80%" in result["skipped"][tracker]["reason"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tracker", ["trakt", "simkl"])
+async def test_stop_below_native_completion_boundary_saves_progress(dispatch, tracker):
+    h = dispatch
+    result = await h.manager.dispatch_scrobble("stop", media(), h.clients["trakt"], 79, [tracker])
+
+    h.clients[tracker].scrobble_stop.assert_awaited_once()
+    assert tracker in result["trackers"]
+
+
+@pytest.mark.asyncio
+async def test_direct_scrobble_dispatch_rejects_progress_below_effective_threshold(dispatch):
+    h = dispatch
+    h.settings.get_effective_threshold.return_value = 90
+    result = await h.manager.dispatch_scrobble("scrobble", media(), h.clients["trakt"], 80, TRACKERS)
+    assert result["status"] == "skipped"
+    for tracker in TRACKERS:
+        assert not any(getattr(h.clients[tracker], name).await_count for name in ("scrobble_stop", "sync_history"))
 
 
 @pytest.mark.asyncio

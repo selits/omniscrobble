@@ -65,6 +65,8 @@ async def test_jellyfin_incognito_recovery_preserves_protection_for_both_tracker
         "UserId": "fixture-private-user",
         "NotificationUsername": "watcher-display",
         "PlaySessionId": "private-session",
+        "RunTimeTicks": 1000000000,
+        "PlaybackPositionTicks": 950000000,
         "Item": {
             "Id": "fixture-episode",
             "Type": "Episode",

@@ -11,6 +11,7 @@ from typing import Any, Optional, cast
 from app.clocks import Clock, resolve_clock
 from app.operations import TimeValue
 from app.services.eligibility import media_file_path, send_with_eligibility
+from app.services.completion_policy import CompletionPolicy
 from app.services.log_manager import sanitize_credentials
 from app.services.operation_conversion import LegacyQueueOperation, from_queue_record, source_facts_from_media
 
@@ -174,6 +175,7 @@ class QueueManager:
         *,
         source_service: str | None = None,
         occurred_at: TimeValue | None = None,
+        live_completion: bool | None = None,
     ) -> int:
         """Insert a failed event into the offline retry queue."""
         if status not in {"pending", "failed"}:
@@ -184,6 +186,12 @@ class QueueManager:
             queue_payload[ELIGIBILITY_MEDIA_KEY] = {
                 "media_type": eligibility_media.media_type,
                 "duration_ms": eligibility_media.duration_ms,
+                "progress": eligibility_media.progress,
+                "live_completion": (
+                    eligibility_media.event == "media.scrobble"
+                    if live_completion is None
+                    else bool(live_completion)
+                ),
                 "library_section_title": eligibility_media.library_section_title,
                 "file_path": media_file_path(eligibility_media) or None,
             }
@@ -673,6 +681,7 @@ async def process_queue(
     on_result: Optional[Any] = None,
     simkl_client: Optional[Any] = None,
     eligibility_policy: Optional[Any] = None,
+    settings_manager: Optional[Any] = None,
 ) -> dict[str, int]:
     """Drain pending items from the offline queue and dispatch to their tracker."""
     succeeded = 0
@@ -707,6 +716,24 @@ async def process_queue(
                         "Could not attach queue result to activity event %s: %s",
                         item.get("event_id"), queue_mgr.sanitize_error(str(callback_error)),
                     )
+
+        if (
+            event_type in {"scrobble_stop", "sync_history", "simkl_sync_history"}
+            and isinstance(eligibility_data, dict)
+            and eligibility_data.get("live_completion") is True
+            and settings_manager is not None
+        ):
+            completion = CompletionPolicy(settings_manager).decide(
+                str(eligibility_data.get("media_type") or "movie"),
+                eligibility_data.get("progress"),
+                progress_source="queued_live_event",
+            )
+            if not completion.eligible:
+                reason = "Queued live completion is below the current completion threshold; manual review required."
+                queue_mgr.mark_failure(item_id, reason, max_retries=1)
+                report("failed", reason)
+                failed += 1
+                continue
 
         if (
             event_type != "simkl_sync_history"

@@ -389,6 +389,7 @@ async def test_real_http_dispatch_uses_injected_retry_delay_and_token_refresh(tm
                         "media_type": "movie",
                         "year": 2026,
                         "action": "scrobble",
+                        "progress": 100,
                         "imdb_id": "tt1234567",
                     },
                 )

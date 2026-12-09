@@ -237,6 +237,32 @@ async def test_live_trakt_writes_respect_pause_without_queueing(events, monkeypa
 
 
 @pytest.mark.asyncio
+async def test_premature_scrobble_is_deferred_and_keeps_playback_session(events):
+    p = events.processor
+    p.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 90})
+    await p.process_media_event(media("media.play", progress=80, view_offset_ms=82400000, duration_ms=103000000))
+    result = await p.process_media_event(
+        media("media.scrobble", progress=80, view_offset_ms=82400000, duration_ms=103000000)
+    )
+    assert result["status"] == "deferred"
+    assert p.playback_mgr.get_active_sessions()
+    p.trakt.sync_history.assert_not_awaited()
+    assert p.record_watch_stat.call_count == 0
+
+
+@pytest.mark.asyncio
+async def test_missing_scrobble_offset_recovers_progress_from_matching_session(events):
+    p = events.processor
+    p.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 90})
+    await p.process_media_event(media("media.play", progress=95, view_offset_ms=950000, duration_ms=1000000))
+    result = await p.process_media_event(
+        media("media.scrobble", progress=0, view_offset_ms=None, duration_ms=1000000)
+    )
+    assert result["action"] == "mark_watched"
+    p.trakt.sync_history.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_routed_history_rechecks_pause_after_playback_call(events, monkeypatch):
     processor = events.processor
 
@@ -245,8 +271,9 @@ async def test_routed_history_rechecks_pause_after_playback_call(events, monkeyp
         return {"status": "success", "trackers": ["trakt"], "trakt": {"status": "success"}}
 
     monkeypatch.setattr(processor.multi_tracker, "dispatch_scrobble", pause_after_stop)
+    processor.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 50})
     result = await processor.execute_automation_route(
-        media("media.scrobble"), {"decision": "route", "trackers": ["trakt"], "profiles": []}, "webhook"
+        media("media.scrobble", progress=95), {"decision": "route", "trackers": ["trakt"], "profiles": []}, "webhook"
     )
     await events.drain()
     processor.trakt.sync_history.assert_not_awaited()
@@ -259,8 +286,9 @@ async def test_routed_history_rechecks_pause_after_playback_call(events, monkeyp
 async def test_automation_profile_route_keeps_explicit_selection_after_pause(events, requested, profile_trackers):
     processor = events.processor
     processor.settings_mgr.set_tracker_enabled("trakt", False)
+    processor.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 50})
     await processor.execute_automation_route(
-        media("media.scrobble"),
+        media("media.scrobble", progress=95),
         {"decision": "route", "trackers": requested, "profiles": ["partner"]},
         "webhook",
     )
@@ -274,9 +302,10 @@ async def test_automation_profile_route_keeps_explicit_selection_after_pause(eve
 @pytest.mark.asyncio
 async def test_completed_watch_retries_scrobble_and_history_with_one_activity_identity(events, endpoint):
     p = events.processor
+    p.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 50})
     p.trakt.scrobble_stop.return_value = {"status": 503, "error": "unavailable"}
     p.trakt.sync_history.return_value = {"status": 429, "error": "rate limited"}
-    result = await p.process_media_event(media("media.scrobble"), endpoint_name=endpoint)
+    result = await p.process_media_event(media("media.scrobble", progress=95), endpoint_name=endpoint)
     await events.drain()
     queued = p.queue_mgr.get_pending()
     assert result["result"]["queued"] is True
@@ -299,8 +328,9 @@ async def test_completed_watch_retries_scrobble_and_history_with_one_activity_id
 @pytest.mark.asyncio
 async def test_outbound_exception_queues_completed_watch_and_retains_error_response(events):
     p = events.processor
+    p.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 50})
     p.trakt.scrobble_stop.side_effect = RuntimeError("upstream failed")
-    result = await p.process_media_event(media("media.scrobble"))
+    result = await p.process_media_event(media("media.scrobble", progress=95))
     assert result == {"status": "error", "error": "upstream failed", "queued": True}
     queued = p.queue_mgr.get_pending()
     assert {row["event_type"] for row in queued} == {"sync_history"}
@@ -361,10 +391,11 @@ async def test_collection_toggle_and_transient_queue_contract(events, enabled):
 @pytest.mark.asyncio
 async def test_mirroring_keeps_current_source_labels_and_owned_background_delivery(events, monkeypatch, endpoint):
     p = events.processor
+    p.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 50})
     monkeypatch.setattr(p.settings_mgr, "is_multi_server_mirroring_enabled", lambda: True)
     mirror = AsyncMock(return_value={"status": "success"})
     monkeypatch.setattr(p.reverse_sync_mgr, "mirror_watched_status", mirror)
-    await p.process_media_event(media("media.scrobble"), endpoint_name=endpoint)
+    await p.process_media_event(media("media.scrobble", progress=95), endpoint_name=endpoint)
     await events.drain()
     assert mirror.call_args.kwargs["source_server"] == ("plex" if endpoint == "webhook" else endpoint)
     assert p.record_mirror_delivery.call_args.args[0] == "event-identity"
@@ -429,8 +460,9 @@ async def test_uncertain_live_history_is_linked_but_never_automatically_replayed
 @pytest.mark.asyncio
 async def test_history_exception_does_not_replay_successful_scrobble(events):
     p = events.processor
+    p.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 50})
     p.trakt.sync_history.side_effect = ValueError("Invalid JSON response")
-    response = await p.process_media_event(media("media.scrobble"))
+    response = await p.process_media_event(media("media.scrobble", progress=95))
     assert response == {"status": "error", "error": "Invalid JSON response", "queued": False}
     p.trakt.scrobble_stop.assert_awaited_once()
     item = p.queue_mgr.get_item(1)
@@ -444,8 +476,9 @@ async def test_history_exception_does_not_replay_successful_scrobble(events):
 @pytest.mark.asyncio
 async def test_late_local_exception_does_not_replay_either_successful_history_write(events):
     p = events.processor
+    p.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 50})
     p.record_watch_stat.side_effect = ValueError("local statistics failure")
-    response = await p.process_media_event(media("media.scrobble"))
+    response = await p.process_media_event(media("media.scrobble", progress=95))
     assert response == {"status": "error", "error": "local statistics failure", "queued": False}
     assert p.queue_mgr.get_item(1) is None
     p.trakt.scrobble_stop.assert_awaited_once()
@@ -456,6 +489,7 @@ async def test_late_local_exception_does_not_replay_either_successful_history_wr
 @pytest.mark.asyncio
 async def test_route_history_retry_obeys_shared_safety_policy(events, monkeypatch, code, expected_state):
     p = events.processor
+    p.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 50})
     evaluation = {"decision": "route", "trackers": ["trakt"], "profiles": []}
     monkeypatch.setattr(
         p.multi_tracker,
@@ -464,7 +498,7 @@ async def test_route_history_retry_obeys_shared_safety_policy(events, monkeypatc
     )
     p._tracker_delivery_from_result.return_value = {"trakt": "failed"}
     p.trakt.sync_history.return_value = {"status": code}
-    response = await p.execute_automation_route(media("media.scrobble"), evaluation, "webhook")
+    response = await p.execute_automation_route(media("media.scrobble", progress=95), evaluation, "webhook")
     await events.drain()
     assert response["result"]["queued"] == (code == 429)
     for item_id in (1, 2):

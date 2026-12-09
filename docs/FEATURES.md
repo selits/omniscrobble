@@ -29,6 +29,7 @@ This document provides in-depth technical guides for Omniscrobble's advanced cap
 21. [Tracker Capability Registry](#21-tracker-capability-registry)
 22. [Flexible Event Automation Rules](#22-flexible-event-automation-rules)
 23. [Cross-Tracker Ratings Reconciliation](#23-cross-tracker-ratings-reconciliation)
+24. [Authoritative Scrobble Thresholds](#24-authoritative-scrobble-thresholds)
 
 ---
 
@@ -694,3 +695,9 @@ Review approvals recheck current media rules before claiming the event. The revi
 Unsupported newer queue schemas disable queue access before SQLite journal settings or writes. Account, automation, settings, and watch-list mutations refuse newer schemas before modifying memory, and failed persistence rolls back live state. Nested Settings Hub edits persist as one outer settings update.
 
 For Pushover, critical notification routes use high priority (1). Emergency priority (2) requires retry/expiry settings that the application does not expose, so configured Pushover priorities above 1 are capped at 1.
+
+## 24. Authoritative Scrobble Thresholds
+
+Automatic watched-history submissions use the shared completion policy and effective movie or episode threshold configured in Settings. Plex, Jellyfin, Emby, and standalone webhook progress remains the reported progress; a server's watched signal alone does not promote progress to 100%. Events below the threshold are deferred before household fan-out, while explicit manual watched-history actions remain available. The active playback card shows the applicable threshold and remaining percentage, and Activity/Webhook Inspector decision traces show the actual progress and threshold result. Queued live completions are rechecked against current settings before retry delivery. Trakt and Simkl stop requests are withheld between their native 80% watched point and a higher Omniscrobble threshold, since either provider can record watched history from a stop at that progress. Lower-progress stops remain available to save resumable playback. Historical reconciliation remains a separate workflow and does not reject legitimate imports merely because old records lack playback progress. See the [Trakt stop contract](https://trakt.docs.apiary.io/reference/sync) and [Simkl stop contract](https://simkl.docs.apiary.io/reference/scrobble/stop).
+
+The dedicated [live validation runbook](./SCROBBLE_THRESHOLD_VALIDATION.md) covers the remaining staging smoke tests, including test-account isolation, threshold boundaries, Co-Watch, Incognito, and retry rechecks.
