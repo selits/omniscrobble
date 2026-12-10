@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from typing import Protocol
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 
 class ExternalUrlError(ValueError):
     """Raised when an external application URL is unsafe or malformed."""
+
+
+class _ExternalUrlSettings(Protocol):
+    def get_external_url_override(self) -> str: ...
 
 
 def normalize_external_url(value: object) -> str:
@@ -65,7 +70,7 @@ def is_safe_external_action_url(value: object) -> bool:
 class ExternalUrlResolver:
     """Read the runtime override first, then the existing EXTERNAL_URL environment value."""
 
-    def __init__(self, config, settings=None):
+    def __init__(self, config: object, settings: _ExternalUrlSettings | None = None) -> None:
         self.config = config
         self.settings = settings
 
