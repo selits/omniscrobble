@@ -18,6 +18,7 @@ from app.plex_parser import ParsedMedia
 from app.services.connection_target import ConnectionTargetError, connection_target
 from app.services.eligibility import blocked_media_send
 from app.services.notification_preferences import NotificationPreferences, Severity
+from app.services.url_resolver import is_safe_external_action_url
 from app.transports import TransportFactory, create_http_client
 
 logger = logging.getLogger("notifier")
@@ -1012,12 +1013,18 @@ class NotificationDelivery:
         severity: Severity,
         service_name: str,
         message: str,
-        reauth_url: str,
+        reauth_url: str | None,
         client: Optional[httpx.AsyncClient] = None,
     ) -> bool:
         """Deliver a token expiry alert to its selected providers."""
         http = client or self.get_client()
         delivered = False
+        reauth_url = reauth_url if is_safe_external_action_url(reauth_url) else None
+        if not reauth_url:
+            message = (
+                f"{message} External server URL is not configured; open Omniscrobble and re-authorize "
+                "this tracker in Settings → Trackers."
+            )
 
         # 1. Discord
         discord_url = self._get_discord_url()
@@ -1033,8 +1040,8 @@ class NotificationDelivery:
                             {
                                 "name": "Action Required",
                                 "value": f"[Click here to re-authorize]({reauth_url})"
-                                if reauth_url.startswith("http")
-                                else f"`{reauth_url}`",
+                                if reauth_url and reauth_url.startswith(("http://", "https://"))
+                                else "Open Omniscrobble and re-authorize this tracker in Settings → Trackers.",
                                 "inline": False,
                             },
                         ],
@@ -1059,8 +1066,8 @@ class NotificationDelivery:
                 "chat_id": t_chat,
                 "text": (
                     "⚠️ <b>Omniscrobble Token Expiration Warning</b>\n\n"
-                    f"<b>Service:</b> {service_name}\n<b>Details:</b> {message}\n\n"
-                    f"👉 <b>Re-authorize:</b> {reauth_url}"
+                    f"<b>Service:</b> {html.escape(service_name)}\n<b>Details:</b> {html.escape(message)}"
+                    + (f"\n\n👉 <b>Re-authorize:</b> {html.escape(reauth_url)}" if reauth_url else "")
                 ),
                 "parse_mode": "HTML",
             }
@@ -1078,14 +1085,16 @@ class NotificationDelivery:
                 "Title": f"Token Expiry Alert: {service_name}",
                 "Priority": NTFY_PRIORITIES[severity],
                 "Tags": "warning,key,omniscrobble",
-                "Click": reauth_url if reauth_url.startswith("http") else "",
+                "Click": reauth_url if reauth_url and reauth_url.startswith(("http://", "https://")) else "",
             }
             auth_token = self._get_ntfy_auth_token()
             if auth_token:
                 headers["Authorization"] = f"Bearer {auth_token}"
             try:
                 r = await http.post(
-                    ntfy_url, content=f"{message}\nAction: {reauth_url}".encode("utf-8"), headers=headers
+                    ntfy_url,
+                    content=(f"{message}\nAction: {reauth_url}" if reauth_url else message).encode("utf-8"),
+                    headers=headers,
                 )
                 if 200 <= r.status_code < 300:
                     delivered = True
@@ -1101,8 +1110,7 @@ class NotificationDelivery:
                 "user": p_user,
                 "title": f"Omniscrobble Token Alert: {service_name}",
                 "message": message,
-                "url": reauth_url if reauth_url.startswith("http") else "",
-                "url_title": f"Re-authorize {service_name}",
+                **({"url": reauth_url, "url_title": f"Re-authorize {service_name}"} if reauth_url else {}),
                 "priority": min(1, PUSHOVER_PRIORITIES[severity]),
             }
             try:
@@ -1138,7 +1146,11 @@ class NotificationDelivery:
                 txn = f"token_{int(self._clock() * 1000)}"
                 r = await http.put(
                     f"{self._get_matrix_homeserver_url()}/_matrix/client/v3/rooms/{room}/send/m.room.message/{txn}",
-                    json={"msgtype": "m.text", "body": f"Token Expiry Alert: {service_name}\n{message}\n{reauth_url}"},
+                    json={
+                        "msgtype": "m.text",
+                        "body": f"Token Expiry Alert: {service_name}\n{message}"
+                        + (f"\n{reauth_url}" if reauth_url else ""),
+                    },
                     headers={"Authorization": f"Bearer {self._get_matrix_access_token()}"},
                 )
                 delivered = delivered or 200 <= r.status_code < 300

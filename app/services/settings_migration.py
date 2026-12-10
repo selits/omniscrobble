@@ -16,6 +16,7 @@ from app.services.settings_domains import (
     validate_fields,
     validate_toggle,
 )
+from app.services.url_resolver import normalize_external_url
 
 
 def migrate_settings(
@@ -65,5 +66,11 @@ def migrate_settings(
     mirroring = validate_toggle(document.get("multi_server_mirroring"))
     if mirroring is not None:
         state["multi_server_mirroring"] = mirroring
+    if "external_url" in document:
+        try:
+            state["external_url"] = normalize_external_url(document.get("external_url"))
+        except ValueError:
+            # Keep startup resilient; the invalid saved value is surfaced as empty.
+            state["external_url"] = ""
     version = document.get("schema_version", 0)
     return state, version if type(version) is int else None

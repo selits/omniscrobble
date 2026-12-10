@@ -179,6 +179,23 @@ def test_configuration_source_precedence_and_redaction(recovery):
     assert sources["Movie scrobble threshold"] == "application default"
 
 
+def test_missing_external_url_is_reported_when_server_features_are_enabled(recovery, monkeypatch):
+    h = recovery
+    h.diag.config.EXTERNAL_URL = ""
+    monkeypatch.setattr(h.diag.settings_mgr, "is_server_enabled", lambda server: server == "plex")
+    result = h.diag.configuration_diagnostics([])
+    finding = next(row for row in result["findings"] if row["code"] == "external_url_missing")
+    assert finding["setting"] == "external_url"
+    assert "localhost" not in json.dumps(result)
+    external = next(row for row in result["effective_settings"] if row["name"] == "External Server URL")
+    assert external == {"name": "External Server URL", "value": "not configured", "source": "unset"}
+
+    monkeypatch.setattr(h.diag.settings_mgr, "is_server_enabled", lambda _server: False)
+    monkeypatch.setattr(h.diag.notifier, "get_status", lambda: {})
+    result = h.diag.configuration_diagnostics([])
+    assert "external_url_missing" not in {row["code"] for row in result["findings"]}
+
+
 def test_configuration_findings_do_not_expose_credentials_or_hosts(recovery, monkeypatch):
     h = recovery
     settings = {

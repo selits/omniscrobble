@@ -11,6 +11,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from app.services.url_resolver import ExternalUrlError, normalize_external_url
+
 if TYPE_CHECKING:
     from app.clients.mal_client import MyAnimeListClient
     from app.clients.simkl_client import SimklClient
@@ -32,6 +34,7 @@ class SettingsToggleRequest(BaseModel):
 
 
 class SettingsUpdateRequest(BaseModel):
+    external_url: Optional[str] = None
     servers: Optional[dict[str, bool]] = None
     trackers: Optional[dict[str, bool]] = None
     credentials: Optional[dict[str, dict[str, Any]]] = None
@@ -145,6 +148,11 @@ class SettingsHandlers:
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
 
         data = payload.model_dump(exclude_unset=True)
+        if "external_url" in data:
+            try:
+                normalize_external_url(data["external_url"])
+            except ExternalUrlError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
         updated = self.settings_mgr.update_all_settings(data)
 
         # Dynamic in-memory reconfiguration

@@ -276,6 +276,7 @@ async def test_dashboard_privacy_masking(runtime):
     with (
         patch.object(runtime.Config, "WEBHOOK_SECRET", "my_super_secret"),
         patch.object(runtime.Config, "PLEX_ALLOWED_USERS", ["selits"]),
+        patch.object(runtime.Config, "EXTERNAL_URL", "https://omniscrobble.example.test"),
     ):
         # 1. Unauthenticated request: masked usernames & secret
         res_locked = await client.get("/")
@@ -283,7 +284,7 @@ async def test_dashboard_privacy_masking(runtime):
         assert "se****" in res_locked.text
         assert "my_super_secret" not in res_locked.text
         assert "●●●●●●●●" in res_locked.text
-        assert "://●●●●●●●●" in res_locked.text
+        assert "omniscrobble.example.test" not in res_locked.text
         assert "🔓 Unlock Admin" in res_locked.text
 
         # 2. Events API masked
@@ -456,6 +457,7 @@ async def test_dashboard_privacy_shield_and_script_syntax(runtime):
 
     with (
         patch.object(runtime.Config, "WEBHOOK_SECRET", "testsecret"),
+            patch.object(runtime.Config, "EXTERNAL_URL", "https://omniscrobble.example.test"),
         patch.object(runtime.Config, "CO_WATCH_USER", "bon.vivant"),
         patch.object(runtime.Config, "CO_WATCH_PLAYERS", ["selits's Fire TV", "Google TV"]),
     ):
@@ -1973,6 +1975,101 @@ async def test_token_health_monitor_and_alerts(runtime):
         assert "trakt" in data
         assert "service" in data["trakt"]
         assert "mal" in data
+
+
+@pytest.mark.asyncio
+async def test_token_expiry_link_does_not_use_bind_address():
+    """Reproduce the unusable localhost link when no public URL is configured."""
+    from types import SimpleNamespace
+
+    from app.services.token_health_monitor import TokenHealthMonitor
+
+    monitor = TokenHealthMonitor(
+        SimpleNamespace(EXTERNAL_URL="", SERVER_HOST="0.0.0.0", SERVER_PORT=14149),
+        notifications=MagicMock(),
+    )
+    client = MagicMock()
+    client.is_authenticated.return_value = False
+    client.effective_client_id = "simkl-client"
+
+    status = await monitor.evaluate_simkl(client)
+
+    assert status["reauth_url"] is None
+
+
+@pytest.mark.asyncio
+async def test_external_url_settings_are_admin_only_validated_and_live(runtime):
+    client = make_async_test_client(runtime.app)
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", "admin_secret"):
+        denied = await client.post("/api/settings", json={"external_url": "https://watch.example.test"})
+        assert denied.status_code == 401
+
+        saved = await client.post(
+            "/api/settings?token=admin_secret",
+            json={"external_url": "https://watch.example.test/plex/"},
+        )
+        assert saved.status_code == 200
+        assert saved.json()["settings"]["external_url"] == "https://watch.example.test/plex"
+        assert saved.json()["settings"]["external_url_info"]["effective"] == "https://watch.example.test/plex"
+        assert saved.json()["settings"]["external_url_info"]["source"] == "dashboard"
+
+        from app.services.settings_manager import SettingsManager
+
+        restored = SettingsManager(
+            runtime.Config,
+            settings_file=runtime.settings_mgr.settings_file,
+            data_dir=runtime.settings_mgr.data_dir,
+            crypto=runtime.settings_mgr.crypto,
+        )
+        assert restored.get_external_url_override() == "https://watch.example.test/plex"
+
+        invalid = await client.post(
+            "/api/settings?token=admin_secret", json={"external_url": "https://user:pass@watch.example.test"}
+        )
+        assert invalid.status_code == 422
+
+    status = await runtime.token_health_mgr.evaluate_simkl(MagicMock(is_authenticated=MagicMock(return_value=False)))
+    assert status["reauth_url"] == "https://watch.example.test/plex/auth/simkl"
+
+
+@pytest.mark.asyncio
+async def test_token_alert_links_use_external_url_for_simkl_and_encoded_partner_route():
+    from types import SimpleNamespace
+
+    from app.services.token_health_monitor import TokenHealthMonitor
+
+    now = 4_500
+    notifications = MagicMock()
+    notifications.send_token_expiry_alert = AsyncMock(return_value=True)
+    config = SimpleNamespace(
+        EXTERNAL_URL="https://watch.example.test:8443/omni/",
+        CO_WATCH_USER="name &+user",
+    )
+    monitor = TokenHealthMonitor(config, notifications=notifications, clock=lambda: now)
+    unauthenticated = MagicMock(is_authenticated=MagicMock(return_value=False), client_id="trakt-client")
+
+    simkl = SimpleNamespace(
+        is_authenticated=lambda: True,
+        effective_client_id="simkl-client",
+        created_at=1_000,
+        expires_in=3_600,
+        refresh_token=AsyncMock(return_value=False),
+    )
+    await monitor.run_check_cycle(trakt_client=unauthenticated, simkl_client=simkl)
+    assert notifications.send_token_expiry_alert.await_args.args[2] == (
+        "https://watch.example.test:8443/omni/auth/simkl"
+    )
+
+    notifications.send_token_expiry_alert.reset_mock()
+    partner = MagicMock()
+    partner.is_authenticated.return_value = True
+    partner.load_tokens.return_value = {"access_token": "fixture", "created_at": 1_000, "expires_in": 3_600}
+    partner.refresh_token = AsyncMock(return_value=None)
+    user_mgr = SimpleNamespace(get_client=lambda username: partner)
+    await monitor.run_check_cycle(trakt_client=unauthenticated, user_mgr=user_mgr)
+    assert notifications.send_token_expiry_alert.await_args.args[2] == (
+        "https://watch.example.test:8443/omni/auth?user=name+%26%2Buser"
+    )
 
 
 @pytest.mark.asyncio

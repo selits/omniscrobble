@@ -278,6 +278,8 @@ WEEKLY_DIGEST_HOUR=20
 
 All notification channels, event toggles, per-event channel destinations, severity, profile subscriptions, and weekly digest settings can be configured live from the **Settings Hub ⚙️ &rarr; 🔔 Notifications** tab without editing `.env` or restarting services. Scrobbles, ratings, collection, acquisitions, playback starts, queue recovery, token expiry, weekly digests, and sync failures can each select their own configured destinations. Media events can be limited to selected configured Plex profiles; an empty selection includes all profiles. Ntfy, Pushover, and Gotify receive the selected severity as push priority; Discord, Telegram, and Matrix retain their channel-specific formatting. With no saved route preference, events continue to use every configured channel.
 
+Set the user-accessible Omniscrobble address in **Settings Hub → General → Server Access** or with `EXTERNAL_URL`. Token expiration notifications use this validated address for re-authorization actions. If it is missing, notifications explain how to re-authorize from Settings and omit the action URL; the app never substitutes its bind address or an untrusted request host.
+
 - **1-Click Test Buttons**: Verify delivery for Discord, Telegram, Ntfy, Pushover, Gotify, or Matrix with instant visual status feedback directly in the modal.
 - **Route Preview**: Review selected channels, severity, and applicable alert cooldowns before saving event preferences.
 - **Send Sample Through Route**: Send a labeled sample to the saved event destinations to verify the complete routing setup without creating a media activity record.

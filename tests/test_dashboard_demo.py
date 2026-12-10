@@ -207,6 +207,7 @@ async def test_demo_api_endpoints(runtime):
 async def test_dashboard_mobile_responsiveness(runtime):
     """Verify that the dashboard and demo pages contain mobile responsive viewport and CSS structures."""
     client = make_async_test_client(runtime.app)
+    runtime.Config.EXTERNAL_URL = "https://omniscrobble.example.test"
 
     for path in ["/", "/demo"]:
         resp = await client.get(path)
@@ -441,6 +442,7 @@ async def test_pwa_and_static_assets(runtime):
 
 @pytest.mark.asyncio
 async def test_dashboard_multi_server_tabs_and_oled_theme(runtime):
+    runtime.Config.EXTERNAL_URL = "https://omniscrobble.example.test"
     client = make_async_test_client(runtime.app)
     res = await client.get("/")
     assert res.status_code == 200

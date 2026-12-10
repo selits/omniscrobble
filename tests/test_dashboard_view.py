@@ -248,12 +248,25 @@ async def test_queue_presentation_retains_future_schema_bypass(dashboard, monkey
 
 @pytest.mark.parametrize("external,https", [("", False), ("", True), ("https://override.invalid", True)])
 @pytest.mark.asyncio
-async def test_admin_webhook_urls_keep_external_override_and_forwarded_https(dashboard, external, https):
+async def test_admin_webhook_urls_require_configured_external_address(dashboard, external, https):
     h = dashboard
     h.builder.config.EXTERNAL_URL = external
     view = await h.builder.gather(scope("admin", is_https=https))
-    expected = external or ("https://testserver:8000" if https else "http://testserver:8000")
-    assert expected + "/webhook?token=dashboard-test-secret" in view.cards.webhooks
+    if external:
+        assert external + "/webhook?token=dashboard-test-secret" in view.cards.webhooks
+    else:
+        assert "Settings Hub → General" in view.cards.webhooks
+        assert "testserver" not in view.cards.webhooks
+
+
+@pytest.mark.asyncio
+async def test_dashboard_webhook_secret_is_encoded_as_query_data(dashboard):
+    dashboard.builder.config.EXTERNAL_URL = "https://watch.example.test/plex"
+    dashboard.builder.config.WEBHOOK_SECRET = "secret&value#fragment+space"
+
+    view = await dashboard.builder.gather(scope("admin"))
+
+    assert "https://watch.example.test/plex/webhook?token=secret%26value%23fragment%2Bspace" in view.cards.webhooks
 
 
 @pytest.mark.asyncio

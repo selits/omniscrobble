@@ -74,6 +74,11 @@ This guide covers solutions to common webhook errors, diagnostic procedures, Doc
      .venv/bin/python auth.py
      ```
 
+  3. If a token expiration notification has no re-authorization link, configure
+     **Settings Hub → General → Server Access** or set `EXTERNAL_URL` to the
+     address used to reach Omniscrobble. `SERVER_HOST` and `SERVER_PORT` are
+     listening settings and are not used as notification link fallbacks.
+
 ---
 
 ### Simkl 401 Unauthorized / "Invalid client"

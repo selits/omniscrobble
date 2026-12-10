@@ -722,24 +722,6 @@
       "count": 1
     },
     {
-      "fingerprint": "45c1e611e7c209146a8b728f4eda8b1c365ea88851c4aac7159c28e7799f9cce",
-      "path": "app/services/token_health_monitor.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "95a095bd2de00c56563d47afbe30c8619e8542ec20246e8e042719e884b03f5c",
-      "path": "app/services/token_health_monitor.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "b5e806fbf2cca36eae961e1caf031e05b671153f3592c4897d5279a4dde76bc5",
-      "path": "app/services/token_health_monitor.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "06765178ed7f5eee49ed7a2513896e07d897184f00692d567e3dd2dc83827fb2",
       "path": "app/services/watch_list_manager.py",
       "code": "E501",

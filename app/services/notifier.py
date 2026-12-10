@@ -253,7 +253,7 @@ class Notifier(NotificationDelivery):
         self,
         service_name: str,
         message: str,
-        reauth_url: str,
+        reauth_url: str | None,
         client: Optional[httpx.AsyncClient] = None,
     ) -> bool:
         """Send a token warning at most once per day per service after delivery."""

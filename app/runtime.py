@@ -512,7 +512,12 @@ class ProductionRuntime:
         self.cowatch_mgr = self.household_mgr = self.application_services.household
         self.reverse_sync_mgr = self.application_services.reconciliation
         self.notifier = self.application_services.notifications
-        self.token_health_mgr = TokenHealthMonitor(self.config, notifications=self.notifier, clock=self.clock)
+        self.token_health_mgr = TokenHealthMonitor(
+            self.config,
+            notifications=self.notifier,
+            clock=self.clock,
+            settings=self.settings_mgr,
+        )
         self.arr_bridge = self.application_services.acquisition
         self.cloud_sync_mgr = self.application_services.cloud_sync
         self._diary_snapshot_expiry: float | None = None
