@@ -125,12 +125,11 @@ def parse_emby_webhook(
     runtime_ticks = item.get("RunTimeTicks")
 
     duration_ms: Optional[int] = None
-    view_offset_ms: Optional[int] = None
+    view_offset_ms = int(pos_ticks) // 10000 if pos_ticks is not None else None
     progress = 0.0
 
     if runtime_ticks and int(runtime_ticks) > 0:
         duration_ms = int(runtime_ticks) // 10000
-        view_offset_ms = int(pos_ticks or 0) // 10000
         progress = min(100.0, max(0.0, (float(pos_ticks or 0) / float(runtime_ticks)) * 100.0))
 
     # Device & Client

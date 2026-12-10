@@ -120,12 +120,14 @@ async def test_emby_parser_and_webhook(runtime):
 
     client = make_async_test_client(runtime.app)
 
-    premature = parse_emby_webhook({
-        "Event": "playback.scrobble",
-        "User": {"Name": "selits"},
-        "Item": {"Type": "Movie", "Name": "Example", "RunTimeTicks": 1030000000},
-        "PlaybackInfo": {"PositionTicks": 824000000},
-    })
+    premature = parse_emby_webhook(
+        {
+            "Event": "playback.scrobble",
+            "User": {"Name": "selits"},
+            "Item": {"Type": "Movie", "Name": "Example", "RunTimeTicks": 1030000000},
+            "PlaybackInfo": {"PositionTicks": 824000000},
+        }
+    )
     assert premature is not None and premature.progress == pytest.approx(80.0)
 
     # Info GET endpoint
@@ -231,3 +233,105 @@ async def test_emby_parser_and_webhook(runtime):
     assert parsed_rate is not None
     assert parsed_rate.event == "media.rate"
     assert parsed_rate.rating == 9
+
+
+@pytest.mark.asyncio
+async def test_listen_mode_reports_new_transport_outcomes_without_payload(runtime, monkeypatch):
+    from datetime import datetime
+
+    monkeypatch.setattr(runtime.config, "WEBHOOK_SECRET", "listen-fixture")
+    admin = {"x-webhook-secret": "listen-fixture"}
+    async with make_async_test_client(runtime.app) as client:
+        assert (await client.get("/api/debug/listen-status")).status_code == 403
+        opened = await client.get("/api/debug/listen-status", headers=admin)
+        cursor = opened.json()["cursor"]
+        assert opened.json()["attempt"] is None
+
+        assert (await client.post("/webhook?token=bad-fixture-secret", json={})).status_code == 401
+        rejected = (await client.get(f"/api/debug/listen-status?after={cursor}", headers=admin)).json()
+        assert rejected["attempt"]["http_status"] == 401
+        assert rejected["attempt"]["outcome"] == "auth_rejected"
+        assert "bad-fixture-secret" not in str(rejected)
+
+        runtime.settings_mgr.set_server_enabled("jellyfin", False)
+        disabled = await client.post("/webhook/jellyfin", headers=admin, content="invalid")
+        assert disabled.status_code == 200
+        ignored = (await client.get(f"/api/debug/listen-status?after={rejected['cursor']}", headers=admin)).json()
+        assert ignored["attempt"]["outcome"] == "disabled"
+        assert ignored["attempt"]["endpoint"] == "/webhook/jellyfin"
+        assert datetime.fromisoformat(ignored["attempt"]["timestamp"]).utcoffset().total_seconds() == 0
+
+        payload = {
+            "event": "media.play",
+            "Account": {"title": "fixture"},
+            "Metadata": {"type": "movie", "title": "Listen Mode fixture", "duration": 1_000_000, "viewOffset": 20_000},
+        }
+        with (
+            patch.object(runtime.trakt, "is_authenticated", return_value=True),
+            patch.object(runtime.trakt, "scrobble_start", new=AsyncMock(return_value={"action": "start"})),
+        ):
+            accepted = await client.post("/webhook", headers=admin, json=payload)
+        assert accepted.status_code == 200
+        received = (await client.get(f"/api/debug/listen-status?after={ignored['cursor']}", headers=admin)).json()
+        assert received["attempt"]["outcome"] == "received"
+        assert set(received["attempt"]) == {"source", "endpoint", "http_status", "outcome", "timestamp"}
+        assert (await client.get("/api/debug/listen-status?demo=true", headers=admin)).json()["attempt"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("server", ["jellyfin", "emby"])
+@pytest.mark.parametrize("evidence", ["missing_position", "missing_duration", "explicit_zero"])
+async def test_webhook_stop_recovers_only_missing_playback_evidence(runtime, monkeypatch, server, evidence):
+    from tests.helpers import drain_runtime_tasks
+
+    runtime.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 90})
+    monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
+    monkeypatch.setattr(runtime.trakt, "scrobble_start", AsyncMock(return_value={"action": "start"}))
+    stop = AsyncMock(return_value={"action": "scrobble"})
+    monkeypatch.setattr(runtime.trakt, "scrobble_stop", stop)
+    monkeypatch.setattr(runtime, "execute_multi_tracker_dispatch", AsyncMock())
+
+    def body(start, duration, position):
+        source = {
+            "ServerId": "fixture-server",
+            "UserId": "fixture-user",
+            "PlaySessionId": "fixture-session",
+            "User": {"Name": "selits"},
+            "Item": {"Type": "Movie", "Name": "Fixture film", "Id": "fixture-item"},
+        }
+        if server == "jellyfin":
+            source["NotificationType"] = "PlaybackStart" if start else "PlaybackStop"
+            if duration is not None:
+                source["RunTimeTicks"] = duration
+            if position is not None:
+                source["PlaybackPositionTicks"] = position
+        else:
+            source["Event"] = "playback.start" if start else "playback.stop"
+            if duration is not None:
+                source["Item"]["RunTimeTicks"] = duration
+            if position is not None:
+                source["PlaybackInfo"] = {"PositionTicks": position}
+        return source
+
+    duration = 10_000_000_000
+    position = 9_500_000_000
+    async with make_async_test_client(runtime.app) as client:
+        opened = await client.post(f"/webhook/{server}", json=body(True, duration, position))
+        assert opened.json()["action"] == "scrobble_start"
+        closed = await client.post(
+            f"/webhook/{server}",
+            json=body(
+                False,
+                None if evidence == "missing_duration" else duration,
+                {"missing_position": None, "missing_duration": position, "explicit_zero": 0}[evidence],
+            ),
+        )
+        await drain_runtime_tasks(runtime)
+
+    assert runtime.playback_mgr.get_active_count() == 0
+    if evidence == "explicit_zero":
+        assert closed.json()["action"] == "playback_stopped"
+        assert stop.call_args.args[0]["progress"] == 0
+    else:
+        assert closed.json()["action"] == "scrobble_stop"
+        assert stop.call_args.args[0]["progress"] == 95

@@ -105,7 +105,7 @@ For a conflicting Trakt–Simkl movie rating, the **Rating conflict policy** con
 - **Smart Echo Loop Prevention (`LoopPreventionManager`)**: An in-memory TTL cache drops outgoing webhooks triggered by server updates during reconciliation, preventing infinite scrobble ping-pong loops.
 - **Interactive Diff & Selective Sync UI**: Inspect all discrepancies on the dashboard, filter by discrepancy type, select specific titles, and trigger 1-click batch updates with real-time progress bars.
 - **Memory-Efficient Chunked Discrepancy Streamer**: For massive media libraries (10,000+ items), the reconciliation scanner streams diffs in paginated chunks (`GET /api/sync/diff?cursor=...&limit=50`), maintaining sub-50MB RAM consumption and sub-second UI responsiveness.
-- **Automated Background Cloud Reconciliation**: An asynchronous background worker (`CloudSyncManager`) periodically reconciles watch history, applies the configured media-server direction, and generates Letterboxd RFC-4180 CSV snapshots (`data/exports/letterboxd_diary.csv`). It records successful writes when they finish and prevents overlapping reconciliation requests (`HTTP 409 Conflict`).
+- **Automated Background Cloud Reconciliation**: An asynchronous background worker (`CloudSyncManager`) periodically reconciles watch history, applies the configured media-server direction, and generates Letterboxd RFC-4180 CSV snapshots (`data/exports/letterboxd_diary.csv`). It records successful writes when they finish, retains a bounded admin-only audit of server-to-Trakt history imports, and prevents overlapping reconciliation requests (`HTTP 409 Conflict`).
 - **1-Click Webhook Auto-Registration**: Automatically registers Omniscrobble's webhook endpoint in Plex (via `plex.tv/api/v2/user/webhooks`), Jellyfin (via Webhook plugin configuration), and Emby (via `/Webhooks`) directly from the Settings Hub, eliminating manual copy-pasting.
 
 ### Two-Way Sync Configuration
@@ -480,11 +480,13 @@ When re-watching favorite movies or re-running classic TV series, naive scrobble
 
 ### 2. Live Scrobble Keep-Alive Heartbeat
 
-Upstream cloud trackers (such as Trakt and Simkl) maintain a "Watching Now" live banner that automatically expires if no keep-alive pulses are received within 10 to 15 minutes. During extended movies, pause breaks, or network interruptions, your profile would prematurely show as offline.
-
-- **Background Heartbeat Worker (`scrobble_heartbeat_worker_loop`)**: Asynchronously tracks active playback sessions in `PlaybackManager`.
-- **Periodic 10-Minute Refresh**: When a stream has been active for more than 10 minutes without a recent progress update, Omniscrobble dispatches a keep-alive `scrobble_start` signal to Trakt and Simkl.
-- **Graceful Lifecycle**: Stops tracking immediately when media is paused, stopped, or scrobbled, preventing orphan stream states.
+Omniscrobble refreshes Trakt's active playback display when a stream has
+been playing for ten minutes without a heartbeat. The worker checks the
+current playback snapshot and the recorded profile's eligibility before
+sending. Paused, stopped, or completed playback is excluded. Simkl receives
+scrobble calls for player events. Its API advances an open session on its own
+and starting another session can finalize the previous one. See the
+[Simkl scrobbling guide](https://api.simkl.org/guides/scrobble).
 
 ### 3. Multi-Server Real-Time Mirroring (Plex ⇄ Jellyfin / Emby)
 
@@ -595,6 +597,24 @@ The checklist does not contact external services when it loads. Admins can also 
 
 Admins can explicitly test tracker connectivity, a media server, or an *Arr integration, or send a test notification to a configured channel. After a test, the checklist refreshes its recorded reachability and version details while keeping the test result visible. Configuration findings link to the relevant Settings Hub tab, with tracker and acquisition findings opening their specific section. Findings that require an environment change explain the variable and restart step. When `WEBHOOK_SECRET` is missing, the webhook check gives setup instructions without opening the inspector; when configured, it opens Webhook Inspector to review captured payload processing outcomes. Other recovery buttons name their destination, such as the offline queue or logs; compatibility details are shown directly without a nonfunctional action button. Worker health lists each required and optional worker by name and status, and unsupported data or queue formats are marked as errors. Results include a status and check time but omit hostnames, account identifiers, and credentials. The webhook check reports bounded authentication-rejection counts by endpoint for the last 24 hours without retaining request payloads, tokens, or client IPs.
 
+### Webhook Listen Mode and Queue Inspector
+
+Use **Test Incoming Webhook (Listen Mode)** under Settings Hub → Servers to
+wait up to 60 seconds for the next Plex, Jellyfin, or Emby attempt. The
+result distinguishes acceptance, bad credentials, disabled listeners, and
+other HTTP errors. It includes only request outcome metadata. Listen Mode
+and Webhook Inspector both check current Incognito protection before showing
+a retained viewing, including when an administrator skips a session after
+the webhook arrived.
+
+In Operations, open **Queue Inspector** in Live Activity to filter pending,
+processing, failed, and confirmation-required items. Admins can retry an
+eligible failure or discard a pending or failed row. History retries require
+separate confirmation because the original request may already have reached
+the tracker. Live Trakt completion writes rejected with HTTP 401 or 403
+can be retried individually after reconnecting the original profile. A
+privacy-held row shows a generic label and can be discarded.
+
 ### Visual "Why Didn't This Scrobble?" Decision Pipeline Trace
 
 Every admitted media event and captured webhook carries a compact, ordered `decision_trace` gate strip (`Auth` → `Server` → `Loop Guard` / `User` → `Filter` → `Incognito` → `Rule` → `Threshold` → `Delivery`) visible inside expandable **Activity** row details and **Webhook Inspector** entries (auto-expanded when any gate skipped, held, or failed). As asynchronous multi-tracker, household, or offline queue retry results settle, the `Delivery` gate updates automatically. Viewings blocked by Incognito Mode (or guarded viewing filters) drop silently before capture and never appear in traces, while non-viewing filter bypasses and unguarded parser skips surface their exact `Filter` or `User` skip gate.
@@ -647,7 +667,7 @@ Matching requires a shared TMDb ID. Title and year are shown for review but are 
 
 Fractional TMDb ratings are rounded to the nearest Trakt integer with halves rounded upward and values clamped to 1–10. Rating comparison follows that conversion. After a successful conflict resolution, both cached directions are invalidated.
 
-Applied rating conflict choices are retained in a bounded local provenance history and included in application backups. Admins can review recent decisions through the cross-sync provenance API.
+Applied cross-tracker watched-history imports and rating conflict choices are retained in a bounded local provenance history and included in application backups. Admins can review the source, destination, item, and timing for successful history imports through the cross-sync provenance API.
 
 For existing Trakt–Simkl movie rating mismatches, choose **Manual selection**, **Prefer Trakt**, **Prefer Simkl**, or **Newest rating** before applying. Manual bulk sync leaves both sides of a conflicting rating untouched; if both opposite rows are selected manually, the request is rejected. Newest rating applies only when both records expose parseable, different `rated_at` timestamps. If timestamps are missing or tied, choose a source or select one row manually. History differences do not use the rating policy.
 
@@ -700,6 +720,6 @@ For Pushover, critical notification routes use high priority (1). Emergency prio
 
 ## 24. Authoritative Scrobble Thresholds
 
-Automatic watched-history submissions use the shared completion policy and effective movie or episode threshold configured in Settings. Plex, Jellyfin, Emby, and standalone webhook progress remains the reported progress; a server's watched signal alone does not promote progress to 100%. Events below the threshold are deferred before household fan-out, while explicit manual watched-history actions remain available. The active playback card shows the applicable threshold and remaining percentage, and Activity/Webhook Inspector decision traces show the actual progress and threshold result. Queued live completions are rechecked against current settings before retry delivery. Trakt and Simkl stop requests are withheld between their native 80% watched point and a higher Omniscrobble threshold, since either provider can record watched history from a stop at that progress. Lower-progress stops remain available to save resumable playback. Historical reconciliation remains a separate workflow and does not reject legitimate imports merely because old records lack playback progress. See the [Trakt stop contract](https://trakt.docs.apiary.io/reference/sync) and [Simkl stop contract](https://simkl.docs.apiary.io/reference/scrobble/stop).
+Automatic watched-history submissions use the shared completion policy and effective movie or episode threshold configured in Settings. Plex, Jellyfin, Emby, and standalone webhook progress remains the reported progress; a server's watched signal alone does not promote progress to 100%. Events below the threshold are deferred before household fan-out, while explicit manual watched-history actions remain available. The active playback card shows the applicable threshold and remaining percentage, and Activity/Webhook Inspector decision traces show the actual progress and threshold result. Queued live completions are rechecked against current settings before retry delivery. Trakt stop requests are withheld between its native 80% watched point and a higher Omniscrobble threshold. Simkl saves a resumable position on below-threshold stops using `min_progress=100`, or uses pause if the submitted progress rounds to 100%. Simkl starts also set `min_progress=100` because a start can finalize a previous open item. Lower-progress stops remain available to save resumable playback. A qualifying Trakt completion sends one write per destination: a native stop above 80% or explicit history at and below that boundary. Simkl uses explicit history for server watched signals and household history and a native stop for qualifying playback stops above 80%. Queue recovery keeps the selected operation and prevents replay of an older paired Trakt request after a successful or uncertain companion. Historical reconciliation remains a separate workflow and does not reject legitimate imports merely because old records lack playback progress. See the [Trakt stop contract](https://trakt.docs.apiary.io/reference/sync) and [Simkl scrobbling guide](https://api.simkl.org/guides/scrobble).
 
 The dedicated [live validation runbook](./SCROBBLE_THRESHOLD_VALIDATION.md) covers the remaining staging smoke tests, including test-account isolation, threshold boundaries, Co-Watch, Incognito, and retry rechecks.

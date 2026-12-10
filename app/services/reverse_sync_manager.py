@@ -21,6 +21,7 @@ from app.plex_parser import ParsedMedia
 from app.services.demo_manager import DemoManager
 from app.services.eligibility import EligibilityDecision, EligibilityPolicy, MediaSendHeld, send_with_eligibility
 from app.services.loop_prevention import LoopPreventionManager
+from app.services.result_normalizer import trakt_history_result
 from app.services.server_reconciliation import TraktLibrary, trakt_history_payload, trakt_rating_payload
 from app.transports import TransportFactory
 
@@ -563,9 +564,11 @@ class ReverseSyncManager:
                         else:
                             success = False
                     elif action == "sync_to_trakt":
-                        tracker_result = await send_with_eligibility(
-                            lambda: self.reconciliation_eligibility(item, server),
-                            trakt_client.sync_history(trakt_history_payload(item)),
+                        tracker_result = trakt_history_result(
+                            await send_with_eligibility(
+                                lambda: self.reconciliation_eligibility(item, server),
+                                trakt_client.sync_history(trakt_history_payload(item)),
+                            )
                         )
                     elif action == "sync_rating_to_trakt":
                         rating = item.get("server_rating") or item.get("plex_rating")
@@ -597,7 +600,17 @@ class ReverseSyncManager:
                 if success:
                     self._sync_progress["success"] += 1
                     reconciled_ids.add(item["id"])
-                    item_results.append({"id": item["id"], "action": action, "status": "success"})
+                    result_item = {"id": item["id"], "action": action, "status": "success"}
+                    if action == "sync_to_trakt":
+                        result_item.update(
+                            source_server=item_server,
+                            media_type=item.get("type"),
+                            title=item.get("title"),
+                            year=item.get("year"),
+                            ids=dict(item.get("ids") or {}),
+                            source_watched_at=item.get("watched_at"),
+                        )
+                    item_results.append(result_item)
                 else:
                     self._sync_progress["failed"] += 1
                     item_results.append({"id": item["id"], "action": action, "status": "failed"})

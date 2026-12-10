@@ -155,6 +155,7 @@ def build_services(
         )
         playback = PlaybackManager(
             clock=clock,
+            state_path=data / "playback_sessions.json",
             visibility_guard=incognito.allows_active_playback,
             finished_visibility_guard=incognito.allows_finished_playback,
         )

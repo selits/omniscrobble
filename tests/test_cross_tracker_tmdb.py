@@ -188,3 +188,63 @@ def test_applied_rating_conflict_provenance_is_bounded_and_persistent(tmp_path):
     assert record["applied_at"]
     reloaded = CrossTrackerSyncManager(provenance_file=path)
     assert reloaded.get_provenance() == [record]
+
+
+def test_applied_watched_history_import_provenance_is_persistent(tmp_path):
+    path = tmp_path / "cross_sync_provenance.json"
+    manager = CrossTrackerSyncManager(provenance_file=path, clock=lambda: 1_700_000_000.0)
+    manager._record_provenance([{
+        "id": "diff_movie_s2t_tt1234567",
+        "sync_type": "watched",
+        "media_type": "movie",
+        "title": "Imported Film",
+        "year": 2024,
+        "ids": {"imdb": "tt1234567"},
+        "direction": "simkl_to_trakt",
+        "watched_at": "2026-12-09T11:40:16Z",
+    }])
+
+    record = manager.get_provenance()[0]
+    assert record["sync_type"] == "watched"
+    assert record["source"] == "simkl"
+    assert record["destination"] == "trakt"
+    assert record["source_watched_at"] == "2026-12-09T11:40:16Z"
+    assert record["applied_at"] == "2023-11-14T22:13:20+00:00"
+    assert CrossTrackerSyncManager(provenance_file=path).get_provenance() == [record]
+
+
+@pytest.mark.asyncio
+async def test_successful_simkl_history_import_is_attributed_to_primary_trakt(tmp_path):
+    path = tmp_path / "cross_sync_provenance.json"
+    trakt = MagicMock()
+    trakt.is_authenticated.return_value = True
+    trakt.sync_history = AsyncMock(return_value={"added": {"movies": 1}})
+    simkl = MagicMock()
+    simkl.is_authenticated.return_value = True
+    manager = CrossTrackerSyncManager(
+        trakt_client=trakt,
+        simkl_client=simkl,
+        provenance_file=path,
+        clock=lambda: 1_700_000_000.0,
+    )
+    manager._last_diff = [{
+        "id": "diff_movie_s2t_tt1234567",
+        "sync_type": "watched",
+        "media_type": "movie",
+        "title": "Imported Film",
+        "year": 2024,
+        "ids": {"imdb": "tt1234567"},
+        "direction": "simkl_to_trakt",
+        "watched_at": "2026-12-09T11:40:16Z",
+    }]
+
+    result = await manager.execute_sync(
+        item_ids=["diff_movie_s2t_tt1234567"], direction="simkl_to_trakt", wait_for_completion=True
+    )
+
+    assert result["success"] == 1
+    trakt.sync_history.assert_awaited_once()
+    record = CrossTrackerSyncManager(provenance_file=path).get_provenance()[0]
+    assert record["source"] == "simkl"
+    assert record["destination"] == "trakt"
+    assert record["item_id"] == "diff_movie_s2t_tt1234567"

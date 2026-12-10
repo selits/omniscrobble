@@ -584,6 +584,66 @@ async def test_cloud_sync_manager_run_cycle_and_letterboxd_export(tmp_path, runt
 
 
 @pytest.mark.asyncio
+async def test_cloud_sync_persists_server_to_trakt_history_import_attribution(tmp_path, runtime, monkeypatch):
+    from app.services.cloud_sync_manager import CloudSyncManager
+
+    class DummyConfig:
+        BASE_DIR = tmp_path
+        BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS = 24
+        AUTO_ADD_FROM_WATCHLIST = False
+
+    manager = CloudSyncManager(config=DummyConfig, settings=runtime.settings_mgr)
+    reverse = MagicMock()
+    reverse.plex.is_configured.return_value = True
+    reverse.scan_discrepancies = AsyncMock(return_value=[{"id": "plex:movie:42"}])
+    reverse.execute_reconciliation = AsyncMock(return_value={
+        "status": "success",
+        "reconciled": 1,
+        "failed": 0,
+        "items": [{
+            "id": "plex:movie:42",
+            "action": "sync_to_trakt",
+            "status": "success",
+            "source_server": "plex",
+            "media_type": "movie",
+            "title": "Imported Film",
+            "year": 2024,
+            "ids": {"tmdb": 42},
+            "source_watched_at": "2026-12-09T11:40:16Z",
+        }],
+    })
+    cross = MagicMock()
+    cross.simkl.is_authenticated.return_value = False
+    arr = MagicMock()
+    arr.sonarr.is_configured = False
+    arr.radarr.is_configured = False
+    letterboxd = MagicMock()
+    letterboxd.generate_csv.return_value = "Date,Name,Year\n"
+    monkeypatch.setattr(runtime.settings_mgr, "get_reconciliation_settings", lambda **_: {
+        "server_type": "plex", "direction_default": "all",
+    })
+    monkeypatch.setattr(runtime.settings_mgr, "is_tracker_enabled", lambda _: False)
+
+    await manager.run_sync_cycle(
+        trigger="scheduled",
+        letterboxd_client=letterboxd,
+        reverse_sync_mgr=reverse,
+        cross_tracker_sync=cross,
+        arr_bridge=arr,
+    )
+
+    record = manager.get_status()["recent_history_imports"][0]
+    assert record["source"] == "plex"
+    assert record["destination"] == "trakt"
+    assert record["item_id"] == "plex:movie:42"
+    assert record["source_watched_at"] == "2026-12-09T11:40:16Z"
+    assert record["trigger"] == "scheduled"
+    assert "recent_history_imports" not in manager.get_public_status()
+    restored = CloudSyncManager(config=DummyConfig, settings=runtime.settings_mgr)
+    assert restored.get_status()["recent_history_imports"] == manager.get_status()["recent_history_imports"]
+
+
+@pytest.mark.asyncio
 async def test_cloud_sync_mutex_lock_protection(runtime):
     """Verify concurrency mutex lock returns HTTP 409 Conflict when a sync is active."""
 
@@ -635,6 +695,34 @@ async def test_background_sync_endpoints(runtime):
     res_real = await client.get("/api/sync/background/status")
     assert res_real.status_code == 200
     assert "is_running" in res_real.json()
+
+
+@pytest.mark.asyncio
+async def test_history_provenance_requires_authenticated_admin(runtime, monkeypatch):
+    secret = "fixture-cloud-admin"
+    history = {"sync_type": "watched", "title": "Fixture history"}
+    rating = {"sync_type": "rating", "title": "Fixture rating"}
+    state = {"last_run_status": "success", "recent_history_imports": [history]}
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", secret)
+    monkeypatch.setattr(runtime.Config, "ALLOW_OPEN_ADMIN", True)
+    monkeypatch.setattr(runtime.cloud_sync_mgr, "_last_state", state)
+    monkeypatch.setattr(runtime.cloud_sync_mgr, "run_sync_cycle", AsyncMock(return_value=state))
+    monkeypatch.setattr(runtime.cross_tracker_sync, "_provenance", [rating, history])
+
+    async with make_async_test_client(runtime.app) as client:
+        headers = {"x-webhook-secret": secret}
+        admin_status = await client.get("/api/sync/background/status", headers=headers)
+        admin_provenance = await client.get("/api/cross-sync/provenance?limit=1", headers=headers)
+        monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "")
+        legacy_status = await client.get("/api/sync/background/status")
+        legacy_run = await client.post("/api/sync/background/run")
+        legacy_provenance = await client.get("/api/cross-sync/provenance?limit=1")
+
+    assert admin_status.json()["recent_history_imports"] == [history]
+    assert admin_provenance.json() == {"records": [history]}
+    assert "recent_history_imports" not in legacy_status.json()
+    assert legacy_run.json() == {"last_run_status": "success"}
+    assert legacy_provenance.json() == {"records": [rating]}
 
 
 @pytest.mark.asyncio

@@ -1717,9 +1717,9 @@ __registerModule('./accounts.js', (__exports, __require, __export) => {
 
 // ---- settings.js ----
 __registerModule('./settings.js', (__exports, __require, __export) => {
-    __export(__exports, { closeReconcileSettingsModal: () => closeReconcileSettingsModal, closeSettingsModal: () => closeSettingsModal, copySettingsField: () => copySettingsField, filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, openReconcileSettingsModal: () => openReconcileSettingsModal, openSettingsModal: () => openSettingsModal, previewNotificationRoute: () => previewNotificationRoute, registerServerWebhook: () => registerServerWebhook, resetExternalUrlOverride: () => resetExternalUrlOverride, saveAllSettingsFromModal: () => saveAllSettingsFromModal, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveReconcileSettings: () => saveReconcileSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, sendNotificationRoutePreview: () => sendNotificationRoutePreview, switchReconSettingsTab: () => switchReconSettingsTab, switchSettingsServerSubTab: () => switchSettingsServerSubTab, switchSettingsTab: () => switchSettingsTab, testNotificationChannel: () => testNotificationChannel, testReconcileConnection: () => testReconcileConnection, testSettingsArrConnection: () => testSettingsArrConnection, testSettingsServerConnection: () => testSettingsServerConnection, toggleReconTokenVisibility: () => toggleReconTokenVisibility, toggleServerFromSettings: () => toggleServerFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings, triggerWeeklyDigestNow: () => triggerWeeklyDigestNow });
+    __export(__exports, { startWebhookListen: () => startWebhookListen, closeReconcileSettingsModal: () => closeReconcileSettingsModal, closeSettingsModal: () => closeSettingsModal, copySettingsField: () => copySettingsField, filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, openReconcileSettingsModal: () => openReconcileSettingsModal, openSettingsModal: () => openSettingsModal, previewNotificationRoute: () => previewNotificationRoute, registerServerWebhook: () => registerServerWebhook, resetExternalUrlOverride: () => resetExternalUrlOverride, saveAllSettingsFromModal: () => saveAllSettingsFromModal, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveReconcileSettings: () => saveReconcileSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, sendNotificationRoutePreview: () => sendNotificationRoutePreview, switchReconSettingsTab: () => switchReconSettingsTab, switchSettingsServerSubTab: () => switchSettingsServerSubTab, switchSettingsTab: () => switchSettingsTab, testNotificationChannel: () => testNotificationChannel, testReconcileConnection: () => testReconcileConnection, testSettingsArrConnection: () => testSettingsArrConnection, testSettingsServerConnection: () => testSettingsServerConnection, toggleReconTokenVisibility: () => toggleReconTokenVisibility, toggleServerFromSettings: () => toggleServerFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings, triggerWeeklyDigestNow: () => triggerWeeklyDigestNow });
     const { openAccountModal } = __require('./accounts.js');
-    const { apiFetch, isAdmin, isDemo, isMember } = __require('./api.js');
+    const { apiFetch, apiJson, isAdmin, isDemo, isMember } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
     const openSimklModal = (...__args) => __omniExports['./tracker_auth.js'].openSimklModal(...__args);
     const startSimklPinFlow = (...__args) => __omniExports['./tracker_auth.js'].startSimklPinFlow(...__args);
@@ -1730,9 +1730,59 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
     const updateDensityUI = (...__args) => __omniExports['./webhook_tests.js'].updateDensityUI(...__args);
 
         let activeReconSettingsTab = 'plex';
+        let listenController;
+
+        async function startWebhookListen() {
+            const button = document.getElementById('webhook-listen-button');
+            const result = document.getElementById('webhook-listen-result');
+            if (isDemo) {
+                result.textContent = 'Listen Mode is available on a configured instance.';
+                return;
+            }
+            if (!isAdmin) {
+                openUnlockModal();
+                return;
+            }
+            const controller = new AbortController();
+            listenController = controller;
+            const options = { signal: controller.signal, cache: 'no-store' };
+            button.disabled = true;
+            result.textContent = 'Waiting for an incoming webhook (60 seconds)…';
+            const timer = setTimeout(() => controller.abort('timeout'), 60000);
+            try {
+                const { cursor } = await apiJson('/api/debug/listen-status', options);
+                while (!controller.signal.aborted) {
+                    const { attempt } = await apiJson(`/api/debug/listen-status?after=${cursor}`, options);
+                    if (attempt) {
+                        const name = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby' }[attempt.source];
+                        const received = `${name} webhook at ${attempt.endpoint} (HTTP ${attempt.http_status})`;
+                        const outcome = {
+                            received: 'received',
+                            auth_rejected: 'rejected. Check the webhook secret.',
+                            disabled: 'ignored. The listener is disabled.',
+                            error: 'could not be processed.',
+                        }[attempt.outcome];
+                        result.textContent = `${received} ${outcome}`;
+                        return;
+                    }
+                    await new Promise(resolve => setTimeout(resolve, 1000));
+                }
+            } catch (error) {
+                if (!controller.signal.aborted) result.textContent = error.message;
+            } finally {
+                clearTimeout(timer);
+                if (listenController === controller) {
+                    if (controller.signal.reason === 'timeout') result.textContent = 'No webhook arrived in 60 seconds.';
+                    button.disabled = false;
+                    listenController = null;
+                }
+            }
+        }
 
         registerModal('settings-modal', {
             onClose: () => {
+                listenController?.abort();
+                document.getElementById('webhook-listen-result').textContent = '';
                 const statusMsg = document.getElementById('settings-modal-status-msg');
                 if (statusMsg) statusMsg.textContent = '';
             },
@@ -3588,7 +3638,7 @@ __registerModule('./playback.js', (__exports, __require, __export) => {
 
 // ---- activity.js ----
 __registerModule('./activity.js', (__exports, __require, __export) => {
-    __export(__exports, { getAllEvents: () => getAllEvents, toggleAutoRefresh: () => toggleAutoRefresh, changeEventsPageSize: () => changeEventsPageSize, clearHistory: () => clearHistory, fetchEvents: () => fetchEvents, nextEventsPage: () => nextEventsPage, prevEventsPage: () => prevEventsPage, renderRows: () => renderRows, retryEventDelivery: () => retryEventDelivery, retryQueue: () => retryQueue, setActivityFilter: () => setActivityFilter, setActivitySearch: () => setActivitySearch, setActivityUser: () => setActivityUser, toggleEventDetails: () => toggleEventDetails });
+    __export(__exports, { toggleQueueInspector: () => toggleQueueInspector, loadQueueInspector: () => loadQueueInspector, getAllEvents: () => getAllEvents, toggleAutoRefresh: () => toggleAutoRefresh, changeEventsPageSize: () => changeEventsPageSize, clearHistory: () => clearHistory, fetchEvents: () => fetchEvents, nextEventsPage: () => nextEventsPage, prevEventsPage: () => prevEventsPage, renderRows: () => renderRows, retryEventDelivery: () => retryEventDelivery, retryQueue: () => retryQueue, setActivityFilter: () => setActivityFilter, setActivitySearch: () => setActivitySearch, setActivityUser: () => setActivityUser, toggleEventDetails: () => toggleEventDetails });
     const { apiFetch, apiJson, encodeURIComponentForInlineJs, escapeHtml, isAbortError, isAdmin, isDemo } = __require('./api.js');
     const updateSetupChecklist = (...__args) => __omniExports['./command_palette.js'].updateSetupChecklist(...__args);
     const { openUnlockModal } = __require('./core.js');
@@ -3602,6 +3652,107 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
         const activityFilters = { type: 'all', status: 'all', search: '', user: '' };
         let activityBaselineReady = false;
         const activityFreshKeys = new Set();
+        const queuePageSize = 20;
+        let queuePage = 0;
+        let queueLoad = 0;
+        let queueCountdownTimer;
+
+        function updateQueueCountdowns() {
+            for (const cell of document.querySelectorAll('#queue-inspector-rows [data-next-check]')) {
+                const nextCheck = Number(cell.dataset.nextCheck);
+                const seconds = Math.ceil(nextCheck - Date.now() / 1000);
+                cell.textContent = seconds > 0 ? `In ${seconds}s` : 'Due';
+            }
+        }
+
+        function toggleQueueInspector(open) {
+            clearInterval(queueCountdownTimer);
+            if (open) {
+                loadQueueInspector();
+                queueCountdownTimer = setInterval(updateQueueCountdowns, 1000);
+            }
+        }
+
+        async function loadQueueInspector(pageChange = 0) {
+            const notice = document.getElementById('queue-inspector-status');
+            const rows = document.getElementById('queue-inspector-rows');
+            if (isDemo || !isAdmin) {
+                rows.replaceChildren();
+                notice.textContent = isDemo ? 'Queue inspection is available on a configured instance.'
+                    : 'Unlock admin mode to inspect the offline queue.';
+                return;
+            }
+            const request = ++queueLoad;
+            const page = pageChange ? Math.max(0, queuePage + pageChange) : 0;
+            const filter = document.getElementById('queue-inspector-filter').value;
+            const previous = document.getElementById('queue-inspector-prev');
+            const next = document.getElementById('queue-inspector-next');
+            previous.disabled = next.disabled = true;
+            rows.replaceChildren();
+            notice.textContent = 'Loading queue…';
+            try {
+                const { items, has_more: hasMore } = await apiJson(
+                    `/api/queue/items?status=${filter}&limit=${queuePageSize}&offset=${page * queuePageSize}`,
+                    { cache: 'no-store' }
+                );
+                if (request !== queueLoad) return;
+                queuePage = page;
+                notice.textContent = items.length ? `Queue page ${page + 1}` : 'No matching queue items.';
+                for (const item of items) {
+                    const row = rows.insertRow();
+                    const fields = [
+                        item.username ? `#${item.id} ${item.label} · ${item.username}` : item.label,
+                        item.status.replace('confirm_required', 'confirmation required'),
+                        item.retry_count ?? '—',
+                        item.created_at ? new Date(item.created_at * 1000).toLocaleString() : '—',
+                    ];
+                    for (const field of fields) row.insertCell().textContent = field;
+                    const nextCheck = row.insertCell();
+                    if (item.next_retry_at) nextCheck.dataset.nextCheck = item.next_retry_at;
+                    else nextCheck.textContent = '—';
+                    if (item.last_error) row.cells[1].title = item.last_error;
+                    const actions = document.createElement('div');
+                    actions.className = 'queue-inspector-actions';
+                    row.insertCell().append(actions);
+                    for (const [label, allowed] of [['Retry', item.can_retry], ['Discard', item.can_discard]]) {
+                        if (!allowed) continue;
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.className = 'btn-sm';
+                        button.textContent = label;
+                        button.setAttribute('aria-label', `${label} queue item ${item.id}`);
+                        button.addEventListener('click', () => changeQueueItem(item, label, button, notice));
+                        actions.append(button);
+                    }
+                }
+                previous.disabled = page === 0;
+                next.disabled = !hasMore;
+                updateQueueCountdowns();
+            } catch (error) {
+                if (request === queueLoad) notice.textContent = error.message;
+            }
+        }
+
+        async function changeQueueItem(item, label, button, notice) {
+            const retry = label === 'Retry';
+            const confirmDuplicate = item.status === 'confirm_required';
+            button.disabled = true;
+            try {
+                if ((!retry || confirmDuplicate) && !(await confirmAction(retry
+                    ? 'This retry may duplicate watched history. Retry anyway?'
+                    : 'Discard this item from the offline queue?'))) return;
+                const path = `/api/queue/items/${item.id}`;
+                await apiJson(retry ? `${path}/retry` : path, retry
+                    ? { method: 'POST', json: { confirm_duplicate_history: confirmDuplicate } }
+                    : { method: 'DELETE' });
+                await loadQueueInspector();
+                await fetchEvents();
+            } catch (error) {
+                notice.textContent = error.message;
+            } finally {
+                button.disabled = false;
+            }
+        }
 
         function getAllEvents() {
             return allEvents;

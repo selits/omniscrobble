@@ -269,7 +269,8 @@ async def test_execute_cowatch_sync_multi_tracker_dual_dispatch_and_failure_isol
 
     partner_simkl_mock = MagicMock()
     partner_simkl_mock.is_authenticated.return_value = True
-    partner_simkl_mock.scrobble_stop = AsyncMock(return_value={"action": "scrobble"})
+    partner_simkl_mock.scrobble_stop = AsyncMock()
+    partner_simkl_mock.sync_history = AsyncMock(return_value={"status": "success"})
 
     partner_ani_mock = MagicMock()
     partner_ani_mock.is_authenticated.return_value = True
@@ -287,7 +288,8 @@ async def test_execute_cowatch_sync_multi_tracker_dual_dispatch_and_failure_isol
         await runtime.execute_cowatch_sync(parsed, "scrobble_stop")
 
         partner_trakt_mock.sync_history.assert_called_once()
-        partner_simkl_mock.scrobble_stop.assert_called_once()
+        partner_simkl_mock.scrobble_stop.assert_not_awaited()
+        partner_simkl_mock.sync_history.assert_awaited_once()
 
 
 @pytest.mark.asyncio

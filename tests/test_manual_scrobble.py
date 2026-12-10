@@ -463,11 +463,7 @@ async def test_standalone_scrobble_rest_bridge(runtime):
             assert res_scrobble.status_code == 200
             assert res_scrobble.json()["action"] == "mark_watched"
             mock_stop.assert_awaited_once()
-            mock_hist.assert_awaited_once()
-            # Verify explicit watched_at in history payload
-            hist_call_arg = mock_hist.call_args[0][0]
-            assert "movies" in hist_call_arg
-            assert "watched_at" in hist_call_arg["movies"][0]
+            mock_hist.assert_not_awaited()
 
         # Episode scrobble with show and season/episode numbers
         with (
@@ -485,14 +481,15 @@ async def test_standalone_scrobble_rest_bridge(runtime):
                     "season": 1,
                     "episode": 9,
                     "episode_title": "The We We Are",
-                    "progress": 98.0,
+                    "progress": 80.0,
                     "media_type": "episode",
                     "action": "scrobble",
                     "player": "Stremio",
-                    "ids": {"tmdb": "97951"},
                 },
             )
             assert res_ep.status_code == 200
             assert res_ep.json()["action"] == "mark_watched"
-            mock_stop.assert_awaited_once()
+            mock_stop.assert_not_awaited()
             mock_hist.assert_awaited_once()
+            episode = mock_hist.call_args.args[0]["shows"][0]["seasons"][0]["episodes"][0]
+            assert episode["number"] == 9 and episode["watched_at"]

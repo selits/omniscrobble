@@ -1,8 +1,12 @@
 import hashlib
 import json
+import logging
 import time
-from collections.abc import Callable
+from asyncio import Task
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from functools import lru_cache
+from pathlib import Path
 from typing import Any, Optional
 
 from app.media_identity import (
@@ -16,8 +20,10 @@ from app.media_identity import (
 
 try:
     from app.plex_parser import ParsedMedia
+    from app.services.atomic_writer import atomic_write_json
     from app.services.notifier import format_media_title, get_trakt_url
 except ImportError:
+    from atomic_writer import atomic_write_json
     from notifier import format_media_title, get_trakt_url
     from plex_parser import ParsedMedia
 
@@ -41,6 +47,7 @@ class PlaybackManager:
         stale_timeout_seconds: int = 21600,
         clock=None,
         *,
+        state_path: Path | None = None,
         visibility_guard: Callable[[ParsedMedia, float], bool] | None = None,
         finished_visibility_guard: Callable[[ParsedMedia, float], bool] | None = None,
     ):
@@ -52,6 +59,101 @@ class PlaybackManager:
         )
         self.sessions: dict[str, dict[str, Any]] = {}
         self.recently_finished: Optional[dict[str, Any]] = None
+        # Private, source-scoped claims prevent a late terminal webhook from
+        # writing the same completion again after its active session was closed.
+        self._completion_claims: dict[str, tuple[ParsedMedia, float]] = {}
+        self._inflight_completions: dict[object, tuple[str, ParsedMedia]] = {}
+        self._state_path = state_path
+        if self._state_path is not None:
+            self._load_state()
+
+    @staticmethod
+    def _stored_media(media: ParsedMedia) -> dict[str, Any]:
+        """Persist only fields needed to restore session identity and measured progress."""
+        fields = {
+            "event", "username", "media_type", "title", "show_title", "show_year", "season", "episode",
+            "year", "progress", "duration_ms", "view_offset_ms", "player", "device", "server_type",
+            "rating_key", "ids",
+        }
+        values = media.model_dump(include=fields)
+        playback = PlaybackManager._source(media)
+        source = playback.reference.source
+        # Keep only the source identity needed to recheck Incognito on restore.
+        if media.server_type == "plex":
+            values["raw_payload"] = {
+                "Server": {"uuid": source.instance},
+                "Account": {"id": source.account},
+                "Player": {"uuid": playback.device_id},
+            }
+        elif media.server_type in {"jellyfin", "emby"}:
+            values["raw_payload"] = {
+                "ServerId": source.instance,
+                "UserId": source.account,
+                "DeviceId": playback.device_id,
+                "PlaySessionId": playback.reference.session_id,
+            }
+        return values
+
+    def _load_state(self) -> None:
+        """Restore fresh sessions and completion claims without raw webhook payloads."""
+        assert self._state_path is not None
+        try:
+            data = json.loads(self._state_path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or data.get("version") not in {1, 2}:
+                return
+            now = self._clock()
+            for item in data.get("sessions", []):
+                if not isinstance(item, dict) or now - float(item.get("updated_at", 0)) > self.stale_timeout_seconds:
+                    continue
+                media_data = item.get("media")
+                if not isinstance(media_data, dict):
+                    continue
+                media = ParsedMedia(**media_data)
+                restored_key = self._get_key(media)
+                key = item.get("key")
+                if self._visibility_guard is not None and key != restored_key:
+                    # Older snapshots lack the native identity behind their slot key.
+                    continue
+                key = key if isinstance(key, str) else restored_key
+                session = {name: value for name, value in item.items() if name != "media"}
+                session.update(key=key, parsed_media=media)
+                session.setdefault("last_heartbeat_at", session.get("updated_at", now))
+                self.sessions[key] = session
+            for item in data.get("completion_claims", []):
+                if not isinstance(item, dict) or now - float(item.get("claimed_at", 0)) > self.stale_timeout_seconds:
+                    continue
+                media_data = item.get("media")
+                key = item.get("key")
+                if isinstance(media_data, dict) and isinstance(key, str):
+                    self._completion_claims[key] = (ParsedMedia(**media_data), float(item["claimed_at"]))
+        except FileNotFoundError:
+            return
+        except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            logging.getLogger("omniscrobble.playback").warning("Could not restore playback session state: %s", exc)
+
+    def _save_state(self) -> None:
+        """Atomically persist private session state without raw webhook bodies."""
+        if self._state_path is None:
+            return
+        try:
+            data = {
+                "version": 2,
+                "sessions": [
+                    {
+                        **{name: value for name, value in session.items() if name != "parsed_media"},
+                        "media": self._stored_media(session["parsed_media"]),
+                    }
+                    for session in self.sessions.values()
+                    if isinstance(session.get("parsed_media"), ParsedMedia)
+                ],
+                "completion_claims": [
+                    {"key": key, "claimed_at": claimed_at, "media": self._stored_media(media)}
+                    for key, (media, claimed_at) in self._completion_claims.items()
+                ],
+            }
+            atomic_write_json(self._state_path, data)
+        except (OSError, TypeError, ValueError) as exc:
+            logging.getLogger("omniscrobble.playback").warning("Could not persist playback session state: %s", exc)
 
     @staticmethod
     def estimate_position(session: dict[str, Any], now: Optional[float] = None) -> Optional[tuple[float, float]]:
@@ -97,25 +199,46 @@ class PlaybackManager:
         # Older webhooks only have a named player and running time. Restrict
         # this fallback to the exact player slot and never use it for lookup.
         return bool(
-            allow_legacy_slot and first.title and first.title == second.title
-            and first.year == second.year and first.coordinates == second.coordinates
-            and media.duration_ms and media.duration_ms == current.duration_ms
+            allow_legacy_slot
+            and first.title
+            and first.title == second.title
+            and first.year == second.year
+            and first.coordinates == second.coordinates
+            and media.duration_ms
+            and media.duration_ms == current.duration_ms
         )
 
     def _matches_session(self, media: ParsedMedia, session: dict[str, Any] | None) -> bool:
         previous = session.get("parsed_media") if session else None
-        return isinstance(previous, ParsedMedia) and self._same_item(media, previous, allow_legacy_slot=True)
+        return bool(
+            isinstance(previous, ParsedMedia)
+            and session
+            and self._clock() - session["updated_at"] <= self.stale_timeout_seconds
+            and self._same_item(media, previous, allow_legacy_slot=True)
+        )
 
-    def recover_progress(self, media: ParsedMedia) -> float | None:
-        """Return progress from a confidently matching active session if offset is absent."""
+    def recover_progress(self, media: ParsedMedia, *, require_new_evidence: bool = False) -> ParsedMedia:
+        """Fill missing evidence from a matching session, excluding display and heartbeat estimates."""
         session = self.sessions.get(self._get_key(media))
         if not self._matches_session(media, session) or session is None:
-            return None
-        estimate = self.estimate_position(session, self._clock())
-        if estimate:
-            current_seconds, duration_seconds = estimate
-            return min(100.0, max(0.0, current_seconds / duration_seconds * 100.0))
-        return float(session.get("progress") or 0.0)
+            return media
+        duration = media.duration_ms or session["duration_ms"]
+        if not duration or duration <= 0:
+            return media
+        offset = media.view_offset_ms
+        if offset is None:
+            if require_new_evidence and (not media.duration_ms or media.duration_ms == session["duration_ms"]):
+                return media
+            offset = session.get("observed_offset_ms")
+        if offset is None:
+            return media
+        return media.model_copy(
+            update={
+                "duration_ms": duration,
+                "view_offset_ms": offset,
+                "progress": min(100.0, max(0.0, offset / duration * 100.0)),
+            }
+        )
 
     def update_playback(self, media: ParsedMedia, state: str = "playing") -> dict[str, Any]:
         """Record or update active streaming session."""
@@ -129,8 +252,10 @@ class PlaybackManager:
         last_hb = existing_session.get("last_heartbeat_at", now) if same_media and existing_session else now
 
         view_offset_ms = media.view_offset_ms
+        observed_offset_ms = view_offset_ms
         progress = media.progress
         if same_media and existing_session and view_offset_ms is None:
+            observed_offset_ms = existing_session.get("observed_offset_ms")
             # Webhooks may omit position on play/resume updates. Carry forward
             # the estimated current position so refreshing the session does not
             # repeatedly restart dashboard progress at zero.
@@ -156,8 +281,10 @@ class PlaybackManager:
             "year": media.year,
             "state": state,  # "playing" or "paused"
             "progress": round(progress, 1),
-            "duration_ms": media.duration_ms or (existing_session.get("duration_ms") if same_media and existing_session else None),
+            "duration_ms": media.duration_ms
+            or (existing_session.get("duration_ms") if same_media and existing_session else None),
             "view_offset_ms": view_offset_ms,
+            "observed_offset_ms": observed_offset_ms,
             "updated_at": now,
             "last_heartbeat_at": last_hb,
             "trakt_url": trakt_url,
@@ -171,6 +298,7 @@ class PlaybackManager:
             "cowatch_override": existing_session.get("cowatch_override") if same_media and existing_session else None,
         }
         self.sessions[key] = session
+        self._save_state()
         return session
 
     def set_cowatch_override(self, session_key: str, mode: Optional[str]) -> Optional[dict[str, Any]]:
@@ -203,14 +331,122 @@ class PlaybackManager:
         session = self.sessions.get(self._get_key(media))
         return bool(self._matches_session(media, session) and session and session.get("scrobbled"))
 
+    def suppress_duplicate_transition(self, media: ParsedMedia, state: str) -> bool:
+        """Keep new runtime evidence without dispatching a repeated playback transition."""
+        session = self.sessions.get(self._get_key(media))
+        if not self._matches_session(media, session) or session is None or session.get("state") != state:
+            return False
+        offset = session.get("observed_offset_ms")
+        if media.view_offset_ms is not None and media.view_offset_ms != offset:
+            return False
+        duration = media.duration_ms
+        if not session.get("scrobbled") and duration and duration > 0 and duration != session.get("duration_ms"):
+            if offset is None:
+                session["duration_ms"] = duration
+            else:
+                self._update_measured_position(session, self.recover_progress(media))
+            self._save_state()
+        return True
+
+    def claim_completion(self, media: ParsedMedia) -> bool:
+        """Claim one completion per source slot and item within the session lifetime."""
+        if self.is_completion_in_flight(media):
+            return False
+        now = self._clock()
+        for key, (_, claimed_at) in list(self._completion_claims.items()):
+            if now - claimed_at > self.stale_timeout_seconds:
+                self._completion_claims.pop(key, None)
+        key = self._get_key(media)
+        previous = self._completion_claims.get(key)
+        if previous and self._same_item(media, previous[0], allow_legacy_slot=True):
+            return False
+        self._completion_claims[key] = (media, now)
+        # Bound memory if many distinct sessions complete before expiration.
+        while len(self._completion_claims) > 256:
+            oldest = min(self._completion_claims, key=lambda item: self._completion_claims[item][1])
+            self._completion_claims.pop(oldest, None)
+        self._save_state()
+        return True
+
+    def is_completion_in_flight(self, media: ParsedMedia) -> bool:
+        key = self._get_key(media)
+        return any(
+            key == reserved_key and self._same_item(media, reserved_media, allow_legacy_slot=True)
+            for reserved_key, reserved_media in self._inflight_completions.values()
+        )
+
+    @contextmanager
+    def completion_delivery(self, media: ParsedMedia) -> Iterator[None]:
+        """Hold the reservation through provider I/O even after the active slot closes."""
+        token = object()
+        self._inflight_completions[token] = (self._get_key(media), media)
+        try:
+            yield
+        finally:
+            self._inflight_completions.pop(token, None)
+
+    def hold_completion_for_task(self, media: ParsedMedia, task: Task[Any]) -> None:
+        """Reserve completion before scheduled work can run and release it on every task exit."""
+        token = object()
+        self._inflight_completions[token] = (self._get_key(media), media)
+        task.add_done_callback(lambda _: self._inflight_completions.pop(token, None))
+
+    def clear_completion_claim(self, media: ParsedMedia) -> None:
+        """Allow a new play after the preceding slot has ended."""
+        key = self._get_key(media)
+        if self._matches_session(media, self.sessions.get(key)) or self.is_completion_in_flight(media):
+            return
+        previous = self._completion_claims.get(key)
+        if previous and self._same_item(media, previous[0], allow_legacy_slot=True):
+            self._completion_claims.pop(key, None)
+            self._save_state()
+
+    def release_rejected_completion(self, media: ParsedMedia) -> None:
+        """Release this reservation after a definite rejection with no other delivery."""
+        key = self._get_key(media)
+        previous = self._completion_claims.get(key)
+        if not previous or previous[0] is not media:
+            return
+        self._completion_claims.pop(key)
+        session = self.sessions.get(key)
+        if session and self._matches_session(media, session):
+            session["scrobbled"] = False
+        self._save_state()
+
+    def _update_measured_position(self, session: dict[str, Any], media: ParsedMedia) -> None:
+        session.update(
+            progress=round(media.progress, 1),
+            duration_ms=media.duration_ms,
+            view_offset_ms=media.view_offset_ms,
+            observed_offset_ms=media.view_offset_ms,
+            updated_at=self._clock(),
+        )
+
+    def observe_deferred_completion(self, media: ParsedMedia) -> None:
+        """Save a changed position from a deferred watched signal in the matched active slot."""
+        if media.view_offset_ms is None or not media.duration_ms:
+            return
+        session = self.sessions.get(self._get_key(media))
+        if not session or not self._matches_session(media, session) or session.get("scrobbled"):
+            return
+        if (session.get("observed_offset_ms"), session.get("duration_ms")) == (media.view_offset_ms, media.duration_ms):
+            return
+        self._update_measured_position(session, media)
+        self._save_state()
+
     def mark_scrobbled(self, media: ParsedMedia) -> None:
-        """Mark an active playback session as completed for duplicate suppression."""
+        """Claim a matching session's completion and retain its measured position until stop."""
         session = self.sessions.get(self._get_key(media))
         if session and self._matches_session(media, session):
             session["scrobbled"] = True
+            if media.view_offset_ms is not None and media.duration_ms:
+                self._update_measured_position(session, media)
+            self._save_state()
 
     def stop_playback(self, media: ParsedMedia) -> Optional[dict[str, Any]]:
-        """Remove session when playback stops or scrobbles, saving to recently finished."""
+        """Remove an ended playback session, saving it to recently finished."""
+        if media.view_offset_ms is None or not media.duration_ms:
+            media = self.recover_progress(media)
         key = self._get_key(media)
         title_str = format_media_title(media)
         existing = self.sessions.get(key)
@@ -232,17 +468,6 @@ class PlaybackManager:
                 if len(candidates) == 1:
                     existing = self.sessions.pop(candidates[0])
 
-        # Stop webhooks often omit the final position or report zero. Preserve
-        # the best position observed during this session for the dashboard and
-        # threshold decision made by the caller.
-        progress = media.progress
-        if existing:
-            progress = max(progress, float(existing.get("progress") or 0.0))
-            estimate = self.estimate_position(existing, self._clock())
-            if estimate:
-                current_sec, duration_sec = estimate
-                progress = max(progress, current_sec / duration_sec * 100.0)
-
         trakt_url = get_trakt_url(media)
         finished_entry = {
             "title": title_str,
@@ -250,9 +475,9 @@ class PlaybackManager:
             "player": media.player or (existing.get("player") if existing else "Plex Client"),
             "device": media.device or (existing.get("device") if existing else ""),
             "media_type": media.media_type,
-            "progress": round(progress, 1),
+            "progress": round(media.progress, 1),
             "duration_ms": media.duration_ms or (existing.get("duration_ms") if existing else None),
-            "view_offset_ms": media.view_offset_ms if media.view_offset_ms is not None else (existing.get("view_offset_ms") if existing else None),
+            "view_offset_ms": media.view_offset_ms,
             "finished_at": self._clock(),
             "trakt_url": trakt_url,
             "poster_url": media.poster_url or (existing.get("poster_url") if existing else None),
@@ -277,9 +502,12 @@ class PlaybackManager:
                 else finished_entry["finished_at"]
             ),
         }
+        self._save_state()
         return finished_entry
 
-    def get_active_sessions(self, is_admin: bool = True, profile_username: Optional[str] = None) -> list[dict[str, Any]]:
+    def get_active_sessions(
+        self, is_admin: bool = True, profile_username: Optional[str] = None
+    ) -> list[dict[str, Any]]:
         """Return non-stale active streaming sessions, applying privacy masking if needed."""
         now = self._clock()
         active = []
@@ -287,7 +515,10 @@ class PlaybackManager:
             if now - s.get("updated_at", 0) > self.stale_timeout_seconds:
                 self.sessions.pop(key, None)
                 continue
-            if profile_username is not None and str(s.get("username") or "").strip().lower() != profile_username.lower():
+            if (
+                profile_username is not None
+                and str(s.get("username") or "").strip().lower() != profile_username.lower()
+            ):
                 continue
             if not self._allows_active_snapshot(s):
                 continue
@@ -351,6 +582,7 @@ class PlaybackManager:
         updated_at = session.get("updated_at", 0)
         return (
             session.get("state") == "playing"
+            and not session.get("scrobbled")
             and now - updated_at <= self.stale_timeout_seconds
             and now - session.get("last_heartbeat_at", updated_at) >= interval_seconds
             and self._allows_active_snapshot(session)
@@ -358,9 +590,8 @@ class PlaybackManager:
 
     def heartbeat_is_current(self, session: dict[str, Any], interval_seconds: int = 600) -> bool:
         """Reject a candidate that was replaced, paused, removed, or aged out during a write."""
-        return (
-            self.sessions.get(session.get("key", "")) is session
-            and self._heartbeat_is_due(session, self._clock(), interval_seconds)
+        return self.sessions.get(session.get("key", "")) is session and self._heartbeat_is_due(
+            session, self._clock(), interval_seconds
         )
 
     def record_heartbeat(self, key: str, progress: Optional[float] = None) -> None:
@@ -369,13 +600,15 @@ class PlaybackManager:
             self.sessions[key]["last_heartbeat_at"] = self._clock()
             if progress is not None:
                 self.sessions[key]["progress"] = round(progress, 1)
+            self._save_state()
 
     def get_active_count(self) -> int:
         """Return the number of currently active playback sessions."""
         return len(self.get_active_sessions(is_admin=True))
 
-
-    def get_recently_finished(self, is_admin: bool = True, profile_username: Optional[str] = None) -> Optional[dict[str, Any]]:
+    def get_recently_finished(
+        self, is_admin: bool = True, profile_username: Optional[str] = None
+    ) -> Optional[dict[str, Any]]:
         """Return recently finished media item if within 24h, applying privacy masking if needed."""
         if not self.recently_finished:
             return None
@@ -383,7 +616,10 @@ class PlaybackManager:
             self.recently_finished = None
             return None
 
-        if profile_username is not None and str(self.recently_finished.get("username") or "").strip().lower() != profile_username.lower():
+        if (
+            profile_username is not None
+            and str(self.recently_finished.get("username") or "").strip().lower() != profile_username.lower()
+        ):
             return None
         if not self._allows_finished_snapshot(self.recently_finished):
             return None
@@ -412,6 +648,8 @@ class PlaybackManager:
         """Clear all active and finished playback history."""
         self.sessions.clear()
         self.recently_finished = None
+        self._completion_claims.clear()
+        self._save_state()
 
 
 @lru_cache(maxsize=1)

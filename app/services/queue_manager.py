@@ -10,7 +10,7 @@ from typing import Any, Optional, cast
 
 from app.clocks import Clock, resolve_clock
 from app.operations import TimeValue
-from app.services.completion_policy import CompletionPolicy
+from app.services.completion_policy import NATIVE_WATCH_THRESHOLD, CompletionPolicy
 from app.services.eligibility import media_file_path, send_with_eligibility
 from app.services.log_manager import sanitize_credentials
 from app.services.operation_conversion import LegacyQueueOperation, from_queue_record, source_facts_from_media
@@ -19,11 +19,11 @@ try:
     from app.clients.trakt_client import TraktClient
     from app.config import Config
     from app.plex_parser import ParsedMedia
-    from app.services.result_normalizer import RetryDisposition, delivery_outcome
+    from app.services.result_normalizer import RetryDisposition, delivery_outcome, trakt_history_result
 except ImportError:
     from config import Config
     from plex_parser import ParsedMedia
-    from services.result_normalizer import RetryDisposition, delivery_outcome
+    from services.result_normalizer import RetryDisposition, delivery_outcome, trakt_history_result
     from trakt_client import TraktClient
 
 logger = logging.getLogger("queue_manager")
@@ -44,6 +44,14 @@ def _decode_queue_payload(value: str) -> tuple[Any, Any]:
     return payload, metadata
 
 
+def _is_live_trakt_completion(event_type: str, eligibility: Any) -> bool:
+    return (
+        event_type in {"sync_history", "scrobble_stop"}
+        and isinstance(eligibility, dict)
+        and eligibility.get("live_completion") is True
+    )
+
+
 class QueueRestoreBusy(RuntimeError):
     """A delivery is using the queue that would be replaced."""
 
@@ -61,6 +69,7 @@ class QueueManager:
         self.db_path = db_path or Config.QUEUE_DB_FILE
         self._future_schema_version: int | None = None
         self._active_deliveries = 0
+        self.next_worker_check_at: float | None = None
         self.init_db()
 
     def _get_connection(self) -> sqlite3.Connection:
@@ -232,7 +241,12 @@ class QueueManager:
             conn.commit()
 
     def get_event_queue_state(
-        self, event_id: str, tracker: Optional[str] = None, exclude_ids: Optional[set[int]] = None
+        self,
+        event_id: str,
+        tracker: Optional[str] = None,
+        exclude_ids: Optional[set[int]] = None,
+        *,
+        empty_state: str = "success",
     ) -> str:
         """Summarize linked queue items for one source activity event."""
         if tracker == "simkl":
@@ -250,7 +264,7 @@ class QueueManager:
                 (event_id, *excluded),
             ).fetchall()
         if not rows:
-            return "success"
+            return empty_state
         statuses = {str(row["status"]) for row in rows}
         has_pending = "pending" in statuses
         has_processing = "processing" in statuses
@@ -267,13 +281,14 @@ class QueueManager:
     def retry_failed_item(
         self,
         item_id: int,
-        event_id: str,
+        event_id: str | None,
         confirm_duplicate_history: bool = False,
     ) -> str:
         """Requeue one failed operation linked to an event, with explicit duplicate-risk approval."""
         with self._get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
-                "SELECT event_type, status, event_id, last_error FROM queued_events WHERE id = ?",
+                "SELECT event_type, status, event_id, last_error, payload FROM queued_events WHERE id = ?",
                 (item_id,),
             ).fetchone()
             if not row or row["event_id"] != event_id:
@@ -291,7 +306,15 @@ class QueueManager:
             }:
                 return "unsupported"
             last_error = str(row["last_error"] or "").lower()
-            if any(
+            _, eligibility = _decode_queue_payload(row["payload"])
+            can_retry_after_reauth = (
+                _is_live_trakt_completion(event_type, eligibility)
+                and (
+                    re.match(r"^http (401|403)\b", last_error) is not None
+                    or last_error in {"unauthorized", "forbidden", "authentication failed (token refresh failed)"}
+                )
+            )
+            if not can_retry_after_reauth and any(
                 term in last_error
                 for term in (
                     "unauthorized",
@@ -323,7 +346,7 @@ class QueueManager:
                     "interrupted",
                 )
             )
-            if not retryable_hint:
+            if not (retryable_hint or can_retry_after_reauth):
                 return "not_retryable"
             if event_type in DUPLICATE_SENSITIVE_EVENT_TYPES and not confirm_duplicate_history:
                 return "confirmation_required"
@@ -333,6 +356,16 @@ class QueueManager:
             )
             conn.commit()
         return "queued"
+
+    def discard_item(self, item_id: int) -> bool:
+        """Discard one outstanding item if a delivery worker has not claimed it."""
+        with self._get_connection() as conn:
+            cursor = conn.execute(
+                "DELETE FROM queued_events WHERE id = ? AND status IN ('pending', 'failed')",
+                (item_id,),
+            )
+            conn.commit()
+            return cursor.rowcount == 1
 
     def claim_pending(
         self,
@@ -463,6 +496,42 @@ class QueueManager:
             )
             conn.commit()
 
+    def paired_trakt_completion_state(self, item: dict[str, Any]) -> str | None:
+        """Find a legacy stop/history companion for the same activity and destination."""
+        event_type = item["event_type"]
+        event_id = item.get("event_id")
+        if not event_id or event_type not in {"scrobble_stop", "sync_history"}:
+            return None
+
+        def writes_history(payload: Any) -> bool:
+            progress = payload.get("progress") if isinstance(payload, dict) else None
+            return isinstance(progress, (int, float)) and progress >= NATIVE_WATCH_THRESHOLD
+
+        if event_type == "scrobble_stop" and not writes_history(item["payload"]):
+            return None
+        other_type = "scrobble_stop" if event_type == "sync_history" else "sync_history"
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT status, payload, last_error
+                FROM queued_events
+                WHERE event_id = ? AND username = ? AND event_type = ?
+                    AND status IN ('completed', 'processing', 'failed')
+                """,
+                (event_id, item["username"], other_type),
+            ).fetchall()
+        states = set()
+        for row in rows:
+            if other_type == "scrobble_stop" and not writes_history(_decode_queue_payload(row["payload"])[0]):
+                continue
+            if row["status"] == "failed":
+                error = (row["last_error"] or "").lower()
+                if "uncertain" in error:
+                    states.add("uncertain")
+            else:
+                states.add(row["status"])
+        return next((state for state in ("completed", "processing", "uncertain") if state in states), None)
+
     def mark_failure(self, item_id: int, error: str = "", max_retries: int = 5) -> str:
         """Increment retry count, and transition to 'failed' if max_retries reached."""
         with self._get_connection() as conn:
@@ -510,6 +579,30 @@ class QueueManager:
             ).fetchone()
         if not row:
             return None
+        return self._item_from_row(row, include_eligibility, include_source_context)
+
+    def list_inspectable_items(self, status: str, limit: int, offset: int) -> list[dict[str, Any]]:
+        """Page through outstanding queue records for the admin inspector."""
+        history = sorted(DUPLICATE_SENSITIVE_EVENT_TYPES)
+        placeholders = ", ".join("?" for _ in history)
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT id, username, event_type, payload, created_at, retry_count, last_error, status,
+                       event_id, source_context
+                FROM queued_events
+                WHERE status IN ('pending', 'processing', 'failed')
+                    AND (? = 'all' OR CASE WHEN status = 'failed' AND event_type IN ({placeholders})
+                        THEN 'confirm_required' ELSE status END = ?)
+                ORDER BY id DESC LIMIT ? OFFSET ?
+                """,
+                (status, *history, status, limit, offset),
+            ).fetchall()
+        return [self._item_from_row(row, True, True) for row in rows]
+
+    def _item_from_row(
+        self, row: sqlite3.Row, include_eligibility: bool, include_source_context: bool
+    ) -> dict[str, Any]:
         payload, eligibility = _decode_queue_payload(row["payload"])
         item = {
             "id": row["id"],
@@ -768,18 +861,21 @@ async def process_queue(
                         queue_mgr.sanitize_error(str(callback_error)),
                     )
 
-        if (
-            event_type in {"scrobble_stop", "sync_history", "simkl_sync_history"}
-            and isinstance(eligibility_data, dict)
-            and eligibility_data.get("live_completion") is True
-            and settings_manager is not None
-        ):
+        if event_type in DUPLICATE_SENSITIVE_EVENT_TYPES and isinstance(eligibility_data, dict) and settings_manager:
+            live_completion = eligibility_data.get("live_completion") is True
+            progress = eligibility_data.get("progress")
             completion = CompletionPolicy(settings_manager).decide(
                 str(eligibility_data.get("media_type") or "movie"),
-                eligibility_data.get("progress"),
+                progress,
                 progress_source="queued_live_event",
             )
-            if not completion.eligible:
+            wire_progress = payload.get("progress")
+            unsafe_stop = (
+                event_type == "scrobble_stop"
+                and isinstance(wire_progress, (float, int))
+                and completion.native_stop_would_complete_early(wire_progress)
+            )
+            if (live_completion and not completion.eligible) or unsafe_stop:
                 reason = "Queued live completion is below the current completion threshold; manual review required."
                 queue_mgr.mark_failure(item_id, reason, max_retries=1)
                 report("failed", reason)
@@ -881,6 +977,21 @@ async def process_queue(
             queue_mgr.release_claim(item_id)
             continue
 
+        paired_state = queue_mgr.paired_trakt_completion_state(item)
+        if paired_state == "completed":
+            queue_mgr.mark_success(item_id)
+            report("skipped", "The paired Trakt operation already completed this watch.")
+            continue
+        if paired_state == "processing":
+            queue_mgr.release_claim(item_id)
+            continue
+        if paired_state == "uncertain":
+            reason = "The paired Trakt operation may already have written this watch. Verify tracker history."
+            queue_mgr.mark_failure(item_id, reason, max_retries=1)
+            report("failed", reason)
+            failed += 1
+            continue
+
         processed += 1
         queue_mgr._active_deliveries += 1
         try:
@@ -922,6 +1033,8 @@ async def process_queue(
                 res = await send_with_eligibility(recheck_queue_delivery, request)
             else:
                 res = await request
+            if event_type == "sync_history":
+                res = trakt_history_result(res)
             if res.get("send_blocked") is True:
                 queue_mgr.release_claim(item_id)
                 report("queued", str(res.get("reason") or "Queued delivery is no longer eligible."))
@@ -948,7 +1061,12 @@ async def process_queue(
                     failed += 1
                     logger.warning(f"Queued event {item_id} ({event_type}) failed temporarily")
                     break
-                queue_mgr.mark_failure(item_id, reason, max_retries=1)
+                stored_error = (
+                    f"HTTP {outcome.status_code}: {reason}"
+                    if outcome.status_code in {401, 403} and _is_live_trakt_completion(event_type, eligibility_data)
+                    else reason
+                )
+                queue_mgr.mark_failure(item_id, stored_error, max_retries=1)
                 report("failed", reason)
                 failed += 1
                 continue

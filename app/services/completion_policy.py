@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Any
 
+NATIVE_WATCH_THRESHOLD = 80.0
+
 
 @dataclass(frozen=True)
 class CompletionDecision:
@@ -15,6 +17,15 @@ class CompletionDecision:
     required_threshold: float
     reason: str
     progress_source: str
+
+    def native_stop_would_complete_early(self, wire_progress: float) -> bool:
+        """Whether the provider's stop endpoint could write below the configured threshold."""
+        return not self.eligible and wire_progress >= NATIVE_WATCH_THRESHOLD
+
+    @property
+    def uses_native_stop(self) -> bool:
+        """Whether an eligible completion can be delivered as a provider stop."""
+        return self.eligible and self.progress is not None and round(self.progress, 1) > NATIVE_WATCH_THRESHOLD
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -60,7 +71,7 @@ class CompletionPolicy:
                 value = None
         except (TypeError, ValueError):
             value = None
-        eligible = manual or (value is not None and value >= threshold)
+        eligible = manual or (value is not None and value > 0 and value >= threshold)
         reason = "manual_override" if manual else ("threshold_met" if eligible else "below_completion_threshold")
         return CompletionDecision(
             eligible=eligible,

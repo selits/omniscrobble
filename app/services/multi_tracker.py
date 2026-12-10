@@ -135,6 +135,8 @@ class MultiTrackerManager:
         trakt_client: TraktClient,
         progress: float,
         selected_trackers: Optional[list[str]] = None,
+        *,
+        watched_at: str | None = None,
     ) -> dict[str, Any]:
         """Dispatch playback scrobble action (start, pause, stop, scrobble) across active trackers.
         Real-time actions (start, pause, stop < threshold) route only to realtime trackers (Trakt, Simkl).
@@ -152,6 +154,8 @@ class MultiTrackerManager:
         completion = self.completion_policy.decide(media.media_type, progress, progress_source="dispatch")
         threshold = completion.required_threshold
         is_completion = completion.eligible and action in {"scrobble", "stop"}
+        direct_history = is_completion and not completion.uses_native_stop
+        unsafe_native_stop = action == "stop" and completion.native_stop_would_complete_early(round(progress, 1))
         playback_capability = "history" if is_completion else "realtime_playback"
 
         results: dict[str, Any] = {
@@ -198,12 +202,11 @@ class MultiTrackerManager:
                     }
         elif action == "stop" and progress < threshold:
             for target in targets:
-                if target in {"trakt", "simkl"} and progress >= 80.0:
+                if target == "trakt" and unsafe_native_stop:
                     results["skipped"][target] = {
                         "status": "skipped",
                         "reason": (
-                            f"{target.title()} may mark playback watched at 80%; stop was withheld below "
-                            "Omniscrobble's threshold."
+                            "Trakt may mark playback watched at 80%; stop was withheld below Omniscrobble's threshold."
                         ),
                     }
                     continue
@@ -236,18 +239,24 @@ class MultiTrackerManager:
         # -------------------------------------------------------------
         if (
             "trakt" in targets
-            and not (action == "stop" and not completion.eligible and progress >= 80.0)
+            and not unsafe_native_stop
             and self._write_allowed(media, "trakt", playback_capability, results["skipped"])
             and trakt_client.is_authenticated()
         ):
             results["trackers"].append("trakt")
             try:
                 phase = action if action in {"start", "pause"} else "stop"
+                adapter = TraktDeliveryAdapter(trakt_client)
+                request = (
+                    adapter.write_history(media.to_trakt_history_payload(watched_at=watched_at))
+                    if direct_history
+                    else adapter.playback(phase, media, progress)
+                )
                 trakt_res = await self.eligibility.send(
                     media,
                     "trakt",
                     playback_capability,
-                    TraktDeliveryAdapter(trakt_client).playback(phase, media, progress),
+                    request,
                 )
                 results["trakt"] = trakt_res
 
@@ -261,6 +270,8 @@ class MultiTrackerManager:
             except Exception as e:
                 logger.error("Trakt scrobble dispatch failed: %s", e)
                 results["trakt"] = {"status": "error", "error": str(e)}
+                if is_completion:
+                    results["trakt"]["interrupted"] = True
                 self.task_factory(
                     self.notifier.send_failure_alert(media, "Trakt", str(e), user=media.username, is_retryable=False)
                 )
@@ -270,7 +281,6 @@ class MultiTrackerManager:
         # -------------------------------------------------------------
         if (
             "simkl" in targets
-            and not (action == "stop" and not completion.eligible and progress >= 80.0)
             and self._write_allowed(media, "simkl", playback_capability, results["skipped"])
             and self.simkl_client.is_enabled()
             and self.simkl_client.is_authenticated()
@@ -278,11 +288,20 @@ class MultiTrackerManager:
             results["trackers"].append("simkl")
             try:
                 phase = action if action in {"start", "pause"} else "stop"
+                adapter = SimklDeliveryAdapter(self.simkl_client)
+                if direct_history or action == "scrobble":
+                    request = adapter.write_history(
+                        media, watched_at or datetime.fromtimestamp(self._clock(), timezone.utc).isoformat()
+                    )
+                elif action == "stop" and not completion.eligible:
+                    request = adapter.stop_uncompleted(media, progress)
+                else:
+                    request = adapter.playback(phase, media, progress)
                 simkl_res = await self.eligibility.send(
                     media,
                     "simkl",
                     playback_capability,
-                    SimklDeliveryAdapter(self.simkl_client).playback(phase, media, progress),
+                    request,
                 )
                 results["simkl"] = simkl_res
 

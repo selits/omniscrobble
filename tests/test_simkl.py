@@ -16,43 +16,35 @@ from tests.helpers import (
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 
 
-@pytest.mark.parametrize("change", ["none", "pause", "filter", "incognito"])
+@pytest.mark.parametrize(
+    "event,progress,native",
+    [("media.scrobble", 95, False), ("media.stop", 95, True), ("media.pause", 95, True), ("media.stop", 75, False)],
+)
+@pytest.mark.parametrize("status", ["success", "error"])
 @pytest.mark.asyncio
-async def test_simkl_rechecks_before_followup_history(runtime, monkeypatch, change):
+async def test_simkl_completion_uses_one_provider_operation(runtime, monkeypatch, event, progress, native, status):
     runtime.settings_mgr.set_tracker_enabled("simkl", True)
+    runtime.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 70})
     monkeypatch.setattr(runtime.simkl, "is_authenticated", lambda: True)
     monkeypatch.setattr(runtime.simkl, "is_enabled", lambda: True)
-    media = ParsedMedia(
-        event="media.scrobble",
-        username="viewer",
-        media_type="movie",
-        title="Example Film",
-        progress=100,
-        library_section_title="Test Library",
-    )
-
-    async def stop(_media, progress):
-        if change == "pause":
-            runtime.settings_mgr.set_tracker_enabled("simkl", False)
-        elif change == "filter":
-            runtime.settings_mgr.update_rules_settings({"ignore_libraries": ["Test Library"]})
-        elif change == "incognito":
-            runtime.incognito_mgr.activate_pause("global")
-        return {"status": "success"}
-
-    monkeypatch.setattr(runtime.simkl, "scrobble_stop", AsyncMock(side_effect=stop))
-    history = AsyncMock(return_value={"status": "success"})
+    monkeypatch.setattr(runtime.notifier, "send_failure_alert", AsyncMock())
+    media = ParsedMedia(event=event, username="viewer", media_type="movie", title="Fixture film", progress=progress)
+    stop = AsyncMock(return_value={"status": status})
+    history = AsyncMock(return_value={"status": status})
+    monkeypatch.setattr(runtime.simkl, "scrobble_stop", stop)
     monkeypatch.setattr(runtime.simkl, "sync_history", history)
 
-    result = await runtime.execute_simkl_scrobble(media, "scrobble_stop", media.event)
-    runtime.simkl.scrobble_stop.assert_awaited_once_with(media, progress=100)
-    assert result["status"] == "success"
-    if change == "none":
-        history.assert_awaited_once()
-        assert "reason" not in result
-    else:
+    result = await runtime.execute_simkl_scrobble(media, "scrobble_stop", event)
+
+    assert result["status"] == ("success" if status == "success" else "failed")
+    if native:
+        stop.assert_awaited_once_with(media, progress=progress)
         history.assert_not_awaited()
-        assert result["reason"].startswith("History skipped")
+    else:
+        stop.assert_not_awaited()
+        history.assert_awaited_once()
+        assert history.call_args.args == (media,)
+        assert history.call_args.kwargs["watched_at"]
 
 
 @pytest.mark.asyncio

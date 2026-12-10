@@ -81,6 +81,7 @@ class CloudSyncManager:
             "next_scheduled_run": None,
             "errors": [],
             "tasks": dict.fromkeys(_SYNC_TASKS),
+            "recent_history_imports": [],
         }
         if self.state_file.exists():
             try:
@@ -262,6 +263,37 @@ class CloudSyncManager:
                 )
                 if "manual_conflicts_skipped" in result:
                     task_results[task]["manual_conflicts_skipped"] = result["manual_conflicts_skipped"]
+                if task == "server_reconciliation":
+                    imports = [
+                        item for item in result.get("items", [])
+                        if isinstance(item, dict)
+                        and item.get("action") == "sync_to_trakt"
+                        and item.get("status") == "success"
+                    ]
+                    if imports:
+                        recorded_at = datetime.fromtimestamp(self._clock(), timezone.utc).isoformat()
+                        existing = self._last_state.get("recent_history_imports", [])
+                        history = (
+                            [item for item in existing if isinstance(item, dict)]
+                            if isinstance(existing, list)
+                            else []
+                        )
+                        history.extend(
+                            {
+                                "item_id": item.get("id"),
+                                "source": item.get("source_server"),
+                                "destination": "trakt",
+                                "media_type": item.get("media_type"),
+                                "title": self._sanitize_text(str(item.get("title") or "")),
+                                "year": item.get("year"),
+                                "ids": dict(item.get("ids") or {}),
+                                "source_watched_at": item.get("source_watched_at"),
+                                "recorded_at": recorded_at,
+                                "trigger": trigger,
+                            }
+                            for item in imports
+                        )
+                        self._last_state["recent_history_imports"] = history[-500:]
 
             # 1. Automated Letterboxd Diary Export Snapshot
             try:
@@ -379,6 +411,7 @@ class CloudSyncManager:
                     "trigger": trigger,
                     "errors": errors,
                     "tasks": task_results,
+                    "recent_history_imports": self._last_state.get("recent_history_imports", []),
                 },
                 self._sanitize_text,
             )

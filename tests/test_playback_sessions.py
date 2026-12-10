@@ -29,6 +29,99 @@ def test_playback_completion_marker_survives_pause_resume():
     assert finished["scrobbled"] is True
 
 
+def test_playback_state_restores_measured_progress_and_completion_claim(tmp_path):
+    from app.plex_parser import ParsedMedia
+
+    state_path = tmp_path / "playback_sessions.json"
+    raw_payload = {
+        "Server": {"uuid": "server-instance"},
+        "Account": {"id": "account-id"},
+        "Player": {"uuid": "player-id"},
+        "token": "must-not-be-persisted",
+    }
+    playing = ParsedMedia(
+        event="media.play",
+        username="viewer",
+        media_type="movie",
+        title="Progress Recovery",
+        duration_ms=1_000_000,
+        view_offset_ms=250_000,
+        progress=25,
+        raw_payload=raw_payload,
+    )
+    first = PlaybackManager(state_path=state_path, clock=lambda: 1_700_000_000.0)
+    first.update_playback(playing)
+    first.claim_completion(playing.model_copy(update={"event": "media.scrobble", "progress": 90}))
+
+    restored = PlaybackManager(state_path=state_path, clock=lambda: 1_700_000_030.0)
+    terminal = playing.model_copy(update={"event": "media.stop", "view_offset_ms": None, "progress": 0})
+
+    recovered = restored.recover_progress(terminal)
+    assert recovered.view_offset_ms == 250_000
+    assert recovered.progress == 25
+    assert restored.claim_completion(terminal.model_copy(update={"event": "media.scrobble", "progress": 90})) is False
+    assert "must-not-be-persisted" not in state_path.read_text(encoding="utf-8")
+
+
+def test_restored_incognito_skip_hides_playback_and_heartbeat(tmp_path):
+    from app.services.incognito_manager import IncognitoManager, PlaybackSessionIdentity
+    from app.services.incognito_store import IncognitoStore
+
+    now = 1_700_000_000.0
+
+    def clock():
+        return now
+
+    incognito = IncognitoManager(IncognitoStore(tmp_path / "incognito.db"), clock=clock)
+    options = {
+        "clock": clock,
+        "state_path": tmp_path / "playback_sessions.json",
+        "visibility_guard": incognito.allows_active_playback,
+    }
+    manager = PlaybackManager(**options)
+    playing = ParsedMedia(
+        event="media.play",
+        server_type="jellyfin",
+        username="fixture",
+        media_type="movie",
+        title="Playback fixture",
+        rating_key="item",
+        duration_ms=100_000,
+        view_offset_ms=10_000,
+        raw_payload={
+            "ServerId": "server",
+            "UserId": "account",
+            "PlaySessionId": "session",
+            "unrelated": "discard-this-field",
+        },
+    )
+    decision = incognito.decide_viewing(
+        PlaybackSessionIdentity("jellyfin", "server", "account", "session", native_item_id="item"),
+        owner_id=None,
+        started_at=now,
+        media_type="movie",
+        explicit_start=True,
+    )
+    manager.update_playback(playing)
+    assert manager.get_active_count() == 1
+    assert incognito.skip_session(decision.decision_id)
+    now += 700
+    restored = PlaybackManager(**options)
+    assert restored.get_active_count() == 0
+    assert not restored.get_heartbeat_candidates()
+    assert not restored.admits_active_observation(playing)
+    assert "discard-this-field" not in options["state_path"].read_text()
+
+    # Version 1 snapshots omitted the native session identity.
+    legacy = json.loads(options["state_path"].read_text())
+    legacy["version"] = 1
+    legacy["sessions"][0]["media"]["raw_payload"] = {}
+    options["state_path"].write_text(json.dumps(legacy))
+    restored = PlaybackManager(**options)
+    assert restored.get_active_count() == 0
+    assert not restored.get_heartbeat_candidates()
+
+
 def test_playback_interpolation_and_remaining():
     """Verify PlaybackManager real-time progress interpolation and remaining time calculation."""
     pm = PlaybackManager()
@@ -165,7 +258,7 @@ async def test_duplicate_pause_webhook_does_not_duplicate_completed_watch(monkey
         assert first_pause.json()["status"] == "success"
         assert duplicate_pause.json() == {
             "status": "ignored",
-            "reason": "Watch already recorded for this playback session",
+            "reason": "Duplicate playback transition for active session",
         }
         assert stop.await_count == 1
         assert sum(event.get("title") == "One Session Only (2025)" for event in runtime.recent_events) == 2
@@ -241,11 +334,15 @@ def test_playback_manager_stop_preserves_last_known_progress():
         player="Review Player",
     )
     manager.update_playback(playing, state="playing")
-    stopped = playing.model_copy(update={"event": "media.stop", "progress": 0, "view_offset_ms": 0})
+    stopped = playing.model_copy(update={"event": "media.stop", "progress": 0, "view_offset_ms": None})
 
     finished = manager.stop_playback(stopped)
 
     assert finished["progress"] >= 42
+
+    manager.update_playback(playing, state="playing")
+    explicit_zero = stopped.model_copy(update={"view_offset_ms": 0})
+    assert manager.stop_playback(explicit_zero)["progress"] == 0
 
 
 def test_plex_parser_omitted_view_offset_remains_unknown():
@@ -294,3 +391,38 @@ def test_playback_manager_preserves_estimate_when_update_omits_offset():
 
     assert session["view_offset_ms"] >= 720_000
     assert session["progress"] >= 20
+
+
+def test_completed_slot_rejects_replayed_start_until_playback_ends():
+    from app.services.playback_manager import PlaybackManager
+
+    now = 1_000.0
+    manager = PlaybackManager(clock=lambda: now)
+    original = ParsedMedia(
+        event="media.play",
+        username="fixture",
+        media_type="movie",
+        title="Fixture film",
+        rating_key="1234",
+        player="Fixture player",
+        duration_ms=100_000,
+        view_offset_ms=0,
+    )
+    session = manager.update_playback(original)
+    finished = original.model_copy(update={"event": "media.scrobble", "progress": 95, "view_offset_ms": 95_000})
+    manager.mark_scrobbled(finished)
+    assert manager.get_active_sessions()[0]["progress"] == 95
+    assert manager.set_cowatch_override(session["key"], "exclude") is not None
+
+    now += 10
+    unidentified_position = original.model_copy(update={"view_offset_ms": None})
+    assert manager.update_playback(unidentified_position)["scrobbled"]
+    assert manager.get_cowatch_override(original) == "exclude"
+
+    now += 10
+    assert manager.update_playback(original)["scrobbled"]
+    manager.stop_playback(finished.model_copy(update={"event": "media.stop"}))
+    rewatch = manager.update_playback(original)
+    assert not rewatch["scrobbled"]
+    assert rewatch["view_offset_ms"] == 0
+    assert manager.get_cowatch_override(original) is None

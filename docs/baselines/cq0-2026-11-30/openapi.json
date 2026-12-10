@@ -1030,6 +1030,17 @@
         "title": "NotificationTestRequest",
         "type": "object"
       },
+      "QueueItemRetryRequest": {
+        "properties": {
+          "confirm_duplicate_history": {
+            "default": false,
+            "title": "Confirm Duplicate History",
+            "type": "boolean"
+          }
+        },
+        "title": "QueueItemRetryRequest",
+        "type": "object"
+      },
       "QueuePruneRequest": {
         "properties": {
           "days": {
@@ -4157,7 +4168,7 @@
     },
     "/api/cross-sync/provenance": {
       "get": {
-        "description": "Return recent admin-only rating conflict decisions that were applied.",
+        "description": "Return recent admin-only watched-history imports and rating decisions that were applied.",
         "operationId": "get_cross_sync_provenance_api_cross_sync_provenance_get",
         "parameters": [
           {
@@ -4235,6 +4246,66 @@
         "tags": [
           "Reconciliation"
         ]
+      }
+    },
+    "/api/debug/listen-status": {
+      "get": {
+        "operationId": "get_listen_status_api_debug_listen_status_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Listen Status"
       }
     },
     "/api/debug/replay": {
@@ -5302,6 +5373,158 @@
           }
         },
         "summary": "Trigger Queue Clear"
+      }
+    },
+    "/api/queue/items": {
+      "get": {
+        "operationId": "list_queue_items_api_queue_items_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "pending",
+                "processing",
+                "failed",
+                "confirm_required"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Queue Items"
+      }
+    },
+    "/api/queue/items/{item_id}": {
+      "delete": {
+        "operationId": "discard_queue_item_api_queue_items__item_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discard Queue Item"
+      }
+    },
+    "/api/queue/items/{item_id}/retry": {
+      "post": {
+        "operationId": "retry_queue_item_api_queue_items__item_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueItemRetryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Queue Item"
       }
     },
     "/api/queue/prune": {

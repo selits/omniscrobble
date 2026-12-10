@@ -549,7 +549,9 @@ class SimklClient:
         if not self.is_authenticated():
             return {"status": "skipped", "reason": "not_authenticated"}
         payload = self.build_media_payload(media, progress=progress)
-        return await self._post("/scrobble/start", payload)
+        # Starting a title can finalize the previous open playback. Use
+        # Simkl's highest supported minimum when the previous item is unknown.
+        return await self._post("/scrobble/start?min_progress=100", payload)
 
     async def scrobble_pause(self, media: ParsedMedia, progress: float = 0.0) -> dict[str, Any]:
         """Send a playback pause event to Simkl."""
@@ -558,12 +560,17 @@ class SimklClient:
         payload = self.build_media_payload(media, progress=progress)
         return await self._post("/scrobble/pause", payload)
 
-    async def scrobble_stop(self, media: ParsedMedia, progress: float = 100.0) -> dict[str, Any]:
+    async def scrobble_stop(
+        self, media: ParsedMedia, progress: float = 100.0, *, min_progress: int | None = None
+    ) -> dict[str, Any]:
         """Send a playback stop / finish scrobble event to Simkl."""
         if not self.is_authenticated():
             return {"status": "skipped", "reason": "not_authenticated"}
         payload = self.build_media_payload(media, progress=progress)
-        return await self._post("/scrobble/stop", payload)
+        endpoint = "/scrobble/stop"
+        if min_progress is not None:
+            endpoint = f"{endpoint}?min_progress={min_progress}"
+        return await self._post(endpoint, payload)
 
     async def sync_history(self, media: ParsedMedia, watched_at: Optional[str] = None) -> dict[str, Any]:
         """Sync a completed watched media item directly to Simkl history, preserving rewatch fidelity."""

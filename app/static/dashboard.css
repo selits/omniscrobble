@@ -992,3 +992,14 @@
             .workspace-tab[aria-selected="true"] { outline: 2px solid Highlight; }
             .activity-status-success, .activity-status-queued, .activity-status-failed, .decision-gate { color: CanvasText; }
         }
+.queue-inspector-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.queue-inspector-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}

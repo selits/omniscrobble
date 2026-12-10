@@ -644,42 +644,6 @@
       "count": 1
     },
     {
-      "fingerprint": "2cf63c5e31e4cb4b39c604e99a501a62f443ae3245cbea0ed6234083f2f69d5c",
-      "path": "app/services/playback_manager.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "372977ccfea7ce9624605c3fea3cb67fe318a1f2f61f4f26e37be2197ca2bf60",
-      "path": "app/services/playback_manager.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "3b1aab9e22b1e9cad3ab7d29301b28d76e09621d52e106c9ba12cb50fac1e684",
-      "path": "app/services/playback_manager.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "6e09bbf098dcf6e2dab1bb2adb3db2f6c55e96837176b748ddcb3b11d87bf69f",
-      "path": "app/services/playback_manager.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "bd09f53ab5fc27c37a4e7994e66724455f1fec443d1bdae507ba74c0e182042e",
-      "path": "app/services/playback_manager.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "c963b7bbce152404db2dda7f34714e4b67f3efcacdaef8b42cda66aed0464a97",
-      "path": "app/services/playback_manager.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "018223201ba94143ab4dd39aae0302bb98c26a3e22ab57fd9b70f7e222229d34",
       "path": "app/services/queue_manager.py",
       "code": "E501",
@@ -778,12 +742,6 @@
     {
       "fingerprint": "fd303c2dd742f3b51a115cbfcaa5be99aaa0438a71de26035567a9d2615571bd",
       "path": "app/services/watch_list_manager.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "fd94b01317f0d5b50d5ef88401f265399025a662a9d31ad55d3eba772b913119",
-      "path": "app/services/webhook_debugger.py",
       "code": "E501",
       "count": 1
     },

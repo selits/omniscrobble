@@ -127,13 +127,19 @@ async def test_coordinator_playback_preserves_provider_calls_and_completion_boun
 @pytest.mark.asyncio
 @pytest.mark.parametrize("media_type", ["movie", "episode", "show"])
 @pytest.mark.parametrize("tracker", ["trakt", "simkl"])
-async def test_native_80_percent_stop_is_withheld_below_effective_threshold(dispatch, media_type, tracker):
+async def test_below_threshold_stop_keeps_native_provider_watch_rules_safe(dispatch, media_type, tracker):
     h = dispatch
     result = await h.manager.dispatch_scrobble(
         "stop", media(media_type), h.clients["trakt"], 89, [tracker]
     )
-    h.clients[tracker].scrobble_stop.assert_not_awaited()
-    assert result["skipped"][tracker]["status"] == "skipped"
+    if tracker == "trakt":
+        h.clients[tracker].scrobble_stop.assert_not_awaited()
+        assert result["skipped"][tracker]["status"] == "skipped"
+    else:
+        h.clients[tracker].scrobble_stop.assert_awaited_once()
+        assert h.clients[tracker].scrobble_stop.await_args.kwargs == {"progress": 89, "min_progress": 100}
+        assert tracker in result["trackers"]
+    h.clients[tracker].sync_history.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -151,12 +157,18 @@ async def test_dispatch_uses_effective_runtime_threshold(dispatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("tracker", ["trakt", "simkl"])
-async def test_native_80_percent_stop_is_withheld_below_runtime_threshold(dispatch, tracker):
+async def test_below_threshold_stop_honors_runtime_settings(dispatch, tracker):
     h = dispatch
     h.settings.get_effective_threshold.return_value = 90
     result = await h.manager.dispatch_scrobble("stop", media(), h.clients["trakt"], 85, [tracker])
-    h.clients[tracker].scrobble_stop.assert_not_awaited()
-    assert "80%" in result["skipped"][tracker]["reason"]
+    if tracker == "trakt":
+        h.clients[tracker].scrobble_stop.assert_not_awaited()
+        assert "80%" in result["skipped"][tracker]["reason"]
+    else:
+        h.clients[tracker].scrobble_stop.assert_awaited_once()
+        assert h.clients[tracker].scrobble_stop.await_args.kwargs == {"progress": 85, "min_progress": 100}
+        assert tracker in result["trackers"]
+    h.clients[tracker].sync_history.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -443,4 +455,18 @@ async def test_other_provider_deliveries_remain_individual_and_operation_specifi
         getattr(h.clients[tracker], method).assert_awaited_once()
     assert not result.get("errors", {})
     h.clients["trakt"].sync_history.assert_not_awaited()
+    h.clients["simkl"].sync_history.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_simkl_uncompleted_stop_uses_pause_when_wire_position_rounds_to_one_hundred(dispatch):
+    h = dispatch
+    h.settings.get_effective_threshold.return_value = 100
+    item = media()
+
+    result = await h.manager.dispatch_scrobble("stop", item, h.clients["trakt"], 99.96, ["simkl"])
+
+    assert result["trackers"] == ["simkl"]
+    h.clients["simkl"].scrobble_pause.assert_awaited_once_with(item, progress=99.96)
+    h.clients["simkl"].scrobble_stop.assert_not_awaited()
     h.clients["simkl"].sync_history.assert_not_awaited()

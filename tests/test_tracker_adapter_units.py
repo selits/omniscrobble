@@ -101,7 +101,9 @@ async def test_adapter_uses_real_client_mapping_and_preserves_pause_rules(
     else:
         post.assert_awaited_once()
         endpoint, payload = post.call_args.args
-        assert endpoint.endswith(f"/scrobble/{phase}")
+        path, _, query = endpoint.partition("?")
+        assert path.endswith(f"/scrobble/{phase}")
+        assert query == ("min_progress=100" if provider == "simkl" and phase == "start" else "")
         assert payload["progress"] == round(progress, 1)
         assert payload["episode"]["number"] == 0
         assert payload["episode"]["season"] == 0

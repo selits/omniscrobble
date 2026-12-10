@@ -54,7 +54,9 @@ def handlers(events, tmp_path, monkeypatch):
         project_activity=services.incognito.visible_activity,
         scrobble_stats={"total": 2, "movies": 2, "collections": 0},
         settings_mgr=services.settings,
+        settings_manager=services.settings,
         queue_mgr=services.queue,
+        item_allowed=Mock(return_value=True),
         trakt=services.trackers.trakt,
         simkl=services.trackers.simkl,
         mal=services.trackers.mal,
@@ -270,6 +272,7 @@ async def test_queue_admin_gate_precedes_all_mutations_and_demo_drain_does_no_wo
         on_result=h.queue.record_queue_delivery,
         simkl_client=h.queue.simkl,
         eligibility_policy=h.queue.eligibility_policy,
+        settings_manager=h.queue.settings_manager,
     )
 
 

@@ -110,8 +110,14 @@ def test_recently_finished_rechecks_incognito_visibility_and_keeps_evidence_priv
 
     pm = PlaybackManager(clock=lambda: 1234.0, visibility_guard=visibility_guard)
     media = ParsedMedia(
-        event="media.play", username="casey", media_type="movie", title="Arrival",
-        year=2016, rating_key="movie-1", server_type="jellyfin", progress=75,
+        event="media.play",
+        username="casey",
+        media_type="movie",
+        title="Arrival",
+        year=2016,
+        rating_key="movie-1",
+        server_type="jellyfin",
+        progress=75,
         raw_payload={"ServerId": "server-1", "UserId": "viewer-1", "PlaySessionId": "session-1"},
     )
     pm.update_playback(media)
@@ -456,10 +462,10 @@ async def test_granular_thresholds_pause_behavior(runtime):
         "Metadata": {
             "librarySectionType": "show",
             "type": "episode",
-            "title": "Chicanery",
+            "title": "Off Brand",
             "grandparentTitle": "Better Call Saul",
             "parentIndex": 3,
-            "index": 5,
+            "index": 6,
             "duration": 3000000,
             "viewOffset": 2250000,  # 75%
         },
@@ -842,7 +848,7 @@ def test_playback_manager_heartbeat_tracking():
 )
 @pytest.mark.asyncio
 async def test_scrobble_heartbeat_worker_dispatch(runtime, monkeypatch, case):
-    """Run the real heartbeat loop against one active profile and the primary Simkl client."""
+    """Only the active Trakt profile can receive a synthetic playback heartbeat."""
     runtime.playback_mgr.clear()
     media = ParsedMedia(
         event="media.play",
@@ -895,10 +901,7 @@ async def test_scrobble_heartbeat_worker_dispatch(runtime, monkeypatch, case):
             profile_write.assert_awaited_once_with({**p_media.to_trakt_scrobble_payload(), "progress": 45.0})
         else:
             profile_write.assert_not_awaited()
-        if case in {"filtered", "simkl_paused", "new_filter", "replaced", "stopped"}:
-            simkl_write.assert_not_awaited()
-        else:
-            simkl_write.assert_awaited_once_with(p_media, progress=45.0)
+        simkl_write.assert_not_awaited()
         if case == "replaced":
             replacement = runtime.playback_mgr.sessions[key]
             assert replacement["title"] == "Replacement (2024)"
