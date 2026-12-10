@@ -1503,6 +1503,7 @@
             openSettingsModal,
             previewNotificationRoute,
             registerServerWebhook,
+            resetExternalUrlOverride,
             saveAllSettingsFromModal,
             saveAniListFromSettings,
             saveMalFromSettings,
