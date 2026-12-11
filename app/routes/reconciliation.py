@@ -308,7 +308,7 @@ class CrossTrackerSyncHandlers:
 
     def __init__(self, *, cross_tracker_sync: Any, demo_mgr: Any,
                  is_admin_request: Callable[[Request], bool], sync_mutex: Any,
-                 get_dashboard_principal: Callable[[Request], DashboardPrincipal | None]) -> None:
+                 get_dashboard_principal: Callable[[Request], Optional["DashboardPrincipal"]]) -> None:
         self.cross_tracker_sync = cross_tracker_sync
         self.demo_mgr = demo_mgr
         self.is_admin_request = is_admin_request
