@@ -1777,7 +1777,12 @@ class ProductionRuntime:
                 self.logger.error(self.log_mgr.sanitize_line(f"Error in weekly digest worker loop: {e}"))
 
     async def execute_simkl_scrobble(
-        self, parsed: ParsedMedia, action_taken: str, event: str, *, event_id: str | None = None,
+        self,
+        parsed: ParsedMedia,
+        action_taken: str,
+        event: str,
+        *,
+        event_id: str | None = None,
         prepared: PreparedSimklCompletion | None = None,
     ):
         """Dispatch playback scrobble event asynchronously to Simkl."""
@@ -1871,8 +1876,14 @@ class ProductionRuntime:
         return {"status": "success" if state == "success" else "skipped"}
 
     async def execute_multi_tracker_dispatch(
-        self, parsed: ParsedMedia, action_taken: str, event: str, progress: float, event_id: str | None = None,
-        *, prepared_simkl: PreparedSimklCompletion | None = None,
+        self,
+        parsed: ParsedMedia,
+        action_taken: str,
+        event: str,
+        progress: float,
+        event_id: str | None = None,
+        *,
+        prepared_simkl: PreparedSimklCompletion | None = None,
     ):
         """Dispatch playback scrobble and rating events asynchronously to Simkl, AniList, and MyAnimeList."""
         media_eligibility = self.multi_tracker.eligibility.media(parsed)

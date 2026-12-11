@@ -1512,8 +1512,12 @@ class MediaEventProcessor:
             if not released_rejection:
                 self._schedule_delivery(
                     self.execute_multi_tracker_dispatch(
-                        playback_media, action_taken, event, playback_media.progress,
-                        event_id=event_id, prepared_simkl=prepared_simkl,
+                        playback_media,
+                        action_taken,
+                        event,
+                        playback_media.progress,
+                        event_id=event_id,
+                        prepared_simkl=prepared_simkl,
                     ),
                     completion=completion_media,
                 )
