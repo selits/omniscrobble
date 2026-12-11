@@ -142,7 +142,6 @@ async def test_live_route_rule_uses_selected_trackers_and_records_precedence(tmp
             }
         ),
     )
-    monkeypatch.setattr(runtime.playback_mgr, "update_playback", lambda *_args, **_kwargs: None)
     old_events = list(runtime.recent_events)
     runtime.recent_events.clear()
     try:
@@ -276,10 +275,9 @@ async def test_review_queue_rejects_or_approves_held_events_without_raw_payload(
 async def test_review_rechecks_original_path_and_preserves_session_for_retry(runtime, tmp_path, monkeypatch):
     monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "review-fixture-secret")
     monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
-    monkeypatch.setattr(runtime.trakt, "scrobble_stop", AsyncMock(return_value={"action": "scrobble"}))
     monkeypatch.setattr(runtime, "execute_multi_tracker_dispatch", AsyncMock())
-    history = AsyncMock(return_value={"status": 429, "error": "rate limited"})
-    monkeypatch.setattr(runtime.trakt, "sync_history", history)
+    stop = AsyncMock(return_value={"status": 429, "error": "rate limited"})
+    monkeypatch.setattr(runtime.trakt, "scrobble_stop", stop)
     rules = AutomationRulesManager(tmp_path / "review.json")
     rules.replace_rules([make_rule(action="review", conditions={"servers": ["jellyfin"]})])
     monkeypatch.setattr(runtime, "automation_rules_mgr", rules)
@@ -322,12 +320,12 @@ async def test_review_rechecks_original_path_and_preserves_session_for_retry(run
         assert denied.status_code == 409
         assert private_path not in denied.text and "restricted" not in denied.text
         assert runtime.recent_events[0]["review_status"] == "pending"
-        history.assert_not_awaited()
+        stop.assert_not_awaited()
 
         runtime.settings_mgr.update_rules_settings({"ignore_path_patterns": []})
         approved = await client.post(approval, headers=headers, json={"decision": "approve"})
     assert approved.status_code == 200 and approved.json()["status"] == "approved"
-    history.assert_awaited_once()
+    stop.assert_awaited_once()
     held_record = next(row for row in runtime.recent_events if row["event_id"] == event_id)
     assert "review_evidence" not in held_record
     rows = runtime.queue_mgr.get_pending()
@@ -335,7 +333,7 @@ async def test_review_rechecks_original_path_and_preserves_session_for_retry(run
     operation = runtime.queue_mgr.get_operation(rows[0]["id"])
     assert operation.context.playback.scoped_key == ("jellyfin", "fixture-server", "fixture-account", "fixture-session")
     assert operation.context.timing.occurred_at is None
-    assert operation.to_payload() == history.await_args.args[0]
+    assert operation.to_payload() == stop.await_args.args[0]
 
 
 @pytest.mark.parametrize("change", ["before-approval", "before-post", "before-queue-replay"])
@@ -343,7 +341,6 @@ async def test_review_rechecks_original_path_and_preserves_session_for_retry(run
 async def test_legacy_review_holds_when_current_rules_need_missing_path(runtime, monkeypatch, change):
     monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "review-fixture-secret")
     monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
-    monkeypatch.setattr(runtime.trakt, "scrobble_stop", AsyncMock(return_value={"action": "scrobble"}))
     monkeypatch.setattr(runtime, "execute_multi_tracker_dispatch", AsyncMock())
     media = ParsedMedia(
         event="media.scrobble",
@@ -385,7 +382,7 @@ async def test_legacy_review_holds_when_current_rules_need_missing_path(runtime,
             assert runtime.recent_events[0]["review_status"] == "pending"
         elif change == "before-post":
             assert response.status_code == 200
-            assert response.json()["result"]["result"]["history"]["status"] == "skipped"
+            assert response.json()["result"]["result"]["scrobble"]["status"] == "skipped"
         else:
             assert response.status_code == 200
             requests.clear()

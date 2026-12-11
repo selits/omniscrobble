@@ -99,17 +99,38 @@ class CrossTrackerSyncManager:
             logger.warning("Could not load cross-sync provenance: %s", exc)
             return []
 
-    def get_provenance(self, limit: int = 100) -> list[dict[str, Any]]:
-        """Return recent, credential-free records of applied rating conflicts."""
-        return [dict(record) for record in self._provenance[-max(1, min(limit, 500)):]][::-1]
+    def get_provenance(self, limit: int = 100, *, include_watched: bool = True) -> list[dict[str, Any]]:
+        """Return recent credential-free records of applied history and rating syncs."""
+        records = self._provenance if include_watched else [
+            record for record in self._provenance if record.get("sync_type") != "watched"
+        ]
+        return [dict(record) for record in records[-max(1, min(limit, 500)):]][::-1]
 
     def _record_provenance(self, items: list[dict[str, Any]]) -> None:
         now = datetime.fromtimestamp(self._clock(), timezone.utc).isoformat()
         for item in items:
+            sync_type = item.get("sync_type")
+            direction = str(item.get("direction") or "")
+            if sync_type == "watched" and direction in {"simkl_to_trakt", "trakt_to_simkl"}:
+                self._provenance.append({
+                    "item_id": item.get("id"),
+                    "sync_type": "watched",
+                    "media_type": item.get("media_type"),
+                    "title": item.get("title"),
+                    "year": item.get("year"),
+                    "ids": dict(item.get("ids") or {}),
+                    "direction": direction,
+                    "source": direction.split("_to_", 1)[0],
+                    "destination": direction.rsplit("_to_", 1)[-1],
+                    "source_watched_at": item.get("watched_at"),
+                    "applied_at": now,
+                })
+                continue
             if not item.get("rating_conflict_key"):
                 continue
             self._provenance.append({
                 "item_id": item.get("id"),
+                "sync_type": "rating",
                 "conflict_key": item.get("rating_conflict_key"),
                 "media_type": item.get("media_type"),
                 "title": item.get("title"),

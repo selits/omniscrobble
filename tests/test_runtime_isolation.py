@@ -38,11 +38,7 @@ async def test_jellyfin_incognito_recovery_preserves_protection_for_both_tracker
     config.TRAKT_API_URL = "https://trakt.example.test"
     now = time.time()
     sends = []
-    expected_delivery = sorted(
-        (host, path)
-        for host in ("simkl.example.test", "trakt.example.test")
-        for path in ("/scrobble/stop", "/sync/history")
-    )
+    expected_delivery = [("simkl.example.test", "/sync/history"), ("trakt.example.test", "/scrobble/stop")]
 
     def handle_tracker(request: httpx.Request) -> httpx.Response:
         assert request.method == "POST"
@@ -264,7 +260,7 @@ async def test_complete_http_apps_isolate_dispatch_credentials_history_metrics_s
                 "/api/stats/reset", headers={"x-webhook-secret": one.state.config.WEBHOOK_SECRET}
             )
             assert forbidden.status_code == 401
-            assert len(requests["first"]) == 3 and len(requests["second"]) == 1
+            assert len(requests["first"]) == 2 and len(requests["second"]) == 1
             for owner, outgoing in requests.items():
                 assert all(r.headers["authorization"] == f"Bearer {owner}-access-fixture" for r in outgoing)
                 assert all(r.headers["trakt-api-key"] == f"{owner}-client-fixture" for r in outgoing)
@@ -389,3 +385,186 @@ async def test_complete_runtime_uses_its_injected_clock(tmp_path):
             assert (await client.get("/api/arr/config")).json()["sonarr"]["default_root"] == "/library"
     finally:
         await app.state.runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_plex_zero_progress_incident_replay_observes_actual_trakt_requests(tmp_path):
+    config = make_config(tmp_path, "incident-replay")
+    config.SCROBBLE_MODE = "scrobble"
+    config.TRAKT_API_URL = "https://trakt.example.test"
+    config.PLEX_ALLOWED_USERS = ["fixture-viewer"]
+    config.SIMKL_ENABLED = False
+    initial = 1_700_000_000
+    now = initial
+    writes = []
+    watched = []
+
+    def trakt(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/users/settings":
+            return httpx.Response(200, json={"user": {"username": "primary-fixture"}})
+        assert request.headers["authorization"] == "Bearer primary-access-fixture"
+        payload = json.loads(request.content)
+        path = request.url.path
+        writes.append((path, payload.get("progress")))
+        if path == "/scrobble/stop" and payload["progress"] >= 80:
+            watched.append("stop")
+        elif path == "/sync/history":
+            watched.append("history")
+        return httpx.Response(201, json={"action": "pause" if path == "/scrobble/stop" else "start"})
+
+    app = create_production_app(
+        config, version="3.5.0", clock=lambda: now, transport_factory=lambda: httpx.MockTransport(trakt)
+    )
+    runtime = app.state.runtime
+    runtime.trakt.save_tokens({"access_token": "primary-access-fixture", "created_at": initial, "expires_in": 172800})
+    runtime.settings_mgr.update_rules_settings({"episode_scrobble_threshold": 80})
+    payload = {
+        "user": True,
+        "Account": {"id": 1, "title": "fixture-viewer"},
+        "Server": {"uuid": "fixture-server"},
+        "Player": {"uuid": "fixture-player", "title": "Fixture player"},
+        "Metadata": {
+            "type": "episode",
+            "title": "Fixture episode",
+            "grandparentTitle": "Fixture series",
+            "parentIndex": 1,
+            "index": 2,
+            "ratingKey": "23",
+            "duration": 1_200_000,
+        },
+    }
+    headers = {"x-webhook-secret": config.WEBHOOK_SECRET}
+    try:
+        async with make_async_test_client(app) as client:
+            for offset, event in ((0, "media.play"), (16, "media.pause"), (50, "media.resume"), (282, "media.pause")):
+                now = initial + offset
+                response = await client.post("/webhook", headers=headers, json={**payload, "event": event})
+                assert response.status_code == 200
+            now = initial + 1245
+            response = await client.post("/webhook", headers=headers, json={**payload, "event": "media.scrobble"})
+            assert response.json() == {
+                "status": "deferred",
+                "reason": "below_completion_threshold",
+                "progress": 0,
+                "threshold": 80,
+            }
+            now = initial + 1372
+            payload["Metadata"]["viewOffset"] = 0
+            response = await client.post("/webhook", headers=headers, json={**payload, "event": "media.stop"})
+            assert response.json()["action"] == "playback_stopped"
+            await drain_runtime_tasks(runtime)
+    finally:
+        await runtime.aclose()
+    assert writes == [("/scrobble/start", 0), ("/scrobble/start", 0), ("/scrobble/stop", 0)]
+    assert watched == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("routed", [False, True])
+@pytest.mark.parametrize("stop_outcome", ["accepted", "rate_limited", "reported_completed"])
+async def test_simkl_early_stop_and_next_title_do_not_create_history(tmp_path, routed, stop_outcome):
+    from unittest.mock import AsyncMock, Mock
+
+    config = make_config(tmp_path, "simkl-early-stop")
+    config.SCROBBLE_MODE = "scrobble"
+    config.SIMKL_CLIENT_ID = "simkl-client-fixture"
+    config.SIMKL_API_URL = "https://simkl.example.test"
+    provider_watches = []
+    requests = []
+    open_movie = False
+
+    def provider(request: httpx.Request) -> httpx.Response:
+        nonlocal open_movie
+        path = request.url.path
+        payload = json.loads(request.content)
+        native_minimum = int(request.url.params.get("min_progress", "80"))
+        requests.append((path, payload.get("progress"), native_minimum))
+        action = "pause"
+        if path == "/scrobble/start":
+            # Model a previous item whose position has advanced during a failed close.
+            if open_movie and 99 >= native_minimum:
+                provider_watches.append("previous movie")
+            open_movie = "movie" in payload
+            action = "start"
+        elif path == "/scrobble/stop":
+            if stop_outcome == "rate_limited":
+                return httpx.Response(429)
+            if payload["progress"] >= native_minimum:
+                provider_watches.append("stopped movie")
+                action = "scrobble"
+            open_movie = False
+        elif path == "/sync/history":
+            provider_watches.append("explicit history")
+        else:
+            pytest.fail(f"Unexpected Simkl request: {path}")
+        return httpx.Response(200, json={"action": action})
+
+    app = create_production_app(config, version="3.5.0", transport_factory=lambda: httpx.MockTransport(provider))
+    runtime = app.state.runtime
+    runtime.settings_mgr.set_server_enabled("jellyfin", True)
+    runtime.settings_mgr.set_tracker_enabled("trakt", False)
+    runtime.settings_mgr.set_tracker_enabled("simkl", True)
+    runtime.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 90, "scrobble_threshold": 80})
+    runtime.simkl.save_tokens({"access_token": "simkl-access-fixture"})
+    runtime.multi_tracker.anime_resolver.resolve = AsyncMock(return_value=None)
+    if routed:
+        runtime.automation_rules_mgr.evaluate = Mock(return_value={"decision": "route", "trackers": ["simkl"]})
+
+    def jellyfin(event, item_type, offset, *, reported_completed=False):
+        item = {"Id": f"fixture-{item_type}", "Type": item_type, "Name": f"Fixture {item_type}"}
+        if item_type == "Episode":
+            item.update({"SeriesName": "Fixture series", "ParentIndexNumber": 1, "IndexNumber": 2})
+        return {
+            "NotificationType": event,
+            "PlayedToCompletion": reported_completed,
+            "ServerId": "fixture-server",
+            "UserId": "fixture-user",
+            "NotificationUsername": "viewer",
+            "PlaySessionId": f"fixture-{item_type}",
+            "Item": item,
+            "RunTimeTicks": 10_000_000_000,
+            "PlaybackPositionTicks": offset,
+        }
+
+    try:
+        async with make_async_test_client(app, headers={"x-webhook-secret": config.WEBHOOK_SECRET}) as client:
+            start = await client.post("/webhook/jellyfin", json=jellyfin("PlaybackStart", "Movie", 0))
+            assert start.json()["status"] == "success"
+            await drain_runtime_tasks(runtime)
+            stop = await client.post(
+                "/webhook/jellyfin",
+                json=jellyfin(
+                    "PlaybackStop", "Movie", 8_500_000_000, reported_completed=stop_outcome == "reported_completed"
+                ),
+            )
+            if stop_outcome == "reported_completed":
+                assert stop.json()["status"] == "deferred"
+            else:
+                assert stop.json()["action"] == "playback_stopped"
+            await drain_runtime_tasks(runtime)
+            await client.post("/webhook/jellyfin", json=jellyfin("PlaybackStart", "Episode", 0))
+            await drain_runtime_tasks(runtime)
+        assert requests == [
+            ("/scrobble/start", 0, 100),
+            ("/scrobble/stop", 85, 100),
+            ("/scrobble/start", 0, 100),
+        ]
+        assert provider_watches == []
+    finally:
+        await runtime.aclose()
+
+
+def test_episode_activity_without_coordinates_keeps_reported_title(runtime):
+    media = runtime.ParsedMedia(
+        event="media.play",
+        media_type="episode",
+        title="Fixture episode",
+        show_title="Fixture series",
+        username="viewer",
+    )
+
+    runtime.log_event(media, "scrobble_start", {"status": "success"})
+
+    assert runtime.recent_events[0]["title"] == "Fixture series - Fixture episode"
+    assert runtime.recent_events[0]["media_payload"]["season"] is None
+    assert runtime.recent_events[0]["media_payload"]["episode"] is None

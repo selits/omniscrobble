@@ -308,7 +308,7 @@ async def test_filtered_viewings_are_absent_from_live_diagnostics_and_backup(run
         )
         assert allowed.json()["action"] == "mark_watched"
         stop.assert_awaited_once()
-        history.assert_awaited_once()
+        history.assert_not_awaited()
         for endpoint in ("/api/debug/webhooks", "/api/events", "/api/analytics/export?kind=activity&format=json"):
             response = await client.get(endpoint)
             assert response.status_code == 200

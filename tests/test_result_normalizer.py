@@ -1,4 +1,4 @@
-from app.services.result_normalizer import normalize_result
+from app.services.result_normalizer import normalize_result, trakt_history_result
 
 
 def test_normalizes_success_and_intentional_skip():
@@ -38,3 +38,20 @@ def test_normalizes_permanent_and_authorization_errors():
 def test_nested_delivery_aggregates_errors_before_successes():
     result = normalize_result({"trakt": {"status": "success"}, "simkl": {"status": "error", "code": 503}})
     assert (result.state, result.category, result.retryable) == ("failed", "transient", True)
+
+
+def test_trakt_history_requires_zero_additions_and_an_explicit_unmatched_item():
+    missing = {"movies": [{"ids": {"tmdb": 42}}]}
+    response = {"added": {"movies": 0}, "not_found": missing}
+    classified = trakt_history_result(response)
+    assert normalize_result(classified).category == "permanent"
+    assert classified["not_found"] == missing
+    for unchanged in (
+        {"added": {"movies": 1}, "not_found": missing},
+        {"added": {"movies": 0}, "not_found": {}},
+        {**response, "error": "Unauthorized", "status": 401},
+        {**response, "status": 409},
+        {**response, "status": 503},
+        {**response, "send_blocked": True},
+    ):
+        assert trakt_history_result(unchanged) is unchanged

@@ -1363,7 +1363,7 @@ class RecoveryDiagnostics:
             },
         }
 
-    def _queue_item_allowed_for_bundle(self, candidate: dict[str, Any]) -> bool:
+    def queue_item_allowed(self, candidate: dict[str, Any]) -> bool:
         """Fail closed for Incognito-protected or unverifiable viewing queue errors."""
         event_type = str(candidate.get("event_type") or "")
         if event_type in _QUEUE_NON_VIEWING_EVENTS:
@@ -1463,7 +1463,7 @@ class RecoveryDiagnostics:
 
         queue_summary = self.queue_mgr.get_diagnostic_summary(
             max_errors=10,
-            item_allowed=self._queue_item_allowed_for_bundle,
+            item_allowed=self.queue_item_allowed,
         )
 
         bundle: dict[str, Any] = {

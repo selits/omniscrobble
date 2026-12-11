@@ -89,7 +89,10 @@ async def test_webhook_secret_authentication(runtime):
             data={"payload": json.dumps(plex_sample)},
         )
         assert res_valid_header.status_code == 200
-        assert res_valid_header.json()["status"] == "success"
+        assert res_valid_header.json() == {
+            "status": "ignored",
+            "reason": "Duplicate playback transition for active session",
+        }
 
 
 @pytest.mark.asyncio

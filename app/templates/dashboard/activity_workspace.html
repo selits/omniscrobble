@@ -11,6 +11,32 @@
                     {{CLEAR_BUTTON}}
                 </div>
             </div>
+            <details id="queue-inspector" class="u-padding-12px" ontoggle="toggleQueueInspector(this.open)">
+                <summary>Queue Inspector</summary>
+                <div class="queue-inspector-actions">
+                    <label>Queue status
+                        <select id="queue-inspector-filter" onchange="loadQueueInspector()">
+                            <option value="all">All</option>
+                            <option value="pending">Pending</option>
+                            <option value="processing">Processing</option>
+                            <option value="failed">Failed</option>
+                            <option value="confirm_required">Confirmation required</option>
+                        </select>
+                    </label>
+                    <button type="button" class="btn-sm" onclick="loadQueueInspector()">Refresh queue</button>
+                </div>
+                <p id="queue-inspector-status" role="status"></p>
+                <div class="queue-inspector-scroll">
+                    <table aria-label="Offline queue items">
+                        <thead><tr><th scope="col">Item</th><th scope="col">Status</th><th scope="col">Retries</th><th scope="col">Created</th><th scope="col">Next check</th><th scope="col">Actions</th></tr></thead>
+                        <tbody id="queue-inspector-rows"></tbody>
+                    </table>
+                </div>
+                <div class="queue-inspector-actions">
+                    <button type="button" class="btn-sm" id="queue-inspector-prev" disabled onclick="loadQueueInspector(-1)">Previous</button>
+                    <button type="button" class="btn-sm" id="queue-inspector-next" disabled onclick="loadQueueInspector(1)">Next</button>
+                </div>
+            </details>
             <div class="activity-filters" aria-label="Filter activity">
                 <div class="activity-filter-group" role="group" aria-label="Media type">
                     <button type="button" class="activity-filter-chip" aria-pressed="true" onclick="setActivityFilter('type', 'all', this)">All</button>

@@ -7,9 +7,11 @@ eligibility or completion, catch failures, retry, enqueue, notify, or own client
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from math import isfinite
 from typing import TYPE_CHECKING, Any, Literal
 
 from app.plex_parser import ParsedMedia
+from app.services.result_normalizer import trakt_history_result
 
 if TYPE_CHECKING:
     from app.clients.simkl_client import SimklClient
@@ -58,7 +60,7 @@ class TraktDeliveryAdapter:
 
     async def write_history(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Deliver the exact Trakt history payload, including original timestamps."""
-        return await self.client.sync_history(payload)
+        return trakt_history_result(await self.client.sync_history(payload))
 
     async def rate(self, media: ParsedMedia, rating: int) -> dict[str, Any]:
         return await self.client.sync_ratings(media.to_trakt_rating_payload(rating))
@@ -77,6 +79,14 @@ class SimklDeliveryAdapter:
         if phase == "pause":
             return await self.client.scrobble_pause(media, progress=progress)
         return await self.client.scrobble_stop(media, progress=progress)
+
+    async def stop_uncompleted(self, media: ParsedMedia, progress: float) -> dict[str, Any]:
+        """Save a stopped session without allowing the native stop to write history."""
+        if not isfinite(progress):
+            return {"status": "skipped", "reason": "Invalid playback progress."}
+        if round(progress, 1) >= 100:
+            return await self.client.scrobble_pause(media, progress=progress)
+        return await self.client.scrobble_stop(media, progress=progress, min_progress=100)
 
     async def write_history(self, media: ParsedMedia, watched_at: str) -> dict[str, Any]:
         """Use Simkl's existing normalized-media mapping, separately from playback."""

@@ -574,6 +574,16 @@ class WebhookHandlers:
             "result": simulated_result,
         }
 
+    def get_listen_status(
+        self, request: Request, since: float | None = None, after: int | None = None
+    ) -> dict[str, Any]:
+        """Return metadata for the first recent Plex, Jellyfin or Emby attempt."""
+        if request.query_params.get("demo") == "true":
+            return {"cursor": 0, "attempt": None}
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=403, detail="Admin authorization required to test webhooks")
+        return self.webhook_debugger.get_listener_status(since, after)
+
     async def get_debug_webhooks(self, request: Request, limit: int = 15, demo: bool = False) -> dict[str, Any]:
         """Retrieve recent captured raw webhook payloads for in-browser inspection."""
         is_demo = demo or request.query_params.get("demo") == "true"
@@ -711,6 +721,7 @@ _ROUTES = (
     ("/radarr", "radarr_webhook", ["POST"]),
     ("/api/test/webhook", "trigger_test_webhook", ["POST"]),
     ("/api/debug/webhooks", "get_debug_webhooks", ["GET"]),
+    ("/api/debug/listen-status", "get_listen_status", ["GET"]),
     ("/api/debug/webhooks", "clear_debug_webhooks", ["DELETE"]),
     ("/api/debug/replay", "replay_debug_webhook", ["POST"]),
 )

@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Page, Route, async_playwright
+from playwright.async_api import Browser, Page, Route, async_playwright, expect
 from playwright.async_api import Error as PlaywrightError
 
 from app.plex_parser import ParsedMedia
@@ -567,9 +567,7 @@ async def test_plex_authorization_restart_reuses_controls(admin_dashboard_page: 
     await link.wait_for()
     assert await link.get_attribute("href") == "https://app.plex.tv/auth#request-1"
     await start.click()
-    await page.wait_for_function(
-        "document.querySelector('#account-modal a[href$=\"request-2\"]') !== null"
-    )
+    await page.wait_for_function("document.querySelector('#account-modal a[href$=\"request-2\"]') !== null")
     assert await link.count() == await finish.count() == 1
     await finish.click()
     await page.wait_for_function(
@@ -606,6 +604,7 @@ async def test_incognito_pause_and_resume_on_mobile(admin_dashboard_page: Page, 
     assert await pause.evaluate("element => element === document.activeElement")
 
     await dialog.get_by_label("Pause duration").select_option("indefinite")
+
     async def proxy_error(route: Route) -> None:
         await route.fulfill(status=502, content_type="text/html", body="<html>Bad Gateway</html>")
 
@@ -842,7 +841,7 @@ async def test_settings_modal_traps_and_returns_keyboard_focus(dashboard_page: P
 
     focusable = dialog.locator(
         "a[href], button:not([disabled]), input:not([disabled]), "
-        'select:not([disabled]), textarea:not([disabled]), details > summary:first-of-type, '
+        "select:not([disabled]), textarea:not([disabled]), details > summary:first-of-type, "
         '[tabindex]:not([tabindex="-1"])'
     )
     visible_focusable_indices = await focusable.evaluate_all(
@@ -1879,3 +1878,33 @@ async def test_diagnostics_bundle_download_and_decision_trace_ui(admin_dashboard
     trace_box = await trace_strip.bounding_box()
     assert trace_box is not None and trace_box["width"] > 200
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_ops_queue_inspector_retry_and_discard(admin_dashboard_page: Page, runtime) -> None:
+    page = admin_dashboard_page
+    item_id = runtime.queue_mgr.enqueue("sync_ratings", {}, error="network timeout", status="failed")
+    await page.get_by_text("Queue Inspector", exact=True).click()
+    await expect(page.get_by_role("table", name="Offline queue items")).to_contain_text("Sync ratings")
+    await page.get_by_role("button", name=f"Retry queue item {item_id}").click()
+    await expect(page.get_by_role("table", name="Offline queue items")).to_contain_text("pending")
+    page.once("dialog", lambda dialog: dialog.accept())
+    await page.get_by_role("button", name=f"Discard queue item {item_id}").click()
+    await expect(page.locator("#queue-inspector-status")).to_have_text("No matching queue items.")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_ops_webhook_listen_mode_shows_disabled_listener(admin_dashboard_page: Page, runtime) -> None:
+    page = admin_dashboard_page
+    await page.evaluate("openSettingsModal('servers')")
+    listener = page.get_by_role("button", name="Test Incoming Webhook (Listen Mode)")
+    async with page.expect_response(lambda response: response.url.endswith("/api/debug/listen-status")):
+        await listener.click()
+    runtime.settings_mgr.set_server_enabled("jellyfin", False)
+    async with make_async_test_client(runtime.app) as client:
+        response = await client.post(
+            "/webhook/jellyfin", headers={"x-webhook-secret": runtime.Config.WEBHOOK_SECRET}, json={}
+        )
+        assert response.status_code == 200
+    await expect(page.locator("#webhook-listen-result")).to_contain_text("The listener is disabled.")
+    await expect(listener).to_be_enabled()

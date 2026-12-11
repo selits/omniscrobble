@@ -300,18 +300,20 @@ class ReconciliationWorkflowHandlers:
         )
         if isinstance(result, dict) and result.get("status") == "conflict":
             raise HTTPException(status_code=409, detail=result.get("message"))
-        return result
+        return {key: value for key, value in result.items() if key != "recent_history_imports"}
 
 
 class CrossTrackerSyncHandlers:
     """HTTP behavior for Trakt/Simkl and Trakt/TMDb reconciliation."""
 
     def __init__(self, *, cross_tracker_sync: Any, demo_mgr: Any,
-                 is_admin_request: Callable[[Request], bool], sync_mutex: Any) -> None:
+                 is_admin_request: Callable[[Request], bool], sync_mutex: Any,
+                 get_dashboard_principal: Callable[[Request], Optional["DashboardPrincipal"]]) -> None:
         self.cross_tracker_sync = cross_tracker_sync
         self.demo_mgr = demo_mgr
         self.is_admin_request = is_admin_request
         self.sync_mutex = sync_mutex
+        self.get_dashboard_principal = get_dashboard_principal
 
     async def get_status(self, request: Request):
         """Return status for Trakt–Simkl reconciliation and Trakt/TMDb ratings."""
@@ -362,12 +364,14 @@ class CrossTrackerSyncHandlers:
         return self.cross_tracker_sync._sync_progress
 
     async def get_provenance(self, request: Request, limit: int = 100):
-        """Return recent admin-only rating conflict decisions that were applied."""
+        """Return recent admin-only watched-history imports and rating decisions that were applied."""
         if request.query_params.get("demo") == "true":
             return {"records": []}
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        return {"records": self.cross_tracker_sync.get_provenance(limit)}
+        principal = self.get_dashboard_principal(request)
+        include_watched = bool(principal and principal.role == "admin" and principal.source != "legacy_open_mode")
+        return {"records": self.cross_tracker_sync.get_provenance(limit, include_watched=include_watched)}
 
 
 class MediaServerWebhookHandlers:

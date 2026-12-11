@@ -304,7 +304,12 @@ class ActivityDeliveryManager:
                 if event_entry.get("event_id") == event_id:
                     household_ids = {int(key) for key in event_entry.get("cowatch_queue_destinations", {})}
                     break
-            overall_state = self.queue.get_event_queue_state(event_id, tracker=tracker, exclude_ids=household_ids)
+            overall_state = self.queue.get_event_queue_state(
+                event_id,
+                tracker=tracker,
+                exclude_ids=household_ids,
+                empty_state="skipped" if state == "skipped" else "success",
+            )
             self.update_event_tracker_delivery(event_id, {tracker: overall_state})
 
     def register_cowatch_queue(self, event_id: str, queue_item_id: int, destination: str) -> None:

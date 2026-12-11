@@ -2,7 +2,7 @@
 
 This document provides the complete API reference for **Omniscrobble**, including HTTP methods, paths, authorization requirements, payload structures, and sample responses.
 
-The application registers **175 method/path operations across 151 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
+The application registers **179 method/path operations across 155 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
 
 <p align="center">
   <a href="../README.md"><b>Overview</b></a> •
@@ -231,6 +231,9 @@ its own.
 
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
+| **`/api/queue/items`** | `GET` | Admin | **Inspect Queue** returns `items` and `has_more`. Use `status=all\|pending\|processing\|failed\|confirm_required`, `limit=50` (maximum 100), and `offset=0`. Rows include a masked profile, operation, retry count, safe error category, creation time, and the next worker check when available. Privacy-held viewing rows return a generic label and action availability. |
+| **`/api/queue/items/{item_id}/retry`** | `POST` | Admin + CSRF for cookie auth | **Retry One Queue Item** requeues an eligible failed item. History operations require JSON `{"confirm_duplicate_history": true}`. Live Trakt completion rows rejected with HTTP 401 or 403 can be retried after reauthorization. Privacy holds, ineligible failures and missing confirmation return `409`. |
+| **`/api/queue/items/{item_id}`** | `DELETE` | Admin + CSRF for cookie auth | **Discard One Queue Item** removes a pending or failed item. A row claimed for delivery returns `409`. |
 | **`/api/queue/retry`** | `POST` | Admin | **Flush Queue**: Immediately drains pending offline items against Trakt and Simkl. If current eligibility blocks an item before its first POST, it stays pending without consuming a retry. Uncertain history writes require item-level duplicate-history confirmation. Definite rate-limit responses remain eligible for policy-checked automatic retry. |
 | **`/api/queue/clear`** | `POST` | Admin | **Purge Queue**: Clears all pending and failed offline items from the SQLite database. |
 | **`/api/queue/prune`** | `POST` | Admin | **Prune Queue Retention**: Prunes completed and expired offline queue records older than configured retention period (default 90 days). Accepts optional JSON body `{"days": <int>}`. |
@@ -275,12 +278,15 @@ its own.
 | **`/api/sync/reconcile`** | `POST` | Admin | **Execute Reconciliation**: Applies a selected or all-item batch. Supplying `preview_id` applies the exact unexpired preview snapshot; requests without it retain the legacy behavior. Mutex-protected (returns `HTTP 409 Conflict` if a sync is running or preview is expired). |
 | **`/api/sync/progress`** | `GET` | Public | **Sync Progress**: Returns live percentage and progress counts for active sync batches. |
 | **`/api/sync/test-connection`** | `POST` | Admin | **Test Media Server**: Validates connectivity and credentials for Plex, Jellyfin, or Emby. A changed base URL requires an explicitly entered token when a saved token exists. Invalid URLs and mismatched saved credentials return HTTP 400. |
-| **`/api/sync/background/status`** | `GET` | Public / Admin | **Background Cloud Sync Telemetry**: Returns last run status, times, reconciliation and error counts, and per-task status. Authenticated admins also receive redacted diagnostic details and watchlist results. Requests without admin authentication receive only the public summary. An explicitly enabled legacy open-admin configuration receives admin details. Supports `?demo=true`. |
+| **`/api/sync/background/status`** | `GET` | Public / Admin | **Background Cloud Sync Telemetry**: Returns last run status, times, reconciliation and error counts, and per-task status. Authenticated admins also receive redacted diagnostic details, watchlist results, and up to 500 successful server-to-Trakt history imports with source server, item identity, source watch time, and recorded time. Requests without admin authentication, including legacy open-admin requests, receive only the public summary. Supports `?demo=true`. |
 | **`/api/sync/background/run`** | `POST` | Admin | **Trigger Cloud Sync Now**: Manually executes a full background synchronization and Letterboxd CSV export cycle. Mutex-protected (returns `HTTP 409 Conflict` if a sync is running). Supports `?demo=true`. |
 
 The manual cloud run and the scheduled cycle both wait for reconciliation
 writes to finish. The reported `items_reconciled` counts successful actions.
 Admin task details include failed writes and items skipped by current policy.
+Successful server-to-Trakt imports are also retained in the bounded
+`recent_history_imports` list in `data/sync_state.json`; public status excludes
+item details.
 Cross-tracker rating conflicts that require manual selection are counted
 separately. The dedicated `/api/cross-sync/execute` endpoint still starts a
 background worker and returns its initial progress.
@@ -353,7 +359,7 @@ The browser sends the matching `csrf_token` cookie value in `X-CSRF-Token`. Upst
 | **`/api/cross-sync/scan`** | `POST` | Admin | **Scan Libraries**: Refreshes the comparisons and returns rows allowed by current media and destination policy. Trakt/TMDb rating scans can run with Trakt and TMDb account authentication. |
 | **`/api/cross-sync/execute`** | `POST` | Admin | **Execute Cross-Sync**: Accepts optional `item_ids`, `direction`, and `conflict_policy` (`manual`, `trakt`, `simkl`, `tmdb`, or `newest`). Applies selected discrepancies. |
 | **`/api/cross-sync/progress`** | `GET` | Public | **Cross-Sync Progress**: Real-time progress percentage for active cross-sync jobs. |
-| **`/api/cross-sync/provenance`** | `GET` | Admin | **Conflict Provenance**: Returns up to 500 recent applied rating conflict decisions, including chosen source, policy, direction, rating, and timestamp. Demo mode returns an empty list. |
+| **`/api/cross-sync/provenance`** | `GET` | Admin | **Sync Provenance**: Returns up to 500 recent successful watched-history imports and rating decisions. Watched imports include source, destination, item identity, source watch time, and application time. Ratings include chosen source, policy, direction, rating, and application time. Legacy open-admin requests receive only rating decisions. Demo mode returns an empty list. |
 
 TMDb reads account-rated movies and TV shows through its paginated account endpoints. Reads are sequential, capped at the API's 500-page limit, and stop on request errors (including HTTP 429) so a partial scan is not treated as complete. TMDb documents a soft upper limit around 40 requests per second and asks clients to respect HTTP 429 responses; see its [rated movies](https://developer.themoviedb.org/reference/account-rated-movies), [rated TV](https://developer.themoviedb.org/reference/account-rated-tv), and [rate limiting](https://developer.themoviedb.org/docs/rate-limiting) documentation. Rating differences and one-sided ratings appear as explicit Trakt↔TMDb actions and are applied only after selection.
 
@@ -361,7 +367,7 @@ For rating conflicts, `manual` is the default. Bulk apply leaves conflicted rati
 
 TMDb ratings sent to Trakt are rounded to the nearest integer (half values round upward) and clamped to 1–10. Comparison uses the same conversion, so an equivalent fractional TMDb rating does not create a repeating conflict. A successful choice invalidates both cached directions of that conflict; provenance records retain the source rating and the applied rating.
 
-Applied rating conflict decisions are kept in a bounded local history at `data/cross_sync_provenance.json`, included in backups and restored with other application data. The history is limited to 500 records and is exposed only through the admin-protected provenance endpoint.
+Applied cross-tracker watched-history imports and rating conflict decisions are kept in a bounded local history at `data/cross_sync_provenance.json`, included in backups and restored with other application data. The history is limited to 500 records and is exposed only through the admin-protected provenance endpoint.
 
 ---
 
@@ -397,6 +403,7 @@ save returns HTTP 400 without applying the submitted settings.
 
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
+| **`/api/debug/listen-status`** | `GET` | Admin | **Webhook Listen Mode** returns `{"cursor": ..., "attempt": ...}`. Start with no filters, then poll with `after=<cursor>` for the first new attempt. `since=<epoch>` optionally limits the search. The bounded 60-second view reports server, endpoint path, HTTP status, UTC time, and `received`, `auth_rejected`, `disabled`, or `error`. Incognito-held viewing attempts are omitted, including retained attempts whose sessions are subsequently skipped. With an `after` cursor, a response without a visible attempt keeps that cursor. Demo mode returns an empty result. |
 | **`/api/debug/webhooks`** | `GET` | Admin | **Webhook Inspector History**: Returns recently captured webhook payloads eligible for disclosure (up to 25 items), endpoint provenance, processing status, structured `decision_trace` gate steps (including `loop_prevention` echoes and parser-level `user_allowed` skips when observation guarding is off), and UTC ISO-8601 timestamps. Incognito applies before the result limit, and Incognito-blocked viewings drop silently before capture. Capture redacts sensitive fields, embedded query tokens, labeled Bearer authorization values, and the configured webhook secret; processing reasons and traces also mask bare Bearer credentials. The dashboard displays times in the browser's local zone. Supports `?limit=15` and `?demo=true`. |
 | **`/api/debug/webhooks`** | `DELETE` | Admin | **Clear Debugger Buffer**: Purges the in-memory ring buffer of captured raw webhook events and bounded authentication-rejection counters. |
 | **`/api/debug/replay`** | `POST` | Admin | **Replay & Test Payload**: Replays or tests a captured webhook payload through parser logic. Supports dry-run simulation (`dispatch: false`) or live pipeline execution (`dispatch: true`, strictly requiring admin authorization, returning the pipeline result and its sanitized `decision_trace`). |

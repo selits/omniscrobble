@@ -19,6 +19,107 @@
         const activityFilters = { type: 'all', status: 'all', search: '', user: '' };
         let activityBaselineReady = false;
         const activityFreshKeys = new Set();
+        const queuePageSize = 20;
+        let queuePage = 0;
+        let queueLoad = 0;
+        let queueCountdownTimer;
+
+        function updateQueueCountdowns() {
+            for (const cell of document.querySelectorAll('#queue-inspector-rows [data-next-check]')) {
+                const nextCheck = Number(cell.dataset.nextCheck);
+                const seconds = Math.ceil(nextCheck - Date.now() / 1000);
+                cell.textContent = seconds > 0 ? `In ${seconds}s` : 'Due';
+            }
+        }
+
+        export function toggleQueueInspector(open) {
+            clearInterval(queueCountdownTimer);
+            if (open) {
+                loadQueueInspector();
+                queueCountdownTimer = setInterval(updateQueueCountdowns, 1000);
+            }
+        }
+
+        export async function loadQueueInspector(pageChange = 0) {
+            const notice = document.getElementById('queue-inspector-status');
+            const rows = document.getElementById('queue-inspector-rows');
+            if (isDemo || !isAdmin) {
+                rows.replaceChildren();
+                notice.textContent = isDemo ? 'Queue inspection is available on a configured instance.'
+                    : 'Unlock admin mode to inspect the offline queue.';
+                return;
+            }
+            const request = ++queueLoad;
+            const page = pageChange ? Math.max(0, queuePage + pageChange) : 0;
+            const filter = document.getElementById('queue-inspector-filter').value;
+            const previous = document.getElementById('queue-inspector-prev');
+            const next = document.getElementById('queue-inspector-next');
+            previous.disabled = next.disabled = true;
+            rows.replaceChildren();
+            notice.textContent = 'Loading queue…';
+            try {
+                const { items, has_more: hasMore } = await apiJson(
+                    `/api/queue/items?status=${filter}&limit=${queuePageSize}&offset=${page * queuePageSize}`,
+                    { cache: 'no-store' }
+                );
+                if (request !== queueLoad) return;
+                queuePage = page;
+                notice.textContent = items.length ? `Queue page ${page + 1}` : 'No matching queue items.';
+                for (const item of items) {
+                    const row = rows.insertRow();
+                    const fields = [
+                        item.username ? `#${item.id} ${item.label} · ${item.username}` : item.label,
+                        item.status.replace('confirm_required', 'confirmation required'),
+                        item.retry_count ?? '—',
+                        item.created_at ? new Date(item.created_at * 1000).toLocaleString() : '—',
+                    ];
+                    for (const field of fields) row.insertCell().textContent = field;
+                    const nextCheck = row.insertCell();
+                    if (item.next_retry_at) nextCheck.dataset.nextCheck = item.next_retry_at;
+                    else nextCheck.textContent = '—';
+                    if (item.last_error) row.cells[1].title = item.last_error;
+                    const actions = document.createElement('div');
+                    actions.className = 'queue-inspector-actions';
+                    row.insertCell().append(actions);
+                    for (const [label, allowed] of [['Retry', item.can_retry], ['Discard', item.can_discard]]) {
+                        if (!allowed) continue;
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.className = 'btn-sm';
+                        button.textContent = label;
+                        button.setAttribute('aria-label', `${label} queue item ${item.id}`);
+                        button.addEventListener('click', () => changeQueueItem(item, label, button, notice));
+                        actions.append(button);
+                    }
+                }
+                previous.disabled = page === 0;
+                next.disabled = !hasMore;
+                updateQueueCountdowns();
+            } catch (error) {
+                if (request === queueLoad) notice.textContent = error.message;
+            }
+        }
+
+        async function changeQueueItem(item, label, button, notice) {
+            const retry = label === 'Retry';
+            const confirmDuplicate = item.status === 'confirm_required';
+            button.disabled = true;
+            try {
+                if ((!retry || confirmDuplicate) && !(await confirmAction(retry
+                    ? 'This retry may duplicate watched history. Retry anyway?'
+                    : 'Discard this item from the offline queue?'))) return;
+                const path = `/api/queue/items/${item.id}`;
+                await apiJson(retry ? `${path}/retry` : path, retry
+                    ? { method: 'POST', json: { confirm_duplicate_history: confirmDuplicate } }
+                    : { method: 'DELETE' });
+                await loadQueueInspector();
+                await fetchEvents();
+            } catch (error) {
+                notice.textContent = error.message;
+            } finally {
+                button.disabled = false;
+            }
+        }
 
         export function getAllEvents() {
             return allEvents;

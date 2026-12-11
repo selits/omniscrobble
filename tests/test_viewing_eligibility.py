@@ -469,6 +469,7 @@ def test_incognito_policy_uses_plex_player_uuid_and_native_item_fallback(runtime
 @pytest.mark.asyncio
 async def test_private_webhook_is_not_captured_or_dispatched(runtime, monkeypatch):
     runtime.settings_mgr.set_server_enabled("jellyfin", True)
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "incognito-listen-fixture")
     runtime.incognito_mgr.activate_pause("global")
     send_history = AsyncMock()
     monkeypatch.setattr(runtime.trakt, "sync_history", send_history)
@@ -487,13 +488,48 @@ async def test_private_webhook_is_not_captured_or_dispatched(runtime, monkeypatc
     }
 
     async with make_async_test_client(runtime.app) as client:
-        response = await client.post("/webhook/jellyfin", json=payload)
+        headers = {"x-webhook-secret": "incognito-listen-fixture"}
+        opened = await client.get("/api/debug/listen-status", headers=headers)
+        response = await client.post("/webhook/jellyfin", json=payload, headers=headers)
+        listened = await client.get(
+            "/api/debug/listen-status", params={"after": opened.json()["cursor"]}, headers=headers
+        )
 
     assert response.status_code == 200
     assert response.json()["status"] == "ignored"
+    assert listened.json() == opened.json()
     assert runtime.webhook_debugger.get_history() == []
     send_history.assert_not_awaited()
     assert b"Uncaptured private title" not in runtime.incognito_mgr.store.db_path.read_bytes()
+
+
+@pytest.mark.asyncio
+async def test_listener_rechecks_captured_playback_after_incognito_skip(runtime, monkeypatch):
+    runtime.settings_mgr.set_server_enabled("jellyfin", True)
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "incognito-listen-fixture")
+    headers = {"x-webhook-secret": "incognito-listen-fixture"}
+    payload = {
+        "NotificationType": "PlaybackStart",
+        "ServerId": "fixture-server",
+        "UserId": "fixture-account",
+        "PlaySessionId": "fixture-session",
+        "Item": {"Id": "fixture-item", "Type": "Movie", "Name": "Fixture"},
+    }
+    async with make_async_test_client(runtime.app) as client:
+        endpoint = "/api/debug/listen-status"
+        start = (await client.get(endpoint, headers=headers)).json()
+        params = {"after": start["cursor"]}
+        assert (await client.post("/webhook/jellyfin", headers=headers, json=payload)).status_code == 200
+        visible = (await client.get(endpoint, headers=headers, params=params)).json()
+        assert visible["attempt"]["outcome"] == "received"
+
+        identity = PlaybackSessionIdentity(
+            "jellyfin", "fixture-server", "fixture-account", "fixture-session", native_item_id="fixture-item"
+        )
+        decision = runtime.incognito_mgr.get_decision(identity)
+        assert decision is not None and runtime.incognito_mgr.skip_session(decision.decision_id)
+        assert runtime.webhook_debugger.get_history() == []
+        assert (await client.get(endpoint, headers=headers, params=params)).json() == start
 
 
 @pytest.mark.asyncio

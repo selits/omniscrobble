@@ -248,19 +248,49 @@ class IngestionHandlers:
         debug_path: str,
         parser: Callable[..., ParsedMedia | None],
     ) -> dict[str, Any]:
-        self.verify_webhook_token(request, endpoint_name)
+        try:
+            self.verify_webhook_token(request, endpoint_name)
+        except HTTPException as exc:
+            self.webhook_debugger.record_listener_attempt(server, debug_path, exc.status_code, "auth_rejected")
+            raise
 
         if not self.settings_mgr.is_server_enabled(server):
+            self.webhook_debugger.record_listener_attempt(server, debug_path, 200, "disabled")
             self.metrics_registry.record_request(endpoint_name, 200)
             return {"status": "ignored", "reason": f"{server.capitalize()} ingestion is paused in settings"}
 
+        def record_listener_outcome(status: int, outcome: str) -> None:
+            self.webhook_debugger.record_listener_attempt(
+                server, debug_path, status, outcome, capture_id=getattr(request.state, "webhook_capture_id", None)
+            )
+
+        try:
+            result = await self._handle_enabled_webhook(request, server, endpoint_name, debug_path, parser)
+        except HTTPException as exc:
+            record_listener_outcome(exc.status_code, "error")
+            raise
+        except Exception:
+            record_listener_outcome(500, "error")
+            raise
+        if result.get("reason") != OBSERVATION_EXCLUDED_REASON:
+            record_listener_outcome(200, "received")
+        return result
+
+    async def _handle_enabled_webhook(
+        self,
+        request: Request,
+        server: str,
+        endpoint_name: str,
+        debug_path: str,
+        parser: Callable[..., ParsedMedia | None],
+    ) -> dict[str, Any]:
         raw_data = await self.extract_webhook_payload(request, endpoint_name)
         if not raw_data:
             self.metrics_registry.record_request(endpoint_name, 400)
             raise HTTPException(status_code=400, detail="No payload found in request")
 
         def capture(media: ParsedMedia | None = None) -> dict[str, Any]:
-            return self.webhook_debugger.record(
+            entry = self.webhook_debugger.record(
                 source=server,
                 endpoint=debug_path,
                 payload=raw_data if isinstance(raw_data, dict) else {"raw": str(raw_data)},
@@ -268,6 +298,8 @@ class IngestionHandlers:
                 status="processing",
                 media=media,
             )
+            request.state.webhook_capture_id = entry["id"]
+            return entry
 
         guarded = self.observation_policy is not None and self.observation_policy.observation_guard_enabled
         debug_entry = None if guarded else capture()

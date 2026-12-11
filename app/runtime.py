@@ -21,7 +21,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal, Optional
 
 import uvicorn as uvicorn
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi import Form as Form
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.responses import JSONResponse as JSONResponse
@@ -92,7 +92,7 @@ from app.routes.integrations import (
 )
 from app.routes.manual import ManualScrobbleHandlers
 from app.routes.media import create_router as create_media_router
-from app.routes.queue import QueueHandlers
+from app.routes.queue import QueueHandlers, QueueInspectorStatus, QueueItemRetryRequest
 from app.routes.queue import QueuePruneRequest as QueuePruneRequest
 from app.routes.queue import create_router as create_queue_router
 from app.routes.reconciliation import (
@@ -180,6 +180,7 @@ from app.services.retained_activity import (
     visible_log_lines,
 )
 from app.services.token_health_monitor import TokenHealthMonitor
+from app.services.tracker_adapters import SimklDeliveryAdapter
 from app.services.watch_list_manager import WatchListError
 from app.services.watch_list_manager import WatchListManager as WatchListManager
 from app.transports import TransportFactory
@@ -590,6 +591,9 @@ class ProductionRuntime:
             create_queue_router(
                 {
                     "retry_event_delivery": self.retry_event_delivery,
+                    "list_queue_items": self.list_queue_items,
+                    "retry_queue_item": self.retry_queue_item,
+                    "discard_queue_item": self.discard_queue_item,
                     "trigger_queue_retry": self.trigger_queue_retry,
                     "trigger_queue_clear": self.trigger_queue_clear,
                     "trigger_queue_prune": self.trigger_queue_prune,
@@ -640,6 +644,7 @@ class ProductionRuntime:
                     "radarr_webhook": self.radarr_webhook,
                     "trigger_test_webhook": self.trigger_test_webhook,
                     "get_debug_webhooks": self.get_debug_webhooks,
+                    "get_listen_status": self.get_listen_status,
                     "clear_debug_webhooks": self.clear_debug_webhooks,
                     "replay_debug_webhook": self.replay_debug_webhook,
                 }
@@ -849,6 +854,7 @@ class ProductionRuntime:
             demo_mgr=self.demo_mgr,
             is_admin_request=self.is_admin_request,
             sync_mutex=self.cloud_sync_mgr.sync_mutex,
+            get_dashboard_principal=self.get_dashboard_principal,
         )
         self.incognito_handlers = IncognitoHandlers(
             incognito_mgr=self.incognito_mgr,
@@ -1341,7 +1347,9 @@ class ProductionRuntime:
         while True:
             try:
                 interval = max(5, self.config.QUEUE_RETRY_INTERVAL)
+                self.queue_mgr.next_worker_check_at = self.clock() + interval
                 await self.sleep(interval)
+                self.queue_mgr.next_worker_check_at = None
                 self.lifecycle.worker_heartbeat("queue")
                 self.refresh_diary_snapshot_if_expired()
                 now = self.clock()
@@ -1368,6 +1376,8 @@ class ProductionRuntime:
                 break
             except Exception as e:
                 self.logger.error(self.log_mgr.sanitize_line(f"Error in background queue retry worker: {e}"))
+            finally:
+                self.queue_mgr.next_worker_check_at = None
 
     async def reverse_sync_worker_loop(self):
         """Background worker periodically executing reverse sync reconciliation if enabled."""
@@ -1507,7 +1517,7 @@ class ProductionRuntime:
                 self.logger.error(self.log_mgr.sanitize_line(f"Error in periodic background cloud sync worker: {e}"))
 
     async def scrobble_heartbeat_worker_loop(self):
-        """Background worker periodically sending scrobble keep-alives to Trakt and Simkl for active sessions."""
+        """Background worker periodically sending Trakt keep-alives for active sessions."""
         self.logger.info("Scrobble heartbeat worker started (checking active streaming sessions every 60s)...")
         while True:
             try:
@@ -1536,10 +1546,10 @@ class ProductionRuntime:
 
                         policy = self.multi_tracker.eligibility
 
-                        def heartbeat_policy(tracker: str) -> EligibilityDecision:
+                        def heartbeat_policy() -> EligibilityDecision:
                             if not self.playback_mgr.heartbeat_is_current(candidate):
                                 return EligibilityDecision(False, "Playback snapshot is no longer current.", "stale")
-                            return policy.execution(media, tracker, "realtime_playback")
+                            return policy.execution(media, "trakt", "realtime_playback")
 
                         if not policy.media(media).eligible:
                             self.playback_mgr.record_heartbeat(key)
@@ -1551,20 +1561,7 @@ class ProductionRuntime:
                         ):
                             payload = media.to_trakt_scrobble_payload()
                             payload["progress"] = round(est_prog, 1)
-                            await send_with_eligibility(
-                                lambda: heartbeat_policy("trakt"), user_client.scrobble_start(payload)
-                            )
-
-                        if not self.playback_mgr.heartbeat_is_current(candidate):
-                            continue
-                        if (
-                            self.simkl.is_enabled()
-                            and self.simkl.is_authenticated()
-                            and policy.execution(media, "simkl", "realtime_playback").eligible
-                        ):
-                            await send_with_eligibility(
-                                lambda: heartbeat_policy("simkl"), self.simkl.scrobble_start(media, progress=est_prog)
-                            )
+                            await send_with_eligibility(heartbeat_policy, user_client.scrobble_start(payload))
 
                         if self.playback_mgr.heartbeat_is_current(candidate):
                             self.playback_mgr.record_heartbeat(key, progress=est_prog)
@@ -1633,9 +1630,10 @@ class ProductionRuntime:
 
     async def execute_simkl_scrobble(self, parsed: ParsedMedia, action_taken: str, event: str):
         """Dispatch playback scrobble event asynchronously to Simkl."""
-        completion = self.multi_tracker.completion_policy.decide(
+        decision = self.multi_tracker.completion_policy.decide(
             parsed.media_type, parsed.progress, progress_source="runtime_event"
-        ).eligible and (event == "media.scrobble" or action_taken == "scrobble_stop")
+        )
+        completion = decision.eligible and (event == "media.scrobble" or action_taken == "scrobble_stop")
         policy = self.multi_tracker.eligibility
 
         def skip_reason(capability: str) -> str | None:
@@ -1646,64 +1644,37 @@ class ProductionRuntime:
                 return "Simkl is disabled or not configured."
             return None
 
-        capability = "ratings" if event == "media.rate" else "realtime_playback"
+        capability = "history" if completion else "ratings" if event == "media.rate" else "realtime_playback"
         reason = skip_reason(capability)
         if reason:
             return {"status": "skipped", "reason": reason}
-        responses = []
-        history_skip = None
         try:
-            if event in ("media.play", "media.resume"):
-                responses.append(
-                    await policy.send(
-                        parsed, "simkl", capability, self.simkl.scrobble_start(parsed, progress=parsed.progress)
-                    )
+            if completion:
+                request = (
+                    self.simkl.sync_history(parsed, watched_at=self.now(timezone.utc).isoformat())
+                    if event == "media.scrobble" or not decision.uses_native_stop
+                    else self.simkl.scrobble_stop(parsed, progress=parsed.progress)
                 )
+            elif event in ("media.play", "media.resume"):
+                request = self.simkl.scrobble_start(parsed, progress=parsed.progress)
             elif event == "media.pause":
-                responses.append(
-                    await policy.send(
-                        parsed, "simkl", capability, self.simkl.scrobble_pause(parsed, progress=parsed.progress)
-                    )
-                )
-            elif completion:
-                res = await policy.send(
-                    parsed, "simkl", capability, self.simkl.scrobble_stop(parsed, progress=parsed.progress)
-                )
-                responses.append(res)
-                history_skip = skip_reason("history")
-                if not history_skip:
-                    watched_at_ts = self.now(timezone.utc).isoformat()
-                    responses.append(
-                        await policy.send(
-                            parsed, "simkl", "history", self.simkl.sync_history(parsed, watched_at=watched_at_ts)
-                        )
-                    )
-                if isinstance(res, dict) and res.get("status") == "error":
-                    self.create_task(
-                        self.notifier.send_failure_alert(
-                            parsed, "Simkl", str(res.get("error", "Error")), user=parsed.username
-                        )
-                    )
+                request = self.simkl.scrobble_pause(parsed, progress=parsed.progress)
+            elif event == "media.stop" and (action_taken == "playback_stopped" or not decision.eligible):
+                request = SimklDeliveryAdapter(self.simkl).stop_uncompleted(parsed, parsed.progress)
             elif event == "media.rate":
-                responses.append(
-                    await policy.send(
-                        parsed, "simkl", capability, self.simkl.sync_ratings(parsed, rating=int(parsed.rating or 10))
-                    )
-                )
+                request = self.simkl.sync_ratings(parsed, rating=int(parsed.rating or 10))
             else:
                 return {"status": "skipped", "reason": "This event type is not supported by Simkl."}
-            response_states = [self._tracker_result_state(response) for response in responses]
-            if "queued" in response_states:
+            response = await policy.send(parsed, "simkl", capability, request)
+            state = self._tracker_result_state(response)
+            if state == "queued":
                 return {"status": "queued", "reason": "Saved for retry after a temporary error."}
-            if "failed" in response_states:
-                failed_response = next(
-                    (response for response in responses if self._tracker_result_state(response) == "failed"), None
-                )
-                return {"status": "failed", "error": self._delivery_reason("failed", failed_response)}
-            result = {"status": "success" if "success" in response_states else "skipped"}
-            if history_skip:
-                result["reason"] = f"History skipped: {history_skip}"
-            return result
+            if state == "failed":
+                error = self._delivery_reason("failed", response)
+                if completion:
+                    self.create_task(self.notifier.send_failure_alert(parsed, "Simkl", error, user=parsed.username))
+                return {"status": "failed", "error": error}
+            return {"status": "success" if state == "success" else "skipped"}
         except Exception as e:
             self.logger.warning(self.log_mgr.sanitize_line(f"Simkl dispatch error for {parsed.title}: {e}"))
             self.create_task(self.notifier.send_failure_alert(parsed, "Simkl", str(e), user=parsed.username))
@@ -1883,7 +1854,11 @@ class ProductionRuntime:
         decision_trace: Optional[list[dict[str, Any]]] = None,
     ) -> str:
         if media.media_type == "episode":
-            title_str = f"{media.show_title} S{media.season:02d}E{media.episode:02d} - {media.title}"
+            show = media.show_title or media.title
+            if media.season is not None and media.episode is not None:
+                title_str = f"{show} S{media.season:02d}E{media.episode:02d} - {media.title}"
+            else:
+                title_str = f"{show} - {media.title}" if show != media.title else show
         else:
             title_str = f"{media.title} ({media.year or 'N/A'})"
 
@@ -2210,8 +2185,7 @@ class ProductionRuntime:
             ):
 
                 async def _sync_simkl(u=target_user, client=cw_simkl):
-                    capability = "ratings" if is_rating else "realtime_playback"
-                    if not write_allowed(u, "simkl", capability, client):
+                    if not write_allowed(u, "simkl", delivery_capability, client):
                         return "skipped"
                     try:
                         self.logger.info(
@@ -2219,35 +2193,15 @@ class ProductionRuntime:
                                 f"Household sync triggering for profile @{u} (Simkl): {parsed.title}"
                             )
                         )
-                        if is_rating:
-                            res = await send_with_eligibility(
-                                lambda: send_policy(u, "simkl", capability, client),
-                                client.sync_ratings(parsed, rating=int(parsed.rating or 10)),
-                            )
-                        else:
-                            res = await send_with_eligibility(
-                                lambda: send_policy(u, "simkl", capability, client),
-                                client.scrobble_stop(parsed, progress=parsed.progress),
-                            )
-                            if write_allowed(u, "simkl", "history", client):
-                                history_res = await send_with_eligibility(
-                                    lambda: send_policy(u, "simkl", "history", client),
-                                    client.sync_history(parsed, watched_at=watched_at_ts),
-                                )
-                            else:
-                                history_res = None
-                            if isinstance(res, dict) and res.get("status") == "error":
-                                self.logger.warning(
-                                    self.log_mgr.sanitize_line(f"Household Simkl error for @{u}: {res.get('error')}")
-                                )
-                                return "failed"
-                            if isinstance(history_res, dict) and history_res.get("status") == "error":
-                                return "failed"
-                            if isinstance(history_res, dict) and not history_res.get("send_blocked"):
-                                return "success"
-                        if isinstance(res, dict) and res.get("send_blocked") is True:
-                            return "skipped"
-                        return "failed" if isinstance(res, dict) and res.get("status") == "error" else "success"
+                        request = (
+                            client.sync_ratings(parsed, rating=int(parsed.rating or 10))
+                            if is_rating
+                            else client.sync_history(parsed, watched_at=watched_at_ts)
+                        )
+                        response = await send_with_eligibility(
+                            lambda: send_policy(u, "simkl", delivery_capability, client), request
+                        )
+                        return self._tracker_result_state(response)
                     except Exception as e:
                         self.logger.warning(
                             self.log_mgr.sanitize_line(f"Error during household Simkl sync for @{u}: {e}")
@@ -3249,6 +3203,21 @@ self.addEventListener('fetch', (event) => {{
     async def retry_event_delivery(self, event_id: str, request: Request):
         "Retry one failed queued destination operation linked to an activity event."
         return await self._queue_handlers().retry_event_delivery(event_id, request)
+
+    def list_queue_items(
+        self,
+        request: Request,
+        status: QueueInspectorStatus = "all",
+        limit: int = Query(50, ge=1, le=100),
+        offset: int = Query(0, ge=0),
+    ):
+        return self._queue_handlers().list_queue_items(request, status, limit, offset)
+
+    def retry_queue_item(self, item_id: int, request: Request, payload: QueueItemRetryRequest):
+        return self._queue_handlers().retry_queue_item(item_id, request, payload)
+
+    def discard_queue_item(self, item_id: int, request: Request):
+        return self._queue_handlers().discard_queue_item(item_id, request)
 
     def reset_stats_endpoint(self, request: Request):
         "Reset scrobble statistics counters."
@@ -4458,6 +4427,9 @@ self.addEventListener('fetch', (event) => {{
     async def get_letterboxd_diary(self, request: Request):
         return await self.tracker_diagnostics_handlers.get_letterboxd_diary(request)
 
+    def get_listen_status(self, request: Request, since: float | None = None, after: int | None = None):
+        return self._webhooks_handlers().get_listen_status(request, since, after)
+
     async def get_debug_webhooks(self, request: Request, limit: int = 15, demo: bool = False):
         "Retrieve recent captured raw webhook payloads for in-browser inspection."
         return await self._webhooks_handlers().get_debug_webhooks(request, limit, demo)
@@ -4829,6 +4801,8 @@ self.addEventListener('fetch', (event) => {{
             process_queue=self.process_queue,
             record_queue_delivery=self.record_queue_delivery,
             eligibility_policy=self.multi_tracker.eligibility,
+            item_allowed=self._recovery_diagnostics().queue_item_allowed,
+            settings_manager=self.settings_mgr,
         )
 
     def _settings_handlers(self) -> SettingsHandlers:

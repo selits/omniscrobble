@@ -235,7 +235,7 @@ def test_queue_delivery_updates_originating_event(monkeypatch, runtime):
     monkeypatch.setattr(
         runtime.queue_mgr,
         "get_event_queue_state",
-        lambda _event_id, tracker=None, exclude_ids=None: "success",
+        lambda _event_id, tracker=None, exclude_ids=None, *, empty_state="success": "success",
     )
     media = ParsedMedia(
         event="media.scrobble", username="queue-test", media_type="movie", title="Queue Link Test", progress=100
@@ -586,13 +586,14 @@ async def test_webhook_automatic_enqueue_on_failure(runtime):
 
         res = await client.post("/webhook", data={"payload": json.dumps(plex_sample)})
         assert res.status_code == 200
-        # Check that both stop and history events were enqueued
-        assert runtime.queue_mgr.get_pending_count() >= initial_pending + 2
+        assert runtime.queue_mgr.get_pending_count() == initial_pending + 1
+        mock_sync.assert_not_awaited()
         linked_items = [
             item for item in runtime.queue_mgr.get_pending(limit=1000) if item["id"] not in initial_queue_ids
         ]
-        assert len(linked_items) >= 2
-        assert all(item["event_id"] == runtime.recent_events[0]["event_id"] for item in linked_items)
+        assert len(linked_items) == 1
+        assert linked_items[0]["event_type"] == "scrobble_stop"
+        assert linked_items[0]["event_id"] == runtime.recent_events[0]["event_id"]
 
 
 @pytest.mark.asyncio
@@ -686,9 +687,9 @@ async def test_webhook_filter_dispatch_and_queue_retry_end_to_end(tmp_path, monk
             assert event["media_payload"]["ids"]["imdb"] == "tt1234567"
             assert event["tracker_delivery"]["trakt"] == "queued"
             assert test_queue.get_event_queue_state(event_id) == "queued"
-            assert [row["event_id"] for row in test_queue.get_pending(limit=10)] == [event_id, event_id]
+            assert [row["event_id"] for row in test_queue.get_pending(limit=10)] == [event_id]
             await asyncio.wait_for(dispatch_finished.wait(), timeout=2)
-            simkl_stop.assert_awaited_once()
+            simkl_stop.assert_not_awaited()
             simkl_history.assert_awaited_once()
             assert runtime.recent_events[0]["tracker_delivery"]["simkl"] == "success"
 
@@ -702,14 +703,16 @@ async def test_webhook_filter_dispatch_and_queue_retry_end_to_end(tmp_path, monk
             eligibility_policy=runtime.multi_tracker.eligibility,
         )
 
-        assert retry_result == {"processed": 2, "succeeded": 2, "failed": 0}
+        assert retry_result == {"processed": 1, "succeeded": 1, "failed": 0}
         final_event = next(item for item in runtime.recent_events if item["event_id"] == event_id)
         assert final_event["delivery_status"] == "success"
         assert final_event["tracker_delivery"]["trakt"] == "success"
         assert final_event["tracker_delivery"]["simkl"] == "success"
         assert test_queue.get_event_queue_state(event_id) == "success"
         assert set(filter_titles[1:]) == {"Queued Film"}
-        assert trakt_stop.await_count == trakt_history.await_count == 1
+        trakt_stop.assert_awaited_once()
+        trakt_history.assert_not_awaited()
+        retry_client.sync_history.assert_not_awaited()
     finally:
         await client.aclose()
         runtime.playback_mgr.sessions.clear()
@@ -719,3 +722,146 @@ async def test_webhook_filter_dispatch_and_queue_retry_end_to_end(tmp_path, monk
         runtime.scrobble_stats.update(original_stats)
         runtime.recent_events.clear()
         runtime.recent_events.extend(original_events)
+
+
+@pytest.mark.asyncio
+async def test_queue_inspector_isolates_auth_privacy_and_item_mutations(runtime, monkeypatch):
+    monkeypatch.setattr(runtime.config, "WEBHOOK_SECRET", "queue-inspector-fixture")
+    queue = runtime.queue_mgr
+    visible_id = queue.enqueue(
+        "sync_ratings",
+        {"movies": [{"title": "Fixture film"}]},
+        error="network timeout https://private.example.test/?token=fixture-token",
+        status="failed",
+    )
+    held_id = queue.enqueue(
+        "sync_history",
+        {"movies": [{"title": "Private title"}]},
+        username="private-profile",
+        error="timeout",
+        status="failed",
+    )
+    async with make_async_test_client(runtime.app) as client:
+        assert (await client.get("/api/queue/items")).status_code == 401
+        auth = {"x-webhook-secret": "queue-inspector-fixture"}
+        response = await client.get("/api/queue/items?limit=1&status=confirm_required", headers=auth)
+        assert response.status_code == 200
+        assert response.json()["items"] == [
+            {
+                "id": held_id,
+                "label": "Held by privacy policy",
+                "status": "held",
+                "can_retry": False,
+                "can_discard": True,
+            }
+        ]
+        listing = (await client.get("/api/queue/items", headers=auth)).text
+        for sensitive in ("Private title", "private-profile", "fixture-token", "private.example.test"):
+            assert sensitive not in listing
+        invalid = await client.post(
+            f"/api/queue/items/{visible_id}/retry", headers=auth, json={"confirm_duplicate_history": "true"}
+        )
+        assert invalid.status_code == 422
+        assert (await client.post(f"/api/queue/items/{held_id}/retry", headers=auth, json={})).status_code == 409
+
+        client.cookies.set("admin_token", "queue-inspector-fixture")
+        client.cookies.set("csrf_token", "queue-csrf-fixture")
+        wrong_csrf = {"x-csrf-token": "wrong"}
+        assert (await client.delete(f"/api/queue/items/{held_id}", headers=wrong_csrf)).status_code == 401
+        assert (
+            await client.post(f"/api/queue/items/{visible_id}/retry", headers=wrong_csrf, json={})
+        ).status_code == 401
+        demo = await client.post(f"/api/queue/items/{visible_id}/retry?demo=true", headers=auth, json={})
+        assert demo.status_code == 401
+        csrf = {"x-csrf-token": "queue-csrf-fixture"}
+        assert (await client.post(f"/api/queue/items/{visible_id}/retry", headers=csrf, json={})).status_code == 200
+        assert queue.get_item(visible_id)["status"] == "pending"
+        assert queue.claim_pending(limit=1)[0]["id"] == visible_id
+        assert (await client.delete(f"/api/queue/items/{visible_id}", headers=csrf)).status_code == 409
+        assert (await client.delete(f"/api/queue/items/{held_id}", headers=csrf)).status_code == 200
+        assert queue.get_item(held_id) is None
+
+
+@pytest.mark.asyncio
+async def test_manual_queue_flush_cannot_bypass_live_completion_threshold(runtime, monkeypatch):
+    monkeypatch.setattr(runtime.config, "WEBHOOK_SECRET", "threshold-flush-fixture")
+    runtime.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 90})
+    media = ParsedMedia(
+        event="media.scrobble",
+        username="default",
+        media_type="movie",
+        title="Fixture film",
+        progress=85,
+        duration_ms=100_000,
+        view_offset_ms=85_000,
+    )
+    history_id = runtime.queue_mgr.enqueue(
+        "sync_history", media.to_trakt_history_payload(), eligibility_media=media, live_completion=True
+    )
+    old_stop_id = runtime.queue_mgr.enqueue(
+        "scrobble_stop", media.to_trakt_scrobble_payload(), eligibility_media=media, live_completion=False
+    )
+    history = AsyncMock()
+    stop = AsyncMock()
+    monkeypatch.setattr(runtime.trakt, "sync_history", history)
+    monkeypatch.setattr(runtime.trakt, "scrobble_stop", stop)
+    async with make_async_test_client(runtime.app) as client:
+        response = await client.post("/api/queue/retry", headers={"x-webhook-secret": "threshold-flush-fixture"})
+    assert response.status_code == 200
+    assert response.json()["result"]["failed"] == 2
+    assert runtime.queue_mgr.get_item(history_id)["status"] == "failed"
+    assert runtime.queue_mgr.get_item(old_stop_id)["status"] == "failed"
+    history.assert_not_awaited()
+    stop.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_queued_unmatched_trakt_history_is_failed(tmp_path):
+    queue = QueueManager(tmp_path / "unmatched-history.db")
+    payload = {"movies": [{"ids": {"trakt": 42}}]}
+    item = queue.enqueue("sync_history", payload)
+    trakt = MagicMock()
+    trakt.sync_history = AsyncMock(return_value={"added": {"movies": 0}, "not_found": payload})
+    assert await process_queue(trakt, queue) == {"processed": 1, "succeeded": 0, "failed": 1}
+    assert queue.get_item(item)["status"] == "failed"
+    trakt.sync_history.assert_awaited_once_with(payload)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prior", ["pending", "completed", "uncertain"])
+async def test_legacy_paired_trakt_writes_do_not_replay_the_same_viewing_twice(tmp_path, prior):
+    queue = QueueManager(tmp_path / "legacy-pairs.db")
+    native = queue.enqueue(
+        "scrobble_stop",
+        {"movie": {"ids": {"trakt": 1}}, "progress": 95},
+        event_id="paired-watch",
+        status="failed" if prior == "uncertain" else "pending",
+        error="Outcome uncertain after interrupted delivery" if prior == "uncertain" else "",
+    )
+    history = queue.enqueue(
+        "sync_history",
+        {"movies": [{"ids": {"trakt": 1}}]},
+        event_id="paired-watch",
+    )
+    unrelated = queue.enqueue(
+        "sync_history",
+        {"movies": [{"ids": {"trakt": 2}}]},
+        event_id="independent-watch",
+    )
+    if prior == "completed":
+        queue.mark_success(native)
+    trakt = MagicMock()
+    trakt.scrobble_stop = AsyncMock(return_value={"action": "scrobble"})
+    trakt.sync_history = AsyncMock(return_value={"status": 201})
+
+    await process_queue(trakt, queue)
+    assert trakt.scrobble_stop.await_count == int(prior == "pending")
+    trakt.sync_history.assert_awaited_once_with({"movies": [{"ids": {"trakt": 2}}]})
+    assert queue.get_item(unrelated)["status"] == "completed"
+    assert queue.get_item(history)["status"] == ("failed" if prior == "uncertain" else "completed")
+
+    if prior == "uncertain":
+        assert queue.retry_failed_item(native, "paired-watch", True) == "queued"
+        await process_queue(trakt, queue)
+        trakt.scrobble_stop.assert_awaited_once()
+        assert queue.get_item(native)["status"] == "completed"

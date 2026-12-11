@@ -121,6 +121,20 @@ def normalize_result(result: Any) -> NormalizedResult:
     return NormalizedResult("success", "delivered", False, code)
 
 
+def trakt_history_result(result: dict[str, Any]) -> dict[str, Any]:
+    """Treat an explicit unmatched history response with no additions as a definite rejection."""
+    missing = result.get("not_found")
+    added = result.get("added")
+    if not isinstance(missing, dict) or not any(missing.values()) or not isinstance(added, dict):
+        return result
+    if any(added.values()) or result.get("error") or result.get("send_blocked") is True:
+        return result
+    normalized = normalize_result(result)
+    if normalized.state != "success" or normalized.category == "already_delivered":
+        return result
+    return {**result, "status": 422, "error": "Trakt did not match the watched item."}
+
+
 class DeliveryState(str, Enum):
     SUCCESS = "success"
     SKIPPED = "skipped"

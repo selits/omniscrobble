@@ -233,7 +233,7 @@ async def test_partner_token_health_and_retry_after_use_owner_clock(clocked_runt
 
 
 @pytest.mark.asyncio
-async def test_recent_playback_position_uses_elapsed_owned_time(clocked_runtime):
+async def test_playback_position_estimates_use_owned_time_until_an_explicit_stop(clocked_runtime):
     runtime, clock = clocked_runtime
     media = ParsedMedia(
         event="media.play",
@@ -245,6 +245,7 @@ async def test_recent_playback_position_uses_elapsed_owned_time(clocked_runtime)
     )
     runtime.playback_mgr.update_playback(media)
     clock.advance(25)
-    runtime.playback_mgr.stop_playback(media)
-    assert runtime.playback_mgr.recently_finished["progress"] == 25
+    assert runtime.playback_mgr.get_active_sessions()[0]["progress"] == 25
+    runtime.playback_mgr.stop_playback(media.model_copy(update={"event": "media.stop"}))
+    assert runtime.playback_mgr.recently_finished["progress"] == 0
     assert runtime.playback_mgr.recently_finished["finished_at"] == clock()

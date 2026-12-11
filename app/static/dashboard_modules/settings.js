@@ -1,5 +1,5 @@
         import { openAccountModal } from './accounts.js';
-        import { apiFetch, isAdmin, isDemo, isMember } from './api.js';
+        import { apiFetch, apiJson, isAdmin, isDemo, isMember } from './api.js';
         import { openUnlockModal } from './core.js';
         import { openSimklModal, startSimklPinFlow } from './tracker_auth.js';
         import { closeModal, hideStatusBanner, openModal, registerModal, setStatusBanner } from './ui.js';
@@ -11,9 +11,59 @@
         } from './webhook_tests.js';
 
         let activeReconSettingsTab = 'plex';
+        let listenController;
+
+        export async function startWebhookListen() {
+            const button = document.getElementById('webhook-listen-button');
+            const result = document.getElementById('webhook-listen-result');
+            if (isDemo) {
+                result.textContent = 'Listen Mode is available on a configured instance.';
+                return;
+            }
+            if (!isAdmin) {
+                openUnlockModal();
+                return;
+            }
+            const controller = new AbortController();
+            listenController = controller;
+            const options = { signal: controller.signal, cache: 'no-store' };
+            button.disabled = true;
+            result.textContent = 'Waiting for an incoming webhook (60 seconds)…';
+            const timer = setTimeout(() => controller.abort('timeout'), 60000);
+            try {
+                const { cursor } = await apiJson('/api/debug/listen-status', options);
+                while (!controller.signal.aborted) {
+                    const { attempt } = await apiJson(`/api/debug/listen-status?after=${cursor}`, options);
+                    if (attempt) {
+                        const name = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby' }[attempt.source];
+                        const received = `${name} webhook at ${attempt.endpoint} (HTTP ${attempt.http_status})`;
+                        const outcome = {
+                            received: 'received',
+                            auth_rejected: 'rejected. Check the webhook secret.',
+                            disabled: 'ignored. The listener is disabled.',
+                            error: 'could not be processed.',
+                        }[attempt.outcome];
+                        result.textContent = `${received} ${outcome}`;
+                        return;
+                    }
+                    await new Promise(resolve => setTimeout(resolve, 1000));
+                }
+            } catch (error) {
+                if (!controller.signal.aborted) result.textContent = error.message;
+            } finally {
+                clearTimeout(timer);
+                if (listenController === controller) {
+                    if (controller.signal.reason === 'timeout') result.textContent = 'No webhook arrived in 60 seconds.';
+                    button.disabled = false;
+                    listenController = null;
+                }
+            }
+        }
 
         registerModal('settings-modal', {
             onClose: () => {
+                listenController?.abort();
+                document.getElementById('webhook-listen-result').textContent = '';
                 const statusMsg = document.getElementById('settings-modal-status-msg');
                 if (statusMsg) statusMsg.textContent = '';
             },

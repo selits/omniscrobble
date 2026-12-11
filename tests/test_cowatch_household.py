@@ -532,7 +532,7 @@ async def test_webhook_records_cowatch_status_and_privacy(runtime):
         assert res.status_code == 200
         await drain_runtime_tasks(runtime)
         mock_stop.assert_awaited_once()
-        mock_history.assert_awaited_once()
+        mock_history.assert_not_awaited()
         assert len(runtime.recent_events) >= 1
         ev = runtime.recent_events[0]
         assert ev.get("cowatch_status") is not None
@@ -937,10 +937,10 @@ async def test_household_delivery_respects_personal_pause_and_confirmed_viewing_
     async def send_primary(_payload):
         if viewing_state != "already-paused" and not runtime.incognito_mgr.active_pauses("private-viewer"):
             runtime.incognito_mgr.activate_pause("personal", "private-viewer")
-        return {"added": {"episodes": 1}}
+        return {"action": "scrobble"}
 
-    primary = AsyncMock(side_effect=send_primary)
-    stop = AsyncMock(return_value={"action": "scrobble"})
+    primary = AsyncMock()
+    stop = AsyncMock(side_effect=send_primary)
     monkeypatch.setattr(runtime.user_mgr, "get_client", lambda user: partners.get(user, runtime.trakt))
     monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
     monkeypatch.setattr(runtime.trakt, "sync_history", primary)
@@ -975,7 +975,8 @@ async def test_household_delivery_respects_personal_pause_and_confirmed_viewing_
         private = await client.post("/webhook/jellyfin", json=media)
         await drain_runtime_tasks(runtime)
         assert private.json()["status"] == ("success" if expected_primary else "ignored"), private.text
-        assert primary.await_count == stop.await_count == expected_primary
+        primary.assert_not_awaited()
+        assert stop.await_count == expected_primary
         for tracker in partners.values():
             assert tracker.sync_history.await_count == expected_household
         assert runtime.queue_mgr.get_pending_count() == 0
@@ -986,7 +987,8 @@ async def test_household_delivery_respects_personal_pause_and_confirmed_viewing_
         )
         await drain_runtime_tasks(runtime)
         assert independent.json()["status"] == "success", independent.text
-        assert primary.await_count == stop.await_count == 1 + expected_primary
+        primary.assert_not_awaited()
+        assert stop.await_count == 1 + expected_primary
         for tracker in partners.values():
             assert tracker.sync_history.await_count == 1 + expected_household
         assert runtime.queue_mgr.get_pending_count() == 0

@@ -276,7 +276,8 @@ async def test_webhook_echo_loop_suppression(runtime):
 
 
 @pytest.mark.asyncio
-async def test_reverse_sync_manager_scan_and_reconciliation(runtime):
+@pytest.mark.parametrize("matched", [True, False])
+async def test_reverse_sync_manager_scan_and_reconciliation(runtime, matched):
     """Verify ReverseSyncManager discrepancy detection and selective sync execution."""
     from app.clients.plex_api_client import PlexApiClient
     from app.clients.trakt_client import TraktClient
@@ -355,7 +356,10 @@ async def test_reverse_sync_manager_scan_and_reconciliation(runtime):
             return httpx.Response(200, json=[])
         elif "/sync/history" in url:
             history_synced.append(json.loads(request.content))
-            return httpx.Response(201, json={"added": {"movies": 1}})
+            body = {"added": {"movies": int(matched)}}
+            if not matched:
+                body["not_found"] = {"movies": history_synced[-1]["movies"]}
+            return httpx.Response(201, json=body)
         return httpx.Response(200, json=[])
 
     plex_client = PlexApiClient(
@@ -413,9 +417,17 @@ async def test_reverse_sync_manager_scan_and_reconciliation(runtime):
     # 4. Execute remaining reconciliation (plex_to_trakt: push Blade Runner 2049 to Trakt)
     res2 = await mgr.execute_reconciliation(direction="plex_to_trakt")
     assert res2["status"] == "success"
-    assert res2["reconciled"] == 1
+    assert res2["reconciled"] == int(matched) and res2["failed"] == int(not matched)
     assert len(history_synced) == 1
     assert history_synced[0]["movies"][0]["title"] == "Blade Runner 2049"
+    import_record = res2["items"][0]
+    if matched:
+        assert import_record["source_server"] == "plex"
+        assert import_record["media_type"] == "movie"
+        assert import_record["title"] == "Blade Runner 2049"
+    else:
+        assert import_record == {"id": br_diff["id"], "action": "sync_to_trakt", "status": "failed"}
+        assert any(item["id"] == br_diff["id"] for item in mgr._last_diff)
 
 
 @pytest.mark.asyncio

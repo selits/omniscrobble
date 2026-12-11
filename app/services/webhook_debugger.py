@@ -4,6 +4,7 @@ Maintains a secure, secret-redacted ring buffer of recent raw incoming payloads
 across Plex, Jellyfin, Emby, Radarr, Sonarr, and standalone players, enabling
 1-click live payload inspection, filter simulation, and interactive replaying.
 """
+
 from __future__ import annotations
 
 import collections
@@ -50,10 +51,17 @@ def sanitize_payload(payload: Any, *, sanitize_text: TextSanitizer = sanitize_cr
     return sanitize_diagnostic_data(payload, partial(sanitize_text, redact_bare_bearer=False))
 
 
-
 @dataclass(frozen=True)
 class _WebhookCapture:
     entry: dict[str, Any]
+    evidence: dict[str, Any] | None
+
+
+@dataclass(frozen=True)
+class _ListenerAttempt:
+    cursor: int
+    timestamp: float
+    metadata: dict[str, Any]
     evidence: dict[str, Any] | None
 
 
@@ -76,18 +84,67 @@ class WebhookDebugger:
         self._activity_session_key = activity_session_key
         self._buffer: collections.deque[_WebhookCapture] = collections.deque(maxlen=maxlen)
         self._auth_rejections: collections.deque[dict[str, Any]] = collections.deque(maxlen=100)
+        self._listener_attempts: collections.deque[_ListenerAttempt] = collections.deque(maxlen=100)
+        self._listener_cursor = 0
         self._lock = threading.Lock()
+
+    def record_listener_attempt(
+        self, source: str, endpoint: str, status: int, outcome: str, *, capture_id: str | None = None
+    ) -> None:
+        """Keep transport metadata with a private reference for disclosure checks."""
+        now = self._clock()
+        with self._lock:
+            evidence = None
+            if capture_id is not None:
+                capture = next((entry for entry in self._buffer if entry.entry["id"] == capture_id), None)
+                if capture is None:
+                    return
+                evidence = capture.evidence
+            self._listener_cursor += 1
+            self._listener_attempts.append(
+                _ListenerAttempt(
+                    self._listener_cursor,
+                    now,
+                    {
+                        "source": source,
+                        "endpoint": endpoint,
+                        "http_status": status,
+                        "outcome": outcome,
+                        "timestamp": datetime.datetime.fromtimestamp(now, datetime.timezone.utc).isoformat(),
+                    },
+                    evidence,
+                )
+            )
+
+    def get_listener_status(self, since: float | None, after: int | None) -> dict[str, Any]:
+        """Start a listener at the current cursor or read the first subsequent attempt."""
+        with self._lock:
+            if since is None and after is None:
+                return {"cursor": self._listener_cursor, "attempt": None}
+            cutoff = max(self._clock() - 60, since or 0)
+            candidates = [
+                attempt for attempt in self._listener_attempts
+                if attempt.timestamp >= cutoff and (after is None or attempt.cursor > after)
+            ]
+        evidence = [attempt.evidence for attempt in candidates if attempt.evidence is not None]
+        visible_ids = {row["event_id"] for row in self._project_activity(evidence)}
+        for attempt in candidates:
+            if attempt.evidence is None or attempt.evidence["event_id"] in visible_ids:
+                return {"cursor": attempt.cursor, "attempt": dict(attempt.metadata)}
+        return {"cursor": after or 0, "attempt": None}
 
     def record_auth_rejection(self, source: str, endpoint: str) -> None:
         """Record an auth failure without retaining request headers, tokens, payloads, or IPs."""
         now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
         with self._lock:
-            self._auth_rejections.append({
-                "source": str(source).lower(),
-                "endpoint": str(endpoint),
-                "timestamp": now.isoformat(),
-                "recorded_at": now.timestamp(),
-            })
+            self._auth_rejections.append(
+                {
+                    "source": str(source).lower(),
+                    "endpoint": str(endpoint),
+                    "timestamp": now.isoformat(),
+                    "recorded_at": now.timestamp(),
+                }
+            )
 
     def get_auth_rejection_summary(self, window_seconds: int = 86400) -> dict[str, Any]:
         """Summarize recent authentication failures using endpoint counts only."""
@@ -127,7 +184,13 @@ class WebhookDebugger:
         entry_id = f"wh_{uuid.uuid4().hex[:8]}"
 
         # Infer event type if not explicitly supplied
-        inferred_event = event or clean_payload.get("event") or clean_payload.get("NotificationType") or clean_payload.get("action") or "unknown"
+        inferred_event = (
+            event
+            or clean_payload.get("event")
+            or clean_payload.get("NotificationType")
+            or clean_payload.get("action")
+            or "unknown"
+        )
         inferred_title = media_title
         if not inferred_title and isinstance(clean_payload, dict):
             metadata = clean_payload.get("Metadata") or clean_payload.get("Item") or {}
@@ -154,11 +217,7 @@ class WebhookDebugger:
         evidence = None
         if media is not None:
             context = saved_observation_context(media, source_facts_from_media(media))
-            series_ids = (
-                {item.provider: item.value for item in context.media[0].series_ids}
-                if context.media
-                else {}
-            )
+            series_ids = {item.provider: item.value for item in context.media[0].series_ids} if context.media else {}
             evidence = {
                 "event_id": entry_id,
                 "event": media.event,
@@ -218,9 +277,7 @@ class WebhookDebugger:
                     if reason:
                         item["reason"] = self._sanitize_text(str(reason))
                     if decision_trace is not None:
-                        item["decision_trace"] = sanitize_diagnostic_data(
-                            list(decision_trace), self._sanitize_text
-                        )
+                        item["decision_trace"] = sanitize_diagnostic_data(list(decision_trace), self._sanitize_text)
                     return True
         return False
 
@@ -229,6 +286,7 @@ class WebhookDebugger:
         with self._lock:
             self._buffer.clear()
             self._auth_rejections.clear()
+            self._listener_attempts.clear()
 
 
 @lru_cache(maxsize=1)
