@@ -1,6 +1,7 @@
 """Queue leasing and retry-safety regression tests."""
 
 import asyncio
+import json
 import sqlite3
 from unittest.mock import AsyncMock, MagicMock
 
@@ -8,9 +9,10 @@ import pytest
 
 from app.clients.trakt_client import TraktClient
 from app.plex_parser import ParsedMedia
+from app.services import queue_manager as queue_module
 from app.services.activity_delivery import ActivityDeliveryManager
 from app.services.eligibility import EligibilityPolicy
-from app.services.queue_manager import QueueManager, process_queue
+from app.services.queue_manager import ELIGIBILITY_MEDIA_KEY, QueueManager, process_queue
 
 
 @pytest.mark.asyncio
@@ -188,7 +190,7 @@ async def test_cancelled_replay_retains_lease_and_applies_operation_recovery(tmp
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("event_type", ["sync_history", "scrobble_stop", "simkl_sync_history"])
+@pytest.mark.parametrize("event_type", ["sync_history", "scrobble_stop", "simkl_sync_history", "simkl_scrobble_stop"])
 async def test_expired_history_claim_updates_activity_for_manual_recovery(tmp_path, event_type):
     now = [1000.0]
     queue = QueueManager(tmp_path / "expired-activity.db", clock=lambda: now[0])
@@ -370,7 +372,7 @@ async def test_disconnected_destination_does_not_starve_other_queued_work(tmp_pa
     assert queue.get_item(blocked_id)["retry_count"] == 0
 
 
-@pytest.mark.parametrize("legacy_version", [1, 2])
+@pytest.mark.parametrize("legacy_version", [1, 2, 3])
 @pytest.mark.parametrize("restore", [False, True])
 def test_legacy_queue_migration_preserves_retry_state_without_guessing_provenance(tmp_path, legacy_version, restore):
     database = tmp_path / "legacy_queue.db"
@@ -389,13 +391,18 @@ def test_legacy_queue_migration_preserves_retry_state_without_guessing_provenanc
                 event_id TEXT DEFAULT NULL
             )"""
         )
-        if legacy_version == 2:
+        if legacy_version >= 2:
             connection.execute("ALTER TABLE queued_events ADD COLUMN claimed_at INTEGER DEFAULT NULL")
+        if legacy_version == 3:
+            connection.execute("ALTER TABLE queued_events ADD COLUMN source_context TEXT DEFAULT NULL")
         connection.execute(f"PRAGMA user_version = {legacy_version}")
         connection.execute(
             """INSERT INTO queued_events (username, event_type, payload, created_at, retry_count, status, event_id)
                VALUES ('recipient', 'sync_history', '{"movies": []}', 123, 2, 'failed', 'previous-event')"""
         )
+        if legacy_version == 3:
+            source = {"service": "emby", "instance": "fixture-server", "account": "viewer", "session_id": "one"}
+            connection.execute("UPDATE queued_events SET source_context = ?", (json.dumps(source),))
 
     if restore:
         queue = QueueManager(tmp_path / "active_queue.db")
@@ -406,16 +413,75 @@ def test_legacy_queue_migration_preserves_retry_state_without_guessing_provenanc
     with sqlite3.connect(queue.db_path) as connection:
         schema_version = connection.execute("PRAGMA user_version").fetchone()[0]
         columns = {row[1] for row in connection.execute("PRAGMA table_info(queued_events)")}
-    assert schema_version == 3
+    assert schema_version == 4
     assert {"claimed_at", "source_context"} <= columns
     assert queue.get_pending_count() == 0
     row = queue.get_item(1)
     assert (row["retry_count"], row["status"], row["event_id"]) == (2, "failed", "previous-event")
     operation = queue.get_operation(1)
-    assert operation.context.source.account is None
-    assert operation.context.source.service is None
-    assert operation.context.playback is None
+    if legacy_version == 3:
+        assert operation.context.source.account == "viewer"
+        assert operation.context.playback.scoped_key == ("emby", "fixture-server", "viewer", "one")
+    else:
+        assert operation.context.source.account is None
+        assert operation.context.source.service is None
+        assert operation.context.playback is None
     assert operation.context.timing.occurred_at is None
+
+
+def test_older_queue_worker_refuses_household_simkl_rows(tmp_path, monkeypatch):
+    database = tmp_path / "upgraded.db"
+    queue = QueueManager(database)
+    media = ParsedMedia(
+        event="media.scrobble", username="viewer", media_type="movie", title="Fixture film", progress=95
+    )
+    payload = {"media": media.model_dump(), "watched_at": "2026-12-11T00:00:00+00:00"}
+    item_id = queue.enqueue("simkl_sync_history", payload, username="partner", eligibility_media=media, household=True)
+
+    # The previous release uses the same version check with a maximum of v3.
+    with monkeypatch.context() as older_release:
+        older_release.setattr(queue_module, "QUEUE_SCHEMA_VERSION", 3)
+        old_queue = QueueManager(database)
+        with pytest.raises(RuntimeError, match="uses a newer schema"):
+            old_queue.claim_pending()
+
+    item = queue.get_item(item_id, include_eligibility=True)
+    assert item["payload"] == payload
+    assert item["status"] == "pending" and item["username"] == "partner"
+    assert item[ELIGIBILITY_MEDIA_KEY]["household"] is True
+
+
+@pytest.mark.asyncio
+async def test_prepared_simkl_completion_keeps_its_identity_across_queue_restore(tmp_path):
+    live = QueueManager(tmp_path / "live.db", clock=lambda: 2000)
+    backup = QueueManager(tmp_path / "saved.db", clock=lambda: 2000)
+    first = ParsedMedia(event="media.scrobble", username="viewer", media_type="movie", title="Live film", progress=95)
+    second = first.model_copy(update={"title": "Restored film"})
+    watched_at = "2026-12-11T00:00:00+00:00"
+    options = {"native_stop": False, "watched_at": watched_at}
+    pending = live.prepare_simkl_completion(first, source_service=None, **options)
+    restored = backup.prepare_simkl_completion(second, source_service=None, **options)
+    assert pending.item_id == restored.item_id
+    snapshot = backup.backup_snapshot()
+    assert snapshot is not None
+    live.restore_snapshot(snapshot)
+
+    assert not live.attach_prepared_simkl_completion(pending, "fixture-live-event")
+    stale_send = AsyncMock(return_value={"status": "success"})
+    result, retry = await live.send_simkl_completion(first, stale_send, prepared=pending, **options)
+    assert result["status"] == "skipped" and retry is None
+    stale_send.assert_not_awaited()
+    row = live.get_item(restored.item_id)
+    assert row["status"] == "pending" and row["event_id"] is None
+    assert row["payload"]["media"]["title"] == second.title
+
+    assert live.attach_prepared_simkl_completion(restored, "fixture-restored-event")
+    assert live.get_item(restored.item_id)["event_id"] == "fixture-restored-event"
+    send_restored = AsyncMock(return_value={"status": "success"})
+    result, retry = await live.send_simkl_completion(second, send_restored, prepared=restored, **options)
+    assert result["status"] == "success" and retry is None
+    send_restored.assert_awaited_once()
+    assert live.get_item(restored.item_id) is None
 
 
 @pytest.mark.asyncio

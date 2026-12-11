@@ -9,6 +9,7 @@ from app.clocks import Clock, resolve_clock
 from app.services.decision_trace import update_trace_delivery
 from app.services.log_manager import sanitize_diagnostic_data
 from app.services.operation_conversion import LegacyActivityOperation, from_activity_record
+from app.services.queue_manager import ELIGIBILITY_MEDIA_KEY
 from app.services.result_normalizer import (
     DeliveryOutcome,
     aggregate_delivery_states,
@@ -250,12 +251,20 @@ class ActivityDeliveryManager:
         safe_reason = self.log_manager.sanitize_line(reason.strip())[:240] if reason else self._delivery_reason(state)
         category = self._delivery_category(state, {"error": safe_reason} if reason else None)
         now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc).isoformat()
-        household_destination = None
+        item = self.queue.get_item(queue_item_id, include_eligibility=True)
+        eligibility = item.get(ELIGIBILITY_MEDIA_KEY) if item and item["event_id"] == event_id else None
+        household_destination = (
+            f"{item['username']}:{tracker}"
+            if item and isinstance(eligibility, dict) and eligibility.get("household") is True
+            else None
+        )
         for event_entry in self.events:
             if event_entry.get("event_id") != event_id:
                 continue
-            household_destination = event_entry.get("cowatch_queue_destinations", {}).get(str(queue_item_id))
+            household_destinations = event_entry.get("cowatch_queue_destinations", {})
+            household_destination = household_destination or household_destinations.get(str(queue_item_id))
             if household_destination:
+                event_entry.setdefault("cowatch_queue_destinations", {})[str(queue_item_id)] = household_destination
                 destination = f"Household · {destination}"
             detail = event_entry.setdefault("tracker_delivery_details", {}).setdefault(
                 destination, {"attempts": 0, "history": []}
@@ -309,6 +318,7 @@ class ActivityDeliveryManager:
                 tracker=tracker,
                 exclude_ids=household_ids,
                 empty_state="skipped" if state == "skipped" else "success",
+                exclude_household=True,
             )
             self.update_event_tracker_delivery(event_id, {tracker: overall_state})
 

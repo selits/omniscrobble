@@ -83,6 +83,7 @@ def handlers(events, tmp_path, monkeypatch):
         process_queue=AsyncMock(return_value={"succeeded": 1, "failed": 0, "processed": 1}),
         eligibility_policy=services.multi_tracker.eligibility,
         observation_policy=services.multi_tracker.eligibility,
+        next_plex_receipt=services.playback.next_plex_receipt,
         record_queue_delivery=Mock(),
         invalidate_arr_acquisition_config_cache=Mock(),
         now=lambda tz=None: datetime.fromtimestamp(1_700_000_000, tz=tz),

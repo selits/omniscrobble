@@ -7,8 +7,9 @@ while suppressing webhook echo loops.
 
 import asyncio
 import logging
+from collections.abc import Callable
 from functools import lru_cache
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from app.clients.emby_api_client import EmbyApiClient
 from app.clients.jellyfin_api_client import JellyfinApiClient
@@ -16,12 +17,12 @@ from app.clients.plex_api_client import PlexApiClient
 from app.clients.trakt_client import TraktClient
 from app.clocks import Clock, Sleep, resolve_clock, resolve_sleep
 from app.config import Config
-from app.media_identity import echo_keys
+from app.media_identity import echo_keys, identifier
 from app.plex_parser import ParsedMedia
 from app.services.demo_manager import DemoManager
 from app.services.eligibility import EligibilityDecision, EligibilityPolicy, MediaSendHeld, send_with_eligibility
 from app.services.loop_prevention import LoopPreventionManager
-from app.services.result_normalizer import trakt_history_result
+from app.services.result_normalizer import normalize_result, trakt_history_result
 from app.services.server_reconciliation import TraktLibrary, trakt_history_payload, trakt_rating_payload
 from app.transports import TransportFactory
 
@@ -56,12 +57,14 @@ class ReverseSyncManager:
         transport_factory: TransportFactory | None = None,
         sleep: Sleep | None = None,
         eligibility_policy: EligibilityPolicy | None = None,
+        active_viewing: Callable[[ParsedMedia, str | None], bool] | None = None,
     ):
         self._transport_factory = transport_factory
         self._sleep = resolve_sleep(sleep)
         self._clock = resolve_clock(clock)
         self.config = config
         self._settings = settings
+        self._active_viewing = active_viewing
         self.eligibility = eligibility_policy or EligibilityPolicy(
             media_filter=self.settings.is_media_allowed,
             tracker_enabled=lambda tracker: self.settings.is_tracker_enabled(tracker),
@@ -101,6 +104,10 @@ class ReverseSyncManager:
             "current": 0,
             "success": 0,
             "failed": 0,
+            "skipped": 0,
+            "discovered": 0,
+            "remaining": 0,
+            "elapsed_seconds": 0.0,
             "in_progress": False,
             "status": "idle",
             "message": "",
@@ -139,7 +146,7 @@ class ReverseSyncManager:
 
         return candidate
 
-    def _reconciliation_media(self, item: dict[str, Any]) -> ParsedMedia:
+    def _reconciliation_media(self, item: dict[str, Any], server: str) -> ParsedMedia:
         """Build the policy view available from a persisted discrepancy record."""
         media_type = str(item.get("media_type") or item.get("type") or "movie").lower()
         if media_type not in {"movie", "episode", "show"}:
@@ -148,6 +155,8 @@ class ReverseSyncManager:
             event="reconciliation",
             username="",
             media_type=media_type,
+            rating_key=identifier(item.get("rating_key")),
+            server_type=server,
             title=str(item.get("title") or ""),
             show_title=item.get("series_title"),
             year=item.get("year"),
@@ -421,11 +430,13 @@ class ReverseSyncManager:
                 logger.warning("Failed to fetch Trakt ratings during reverse sync scan: %s", exc)
         return library
 
-    def reconciliation_eligibility(self, item: dict[str, Any], server: str | None = None) -> EligibilityDecision:
+    def reconciliation_eligibility(
+        self, item: dict[str, Any], server: str | None = None, *, automatic: bool = False
+    ) -> EligibilityDecision:
         """Apply the same current destination and media checks to preview and execution."""
         action = item.get("action_recommended", "")
         item_server = item.get("server") or server or "plex"
-        media = self._reconciliation_media(item)
+        media = self._reconciliation_media(item, item_server)
         viewing = action == "sync_to_trakt" or (action.startswith("mark_") and action.endswith("_watched"))
         if viewing:
             if action != "sync_to_trakt":
@@ -447,6 +458,12 @@ class ReverseSyncManager:
                 False, f"{item_server.capitalize()} is disabled in server settings.", "server_disabled"
             )
         if viewing:
+            if automatic and self._active_viewing is not None:
+                instance = self.plex.playback_server_id if item_server == "plex" else None
+                if self._active_viewing(media, instance):
+                    return EligibilityDecision(
+                        False, "Watched update deferred while playback or delivery is active.", "playback_active"
+                    )
             return decision
         return self.eligibility.media(media)
 
@@ -474,6 +491,8 @@ class ReverseSyncManager:
         demo: bool = False,
         server: Optional[str] = None,
         preview_items: Optional[list[dict[str, Any]]] = None,
+        *,
+        trigger: Literal["manual", "startup", "periodic", "cloud"] = "manual",
     ) -> dict[str, Any]:
         """Execute reconciliation actions for selected or all discrepancies."""
         if demo:
@@ -502,32 +521,38 @@ class ReverseSyncManager:
         else:
             target_items = list(self._last_diff)
 
-        # Apply direction filter if specified
+        discovered = len(target_items)
         target_items = [
             item for item in target_items
             if reconciliation_direction_matches(item.get("action_recommended", ""), direction)
         ]
 
-        if not target_items:
-            return {"status": "success", "total": 0, "reconciled": 0, "failed": 0, "items": []}
-
+        started_at = self._clock()
         self._is_syncing = True
         self._sync_progress = {
             "total": len(target_items),
             "current": 0,
             "success": 0,
             "failed": 0,
+            "skipped": 0,
+            "discovered": discovered,
+            "remaining": discovered,
+            "elapsed_seconds": 0.0,
             "in_progress": True,
             "status": "syncing",
             "message": f"Reconciling {len(target_items)} items...",
         }
 
-        reconciled_ids: set[str] = set()
+        reconciled_items: dict[tuple[str, str], dict[str, Any]] = {}
         item_results: list[dict[str, Any]] = []
-        skipped_count = 0
+        status = "failed"
+        automatic = trigger != "manual"
+
+        def item_key(item: dict[str, Any]) -> tuple[str, str]:
+            return (item.get("server") or server or "plex", item.get("id", ""))
 
         try:
-            trakt_client = self.get_trakt()
+            trakt_client = self.get_trakt() if target_items else None
             for item in target_items:
                 self._sync_progress["current"] += 1
                 action = item.get("action_recommended", "")
@@ -536,9 +561,12 @@ class ReverseSyncManager:
                 client = self.get_server_client(item_server)
                 success = False
 
-                decision = self.reconciliation_eligibility(item, server)
+                def check() -> EligibilityDecision:
+                    return self.reconciliation_eligibility(item, server, automatic=automatic)
+
+                decision = check()
                 if not decision.eligible:
-                    skipped_count += 1
+                    self._sync_progress["skipped"] += 1
                     item_results.append({
                         "id": item.get("id"),
                         "action": action,
@@ -547,59 +575,66 @@ class ReverseSyncManager:
                     })
                     continue
 
-                if action not in _TRAKT_ACTIONS:
+                def ignore_echo() -> None:
                     for key, _ in echo_keys(item_server, rating_key, item.get("ids")):
                         self.loop_prevention.ignore(key, ttl=180.0)
+
+                def check_watched_send() -> EligibilityDecision:
+                    current = check()
+                    if current.eligible:
+                        ignore_echo()
+                    return current
 
                 try:
                     tracker_result = None
                     if action.startswith("mark_") and action.endswith("_watched"):
-                        success = await send_with_eligibility(
-                            lambda: self.reconciliation_eligibility(item, server), client.mark_as_watched(rating_key)
-                        )
+                        success = await send_with_eligibility(check_watched_send, client.mark_as_watched(rating_key))
                     elif action.startswith("sync_rating_to_") and action not in _TRAKT_ACTIONS:
                         val = item.get("trakt_rating")
                         if val is not None:
+                            ignore_echo()
                             success = await client.set_user_rating(rating_key, float(val))
                         else:
                             success = False
-                    elif action == "sync_to_trakt":
+                    elif action == "sync_to_trakt" and trakt_client is not None:
                         tracker_result = trakt_history_result(
                             await send_with_eligibility(
-                                lambda: self.reconciliation_eligibility(item, server),
+                                check,
                                 trakt_client.sync_history(trakt_history_payload(item)),
                             )
                         )
-                    elif action == "sync_rating_to_trakt":
+                    elif action == "sync_rating_to_trakt" and trakt_client is not None:
                         rating = item.get("server_rating") or item.get("plex_rating")
                         if rating is not None:
                             tracker_result = await send_with_eligibility(
-                                lambda: self.reconciliation_eligibility(item, server),
+                                check,
                                 trakt_client.sync_ratings(trakt_rating_payload(item, rating)),
                             )
                     if tracker_result is not None:
-                        if tracker_result.get("send_blocked") is True:
-                            skipped_count += 1
+                        outcome = normalize_result(tracker_result)
+                        hold_reason = tracker_result.get("retry_blocked") or tracker_result.get("reason")
+                        if outcome.state == "skipped" or tracker_result.get("retry_blocked"):
+                            self._sync_progress["skipped"] += 1
                             item_results.append({
                                 "id": item["id"], "action": action, "status": "skipped",
-                                "reason": tracker_result["reason"],
+                                "reason": str(hold_reason or "Tracker skipped this operation."),
                             })
                             continue
-                        success = not bool(tracker_result.get("error"))
+                        success = outcome.state == "success"
 
                 except MediaSendHeld as exc:
-                    skipped_count += 1
+                    self._sync_progress["skipped"] += 1
                     item_results.append(
                         {"id": item.get("id"), "action": action, "status": "skipped", "reason": str(exc)}
                     )
                     continue
                 except Exception as exc:
-                    logger.error("Error reconciling item %s (%s) on %s: %s", item.get("id"), action, item_server, exc)
+                    logger.warning("Reconciliation item failed (%s).", type(exc).__name__)
                     success = False
 
                 if success:
                     self._sync_progress["success"] += 1
-                    reconciled_ids.add(item["id"])
+                    reconciled_items[item_key(item)] = item
                     result_item = {"id": item["id"], "action": action, "status": "success"}
                     if action == "sync_to_trakt":
                         result_item.update(
@@ -615,29 +650,60 @@ class ReverseSyncManager:
                     self._sync_progress["failed"] += 1
                     item_results.append({"id": item["id"], "action": action, "status": "failed"})
 
-            # Remove reconciled items from in-memory discrepancy cache
-            self._last_diff = [i for i in self._last_diff if i["id"] not in reconciled_ids]
-            self._last_sync_time = self._clock()
-            self._sync_progress["in_progress"] = False
-            self._sync_progress["status"] = "completed"
-            self._sync_progress["message"] = f"Reconciliation finished. {self._sync_progress['success']} succeeded, {self._sync_progress['failed']} failed."
-
-            return {
-                "status": "success",
-                "total": len(target_items),
-                "reconciled": self._sync_progress["success"],
-                "failed": self._sync_progress["failed"],
-                "skipped": skipped_count,
-                "items": item_results,
-            }
-
+            status = "completed"
         except asyncio.CancelledError:
-            self._sync_progress["status"] = "cancelled"
-            self._sync_progress["in_progress"] = False
-            self._sync_progress["message"] = "Server reconciliation cancelled."
+            status = "cancelled"
             raise
         finally:
+            self._last_diff = [
+                item for item in self._last_diff if reconciled_items.get(item_key(item)) != item
+            ]
+            finished_at = self._clock()
+            progress = self._sync_progress
+            progress.update(
+                in_progress=False,
+                status=status,
+                remaining=discovered - progress["success"],
+                elapsed_seconds=round(max(0.0, finished_at - started_at), 3),
+                message=(
+                    f"Reconciliation {status}. {progress['success']} succeeded, "
+                    f"{progress['skipped']} skipped, {progress['failed']} failed."
+                ),
+            )
+            if status == "completed":
+                self._last_sync_time = finished_at
+            direction_label = (
+                "trakt_to_server" if direction in {"trakt_to_server", "trakt_to_plex"}
+                else "server_to_trakt" if direction in {"server_to_trakt", "plex_to_trakt"}
+                else "all"
+            )
+            logger.info(
+                "Server reconciliation %s: trigger=%s direction=%s discovered=%d selected=%d "
+                "reconciled=%d skipped=%d failed=%d remaining=%d elapsed_seconds=%.3f",
+                status,
+                trigger,
+                direction_label,
+                progress["discovered"],
+                progress["total"],
+                progress["success"],
+                progress["skipped"],
+                progress["failed"],
+                progress["remaining"],
+                progress["elapsed_seconds"],
+            )
             self._is_syncing = False
+
+        return {
+            "status": "success",
+            "total": self._sync_progress["total"],
+            "discovered": discovered,
+            "reconciled": self._sync_progress["success"],
+            "failed": self._sync_progress["failed"],
+            "skipped": self._sync_progress["skipped"],
+            "remaining": self._sync_progress["remaining"],
+            "elapsed_seconds": self._sync_progress["elapsed_seconds"],
+            "items": item_results,
+        }
 
     async def mirror_watched_status(
         self,
@@ -777,10 +843,8 @@ class ReverseSyncManager:
         logger.info("Reverse Sync: Startup scan scheduled (sync_on_startup=true). Waiting 15s for server warmup...")
         await self._sleep(15.0)
         try:
-            diff = await self.scan_discrepancies()
-            if diff:
-                logger.info("Reverse Sync: Startup scan found %d items to reconcile. Executing auto-reconcile...", len(diff))
-                await self.execute_reconciliation(direction="trakt_to_server")
+            diff = await self.scan_discrepancies(require_fresh=True)
+            await self.execute_reconciliation(direction="trakt_to_server", preview_items=diff, trigger="startup")
         except Exception as exc:
             logger.error("Error during startup reverse sync: %s", exc)
 

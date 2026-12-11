@@ -2,6 +2,11 @@
 
         let playbackRequest = 0;
         let currentMovieSession = null;
+        const playbackStateLabels = new Map([
+            ['playing', 'Currently Streaming'],
+            ['buffering', 'Buffering'],
+            ['ending', 'Waiting for Plex']
+        ]);
 
         async function toggleMovieSessionCowatch() {
             const btn = document.getElementById('stream-cowatch-btn');
@@ -80,7 +85,8 @@
                 card.hidden = false;
                 card.classList.remove('playback-state-playing', 'playback-state-paused', 'playback-state-finished');
                 card.classList.add(s.state === 'playing' ? 'playback-state-playing' : 'playback-state-paused');
-                document.getElementById('stream-state-badge').textContent = s.state === 'playing' ? 'Currently Streaming' : 'Paused';
+                const stateLabel = playbackStateLabels.get(s.state);
+                document.getElementById('stream-state-badge').textContent = stateLabel ?? 'Paused';
                 const devStr = (isAdmin && s.player) ? (` on ${s.player}${s.device ? ' (' + s.device + ')' : ''}`) : '';
                 document.getElementById('stream-user-device').textContent = `• ${s.username}${devStr}`;
                 document.getElementById('stream-title').textContent = s.title;

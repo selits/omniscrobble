@@ -455,7 +455,7 @@ async def test_plex_zero_progress_incident_replay_observes_actual_trakt_requests
             await drain_runtime_tasks(runtime)
     finally:
         await runtime.aclose()
-    assert writes == [("/scrobble/start", 0), ("/scrobble/start", 0), ("/scrobble/stop", 0)]
+    assert writes == [("/scrobble/start", 0), ("/scrobble/start", 0)]
     assert watched == []
 
 

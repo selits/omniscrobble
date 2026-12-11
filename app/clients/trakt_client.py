@@ -375,6 +375,13 @@ class TraktClient:
         """
         url = f"{self.api_url}/scrobble/stop"
         payload = self._prepare_scrobble_payload(media_payload, progress)
+        wire_progress = payload.get("progress")
+        if (
+            isinstance(wire_progress, bool)
+            or not isinstance(wire_progress, (int, float))
+            or not 1 <= wire_progress <= 100
+        ):
+            return {"status": "skipped", "reason": "Trakt stop requires progress between 1.0% and 100.0%"}
         return await self._post_authenticated(url, payload)
 
     async def sync_history(self, sync_payload: dict[str, Any]) -> dict[str, Any]:

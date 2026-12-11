@@ -29,6 +29,12 @@ _ALPHA_NUMERIC_RE = re.compile(r"[^a-z0-9]")
 
 
 
+def profile_key(username: str | None) -> str:
+    """Resolve the token namespace shared by client lookup and queue routing."""
+    clean = "".join(c for c in (username or "") if c.isalnum() or c in ("-", "_", ".")).lower().strip()
+    return clean or "default"
+
+
 class UserClientManager:
     """Manages multi-user client instances across Trakt, Simkl, AniList, and MAL."""
 
@@ -81,10 +87,7 @@ class UserClientManager:
                 client.update_credentials(client_id=client_id, client_secret=client_secret)
 
     def _clean_username(self, username: Optional[str]) -> str:
-        if not username:
-            return "default"
-        clean = "".join(c for c in username if c.isalnum() or c in ("-", "_", ".")).lower().strip()
-        return clean or "default"
+        return profile_key(username)
 
     def get_tokens_file(self, username: Optional[str] = None, tracker: str = "trakt") -> Path:
         """Resolve the token JSON file path for a given username and tracker."""

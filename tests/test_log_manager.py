@@ -6,6 +6,7 @@ import logging
 import os
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from uvicorn.logging import AccessFormatter
 
@@ -148,6 +149,78 @@ def test_scoped_output_redacts_messages_and_tracebacks(tmp_path, logger_name):
     finally:
         output_logger.removeHandler(handler)
         handler.close()
+        manager.close()
+
+
+@pytest.mark.parametrize("level", [logging.INFO, logging.DEBUG])
+@pytest.mark.asyncio
+async def test_scoped_http_logging_keeps_failures_and_debug_access(tmp_path, caplog, level):
+    class ScopedConfig(Config):
+        BASE_DIR = tmp_path
+        WEBHOOK_SECRET = "fixture-webhook-secret"
+
+    manager = LogManager(config=ScopedConfig, attach=False)
+    access_logger = logging.getLogger("uvicorn.access")
+    stream = io.StringIO()
+    access_handler = logging.StreamHandler(stream)
+    access_handler.setFormatter(
+        AccessFormatter('%(levelname)s %(client_addr)s - "%(request_line)s" %(status_code)s', use_colors=False)
+    )
+    access_logger.addHandler(access_handler)
+    caplog.set_level(level, logger="httpx")
+    caplog.set_level(level, logger="uvicorn.access")
+    status_codes = iter((200, 302, 429, 503, 200))
+    transport = httpx.MockTransport(lambda _: httpx.Response(next(status_codes)))
+
+    def access(status):
+        access_logger.info(
+            '%s - "%s %s HTTP/%s" %d',
+            "127.0.0.1:1234",
+            "POST",
+            "/webhook?token=fixture-webhook-secret&source=plex",
+            "1.1",
+            status,
+        )
+
+    try:
+        async with httpx.AsyncClient(transport=transport) as client:
+            with manager.capture_context():
+                for _ in range(4):
+                    await client.get("https://fixture-provider.invalid/resource?key=upstream-private-value")
+                for status in (204, 307, 401, 500):
+                    access(status)
+            await client.get("https://fixture-unscoped.invalid/ordinary")
+            access(201)
+
+        expected = [
+            ("httpx", "WARNING", "Outbound HTTP GET returned 429"),
+            ("httpx", "ERROR", "Outbound HTTP GET returned 503"),
+            ("uvicorn.access", "WARNING", '127.0.0.1:1234 - "POST /webhook?token=●●●●●●●●&source=plex HTTP/1.1" 401'),
+            ("uvicorn.access", "ERROR", '127.0.0.1:1234 - "POST /webhook?token=●●●●●●●●&source=plex HTTP/1.1" 500'),
+        ]
+        if level == logging.DEBUG:
+            expected[0:0] = [
+                ("httpx", "DEBUG", "Outbound HTTP GET returned 200"),
+                ("httpx", "DEBUG", "Outbound HTTP GET returned 302"),
+            ]
+            expected[4:4] = [
+                ("uvicorn.access", "DEBUG", '127.0.0.1:1234 - "POST /webhook?token=●●●●●●●●&source=plex HTTP/1.1" 204'),
+                ("uvicorn.access", "DEBUG", '127.0.0.1:1234 - "POST /webhook?token=●●●●●●●●&source=plex HTTP/1.1" 307'),
+            ]
+        entries = manager.get_buffer_entries(30)
+        assert [(entry["name"], entry["level"], entry["message"]) for entry in entries] == expected
+        archive = (tmp_path / "data" / "logs" / "omniscrobble.log").read_text(encoding="utf-8")
+        for output in (archive, caplog.text, stream.getvalue()):
+            for private in ("fixture-webhook-secret", "fixture-provider.invalid", "upstream-private-value"):
+                assert private not in output
+        assert "INFO" in stream.getvalue() and "201 Created" in stream.getvalue()
+        assert "WARNING" in stream.getvalue() and "401 Unauthorized" in stream.getvalue()
+        assert "ERROR" in stream.getvalue() and "500 Internal Server Error" in stream.getvalue()
+        assert any(r.name == "httpx" and r.levelno == logging.INFO and "200 OK" in r.message for r in caplog.records)
+        assert ("DEBUG" in stream.getvalue()) is (level == logging.DEBUG)
+    finally:
+        access_logger.removeHandler(access_handler)
+        access_handler.close()
         manager.close()
 
 

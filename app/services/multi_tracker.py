@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -124,7 +125,7 @@ class MultiTrackerManager:
 
     def _write_allowed(self, media: ParsedMedia, tracker: str, capability: str, skipped: dict[str, Any]) -> bool:
         decision = self.eligibility.execution(media, tracker, capability)
-        if decision.code == "media_filtered":
+        if decision.code in ("media_filtered", "playback_event_superseded"):
             skipped[tracker] = {"status": "skipped", "reason": decision.reason}
         return decision.eligible
 
@@ -137,6 +138,10 @@ class MultiTrackerManager:
         selected_trackers: Optional[list[str]] = None,
         *,
         watched_at: str | None = None,
+        simkl_completion_send: Callable[[Callable[[], Awaitable[Any]], bool, str], Awaitable[Any]] | None = None,
+        trakt_completion_send: (
+            Callable[[str, dict[str, Any], Callable[[], Awaitable[dict[str, Any]]]], Awaitable[dict[str, Any]]] | None
+        ) = None,
     ) -> dict[str, Any]:
         """Dispatch playback scrobble action (start, pause, stop, scrobble) across active trackers.
         Real-time actions (start, pause, stop < threshold) route only to realtime trackers (Trakt, Simkl).
@@ -247,11 +252,27 @@ class MultiTrackerManager:
             try:
                 phase = action if action in {"start", "pause"} else "stop"
                 adapter = TraktDeliveryAdapter(trakt_client)
-                request = (
-                    adapter.write_history(media.to_trakt_history_payload(watched_at=watched_at))
-                    if direct_history
-                    else adapter.playback(phase, media, progress)
-                )
+                if is_completion:
+                    if direct_history:
+                        payload = media.to_trakt_history_payload(watched_at=watched_at)
+                    else:
+                        payload = media.to_trakt_scrobble_payload()
+                        payload["progress"] = round(float(progress), 1)
+
+                    def send_completion():
+                        if direct_history:
+                            return adapter.write_history(payload)
+                        return adapter.playback("stop", media, progress)
+
+                    request = (
+                        trakt_completion_send(
+                            "sync_history" if direct_history else "scrobble_stop", payload, send_completion
+                        )
+                        if trakt_completion_send is not None
+                        else send_completion()
+                    )
+                else:
+                    request = adapter.playback(phase, media, progress)
                 trakt_res = await self.eligibility.send(
                     media,
                     "trakt",
@@ -289,11 +310,21 @@ class MultiTrackerManager:
             try:
                 phase = action if action in {"start", "pause"} else "stop"
                 adapter = SimklDeliveryAdapter(self.simkl_client)
-                if direct_history or action == "scrobble":
-                    request = adapter.write_history(
-                        media, watched_at or datetime.fromtimestamp(self._clock(), timezone.utc).isoformat()
+                if is_completion:
+                    native_stop = action == "stop" and not direct_history
+                    timestamp = watched_at or datetime.fromtimestamp(self._clock(), timezone.utc).isoformat()
+
+                    def send_completion():
+                        if native_stop:
+                            return adapter.playback("stop", media, progress)
+                        return adapter.write_history(media, timestamp)
+
+                    request = (
+                        simkl_completion_send(send_completion, native_stop, timestamp)
+                        if simkl_completion_send is not None
+                        else send_completion()
                     )
-                elif action == "stop" and not completion.eligible:
+                elif action == "stop":
                     request = adapter.stop_uncompleted(media, progress)
                 else:
                     request = adapter.playback(phase, media, progress)
@@ -315,6 +346,8 @@ class MultiTrackerManager:
             except Exception as e:
                 logger.error("Simkl scrobble dispatch failed: %s", e)
                 results["simkl"] = {"status": "error", "error": str(e)}
+                if is_completion:
+                    results["simkl"]["interrupted"] = True
                 self.task_factory(
                     self.notifier.send_failure_alert(media, "Simkl", str(e), user=media.username, is_retryable=False)
                 )

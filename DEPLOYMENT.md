@@ -390,3 +390,39 @@ To upgrade anytime:
 If the data volume contains Incognito protection state, follow the
 [Incognito rollback and recovery procedure](docs/INCOGNITO_CONTRACT.md#rollback-and-recovery)
 before switching to an older build.
+
+### Playback integrity rollout and rollback
+
+The playback integrity update upgrades the offline queue to schema v4 on
+startup. Versions 1–3 upgrade in place and keep their existing rows.
+Version 4 uses the v3 table layout and protects new Simkl recovery records
+from older workers that route all Simkl history to the primary account.
+An older worker holds the version 4 queue offline.
+
+Before upgrading:
+
+1. Record the deployed Git revision or container image digest.
+2. Pause incoming viewing writes for the maintenance window. Stop the app
+   and keep a private copy of the persistent data directory and runtime
+   configuration. Keep any SQLite WAL and SHM files with their databases.
+   A dashboard backup made while running exports a consistent SQLite queue
+   snapshot. Keep it with the deployment records.
+3. Test the upgrade against a disposable copy of the backup. Check
+   compatibility, queue row counts and destination profiles before allowing
+   the live worker to drain. Verify Plex polling uses the configured Plex
+   URL and token.
+
+If rollback is needed:
+
+1. Stop the app and preserve the upgraded data directory, including the
+   queue and SQLite sidecars. Use the captured Git revision or image digest
+   for the previous app.
+2. Keep the latest compatible privacy protection data using the
+   [Incognito rollback and recovery procedure](docs/INCOGNITO_CONTRACT.md#rollback-and-recovery).
+   Keep the v4 queue offline for recovery with a compatible build. A v3
+   queue can be restored from the pre-upgrade snapshot after reviewing
+   pending entries against tracker history for writes that may have already
+   succeeded during the rollout.
+3. Resume the previous app after checking its data compatibility and queue
+   contents. Review held or uncertain operations by destination before
+   replaying them.

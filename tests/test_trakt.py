@@ -42,17 +42,19 @@ def test_tv_show_year_extraction():
 
 
 @pytest.mark.asyncio
-async def test_trakt_pause_skips_progress_below_one_percent(runtime):
+@pytest.mark.parametrize("method_name", ["scrobble_pause", "scrobble_stop"])
+async def test_trakt_pause_and_stop_skip_progress_below_one_percent(runtime, method_name):
     client = TraktClient(
         runtime.Config, settings=runtime.settings_mgr, crypto=runtime.application_services.settings.crypto
     )
     with patch.object(client, "_post_authenticated", new_callable=AsyncMock) as mock_post:
-        skipped = await client.scrobble_pause({"movie": {"title": "Test"}, "progress": 0.0})
+        scrobble = getattr(client, method_name)
+        skipped = await scrobble({"movie": {"title": "Test"}, "progress": 0.99})
         assert skipped["status"] == "skipped"
         mock_post.assert_not_awaited()
 
         mock_post.return_value = {"action": "pause"}
-        result = await client.scrobble_pause({"movie": {"title": "Test"}, "progress": 1.0})
+        result = await scrobble({"movie": {"title": "Test"}, "progress": 1.0})
         assert result == {"action": "pause"}
         mock_post.assert_awaited_once()
 

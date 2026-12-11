@@ -105,7 +105,7 @@ For a conflicting Trakt–Simkl movie rating, the **Rating conflict policy** con
 - **Smart Echo Loop Prevention (`LoopPreventionManager`)**: An in-memory TTL cache drops outgoing webhooks triggered by server updates during reconciliation, preventing infinite scrobble ping-pong loops.
 - **Interactive Diff & Selective Sync UI**: Inspect all discrepancies on the dashboard, filter by discrepancy type, select specific titles, and trigger 1-click batch updates with real-time progress bars.
 - **Memory-Efficient Chunked Discrepancy Streamer**: For massive media libraries (10,000+ items), the reconciliation scanner streams diffs in paginated chunks (`GET /api/sync/diff?cursor=...&limit=50`), maintaining sub-50MB RAM consumption and sub-second UI responsiveness.
-- **Automated Background Cloud Reconciliation**: An asynchronous background worker (`CloudSyncManager`) periodically reconciles watch history, applies the configured media-server direction, and generates Letterboxd RFC-4180 CSV snapshots (`data/exports/letterboxd_diary.csv`). It records successful writes when they finish, retains a bounded admin-only audit of server-to-Trakt history imports, and prevents overlapping reconciliation requests (`HTTP 409 Conflict`).
+- **Automated Background Cloud Reconciliation**: An asynchronous background worker (`CloudSyncManager`) periodically reconciles watch history, applies the configured media-server direction, and generates Letterboxd RFC-4180 CSV snapshots (`data/exports/letterboxd_diary.csv`). It records successful writes when they finish, retains a bounded admin-only audit of server-to-Trakt history imports, and prevents overlapping reconciliation requests (`HTTP 409 Conflict`). Server reconciliation logs the trigger, direction, elapsed time, and counts for discovered, selected, reconciled, skipped, failed, and remaining items when a batch ends. Automatic watched updates defer when the same item is playing, paused, or still completing a tracker write. Deferred items remain available for a later scan. Manual reconciliation stays available.
 - **1-Click Webhook Auto-Registration**: Automatically registers Omniscrobble's webhook endpoint in Plex (via `plex.tv/api/v2/user/webhooks`), Jellyfin (via Webhook plugin configuration), and Emby (via `/Webhooks`) directly from the Settings Hub, eliminating manual copy-pasting.
 
 ### Two-Way Sync Configuration
@@ -199,7 +199,7 @@ stateDiagram-v2
 - **Exponential Backoff Worker**: A background worker drains pending queue items as soon as connectivity recovers, honoring upstream `Retry-After` headers.
 - **Concurrent Worker Safety**: Queue items are atomically claimed with a five-minute lease so a background worker and an administrator-triggered retry do not dispatch the same item at once. Expired claims are recovered after a worker stops.
 - **Queue provenance** keeps available source account and playback session facts independently of the recipient tracker profile. Backup captures committed queue rows, including writes that are still in the SQLite WAL. Restoring a queue during an active delivery returns a conflict.
-- **Retry Safety**: Trakt and Simkl history writes that may have reached the tracker are held for item-level retry and explicit duplicate-history confirmation. The shared outcome decision covers initial live/routed and household Trakt delivery as well as manual Trakt/Simkl submission and queue replay. A later exception does not requeue an earlier successful live write. Definite HTTP 429 rate-limit responses remain eligible for automatic retry. Other queued operations use the existing automatic transient retry policy.
+- **Retry Safety**: Trakt and Simkl history writes that may have reached the tracker are held for item-level retry and explicit duplicate-history confirmation. The shared outcome decision covers standard and automation-routed Trakt and Simkl completions, household Trakt delivery, manual Trakt and Simkl submissions, and queue replay. A Simkl retry replays the original native stop or direct history write and updates only Simkl delivery. Standard and automation-routed playback saves the pending Simkl operation before contacting Trakt. The queue can send it after the five-minute hold for live dispatch expires. Trakt and Simkl sends acquire a processing lease before contacting the provider. If the process exits during delivery, the operation requires confirmation after its lease expires. A send interrupted before Activity creation can be recovered through Queue. Household Trakt and Simkl history reserve the initial send, and Trakt reserves any episode-matching fallback. Recovery uses the saved partner profile and keeps the owner and other household results separate. A disconnected partner Simkl profile holds its queued write until it reconnects. A later exception does not requeue an earlier successful live write. Definite HTTP 429 rate-limit responses remain eligible for automatic retry. Other queued operations use the existing automatic transient retry policy.
 
 | Queued operation | Ambiguous timeout or server error | Definite HTTP 429 |
 | --- | --- | --- |
@@ -317,7 +317,7 @@ scrape_configs:
 - Access live service logs directly from the dashboard modal (`GET /api/logs`).
 - Sanitized application logs are also archived in `data/logs/` with size-based rotation and configurable bounded retention; the default is one active 10 MiB file plus five archives. Downloadable backup snapshots include the active log and retained archives.
 - Admins can change the maximum file size and archive count directly from the Live Logs viewer; changes apply immediately and persist with runtime settings.
-- Dashboard logs use the owning app's ring buffer and private rotating archive on systemd and Docker. Operators can read process-wide `journalctl` records outside the dashboard.
+- Dashboard logs use the owning app's ring buffer and private rotating archive on systemd and Docker. Operators can read process-wide `journalctl` records outside the dashboard. Routine HTTP success and redirect records appear at DEBUG when enabled. HTTP failures remain visible, and scoped outbound records show the method and status without the provider URL.
 - **Automated Secret Redaction**: All query tokens (`?token=...`), Bearer headers, and media server API keys are scrubbed before reaching the browser.
 - **Interactive Controls**: Filter by log severity (`INFO`, `WARNING`, `ERROR`), search by keyword, and auto-scroll live log streams.
 
@@ -478,7 +478,13 @@ When re-watching favorite movies or re-running classic TV series, naive scrobble
 - **Letterboxd Diary Fidelity**: When exporting or logging to Letterboxd, rewatches are detected against prior logs (`is_rewatch = True`, `"Rewatch": "Yes"`), appending a new dated diary entry rather than modifying earlier history.
 - Letterboxd downloads, background snapshots, and the diary feed apply current media rules to each entry. New entries keep source and filter facts privately. Older diary entries can still export when the available facts give no reason to exclude them.
 
-### 2. Live Scrobble Keep-Alive Heartbeat
+### 2. Plex Playback Measurement and Trakt Keep-Alive
+
+When the Plex listener and direct Plex connection are configured, the worker
+checks identified webhook sessions about once a minute. It refreshes measured
+playback progress after verifying the Plex server, account, player, and item.
+The same measurement can support a later completion event that omits its
+offset. Paused or buffering playback retains the measured position.
 
 Omniscrobble refreshes Trakt's active playback display when a stream has
 been playing for ten minutes without a heartbeat. The worker checks the
@@ -617,7 +623,7 @@ privacy-held row shows a generic label and can be discarded.
 
 ### Visual "Why Didn't This Scrobble?" Decision Pipeline Trace
 
-Every admitted media event and captured webhook carries a compact, ordered `decision_trace` gate strip (`Auth` → `Server` → `Loop Guard` / `User` → `Filter` → `Incognito` → `Rule` → `Threshold` → `Delivery`) visible inside expandable **Activity** row details and **Webhook Inspector** entries (auto-expanded when any gate skipped, held, or failed). As asynchronous multi-tracker, household, or offline queue retry results settle, the `Delivery` gate updates automatically. Viewings blocked by Incognito Mode (or guarded viewing filters) drop silently before capture and never appear in traces, while non-viewing filter bypasses and unguarded parser skips surface their exact `Filter` or `User` skip gate.
+Every admitted media event and captured webhook carries a compact, ordered `decision_trace` gate strip (`Auth` → `Server` → `Loop Guard` / `User` → `Filter` → `Incognito` → `Rule` → `Threshold` → `Delivery`) visible inside expandable **Activity** row details and **Webhook Inspector** entries (auto-expanded when any gate skipped, held, or failed). Admin Plex traces also show a **Progress** step with the incoming and accepted measurement, the previous measured position and age, and the reason for recovery or deferral. A **Viewing** reference links the same viewing across Activity, Webhook Inspector, and Plex poll debug logs. As asynchronous multi-tracker, household, or offline queue retry results settle, the `Delivery` gate updates automatically. Viewings blocked by Incognito Mode (or guarded viewing filters) drop silently before capture and never appear in traces, while non-viewing filter bypasses and unguarded parser skips surface their exact `Filter` or `User` skip gate.
 
 ---
 

@@ -184,6 +184,7 @@ def build_services(
             saved_viewing_guard=incognito.allows_saved_media,
             manual_override_guard=incognito.allows_manual_history_override,
             active_playback_guard=playback.admits_active_observation,
+            realtime_playback_guard=lambda media: not playback.plex_receipt_is_superseded(media),
             anime_progress_guard=incognito.allows_anime_progress,
         )
         notifications = Notifier(
@@ -210,6 +211,7 @@ def build_services(
             transport_factory=transport_factory,
             sleep=sleep,
             eligibility_policy=tracker_eligibility,
+            active_viewing=playback.has_matching_viewing_for_reconciliation,
         )
         acquisition = ArrBridgeManager(
             config=config,

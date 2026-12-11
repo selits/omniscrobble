@@ -235,7 +235,7 @@ def test_queue_delivery_updates_originating_event(monkeypatch, runtime):
     monkeypatch.setattr(
         runtime.queue_mgr,
         "get_event_queue_state",
-        lambda _event_id, tracker=None, exclude_ids=None, *, empty_state="success": "success",
+        lambda _event_id, tracker=None, exclude_ids=None, *, empty_state="success", exclude_household=False: "success",
     )
     media = ParsedMedia(
         event="media.scrobble", username="queue-test", media_type="movie", title="Queue Link Test", progress=100

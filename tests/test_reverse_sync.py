@@ -1,6 +1,8 @@
 """Focused tests migrated from the former test_scrobbler monolith."""
 
+import asyncio
 import json
+import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -431,6 +433,234 @@ async def test_reverse_sync_manager_scan_and_reconciliation(runtime, matched):
 
 
 @pytest.mark.asyncio
+async def test_reconciliation_reports_selected_and_remaining_items(runtime, monkeypatch, caplog):
+    manager = runtime.reverse_sync_mgr
+    runtime.settings_mgr.set_tracker_enabled("trakt", True)
+    outgoing = {
+        "id": "from-server",
+        "title": "Fixture film",
+        "type": "movie",
+        "duration_ms": 5_400_000,
+        "server": "plex",
+        "ids": {"tmdb": 42},
+        "action_recommended": "sync_to_trakt",
+    }
+    unavailable = {**outgoing, "id": "unavailable"}
+    held = {**outgoing, "id": "held"}
+    inbound = {**outgoing, "id": "from-trakt", "action_recommended": "mark_plex_watched"}
+    other_server = {**outgoing, "server": "jellyfin"}
+    newer = {**outgoing, "watched_at": "2026-12-10T05:00:00Z"}
+    manager._last_diff = [newer, other_server, unavailable, held, inbound]
+    statuses = [
+        {"added": {"movies": 1}},
+        {"status": 503},
+        {"status": "skipped", "reason": "Fixture hold", "send_blocked": True},
+    ]
+    send = AsyncMock(side_effect=statuses)
+    monkeypatch.setattr(runtime.trakt, "sync_history", send)
+    clock_values = iter([100.0, 102.25])
+    monkeypatch.setattr(manager, "_clock", lambda: next(clock_values))
+
+    with caplog.at_level(logging.INFO, logger="omniscrobble.reverse_sync"):
+        result = await manager.execute_reconciliation(
+            preview_items=[outgoing, unavailable, held, inbound], direction="server_to_trakt", trigger="periodic"
+        )
+
+    assert {key: result[key] for key in ("total", "discovered", "reconciled", "failed", "skipped", "remaining")} == {
+        "total": 3,
+        "discovered": 4,
+        "reconciled": 1,
+        "failed": 1,
+        "skipped": 1,
+        "remaining": 3,
+    }
+    assert result["elapsed_seconds"] == 2.25
+    assert [item["status"] for item in result["items"]] == ["success", "failed", "skipped"]
+    assert manager._last_diff == [newer, other_server, unavailable, held, inbound]
+    assert manager._sync_progress["status"] == "completed"
+    assert (
+        "trigger=periodic direction=server_to_trakt discovered=4 selected=3 "
+        "reconciled=1 skipped=1 failed=1 remaining=3 elapsed_seconds=2.250"
+    ) in caplog.text
+    assert "Fixture film" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_cancelled_reconciliation_preserves_completed_and_remaining_results(runtime, monkeypatch, caplog):
+    manager = runtime.reverse_sync_mgr
+    runtime.settings_mgr.set_tracker_enabled("trakt", True)
+    first = {
+        "id": "first",
+        "title": "Fixture",
+        "type": "movie",
+        "duration_ms": 5_400_000,
+        "server": "plex",
+        "ids": {"tmdb": 42},
+        "action_recommended": "sync_to_trakt",
+    }
+    second = {**first, "id": "second", "ids": {"tmdb": 43}}
+    began_second = asyncio.Event()
+    manager._last_diff = [first, second]
+
+    async def send(payload):
+        if payload["movies"][0]["ids"]["tmdb"] == 42:
+            return {"added": {"movies": 1}}
+        began_second.set()
+        await asyncio.Future()
+
+    monkeypatch.setattr(runtime.trakt, "sync_history", AsyncMock(side_effect=send))
+    with caplog.at_level(logging.INFO, logger="omniscrobble.reverse_sync"):
+        task = asyncio.create_task(manager.execute_reconciliation(trigger="startup"))
+        try:
+            await asyncio.wait_for(began_second.wait(), 2)
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    assert manager._last_diff == [second]
+    assert manager._sync_progress["status"] == "cancelled"
+    assert manager._sync_progress["success"] == manager._sync_progress["remaining"] == 1
+    assert not manager._sync_progress["in_progress"] and not manager._is_syncing
+    assert "Server reconciliation cancelled: trigger=startup" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_empty_startup_scan_reports_completion_without_using_cached_diff(runtime, monkeypatch, caplog):
+    manager = runtime.reverse_sync_mgr
+    manager._last_diff = [
+        {"id": "previous-server", "server": "jellyfin", "action_recommended": "mark_jellyfin_watched"}
+    ]
+    monkeypatch.setattr(manager, "scan_discrepancies", AsyncMock(return_value=[]))
+    monkeypatch.setattr(manager, "_sleep", AsyncMock())
+    monkeypatch.setattr(manager, "is_configured", lambda: True)
+    monkeypatch.setattr(manager.settings, "get_reconciliation_settings", lambda **kwargs: {"sync_on_startup": True})
+    get_trakt = MagicMock()
+    monkeypatch.setattr(manager, "get_trakt", get_trakt)
+
+    with caplog.at_level(logging.INFO, logger="omniscrobble.reverse_sync"):
+        await manager.run_startup_sync()
+
+    manager.scan_discrepancies.assert_awaited_once_with(require_fresh=True)
+    get_trakt.assert_not_called()
+    assert manager._last_diff[0]["id"] == "previous-server"
+    assert manager._sync_progress["status"] == "completed"
+    assert manager._sync_progress["discovered"] == manager._sync_progress["remaining"] == 0
+    assert "trigger=startup direction=trakt_to_server discovered=0 selected=0" in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trigger", ["startup", "periodic", "cloud", "manual"])
+@pytest.mark.parametrize("direction", ["trakt_to_server", "server_to_trakt"])
+async def test_reverse_sync_defers_only_automatic_watched_updates(runtime, monkeypatch, trigger, direction):
+    from app.plex_parser import ParsedMedia
+    from app.services.eligibility import require_media_send
+
+    manager = runtime.reverse_sync_mgr
+    runtime.settings_mgr.set_tracker_enabled("trakt", True)
+    playing = ParsedMedia(
+        event="media.play",
+        username="viewer",
+        player="Living room",
+        title="Fixture film",
+        media_type="movie",
+        rating_key="fixture-item",
+        ids={"tmdb": 42},
+        duration_ms=5_400_000,
+        view_offset_ms=1000,
+    )
+    runtime.playback_mgr.update_playback(playing)
+    to_server = direction == "trakt_to_server"
+    action = "mark_plex_watched" if to_server else "sync_to_trakt"
+    item = {
+        "id": "fixture-row",
+        "server": "plex",
+        "type": "movie",
+        "title": playing.title,
+        "duration_ms": 5_400_000,
+        "rating_key": "fixture-item",
+        "ids": {"tmdb": 42},
+        "action_recommended": action,
+    }
+    manager._last_diff = [item]
+
+    async def send(*args):
+        require_media_send()
+        return True if to_server else {"added": {"movies": 1}}
+
+    write = AsyncMock(side_effect=send)
+    if to_server:
+        monkeypatch.setattr(manager.plex, "mark_as_watched", write)
+    else:
+        monkeypatch.setattr(runtime.trakt, "sync_history", write)
+
+    result = await manager.execute_reconciliation(preview_items=[item], direction=direction, trigger=trigger)
+
+    if trigger == "manual":
+        assert result["reconciled"] == 1
+        write.assert_awaited_once()
+        return
+
+    assert result["skipped"] == 1 and result["remaining"] == 1
+    assert result["items"][0]["reason"] == "Watched update deferred while playback or delivery is active."
+    assert manager._last_diff == [item]
+    assert not manager.loop_prevention.is_ignored("plex:native:fixture-item")
+    write.assert_not_awaited()
+
+    runtime.playback_mgr.stop_playback(playing.model_copy(update={"event": "media.stop"}))
+    result = await manager.execute_reconciliation(preview_items=[item], direction=direction, trigger=trigger)
+    assert result["reconciled"] == 1
+    write.assert_awaited_once()
+    if to_server:
+        assert manager.loop_prevention.is_ignored("plex:native:fixture-item")
+
+
+@pytest.mark.asyncio
+async def test_automatic_reconciliation_rechecks_playback_before_server_post(runtime, monkeypatch):
+    from app.plex_parser import ParsedMedia
+
+    manager = runtime.reverse_sync_mgr
+    server = manager.jellyfin
+    server.base_url, server.token = "https://media.invalid", "fixture-token"
+    item = {
+        "id": "jellyfin:movie:fixture-item",
+        "server": "jellyfin",
+        "type": "movie",
+        "title": "Fixture film",
+        "rating_key": "fixture-item",
+        "ids": {"tmdb": 42},
+        "action_recommended": "mark_jellyfin_watched",
+    }
+
+    async def resolve_user():
+        assert not manager.loop_prevention.is_ignored("jellyfin:native:fixture-item")
+        await asyncio.sleep(0)
+        runtime.playback_mgr.update_playback(
+            ParsedMedia(
+                event="media.play",
+                username="viewer",
+                player="Fixture player",
+                title="Fixture film",
+                media_type="movie",
+                server_type="jellyfin",
+                ids={"tmdb": 42},
+            )
+        )
+        return "fixture-user"
+
+    transport = MagicMock()
+    transport.post = AsyncMock()
+    monkeypatch.setattr(server, "get_client", lambda: transport)
+    monkeypatch.setattr(server, "get_default_user_id", resolve_user)
+
+    result = await manager.execute_reconciliation(preview_items=[item], trigger="periodic")
+
+    assert result["skipped"] == 1
+    transport.post.assert_not_awaited()
+    assert not manager.loop_prevention.is_ignored("jellyfin:native:fixture-item")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("direction,expected_action,paused", [
     ("server_to_trakt", "sync_rating_to_trakt", False),
     ("trakt_to_server", "sync_rating_to_plex", False),
@@ -851,6 +1081,7 @@ async def test_multi_server_reverse_sync_manager(runtime):
     """Verify ReverseSyncManager multi-server dispatch, scanning, and reconciliation against Jellyfin."""
     from app.clients.jellyfin_api_client import JellyfinApiClient
     from app.clients.trakt_client import TraktClient
+    from app.services.eligibility import require_media_send
     from app.services.loop_prevention import LoopPreventionManager
     from app.services.reverse_sync_manager import ReverseSyncManager
     runtime.settings_mgr.update_rules_settings({"min_duration_seconds": 0})
@@ -881,7 +1112,11 @@ async def test_multi_server_reverse_sync_manager(runtime):
         },
     ]
     mock_jf.get_episodes.return_value = []
-    mock_jf.mark_as_watched.return_value = True
+    async def mark_watched(_key):
+        require_media_send()
+        return True
+
+    mock_jf.mark_as_watched.side_effect = mark_watched
 
     # Mock Trakt
     mock_trakt = AsyncMock(spec=TraktClient)

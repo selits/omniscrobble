@@ -7,9 +7,11 @@ import httpx
 import pytest
 
 from app.plex_parser import ParsedMedia
+from app.services.queue_manager import QUEUE_CLAIM_LEASE_SECONDS, QueueManager, QueueRestoreBusy, process_queue
 from tests.helpers import (
     _ensure_servers_enabled_for_tests,  # noqa: F401
     dashboard_asset_text,
+    drain_runtime_tasks,
     make_async_test_client,
 )
 
@@ -45,6 +47,174 @@ async def test_simkl_completion_uses_one_provider_operation(runtime, monkeypatch
         history.assert_awaited_once()
         assert history.call_args.args == (media,)
         assert history.call_args.kwargs["watched_at"]
+
+
+@pytest.mark.parametrize(("retry_status", "queue_status"), [(429, "pending"), (503, "failed")])
+@pytest.mark.asyncio
+async def test_simkl_completion_uses_response_after_token_refresh(runtime, monkeypatch, retry_status, queue_status):
+    runtime.settings_mgr.set_tracker_enabled("simkl", True)
+    monkeypatch.setattr(runtime.simkl, "is_authenticated", lambda: True)
+    monkeypatch.setattr(runtime.simkl, "is_enabled", lambda: True)
+    monkeypatch.setattr(runtime.simkl, "refresh_token", "fixture-refresh-token")
+    refresh = AsyncMock(return_value=True)
+    monkeypatch.setattr(runtime.simkl, "refresh_access_token", refresh)
+    monkeypatch.setattr(runtime.notifier, "send_failure_alert", AsyncMock())
+    responses = iter((401, retry_status))
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(next(responses))
+
+    media = ParsedMedia(event="media.scrobble", username="viewer", media_type="movie", title="Fixture", progress=95)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(runtime.simkl, "get_client", lambda: client)
+        await runtime.execute_simkl_scrobble(media, "mark_watched", "media.scrobble")
+    refresh.assert_awaited_once()
+    assert [request.url.path for request in requests] == ["/sync/history", "/sync/history"]
+    assert requests[0].content == requests[1].content
+    (row,) = runtime.queue_mgr.list_inspectable_items("all", limit=10, offset=0)
+    assert row["status"] == queue_status
+    assert ("HTTP 429" if retry_status == 429 else "uncertain") in row["last_error"]
+
+
+@pytest.mark.parametrize(
+    ("routed", "event", "code", "raise_threshold"),
+    [
+        (False, "media.scrobble", 429, False),
+        (True, "media.scrobble", 429, False),
+        (False, "media.stop", 503, False),
+        (True, "media.stop", 503, False),
+        (True, "media.stop", 401, False),
+        (False, "media.stop", 422, False),
+        (False, "media.stop", 429, True),
+    ],
+)
+@pytest.mark.asyncio
+async def test_live_simkl_completion_retry_survives_queue_reopen_and_keeps_trakt_success(
+    runtime, monkeypatch, offline_anime_resolution, tmp_path, routed, event, code, raise_threshold
+):
+    monkeypatch.setattr(runtime.config, "PLEX_ALLOWED_USERS", ["fixture-viewer"])
+    monkeypatch.setattr(runtime.simkl, "is_authenticated", lambda: True)
+    monkeypatch.setattr(runtime.simkl, "is_enabled", lambda: True)
+    monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
+    monkeypatch.setattr(runtime.user_mgr, "get_client", lambda _username: runtime.trakt)
+    monkeypatch.setattr(runtime.notifier, "send_failure_alert", AsyncMock())
+    runtime.settings_mgr.set_tracker_enabled("trakt", True)
+    runtime.settings_mgr.set_tracker_enabled("simkl", True)
+    if routed:
+        monkeypatch.setattr(
+            runtime.automation_rules_mgr,
+            "evaluate",
+            lambda _: {"decision": "route", "reason": "Fixture route", "trackers": ["trakt", "simkl"]},
+        )
+
+    trakt_stop = AsyncMock(return_value={"action": "scrobble"})
+    monkeypatch.setattr(runtime.trakt, "scrobble_stop", trakt_stop)
+
+    checked_reservation = False
+
+    async def post_with_queue_snapshot(*args, **kwargs):
+        nonlocal checked_reservation
+        if simkl_post.await_count > 1:
+            return {"status": "success", "data": {"added": {"movies": 1}}}
+
+        current = QueueManager(db_path=runtime.queue_mgr.db_path)
+        (reservation,) = current.list_inspectable_items("processing", limit=10, offset=0)
+        assert current.claim_pending() == []
+        assert reservation["event_type"] == ("simkl_scrobble_stop" if event == "media.stop" else "simkl_sync_history")
+        if not routed:
+            assert reservation["event_id"] is not None
+        snapshot = current.backup_snapshot()
+        with pytest.raises(QueueRestoreBusy):
+            runtime.queue_mgr.restore_snapshot(snapshot)
+
+        # Reopen a copy of the database as it stood during the first outbound call.
+        # The lease expires without receiving any provider response.
+        recovered = QueueManager(
+            db_path=tmp_path / "interrupted-queue.db",
+            clock=lambda: reservation["created_at"] + QUEUE_CLAIM_LEASE_SECONDS,
+        )
+        recovered.restore_snapshot(snapshot)
+        assert recovered.claim_pending() == []
+        failed = recovered.get_item(reservation["id"])
+        assert failed["status"] == "failed"
+        assert "uncertain" in failed["last_error"].lower()
+        assert recovered.retry_failed_item(failed["id"], failed["event_id"]) == "confirmation_required"
+        checked_reservation = True
+        return {"status": "error", "code": code}
+
+    simkl_post = AsyncMock(side_effect=post_with_queue_snapshot)
+    monkeypatch.setattr(runtime.simkl, "_post", simkl_post)
+    payload = {
+        "event": event,
+        "user": True,
+        "Account": {"id": 101, "title": "fixture-viewer"},
+        "Server": {"uuid": "fixture-server"},
+        "Player": {"uuid": "fixture-player", "title": "Fixture Player"},
+        "Metadata": {
+            "type": "movie",
+            "ratingKey": "42",
+            "title": "Fixture film",
+            "duration": 1_000_000,
+            "viewOffset": 940_000,
+        },
+        "unrelated": "do-not-persist-this-webhook-field",
+    }
+    async with make_async_test_client(runtime.app) as client:
+        response = await client.post("/webhook", json=payload)
+        expected_action = "mark_watched" if event == "media.scrobble" else "scrobble_stop"
+        assert response.json()["action"] == expected_action
+        await drain_runtime_tasks(runtime)
+        duplicate = await client.post("/webhook", json=payload)
+        assert duplicate.json()["status"] == "ignored"
+        await drain_runtime_tasks(runtime)
+
+    entry = next(item for item in runtime.recent_events if item["action"] == expected_action)
+    first_state = "queued" if code == 429 else "failed"
+    assert entry["tracker_delivery"] == {"trakt": "success", "simkl": first_state}
+    assert runtime.queue_mgr.get_event_queue_state(entry["event_id"], "trakt", empty_state="empty") == "empty"
+    trakt_stop.assert_awaited_once()
+    simkl_post.assert_awaited_once()
+    assert checked_reservation
+
+    queue = QueueManager(db_path=runtime.queue_mgr.db_path)
+    rows = queue.list_inspectable_items("all", limit=10, offset=0)
+    if code == 422:
+        assert rows == []
+        return
+    (row,) = rows
+    assert row["event_type"] == ("simkl_scrobble_stop" if event == "media.stop" else "simkl_sync_history")
+    assert row["event_id"] == entry["event_id"]
+    assert row["status"] == ("pending" if code == 429 else "failed")
+    assert row["payload"]["media"]["progress"] == 94.0
+    assert "raw_payload" not in row["payload"]["media"]
+    assert "do-not-persist" not in json.dumps(row["payload"])
+    queue_args = {
+        "user_mgr": runtime.user_mgr,
+        "simkl_client": runtime.simkl,
+        "settings_manager": runtime.settings_mgr,
+        "eligibility_policy": runtime.multi_tracker.eligibility,
+        "on_result": runtime.record_queue_delivery,
+    }
+    if code != 429:
+        assert (await process_queue(runtime.trakt, queue, **queue_args))["processed"] == 0
+        assert queue.retry_failed_item(row["id"], entry["event_id"]) == "confirmation_required"
+        assert queue.retry_failed_item(row["id"], entry["event_id"], True) == "queued"
+    if raise_threshold:
+        runtime.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 95})
+        assert (await process_queue(runtime.trakt, queue, **queue_args))["failed"] == 1
+        assert queue.get_item(row["id"])["status"] == "failed"
+        assert entry["tracker_delivery"] == {"trakt": "success", "simkl": "failed"}
+        simkl_post.assert_awaited_once()
+        trakt_stop.assert_awaited_once()
+        return
+    assert (await process_queue(runtime.trakt, queue, **queue_args))["succeeded"] == 1
+    assert queue.get_item(row["id"])["status"] == "completed"
+    assert entry["tracker_delivery"] == {"trakt": "success", "simkl": "success"}
+    assert simkl_post.await_count == 2
+    assert simkl_post.await_args_list[0] == simkl_post.await_args_list[1]
+    trakt_stop.assert_awaited_once()
 
 
 @pytest.mark.asyncio

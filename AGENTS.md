@@ -34,6 +34,7 @@ This is the canonical instruction file for all autonomous and pair-programming a
 - **Workflow & Quality Gate:**
   - Create a new branch branched from up-to-date `main`.
   - Develop changes and verify all unit tests pass (`.venv/bin/pytest`).
+  - Before committing or pushing Python changes, run both `ruff format --check` commands from the **Check gradual Python quality gate** step in `.github/workflows/ci.yml`. Use the workflow's file lists and rerun the checks after final edits. `scripts/check_quality.py` checks lint diagnostics. Run the formatter checks separately.
   - Only merge into `main` after verification is complete.
 - **Static Demo Synchronization (`docs/index.html`):**
   - Whenever modifying `app/templates/dashboard.html` or `app/services/demo_manager.py`, always run `.venv/bin/python scripts/generate_static_demo.py` so the live GitHub Pages preview remains in sync.

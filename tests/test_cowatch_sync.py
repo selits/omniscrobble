@@ -112,11 +112,12 @@ async def test_cowatch_fallback_queue_is_linked_and_recoverable(tmp_path, monkey
         raw_payload={"ServerId": "server-id", "UserId": "viewer-id", "PlaySessionId": "session-id"},
     )
     await runtime.execute_cowatch_sync_for_event(media, "mark_watched", ["partner"], "household-event", ["trakt"])
-    item = queue.get_item(1)
+    (item,) = queue.list_inspectable_items("all", limit=10, offset=0)
+    item_id = item["id"]
     assert item["event_id"] == "household-event"
     assert item["username"] == "partner"
     assert item["payload"] == trakt.sync_history.await_args_list[1].args[0]
-    context = queue.get_operation(1).context
+    context = queue.get_operation(item_id).context
     assert context.playback.scoped_key == ("emby", "server-id", "viewer-id", "session-id")
     assert context.provenance.source_profile == "viewer"
     assert context.destinations[0].account == "partner"
@@ -124,15 +125,15 @@ async def test_cowatch_fallback_queue_is_linked_and_recoverable(tmp_path, monkey
     assert event["tracker_delivery"]["trakt"] == "success"
     assert event["cowatch_status"]["status"] == "failed"
     assert item["status"] == "failed"
-    assert queue.retry_failed_item(1, "household-event") == "confirmation_required"
+    assert queue.retry_failed_item(item_id, "household-event") == "confirmation_required"
     # Initial ambiguous fallback must not be automatically replayed.
     await process_queue(trakt, queue, user_mgr=runtime.user_mgr, on_result=runtime.record_queue_delivery)
     assert trakt.sync_history.await_count == 2
-    assert queue.retry_failed_item(1, "household-event", confirm_duplicate_history=True) == "queued"
+    assert queue.retry_failed_item(item_id, "household-event", confirm_duplicate_history=True) == "queued"
     await process_queue(trakt, queue, user_mgr=runtime.user_mgr, on_result=runtime.record_queue_delivery)
-    assert queue.get_item(1)["status"] == "failed"
+    assert queue.get_item(item_id)["status"] == "failed"
     assert event["cowatch_status"]["status"] == "failed"
-    detail = next(d for d in event["tracker_delivery_details"].values() if d.get("queue_item_id") == 1)
+    detail = next(d for d in event["tracker_delivery_details"].values() if d.get("queue_item_id") == item_id)
     assert detail["state"] == "failed" and detail["category"] == "transient"
     assert event["tracker_delivery"]["trakt"] == "success"
 
@@ -143,18 +144,246 @@ async def test_cowatch_fallback_queue_is_linked_and_recoverable(tmp_path, monkey
         response = await client.post(
             "/api/events/household-event/retry",
             json={
-                "queue_item_id": 1,
+                "queue_item_id": item_id,
                 "confirm_duplicate_history": True,
             },
         )
     assert response.status_code == 200
     await process_queue(trakt, queue, user_mgr=runtime.user_mgr, on_result=runtime.record_queue_delivery)
-    assert queue.get_item(1)["status"] == "completed"
+    assert queue.get_item(item_id)["status"] == "completed"
     assert trakt.sync_history.await_args_list[-1].args[0] == item["payload"]
     assert event["cowatch_status"]["status"] == "partial"
     assert event["tracker_delivery"]["trakt"] == "success"
     runtime.activity_delivery_mgr.update_cowatch_destination("household-event", "partner:simkl", "success")
     assert event["cowatch_status"]["synced"] is True
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+@pytest.mark.asyncio
+async def test_household_first_send_recovers_original_profile_and_payload(tmp_path, monkeypatch, runtime, fallback):
+    from app.services.queue_manager import QUEUE_CLAIM_LEASE_SECONDS, QueueManager, process_queue
+
+    queue = runtime.queue_mgr
+    owner = runtime.trakt
+    partner = MagicMock()
+    partner.is_authenticated.return_value = True
+    profile_lookup = MagicMock(return_value=partner)
+    monkeypatch.setattr(runtime.user_mgr, "get_client", profile_lookup)
+    monkeypatch.setattr(runtime.user_mgr, "get_tracker_client", lambda *_: None)
+    monkeypatch.setattr(owner, "sync_history", AsyncMock())
+    monkeypatch.setattr(runtime.notifier, "_profile_subscribed", lambda *_: False)
+    media = ParsedMedia(
+        event="media.scrobble",
+        username="viewer",
+        media_type="episode",
+        title="Fixture episode",
+        show_title="Fixture series",
+        season=1,
+        episode=2,
+        ids={"tvdb": "fixture-id"},
+        progress=100,
+    )
+    event_id = runtime.log_event(media, "mark_watched", {"status": "success"}, cowatch_status={"scheduled": True})
+    captured = []
+
+    async def send(payload):
+        (item,) = queue.list_inspectable_items("processing", limit=10, offset=0)
+        assert item["event_id"] == event_id
+        assert item["username"] == "partner"
+        assert item["payload"] == payload
+        assert queue.claim_pending() == []
+        if fallback and "episodes" in payload:
+            return {"added": {"episodes": 0}, "not_found": {"episodes": [payload["episodes"][0]]}}
+        captured.append((item, queue.backup_snapshot()))
+        return {"added": {"episodes": 1}}
+
+    partner.sync_history = AsyncMock(side_effect=send)
+    details = []
+    outcome = await runtime.execute_cowatch_sync(
+        media, "mark_watched", ["partner"], ["trakt"], outcome_details=details, event_id=event_id
+    )
+    assert outcome == "success", details
+    ((item, snapshot),) = captured
+    assert partner.sync_history.await_count == (2 if fallback else 1)
+    assert queue.list_inspectable_items("all", limit=10, offset=0) == []
+
+    recovered = QueueManager(
+        tmp_path / "interrupted-household.db", clock=lambda: item["created_at"] + QUEUE_CLAIM_LEASE_SECONDS
+    )
+    recovered.restore_snapshot(snapshot)
+    event = {
+        "event_id": event_id,
+        "tracker_delivery": {"trakt": "success"},
+        "cowatch_delivery": {"another-partner:trakt": "success"},
+    }
+    monkeypatch.setattr(runtime.activity_delivery_mgr, "queue", recovered)
+    monkeypatch.setattr(runtime.activity_delivery_mgr, "events", [event])
+    monkeypatch.setattr(runtime.activity_delivery_mgr, "save_events", MagicMock())
+    options = {"user_mgr": runtime.user_mgr, "on_result": runtime.record_queue_delivery}
+
+    assert (
+        recovered.get_event_queue_state(event_id, tracker="trakt", exclude_household=True, empty_state="no_owner_queue")
+        == "no_owner_queue"
+    )
+    assert (await process_queue(owner, recovered, **options))["processed"] == 0
+    assert event["tracker_delivery"] == {"trakt": "success", "household": "partial"}
+    assert event["cowatch_delivery"] == {"another-partner:trakt": "success", "partner:trakt": "failed"}
+    assert recovered.retry_failed_item(item["id"], event_id) == "confirmation_required"
+    assert recovered.retry_failed_item(item["id"], event_id, True) == "queued"
+    partner.sync_history.side_effect = None
+    partner.sync_history.return_value = {"added": {"episodes": 1}}
+    assert (await process_queue(owner, recovered, **options))["succeeded"] == 1
+    partner.sync_history.assert_awaited_with(item["payload"])
+    profile_lookup.assert_called_with("partner")
+    owner.sync_history.assert_not_awaited()
+    assert event["tracker_delivery"] == {"trakt": "success", "household": "success"}
+    assert event["cowatch_delivery"] == {"another-partner:trakt": "success", "partner:trakt": "success"}
+
+
+@pytest.mark.parametrize(
+    "response,expected",
+    [
+        ({"added": {"episodes": 1}, "not_found": {"episodes": [{"ids": {"tvdb": "fixture-id"}}]}}, "success"),
+        ({"status": 503, "not_found": {"episodes": [{"ids": {"tvdb": "fixture-id"}}]}}, "failed"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_household_episode_fallback_requires_definite_no_add(runtime, monkeypatch, response, expected):
+    partner = MagicMock()
+    partner.is_authenticated.return_value = True
+    partner.sync_history = AsyncMock(return_value=response)
+    monkeypatch.setattr(runtime.user_mgr, "get_client", lambda _: partner)
+    monkeypatch.setattr(runtime.user_mgr, "get_tracker_client", lambda *_: None)
+    media = ParsedMedia(
+        event="media.scrobble",
+        username="viewer",
+        media_type="episode",
+        title="Fixture episode",
+        show_title="Fixture series",
+        season=1,
+        episode=2,
+        ids={"tvdb": "fixture-id"},
+        progress=100,
+    )
+
+    assert await runtime.execute_cowatch_sync(media, "mark_watched", ["partner"], ["trakt"]) == expected
+    partner.sync_history.assert_awaited_once()
+@pytest.mark.asyncio
+async def test_household_simkl_first_send_survives_restart_without_using_the_owner(runtime, monkeypatch, tmp_path):
+    from app.services.queue_manager import QUEUE_CLAIM_LEASE_SECONDS, QueueManager, process_queue
+
+    queue = runtime.queue_mgr
+    owner = runtime.simkl
+    owner_send = AsyncMock()
+    monkeypatch.setattr(owner, "sync_history", owner_send)
+    partner = MagicMock()
+    partner.is_enabled.return_value = True
+    partner.is_authenticated.return_value = True
+    reconnect = MagicMock()
+    reconnect.is_enabled.return_value = True
+    reconnect.is_authenticated.return_value = False
+    resolver = MagicMock(side_effect=lambda _user, tracker: partner if tracker == "simkl" else None)
+    monkeypatch.setattr(runtime.user_mgr, "get_tracker_client", resolver)
+    monkeypatch.setattr(runtime.notifier, "_profile_subscribed", lambda *_: False)
+    runtime.settings_mgr.set_tracker_enabled("simkl", True)
+
+    media = ParsedMedia(
+        event="media.scrobble",
+        username="viewer",
+        media_type="episode",
+        title="Fixture episode",
+        show_title="Fixture series",
+        year=2020,
+        season=1,
+        episode=2,
+        ids={"tvdb": "fixture-id"},
+        progress=100,
+        raw_payload={"unrelated": "raw data stays out of the retry"},
+    )
+    event_id = runtime.log_event(media, "mark_watched", {"status": "success"}, cowatch_status={"scheduled": True})
+    captured = []
+
+    async def send(parsed, *, watched_at):
+        (item,) = queue.list_inspectable_items("processing", limit=10, offset=0)
+        assert item["event_type"] == "simkl_sync_history"
+        assert item["event_id"] == event_id and item["username"] == "partner"
+        assert queue.get_operation(item["id"]).context.destinations[0].account == "partner"
+        assert item["payload"]["watched_at"] == watched_at
+        assert item["payload"]["media"]["ids"] == parsed.ids
+        assert "raw_payload" not in item["payload"]["media"]
+        assert queue.claim_pending() == []
+        captured.append((item, queue.backup_snapshot()))
+        return {"status": "error", "code": 429}
+
+    partner.sync_history = AsyncMock(side_effect=send)
+    result = await runtime.execute_cowatch_sync(media, "mark_watched", ["partner"], ["simkl"], event_id=event_id)
+    assert result == "queued"
+    ((item, snapshot),) = captured
+    assert queue.get_item(item["id"])["status"] == "pending"
+
+    recovered = QueueManager(
+        tmp_path / "interrupted-household-simkl.db",
+        clock=lambda: item["created_at"] + QUEUE_CLAIM_LEASE_SECONDS,
+    )
+    recovered.restore_snapshot(snapshot)
+    event = {
+        "event_id": event_id,
+        "tracker_delivery": {"simkl": "success", "trakt": "success"},
+        "cowatch_delivery": {"partner:trakt": "success"},
+    }
+    monkeypatch.setattr(runtime.activity_delivery_mgr, "queue", recovered)
+    monkeypatch.setattr(runtime.activity_delivery_mgr, "events", [event])
+    monkeypatch.setattr(runtime.activity_delivery_mgr, "save_events", MagicMock())
+    options = {"simkl_client": owner, "on_result": runtime.record_queue_delivery}
+
+    assert (await process_queue(runtime.trakt, recovered, **options))["processed"] == 0
+    assert recovered.retry_failed_item(item["id"], event_id) == "confirmation_required"
+    assert event["cowatch_delivery"] == {"partner:trakt": "success", "partner:simkl": "failed"}
+    assert recovered.retry_failed_item(item["id"], event_id, True) == "queued"
+
+    # Resolver absence, a primary-client alias, and expired partner credentials must hold the row.
+    assert (await process_queue(runtime.trakt, recovered, **options))["processed"] == 0
+    resolver.side_effect = None
+    for unavailable in (owner, reconnect):
+        resolver.return_value = unavailable
+        assert (await process_queue(runtime.trakt, recovered, user_mgr=runtime.user_mgr, **options))["processed"] == 0
+        assert recovered.get_item(item["id"])["status"] == "pending"
+    resolver.return_value = partner
+    partner.sync_history.side_effect = None
+    partner.sync_history.return_value = {"status": "success"}
+    assert (
+        await process_queue(
+            runtime.trakt,
+            recovered,
+            user_mgr=runtime.user_mgr,
+            eligibility_policy=runtime.multi_tracker.eligibility,
+            settings_manager=runtime.settings_mgr,
+            **options,
+        )
+    )["succeeded"] == 1
+    resolver.assert_called_with("partner", "simkl")
+    assert partner.sync_history.await_count == 2
+    resent = partner.sync_history.await_args
+    assert resent.kwargs["watched_at"] == item["payload"]["watched_at"]
+    assert resent.args[0] == ParsedMedia.model_validate(item["payload"]["media"])
+    owner_send.assert_not_awaited()
+    assert event["cowatch_delivery"] == {"partner:trakt": "success", "partner:simkl": "success"}
+    assert event["tracker_delivery"] == {"trakt": "success", "simkl": "success", "household": "success"}
+
+
+@pytest.mark.asyncio
+async def test_household_simkl_rejects_profile_that_resolves_to_owner_namespace(runtime, monkeypatch):
+    partner = MagicMock()
+    partner.is_authenticated.return_value = True
+    partner.sync_history = AsyncMock(return_value={"status": "success"})
+    monkeypatch.setattr(runtime.user_mgr, "get_tracker_client", lambda *_: partner)
+    media = ParsedMedia(event="media.scrobble", username="viewer", media_type="movie", title="Fixture", progress=100)
+
+    result = await runtime.execute_cowatch_sync(media, "mark_watched", ["(Default)"], ["simkl"])
+
+    assert result == "skipped"
+    partner.sync_history.assert_not_awaited()
+    assert runtime.queue_mgr.list_inspectable_items("all", limit=10, offset=0) == []
 
 
 @pytest.mark.asyncio
