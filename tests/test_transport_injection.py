@@ -439,8 +439,10 @@ async def test_startup_warmup_is_controllable_and_cancellable(tmp_path, monkeypa
         else:
             release.set()
             await task
-            scan.assert_awaited_once()
-            reconcile.assert_awaited_once_with(direction="trakt_to_server")
+            scan.assert_awaited_once_with(require_fresh=True)
+            reconcile.assert_awaited_once_with(
+                direction="trakt_to_server", preview_items=[{"id": "fixture-item"}], trigger="startup"
+            )
     finally:
         await owner.aclose()
 

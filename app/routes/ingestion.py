@@ -118,6 +118,7 @@ class IngestionHandlers:
     logger: logging.Logger
     process_media_event: ProcessMediaEvent
     observation_policy: EligibilityPolicy | None = None
+    next_plex_receipt: Callable[[], int] | None = None
 
     def _observes(self, media: ParsedMedia | None, entrypoint: str) -> bool:
         return self.observation_policy is None or self.observation_policy.admits_observation(media, entrypoint)
@@ -284,6 +285,7 @@ class IngestionHandlers:
         debug_path: str,
         parser: Callable[..., ParsedMedia | None],
     ) -> dict[str, Any]:
+        plex_receipt = self.next_plex_receipt() if server == "plex" and self.next_plex_receipt is not None else None
         raw_data = await self.extract_webhook_payload(request, endpoint_name)
         if not raw_data:
             self.metrics_registry.record_request(endpoint_name, 400)
@@ -317,6 +319,7 @@ class IngestionHandlers:
             raise HTTPException(status_code=400, detail="Invalid media payload.") from None
         if parsed is not None:
             parsed._live_webhook = True
+            parsed._plex_receipt_sequence = plex_receipt
         if not self._observes(parsed, endpoint_name):
             self.metrics_registry.record_request(endpoint_name, 200)
             return {"status": "ignored", "reason": OBSERVATION_EXCLUDED_REASON}

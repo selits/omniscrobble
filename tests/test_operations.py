@@ -403,7 +403,7 @@ def test_get_operation_reads_existing_owned_queue_without_migrating_or_mutating(
     assert operation.context.destinations == (EndpointReference("trakt", "partner"),)
     assert queue.get_operation(item_id + 1) is None
     with queue._get_connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == schema == 3
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == schema == 4
         assert [r[1] for r in connection.execute("PRAGMA table_info(queued_events)")] == columns
 
 

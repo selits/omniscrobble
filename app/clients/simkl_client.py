@@ -735,34 +735,27 @@ class SimklClient:
             return denied
         try:
             resp = await self.get_client().post(url, json=payload, headers=headers)
+            if resp.status_code == 401:
+                logger.warning("Simkl authentication rejected (401 Unauthorized)")
+                if self.refresh_token and await self.refresh_access_token():
+                    retry_headers = self._get_headers(auth=True)
+                    denied = blocked_media_send()
+                    if denied:
+                        return {"status": "error", "error": "unauthorized", "code": 401,
+                                "retry_blocked": denied["reason"]}
+                    resp = await self.get_client().post(url, json=payload, headers=retry_headers)
             if resp.status_code in (200, 201):
                 try:
                     return {"status": "success", "data": resp.json()}
                 except Exception:
                     return {"status": "success", "data": resp.text}
-            elif resp.status_code == 401:
-                logger.warning("Simkl authentication rejected (401 Unauthorized)")
-                if getattr(self, "refresh_token", None):
-                    refreshed = await self.refresh_access_token()
-                    if refreshed:
-                        retry_headers = self._get_headers(auth=True)
-                        denied = blocked_media_send()
-                        if denied:
-                            return {"status": "error", "error": "unauthorized", "code": 401,
-                                    "retry_blocked": denied["reason"]}
-                        retry_resp = await self.get_client().post(url, json=payload, headers=retry_headers)
-                        if retry_resp.status_code in (200, 201):
-                            try:
-                                return {"status": "success", "data": retry_resp.json()}
-                            except Exception:
-                                return {"status": "success", "data": retry_resp.text}
+            if resp.status_code == 401:
                 return {"status": "error", "error": "unauthorized", "code": 401}
-            elif resp.status_code == 429:
+            if resp.status_code == 429:
                 logger.warning("Simkl rate limit reached (429 Too Many Requests)")
                 return {"status": "error", "error": "rate_limited", "code": 429}
-            else:
-                logger.warning("Simkl API error (%s) on %s: %s", resp.status_code, endpoint, resp.text)
-                return {"status": "error", "code": resp.status_code, "detail": resp.text}
+            logger.warning("Simkl API error (%s) on %s: %s", resp.status_code, endpoint, resp.text)
+            return {"status": "error", "code": resp.status_code, "detail": resp.text}
         except httpx.RequestError as e:
             logger.error("Network error communicating with Simkl on %s: %s", endpoint, e)
             return {"status": "error", "error": "network_error", "detail": str(e)}

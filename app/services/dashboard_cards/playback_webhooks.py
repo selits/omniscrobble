@@ -39,7 +39,11 @@ def render_active_playback_card(
         s = view.active_session
         card_hidden = ""
         playback_state = "playing" if s.state == "playing" else "paused"
-        badge_text = "Currently Streaming" if s.state == "playing" else "Paused"
+        badge_text = {
+            "playing": "Currently Streaming",
+            "buffering": "Buffering",
+            "ending": "Waiting for Plex",
+        }.get(s.state, "Paused")
         user_dev = (
             f"• {s.username}"
             + (f" on {s.player}" if (view.is_admin and s.player) else "")

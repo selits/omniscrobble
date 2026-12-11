@@ -175,6 +175,7 @@
             media_filter: 'Filter',
             incognito: 'Incognito',
             automation_rule: 'Rule',
+            progress: 'Progress',
             threshold: 'Threshold',
             delivery: 'Delivery',
         });
@@ -200,7 +201,9 @@
         export function summarizeDecisionTrace(trace) {
             const steps = validTraceSteps(trace);
             if (!steps.length) return '';
-            const stopper = steps.find((step) => ['fail', 'hold', 'skip'].includes(String(step.status || '').toLowerCase()));
+            const stopper = steps.find(
+                (step) => step.gate !== 'progress' && ['fail', 'hold', 'skip'].includes(String(step.status || '').toLowerCase()),
+            );
             if (!stopper) return 'All gates passed';
             const gateKey = String(stopper.gate).trim();
             const gateName = formatGateLabel(gateKey);
@@ -220,7 +223,10 @@
                     const meta = DECISION_STATUS_META[statusKey];
                     const gateKey = String(step.gate).trim();
                     const gateLabel = formatGateLabel(gateKey);
-                    const detail = String(step.detail ?? '').trim();
+                    const viewing = gateKey === 'progress' && typeof step.viewing_ref === 'string'
+                        ? ` · Viewing ${step.viewing_ref}`
+                        : '';
+                    const detail = `${String(step.detail ?? '').trim()}${viewing}`;
                     const titleText = detail ? `${gateLabel} (${meta.label}): ${detail}` : `${gateLabel}: ${meta.label}`;
                     const detailHtml = detail
                         ? `<span class="decision-gate-sep" aria-hidden="true">·</span><span class="decision-gate-detail">${escapeHtml(detail)}</span>`

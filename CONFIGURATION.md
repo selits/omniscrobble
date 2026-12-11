@@ -145,6 +145,12 @@ Your Plex URL is the network address where Omniscrobble can send HTTP API reques
 
 The `X-Plex-Token` is your personal Plex authentication token required for two-way library reconciliation and ratings synchronization.
 
+With the Plex listener enabled, the same Plex server URL and token allow the
+playback worker to refresh progress for identified webhook sessions. The worker
+checks active sessions about once a minute and verifies the Plex server identity
+before applying measurements. This also supports sessions restored from the
+local playback snapshot after an Omniscrobble restart.
+
 ##### Method A: "View XML" in Plex Web (Recommended — 15 Seconds)
 
 1. Open [Plex Web](https://app.plex.tv/desktop) in your browser.
@@ -728,8 +734,8 @@ URL, token notifications provide manual instructions and omit action links.
 | **`SYNC_COLLECTION`** | `true` | Boolean | **Yes** | Automatically adds newly downloaded items (`library.new`) to Trakt collection. |
 | **`TRAKT_CLIENT_ID`** | `""` | String | **Yes** | Trakt API OAuth Application Client ID. Configurable live in Settings Hub. |
 | **`TRAKT_CLIENT_SECRET`** | `""` | String | **Yes** | Trakt API OAuth Application Client Secret. Configurable live in Settings Hub. |
-| **`PLEX_URL`** | `""` | String | **Yes** | Direct connection URL to Plex Media Server for two-way sync. |
-| **`PLEX_TOKEN`** | `""` | String | **Yes** | Personal `X-Plex-Token` for Plex Media Server. |
+| **`PLEX_URL`** | `""` | String | **Yes** | Direct Plex Media Server connection for library sync and active playback measurement. |
+| **`PLEX_TOKEN`** | `""` | String | **Yes** | Plex API token for library sync and active playback measurement. |
 | **`JELLYFIN_URL`** | `""` | String | **Yes** | Direct connection URL to Jellyfin Media Server. |
 | **`JELLYFIN_TOKEN`** | `""` | String | **Yes** | Jellyfin API Key. |
 | **`JELLYFIN_USER_ID`** | `""` | String | **Yes** | Jellyfin internal 32-character User ID. |

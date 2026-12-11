@@ -14,6 +14,7 @@ from app.lifecycle import ApplicationLifecycle
 from app.metrics import MetricsRegistry
 from app.plex_parser import ParsedMedia
 from app.services.media_events import MediaEventProcessor
+from app.services.queue_manager import QUEUE_CLAIM_LEASE_SECONDS, QueueManager, process_queue
 from tests.test_composition import owned_config
 
 
@@ -370,6 +371,61 @@ async def test_completed_watch_retries_only_selected_operation_with_activity_ide
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("routed", [False, True])
+@pytest.mark.parametrize("progress,event_type", [(75, "sync_history"), (95, "scrobble_stop")])
+async def test_trakt_first_send_survives_interrupted_process(
+    events, monkeypatch, tmp_path, routed, progress, event_type
+):
+    p = events.processor
+    p.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 70})
+    parsed = media("media.scrobble", progress=progress, view_offset_ms=int(progress * 10_000))
+    captured = []
+
+    async def capture_reservation(payload, *, progress=None):
+        (reservation,) = p.queue_mgr.list_inspectable_items("processing", limit=10, offset=0)
+        assert p.queue_mgr.claim_pending() == []
+        if progress is not None:
+            payload = {**payload.to_trakt_scrobble_payload(), "progress": round(progress, 1)}
+        assert reservation["payload"] == payload
+        assert reservation["event_type"] == event_type
+        assert reservation["username"] == "default"
+        captured.append((reservation, p.queue_mgr.backup_snapshot()))
+        return {"status": "success"}
+
+    provider = AsyncMock(side_effect=capture_reservation)
+    monkeypatch.setattr(p.trakt, event_type, provider)
+    if routed:
+        p.multi_tracker.anime_resolver.resolve = AsyncMock(return_value=None)
+        await p.execute_automation_route(parsed, {"decision": "route", "trackers": ["trakt"]}, "webhook")
+    else:
+        await p.process_media_event(parsed)
+    await events.drain()
+
+    ((reservation, snapshot),) = captured
+    provider.assert_awaited_once()
+    assert p.queue_mgr.list_inspectable_items("all", limit=10, offset=0) == []
+
+    recovered = QueueManager(
+        db_path=tmp_path / "interrupted-trakt.db",
+        clock=lambda: reservation["created_at"] + QUEUE_CLAIM_LEASE_SECONDS,
+    )
+    recovered.restore_snapshot(snapshot)
+    options = {"settings_manager": p.settings_mgr, "eligibility_policy": p.multi_tracker.eligibility}
+    assert (await process_queue(p.trakt, recovered, **options))["processed"] == 0
+    item_id = reservation["id"]
+    recovered_item = recovered.get_item(item_id)
+    assert recovered_item["status"] == "failed"
+    assert recovered_item["payload"] == reservation["payload"]
+    assert recovered.retry_failed_item(item_id, None) == "confirmation_required"
+    assert recovered.retry_failed_item(item_id, None, True) == "queued"
+    provider.side_effect = None
+    provider.return_value = {"status": "success"}
+    assert (await process_queue(p.trakt, recovered, **options))["succeeded"] == 1
+    assert provider.await_count == 2
+    assert provider.await_args.args == (reservation["payload"],)
+
+
+@pytest.mark.asyncio
 async def test_outbound_exception_queues_completed_watch_and_retains_error_response(events):
     p = events.processor
     p.settings_mgr.update_rules_settings({"movie_scrobble_threshold": 50})
@@ -479,8 +535,6 @@ async def test_paused_destination_cannot_be_reenabled_by_an_explicit_automation_
 @pytest.mark.parametrize("event", ["media.scrobble", "media.pause", "media.stop"])
 @pytest.mark.asyncio
 async def test_uncertain_live_history_is_linked_but_never_automatically_replayed(events, event):
-    from app.services.queue_manager import process_queue
-
     p = events.processor
     p.trakt.scrobble_stop.return_value = {"status": 503, "error": "HTTP 503"}
     p.trakt.sync_history.return_value = {"status": 503, "error": "HTTP 503"}
@@ -732,10 +786,12 @@ async def test_definite_trakt_rejection_is_recoverable_without_repeating_other_d
     await events.drain()
     followup = await processor.process_media_event(completion.model_copy(update={"event": "media.stop"}))
     await events.drain()
-    assert processor.queue_mgr.get_pending_count() == 0
+    # This harness mocks standard background dispatch, leaving its prepared Simkl write pending.
+    assert processor.queue_mgr.get_pending_count() == int(has_other_destination and not routed)
     if has_other_destination:
         assert followup["status"] == "ignored"
-        item = processor.queue_mgr.get_item(1)
+        (item,) = processor.queue_mgr.list_inspectable_items("confirm_required", limit=10, offset=0)
+        item_id = item["id"]
         assert item["event_type"] == "scrobble_stop" and item["status"] == "failed"
         processor.trakt.scrobble_stop.assert_awaited_once()
         if routed:
@@ -743,23 +799,23 @@ async def test_definite_trakt_rejection_is_recoverable_without_repeating_other_d
         else:
             dispatches = processor.execute_multi_tracker_dispatch.await_args_list
             assert [call.args[1] for call in dispatches] == ["scrobble_start", "mark_watched"]
-        assert processor.queue_mgr.retry_failed_item(1, item["event_id"]) == "confirmation_required"
-        assert processor.queue_mgr.retry_failed_item(1, item["event_id"], True) == "queued"
+            prepared = dispatches[1].kwargs["prepared_simkl"]
+            assert processor.queue_mgr.get_item(prepared.item_id)["event_type"] == "simkl_sync_history"
+        assert processor.queue_mgr.retry_failed_item(item_id, item["event_id"]) == "confirmation_required"
+        assert processor.queue_mgr.retry_failed_item(item_id, item["event_id"], True) == "queued"
         # Still unauthorized on the first attempt. Preserve recovery after reconnecting.
         processor.trakt.scrobble_stop.side_effect = [
             {"status": 403, "error": "Forbidden"},
             {"action": "scrobble"},
         ]
-        from app.services.queue_manager import process_queue
-
         options = {
             "settings_manager": processor.settings_mgr,
             "eligibility_policy": processor.multi_tracker.eligibility,
         }
         assert (await process_queue(processor.trakt, processor.queue_mgr, **options))["failed"] == 1
-        assert processor.queue_mgr.retry_failed_item(1, item["event_id"], True) == "queued"
+        assert processor.queue_mgr.retry_failed_item(item_id, item["event_id"], True) == "queued"
         assert (await process_queue(processor.trakt, processor.queue_mgr, **options))["succeeded"] == 1
-        assert processor.queue_mgr.get_item(1)["status"] == "completed"
+        assert processor.queue_mgr.get_item(item_id)["status"] == "completed"
         assert processor.trakt.scrobble_stop.await_count == 3
         if routed:
             simkl.sync_history.assert_awaited_once()

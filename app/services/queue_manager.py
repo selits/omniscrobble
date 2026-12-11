@@ -1,19 +1,24 @@
+import asyncio
 import json
 import logging
 import re
 import sqlite3
-from collections.abc import Callable
-from contextlib import closing
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Optional, cast
+from uuid import uuid4
 
 from app.clocks import Clock, resolve_clock
 from app.operations import TimeValue
 from app.services.completion_policy import NATIVE_WATCH_THRESHOLD, CompletionPolicy
-from app.services.eligibility import media_file_path, send_with_eligibility
+from app.services.eligibility import blocked_media_send, media_file_path, send_with_eligibility
 from app.services.log_manager import sanitize_credentials
+from app.services.operation_conversion import ELIGIBILITY_MEDIA_KEY as ELIGIBILITY_MEDIA_KEY
 from app.services.operation_conversion import LegacyQueueOperation, from_queue_record, source_facts_from_media
+from app.services.user_manager import profile_key
 
 try:
     from app.clients.trakt_client import TraktClient
@@ -27,10 +32,12 @@ except ImportError:
     from trakt_client import TraktClient
 
 logger = logging.getLogger("queue_manager")
-QUEUE_SCHEMA_VERSION = 3
+# Version 4 protects profile-scoped Simkl writes from v3 workers, which
+# always resolve Simkl history against the primary account.
+QUEUE_SCHEMA_VERSION = 4
 QUEUE_CLAIM_LEASE_SECONDS = 300
-DUPLICATE_SENSITIVE_EVENT_TYPES = {"sync_history", "scrobble_stop", "simkl_sync_history"}
-ELIGIBILITY_MEDIA_KEY = "__omniscrobble_eligibility_media"
+SIMKL_QUEUE_EVENT_TYPES = ("simkl_sync_history", "simkl_scrobble_stop")
+DUPLICATE_SENSITIVE_EVENT_TYPES = {"sync_history", "scrobble_stop", *SIMKL_QUEUE_EVENT_TYPES}
 _SOURCE_CONTEXT = "_source_context"
 
 
@@ -44,12 +51,28 @@ def _decode_queue_payload(value: str) -> tuple[Any, Any]:
     return payload, metadata
 
 
-def _is_live_trakt_completion(event_type: str, eligibility: Any) -> bool:
+def _is_live_completion(event_type: str, eligibility: Any) -> bool:
     return (
-        event_type in {"sync_history", "scrobble_stop"}
+        event_type in DUPLICATE_SENSITIVE_EVENT_TYPES
         and isinstance(eligibility, dict)
         and eligibility.get("live_completion") is True
     )
+
+
+@dataclass(frozen=True)
+class LiveCompletionRetry:
+    event_type: str
+    item_id: int
+    state: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class PreparedSimklCompletion:
+    item_id: int
+    operation_id: str
+    watched_at: str
+    native_stop: bool
 
 
 class QueueRestoreBusy(RuntimeError):
@@ -181,10 +204,17 @@ class QueueManager:
         source_service: str | None = None,
         occurred_at: TimeValue | None = None,
         live_completion: bool | None = None,
+        in_flight: bool = False,
+        household: bool = False,
+        prepared_completion_id: str | None = None,
     ) -> int:
         """Insert a failed event into the offline retry queue."""
         if status not in {"pending", "failed"}:
             raise ValueError("Queue entries may only be enqueued as pending or failed.")
+        if (in_flight or prepared_completion_id is not None) and (
+            not live_completion or event_type not in DUPLICATE_SENSITIVE_EVENT_TYPES
+        ):
+            raise ValueError("Only live history completions may reserve an initial delivery.")
         queue_payload = dict(payload)
         source_context = None
         if eligibility_media is not None:
@@ -198,6 +228,10 @@ class QueueManager:
                 "library_section_title": eligibility_media.library_section_title,
                 "file_path": media_file_path(eligibility_media) or None,
             }
+            if household:
+                queue_payload[ELIGIBILITY_MEDIA_KEY]["household"] = True
+            if prepared_completion_id is not None:
+                queue_payload[ELIGIBILITY_MEDIA_KEY]["prepared_completion_id"] = prepared_completion_id
             if eligibility_media._requires_filter_evidence:
                 queue_payload[ELIGIBILITY_MEDIA_KEY]["require_filter_evidence"] = True
             source_context = json.dumps(
@@ -210,8 +244,8 @@ class QueueManager:
                 """
                 INSERT INTO queued_events
                     (username, event_type, payload, created_at, retry_count, last_error, status, event_id,
-                     source_context)
-                VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)
+                     source_context, claimed_at)
+                VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
                 """,
                 (
                     username or "default",
@@ -219,15 +253,218 @@ class QueueManager:
                     payload_str,
                     now,
                     self.sanitize_error(error),
-                    status,
+                    "processing" if in_flight else status,
                     event_id,
                     source_context,
+                    now if in_flight or prepared_completion_id is not None else None,
                 ),
             )
             conn.commit()
             item_id = cursor.lastrowid or 0
-        logger.info(f"Enqueued {event_type} event (id: {item_id}) for offline retry")
+        logger.info("%s %s queue operation (id: %s)", "Reserved" if in_flight else "Enqueued", event_type, item_id)
         return item_id
+
+    @staticmethod
+    def _simkl_completion_payload(media: ParsedMedia, watched_at: str) -> dict[str, Any]:
+        return {
+            "media": media.model_dump(
+                mode="json",
+                include={
+                    "event", "username", "media_type", "title", "year", "show_title", "show_year",
+                    "season", "episode", "ids", "progress",
+                },
+            ),
+            "watched_at": watched_at,
+        }
+
+    def prepare_simkl_completion(
+        self, media: ParsedMedia, *, native_stop: bool, watched_at: str, source_service: str | None
+    ) -> PreparedSimklCompletion:
+        """Save an unsent Simkl completion while the webhook is still delivering to Trakt."""
+        operation_id = uuid4().hex
+        item_id = self.enqueue(
+            "simkl_scrobble_stop" if native_stop else "simkl_sync_history",
+            self._simkl_completion_payload(media, watched_at),
+            eligibility_media=media,
+            source_service=source_service,
+            occurred_at=watched_at,
+            live_completion=True,
+            prepared_completion_id=operation_id,
+        )
+        return PreparedSimklCompletion(item_id, operation_id, watched_at, native_stop)
+
+    @staticmethod
+    def _matches_prepared_completion(eligibility: Any, prepared: PreparedSimklCompletion) -> bool:
+        return isinstance(eligibility, dict) and eligibility.get("prepared_completion_id") == prepared.operation_id
+
+    def _prepared_payload(self, conn: sqlite3.Connection, prepared: PreparedSimklCompletion) -> str | None:
+        row = conn.execute("SELECT payload FROM queued_events WHERE id = ?", (prepared.item_id,)).fetchone()
+        if row is None:
+            return None
+        payload = row["payload"]
+        _, eligibility = _decode_queue_payload(payload)
+        return payload if self._matches_prepared_completion(eligibility, prepared) else None
+
+    def _claim_prepared_completion(self, prepared: PreparedSimklCompletion, event_type: str) -> int | None:
+        now = int(self._clock())
+        with self._get_connection() as conn:
+            payload = self._prepared_payload(conn, prepared)
+            if payload is None:
+                return None
+            cursor = conn.execute(
+                """UPDATE queued_events SET status = 'processing', claimed_at = ?
+                   WHERE id = ? AND payload = ? AND event_type = ? AND status = 'pending'
+                     AND claimed_at = created_at""",
+                (now, prepared.item_id, payload, event_type),
+            )
+            conn.commit()
+            return now if cursor.rowcount == 1 else None
+
+    async def send_simkl_completion(
+        self,
+        media: ParsedMedia,
+        send: Callable[[], Awaitable[Any]],
+        *,
+        native_stop: bool,
+        watched_at: str,
+        event_id: str | None = None,
+        on_interrupted: Callable[[LiveCompletionRetry], None] | None = None,
+        household_profile: str | None = None,
+        source_service: str | None = None,
+        prepared: PreparedSimklCompletion | None = None,
+    ) -> tuple[Any, LiveCompletionRetry | None]:
+        """Reserve the original operation before starting a duplicate-sensitive provider call."""
+        if (blocked := blocked_media_send()) is not None:
+            return blocked, None
+        if household_profile is not None and profile_key(household_profile) == "default":
+            return {"status": "skipped", "reason": "Household Simkl delivery requires a named profile."}, None
+        event_type = "simkl_scrobble_stop" if native_stop else "simkl_sync_history"
+        claimed_at = None
+        if prepared is not None:
+            claimed_at = self._claim_prepared_completion(prepared, event_type)
+            if claimed_at is None:
+                saved = self.get_item(prepared.item_id, include_eligibility=True)
+                if saved is None or not self._matches_prepared_completion(saved.get(ELIGIBILITY_MEDIA_KEY), prepared):
+                    return {"status": "skipped"}, None
+                if saved["status"] in {"pending", "processing", "failed"}:
+                    state = "failed" if saved["status"] == "failed" else "queued"
+                    reason = saved["last_error"] or "Simkl completion is being handled by the queue."
+                    return {"status": state, "reason": reason}, LiveCompletionRetry(
+                        event_type, prepared.item_id, state, reason
+                    )
+                return {"status": "success" if saved["status"] == "completed" else "skipped"}, None
+            reservation = self._track_live_completion(event_type, prepared.item_id, on_interrupted, claimed_at)
+        else:
+            reservation = self.reserve_live_completion(
+                event_type,
+                self._simkl_completion_payload(media, watched_at),
+                media,
+                username=household_profile or "default",
+                event_id=event_id,
+                source_service=source_service,
+                occurred_at=watched_at if household_profile is None else None,
+                on_interrupted=on_interrupted,
+                household=household_profile is not None,
+            )
+        with reservation as item_id:
+            try:
+                response = await send()
+            except Exception as exc:
+                response = {"status": "error", "error": self.sanitize_error(str(exc)), "interrupted": True}
+                retry = self.finish_live_completion(event_type, item_id, interrupted=True, claimed_at=claimed_at)
+                return response, retry
+            return response, self.finish_live_completion(event_type, item_id, response, claimed_at=claimed_at)
+
+    @contextmanager
+    def reserve_live_completion(
+        self,
+        event_type: str,
+        payload: dict[str, Any],
+        media: ParsedMedia,
+        *,
+        username: str = "default",
+        event_id: str | None = None,
+        source_service: str | None = None,
+        occurred_at: TimeValue | None = None,
+        on_interrupted: Callable[[LiveCompletionRetry], None] | None = None,
+        household: bool = False,
+    ) -> Iterator[int]:
+        """Commit the exact history operation before its provider call starts."""
+        item_id = self.enqueue(
+            event_type,
+            payload,
+            username=username,
+            event_id=event_id,
+            eligibility_media=media,
+            source_service=source_service,
+            occurred_at=occurred_at,
+            live_completion=True,
+            in_flight=True,
+            household=household,
+        )
+        with self._track_live_completion(event_type, item_id, on_interrupted) as reserved:
+            yield reserved
+
+    @contextmanager
+    def _track_live_completion(
+        self,
+        event_type: str,
+        item_id: int,
+        on_interrupted: Callable[[LiveCompletionRetry], None] | None,
+        claimed_at: int | None = None,
+    ) -> Iterator[int]:
+        self._active_deliveries += 1
+        try:
+            yield item_id
+        except (asyncio.CancelledError, Exception):
+            retry = self.finish_live_completion(event_type, item_id, interrupted=True, claimed_at=claimed_at)
+            if retry is not None and on_interrupted is not None:
+                on_interrupted(retry)
+            raise
+        finally:
+            self._active_deliveries -= 1
+
+    def finish_live_completion(
+        self,
+        event_type: str,
+        item_id: int,
+        response: Any = None,
+        *,
+        interrupted: bool = False,
+        retain_rejection: bool = False,
+        claimed_at: int | None = None,
+    ) -> LiveCompletionRetry | None:
+        outcome = delivery_outcome(response, duplicate_sensitive=True, interrupted=interrupted)
+        provider = "Simkl" if event_type in SIMKL_QUEUE_EVENT_TYPES else "Trakt"
+        reason = ""
+        if outcome.retry == RetryDisposition.AUTOMATIC:
+            reason = f"HTTP 429: {provider} rate limited the completion. Saved for automatic retry."
+        elif outcome.retry == RetryDisposition.CONFIRM_HISTORY:
+            reason = f"Outcome uncertain after {provider} delivery; retry may duplicate watch history."
+        elif outcome.status_code in {401, 403}:
+            reason = f"HTTP {outcome.status_code}: {provider} authorization failed. Reauthorize before retrying."
+        elif retain_rejection and outcome.legacy_state == "failed" and outcome.status_code is not None:
+            if 400 <= outcome.status_code < 500:
+                reason = f"HTTP {outcome.status_code}: {provider} rejected the completion."
+        with self._get_connection() as conn:
+            if not reason:
+                conn.execute(
+                    """DELETE FROM queued_events
+                       WHERE id = ? AND status = 'processing' AND claimed_at = COALESCE(?, created_at)""",
+                    (item_id, claimed_at),
+                )
+                conn.commit()
+                return None
+            cursor = conn.execute(
+                """UPDATE queued_events SET status = ?, last_error = ?, claimed_at = NULL
+                   WHERE id = ? AND status = 'processing' AND claimed_at = COALESCE(?, created_at)""",
+                (outcome.queue_status, reason, item_id, claimed_at),
+            )
+            conn.commit()
+            if not cursor.rowcount:
+                return None
+        state = "queued" if outcome.queue_status == "pending" else "failed"
+        return LiveCompletionRetry(event_type, item_id, state, reason)
 
     def attach_event(self, item_ids: list[int], event_id: str) -> None:
         """Associate queued operations created before their source event was persisted."""
@@ -240,6 +477,21 @@ class QueueManager:
             )
             conn.commit()
 
+    def attach_prepared_simkl_completion(self, prepared: PreparedSimklCompletion, event_id: str) -> bool:
+        """Link the same prepared operation even when the queue has been restored."""
+        if not event_id:
+            return False
+        with self._get_connection() as conn:
+            payload = self._prepared_payload(conn, prepared)
+            if payload is None:
+                return False
+            cursor = conn.execute(
+                "UPDATE queued_events SET event_id = ? WHERE id = ? AND payload = ?",
+                (event_id, prepared.item_id, payload),
+            )
+            conn.commit()
+            return cursor.rowcount == 1
+
     def get_event_queue_state(
         self,
         event_id: str,
@@ -247,25 +499,33 @@ class QueueManager:
         exclude_ids: Optional[set[int]] = None,
         *,
         empty_state: str = "success",
+        exclude_household: bool = False,
     ) -> str:
         """Summarize linked queue items for one source activity event."""
-        if tracker == "simkl":
-            event_filter = "AND event_type = 'simkl_sync_history'"
-        elif tracker == "trakt":
-            event_filter = "AND event_type != 'simkl_sync_history'"
+        if tracker in {"simkl", "trakt"}:
+            comparison = "IN" if tracker == "simkl" else "NOT IN"
+            event_filter = f"AND event_type {comparison} (?, ?)"
+            event_types = SIMKL_QUEUE_EVENT_TYPES
         else:
             event_filter = ""
+            event_types = ()
         excluded = sorted(exclude_ids or ())
         if excluded:
             event_filter += f" AND id NOT IN ({', '.join('?' for _ in excluded)})"
         with self._get_connection() as conn:
             rows = conn.execute(
-                f"SELECT status FROM queued_events WHERE event_id = ? {event_filter}",
-                (event_id, *excluded),
+                f"SELECT status, payload FROM queued_events WHERE event_id = ? {event_filter}",
+                (event_id, *event_types, *excluded),
             ).fetchall()
-        if not rows:
+        statuses: set[str] = set()
+        for row in rows:
+            if exclude_household:
+                _, eligibility = _decode_queue_payload(row["payload"])
+                if isinstance(eligibility, dict) and eligibility.get("household") is True:
+                    continue
+            statuses.add(str(row["status"]))
+        if not statuses:
             return empty_state
-        statuses = {str(row["status"]) for row in rows}
         has_pending = "pending" in statuses
         has_processing = "processing" in statuses
         has_failed = "failed" in statuses
@@ -300,15 +560,13 @@ class QueueManager:
                 "sync_collection",
                 "sync_ratings",
                 "sync_watchlist",
-                "sync_history",
-                "scrobble_stop",
-                "simkl_sync_history",
+                *DUPLICATE_SENSITIVE_EVENT_TYPES,
             }:
                 return "unsupported"
             last_error = str(row["last_error"] or "").lower()
             _, eligibility = _decode_queue_payload(row["payload"])
             can_retry_after_reauth = (
-                _is_live_trakt_completion(event_type, eligibility)
+                _is_live_completion(event_type, eligibility)
                 and (
                     re.match(r"^http (401|403)\b", last_error) is not None
                     or last_error in {"unauthorized", "forbidden", "authentication failed (token refresh failed)"}
@@ -407,11 +665,11 @@ class QueueManager:
             rows = conn.execute(
                 f"""
                 SELECT id FROM queued_events
-                WHERE status = 'pending' {exclusion}
+                WHERE status = 'pending' AND (claimed_at IS NULL OR claimed_at <= ?) {exclusion}
                 ORDER BY created_at ASC, id ASC
                 LIMIT ?
                 """,
-                (*excluded, max(0, int(limit))),
+                (cutoff, *excluded, max(0, int(limit))),
             ).fetchall()
             item_ids = [int(row["id"]) for row in rows]
             if item_ids:
@@ -628,10 +886,15 @@ class QueueManager:
 
     def get_operation(self, item_id: int, *, namespace: str | None = None) -> LegacyQueueOperation | None:
         """Project an existing row without changing its payload, identity or retry state."""
-        item = self.get_item(item_id, include_source_context=True)
+        item = self.get_item(item_id, include_source_context=True, include_eligibility=True)
         if item is None:
             return None
-        return from_queue_record(item, namespace=namespace, source_context=item.pop(_SOURCE_CONTEXT, None))
+        return from_queue_record(
+            item,
+            namespace=namespace,
+            source_context=item.pop(_SOURCE_CONTEXT, None),
+            eligibility=item.pop(ELIGIBILITY_MEDIA_KEY, None),
+        )
 
     def get_all_count(self) -> dict[str, int]:
         """Return total counts by status."""
@@ -801,12 +1064,15 @@ class QueueManager:
 
     def retry_all_failed(self) -> int:
         """Requeue safe idempotent failures; history writes need item-level confirmation."""
+        protected_types = sorted(DUPLICATE_SENSITIVE_EVENT_TYPES)
+        placeholders = ", ".join("?" for _ in protected_types)
         with self._get_connection() as conn:
             cursor = conn.execute(
-                """
+                f"""
                 UPDATE queued_events SET status = 'pending', retry_count = 0, claimed_at = NULL
-                WHERE status = 'failed' AND event_type NOT IN ('sync_history', 'scrobble_stop', 'simkl_sync_history')
-                """
+                WHERE status = 'failed' AND event_type NOT IN ({placeholders})
+                """,
+                protected_types,
             )
             conn.commit()
             return cursor.rowcount
@@ -838,16 +1104,25 @@ async def process_queue(
         username = item.get("username", "default")
         operation = from_queue_record(item, source_context=item.pop(_SOURCE_CONTEXT, None))
         event_type = operation.context.action or ""
+        is_simkl = event_type in SIMKL_QUEUE_EVENT_TYPES
         raw_payload = operation.to_payload()
         payload_is_valid = isinstance(raw_payload, dict)
         payload = cast(dict[str, Any], raw_payload) if payload_is_valid else {}
         eligibility_data = item.get(ELIGIBILITY_MEDIA_KEY)
+        household_simkl = is_simkl and isinstance(eligibility_data, dict) and eligibility_data.get("household") is True
 
         def report(state: str, reason: str = "") -> None:
-            if on_result and item.get("event_id"):
+            if on_result is None:
+                return
+            event_id = item.get("event_id")
+            if not event_id and is_simkl:
+                # A recovered write can start before its live activity is attached.
+                saved = queue_mgr.get_item(item_id)
+                event_id = saved.get("event_id") if saved else None
+            if event_id:
                 try:
                     on_result(
-                        item["event_id"],
+                        event_id,
                         event_type,
                         item_id,
                         state,
@@ -857,9 +1132,16 @@ async def process_queue(
                 except Exception as callback_error:
                     logger.warning(
                         "Could not attach queue result to activity event %s: %s",
-                        item.get("event_id"),
+                        event_id,
                         queue_mgr.sanitize_error(str(callback_error)),
                     )
+
+        if event_type == "simkl_scrobble_stop" and not _is_live_completion(event_type, eligibility_data):
+            reason = "Queued Simkl stop lacks verified completion evidence."
+            queue_mgr.mark_failure(item_id, reason, max_retries=1)
+            report("failed", reason)
+            failed += 1
+            continue
 
         if event_type in DUPLICATE_SENSITIVE_EVENT_TYPES and isinstance(eligibility_data, dict) and settings_manager:
             live_completion = eligibility_data.get("live_completion") is True
@@ -882,18 +1164,24 @@ async def process_queue(
                 failed += 1
                 continue
 
-        if (
-            event_type != "simkl_sync_history"
-            and user_mgr is None
-            and username
-            and str(username).strip().lower() != "default"
-        ):
-            reason = "Queued Trakt delivery requires its profile resolver; item remains pending."
+        if household_simkl and profile_key(username) == "default":
+            reason = "Queued household Simkl history requires a named destination."
+            queue_mgr.mark_failure(item_id, reason, max_retries=1)
+            report("failed", reason)
+            failed += 1
+            continue
+
+        needs_profile_resolver = household_simkl or (
+            not is_simkl and username and str(username).strip().lower() != "default"
+        )
+        if needs_profile_resolver and user_mgr is None:
+            tracker = "Simkl" if is_simkl else "Trakt"
+            reason = f"Queued {tracker} delivery requires its profile resolver; item remains pending."
             queue_mgr.release_claim(item_id)
             report("queued", reason)
             continue
 
-        client = user_mgr.get_client(username) if user_mgr and event_type != "simkl_sync_history" else trakt_client
+        client = user_mgr.get_client(username) if user_mgr and not is_simkl else trakt_client
 
         if not payload_is_valid:
             reason = "Queued item payload is malformed; manual review required."
@@ -906,13 +1194,14 @@ async def process_queue(
         # remains pending so an operator can resume the destination later.
         queued_media = None
         if eligibility_policy is not None:
-            tracker = "simkl" if event_type == "simkl_sync_history" else "trakt"
+            tracker = "simkl" if is_simkl else "trakt"
             capability_by_event = {
                 "scrobble_start": "realtime_playback",
                 "scrobble_pause": "realtime_playback",
                 "scrobble_stop": "realtime_playback",
                 "sync_history": "history",
                 "simkl_sync_history": "history",
+                "simkl_scrobble_stop": "history",
                 "sync_ratings": "ratings",
                 "sync_collection": "collection",
                 "sync_watchlist": "watchlist",
@@ -966,13 +1255,18 @@ async def process_queue(
         # Keep user-specific work pending until that profile is connected.
         # Otherwise an unauthenticated response can be mistaken for success
         # and permanently discard Co-Watch history.
-        if event_type == "simkl_sync_history" and (
-            simkl_client is None or not simkl_client.is_enabled() or not simkl_client.is_authenticated()
+        active_simkl = simkl_client
+        if household_simkl:
+            active_simkl = user_mgr.get_tracker_client(username, "simkl")
+            if active_simkl is simkl_client:
+                active_simkl = None
+        if is_simkl and (
+            active_simkl is None or not active_simkl.is_enabled() or not active_simkl.is_authenticated()
         ):
             logger.info("Queued Simkl event %s is waiting for Simkl authentication.", item_id)
             queue_mgr.release_claim(item_id)
             continue
-        if event_type != "simkl_sync_history" and user_mgr and not client.is_authenticated():
+        if not is_simkl and user_mgr and not client.is_authenticated():
             logger.info(f"Queued event {item_id} ({event_type}) is waiting for Trakt authentication for @{username}.")
             queue_mgr.release_claim(item_id)
             continue
@@ -996,10 +1290,19 @@ async def process_queue(
         queue_mgr._active_deliveries += 1
         try:
             res: dict[str, Any] = {}
-            if event_type == "simkl_sync_history":
-                assert simkl_client is not None
+            if is_simkl:
+                assert active_simkl is not None
                 media = ParsedMedia.model_validate(payload.get("media") or {})
-                request = simkl_client.sync_history(media, watched_at=payload.get("watched_at"))
+                if event_type == "simkl_scrobble_stop":
+                    if not NATIVE_WATCH_THRESHOLD <= media.progress <= 100:
+                        reason = "Queued Simkl stop lacks qualifying playback progress."
+                        queue_mgr.mark_failure(item_id, reason, max_retries=1)
+                        report("failed", reason)
+                        failed += 1
+                        continue
+                    request = active_simkl.scrobble_stop(media, progress=media.progress)
+                else:
+                    request = active_simkl.sync_history(media, watched_at=payload.get("watched_at"))
             elif event_type == "scrobble_stop":
                 request = client.scrobble_stop(payload)
             elif event_type == "sync_history":
@@ -1063,7 +1366,7 @@ async def process_queue(
                     break
                 stored_error = (
                     f"HTTP {outcome.status_code}: {reason}"
-                    if outcome.status_code in {401, 403} and _is_live_trakt_completion(event_type, eligibility_data)
+                    if outcome.status_code in {401, 403} and _is_live_completion(event_type, eligibility_data)
                     else reason
                 )
                 queue_mgr.mark_failure(item_id, stored_error, max_retries=1)

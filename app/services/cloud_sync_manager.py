@@ -320,6 +320,7 @@ class CloudSyncManager:
                             server=active_server,
                             direction=recon_settings.get("direction_default", "all"),
                             preview_items=discrepancies,
+                            trigger="cloud",
                         )
                         record_reconciliation(
                             "server_reconciliation",

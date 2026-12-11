@@ -15,7 +15,7 @@ from typing import Any, Callable
 
 from app.config import Config
 from app.resources import construction_scope
-from app.services.log_context import ApplicationLogFilter, current_log_scope
+from app.services.log_context import ApplicationLogFilter, current_log_scope, install_http_request_policy
 from app.services.retained_activity import LogTimeFilter, is_excluded_activity_log
 
 _OUTBOUND_REQUEST_URL_RE = re.compile(r'(\bHTTP Request: [A-Z]+ )https?://[^\s"]+')
@@ -227,6 +227,7 @@ class LogManager:
         # supply records. ContextVar propagation also covers child worker tasks.
         if not getattr(self, "_scoped", False):
             self._scoped = True
+            install_http_request_policy()
             scope_filter = ApplicationLogFilter(self)
             self.handler.addFilter(scope_filter)
             # Reject records from other apps before applying this app's redaction.

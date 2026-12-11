@@ -106,6 +106,7 @@ class EligibilityPolicy:
         saved_viewing_guard: SavedViewingGuard | None = None,
         manual_override_guard: Callable[[ParsedMedia], bool] | None = None,
         active_playback_guard: Callable[[ParsedMedia], bool] | None = None,
+        realtime_playback_guard: Callable[[ParsedMedia], bool] | None = None,
         anime_progress_guard: Callable[[ParsedMedia, Mapping[str, Any]], bool] | None = None,
     ):
         self._media_filter = media_filter
@@ -117,6 +118,7 @@ class EligibilityPolicy:
         self._saved_viewing_guard = saved_viewing_guard
         self._manual_override_guard = manual_override_guard
         self._active_playback_guard = active_playback_guard
+        self._realtime_playback_guard = realtime_playback_guard
         self._anime_progress_guard = anime_progress_guard
 
     @property
@@ -318,6 +320,14 @@ class EligibilityPolicy:
         media_decision = self.live_viewing(parsed) if viewing else self.media(parsed)
         if not media_decision.eligible:
             return media_decision
+        if (
+            capability == "realtime_playback"
+            and self._realtime_playback_guard is not None
+            and not self._realtime_playback_guard(parsed)
+        ):
+            return EligibilityDecision(
+                False, "A newer Plex transition was already accepted.", "playback_event_superseded"
+            )
         return self.destination(tracker, capability, parsed.media_type)
 
     def viewing_triggered(self, parsed: ParsedMedia, tracker: str, capability: str) -> EligibilityDecision:

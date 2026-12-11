@@ -36,6 +36,8 @@ from app.operations import (
     WatchlistChange,
 )
 
+ELIGIBILITY_MEDIA_KEY = "__omniscrobble_eligibility_media"
+
 if TYPE_CHECKING:
     from app.plex_parser import ParsedMedia
 
@@ -288,7 +290,7 @@ def _queue_payload(event_type: str | None, raw: object) -> tuple[OperationPayloa
             isinstance(data.get("movie"), dict) and isinstance(data.get("episode"), dict)
         )
         return ProgressChange(item, phase, _number(data.get("progress"))), complete
-    if event_type == "simkl_sync_history":
+    if event_type in {"simkl_sync_history", "simkl_scrobble_stop"}:
         raw_media = data.get("media")
         if not isinstance(raw_media, dict):
             return HistoryWrite(()), False
@@ -432,13 +434,14 @@ def from_queue_record(
     playback: PlaybackSessionReference | None = None,
     occurred_at: TimeValue | None = None,
     source_context: Mapping[str, Any] | None = None,
+    eligibility: Mapping[str, Any] | None = None,
 ) -> LegacyQueueOperation:
     snapshot = JsonSnapshot.capture(record)
     row = snapshot.to_record()
     event_type = _text(row.get("event_type"))
     event_id, operation_id = _text(row.get("event_id")), _text(row.get("operation_id"))
     payload, complete = _queue_payload(event_type, row.get("payload"))
-    if event_type == "simkl_sync_history":
+    if event_type in {"simkl_sync_history", "simkl_scrobble_stop"}:
         tracker = "simkl"
     elif event_type in {
         "scrobble_start",
@@ -452,6 +455,9 @@ def from_queue_record(
         tracker = "trakt"
     else:
         tracker = None
+    stored_eligibility = eligibility if eligibility is not None else row.get(ELIGIBILITY_MEDIA_KEY)
+    household = isinstance(stored_eligibility, Mapping) and stored_eligibility.get("household") is True
+    account = "default" if tracker == "simkl" and not household else _text(row.get("username"))
     saved = source_context or {}
     saved_source = source_from_facts(saved)
     session_id = _identifier(saved.get("session_id"))
@@ -467,9 +473,7 @@ def from_queue_record(
         action=event_type,
         payload=payload,
         source=source or saved_source,
-        destinations=(EndpointReference(tracker, "default" if tracker == "simkl" else _text(row.get("username"))),)
-        if tracker
-        else (),
+        destinations=(EndpointReference(tracker, account),) if tracker else (),
         timing=OperationTiming(
             occurred_at=occurred_at if occurred_at is not None else _time(saved.get("occurred_at")),
             queued_at=_time(row.get("created_at")),

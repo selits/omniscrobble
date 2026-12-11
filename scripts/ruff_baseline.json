@@ -656,12 +656,6 @@
       "count": 1
     },
     {
-      "fingerprint": "69b4ff617b0fba16d1db80eb979a96b96067ddf1a33ceb5e1338d4f7019d328e",
-      "path": "app/services/reverse_sync_manager.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "818ecbb766c64a5515b2172d8502ba1d39f5efa9e531ec7418ba1b2d857d26ee",
       "path": "app/services/reverse_sync_manager.py",
       "code": "E501",
@@ -669,12 +663,6 @@
     },
     {
       "fingerprint": "87aec4ede0cf3514e7e050de1d4e8cfd2011b4e4b1c0b0657c4143a6d157bf42",
-      "path": "app/services/reverse_sync_manager.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "c7ef2121abf41877725660f2c06ed3140de920f13c89333706e760dd291a78e3",
       "path": "app/services/reverse_sync_manager.py",
       "code": "E501",
       "count": 1

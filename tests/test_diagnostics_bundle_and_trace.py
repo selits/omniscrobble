@@ -316,11 +316,16 @@ async def test_decision_trace_attached_for_below_threshold_stop_and_async_delive
             "user_allowed",
             "media_filter",
             "incognito",
+            "progress",
             "automation_rule",
             "threshold",
             "delivery",
         ]
         assert gates["server_enabled"] == {"gate": "server_enabled", "status": "pass", "detail": "plex"}
+        assert gates["progress"]["source"] == "webhook"
+        assert gates["progress"]["reason_code"] == "measured_progress"
+        assert float(gates["progress"]["incoming_percent"]) == pytest.approx(64.2)
+        assert gates["progress"]["accepted_percent"] == gates["progress"]["incoming_percent"]
         assert gates["threshold"]["status"] == "skip"
         assert "64.2% < 90.0% movie threshold" in gates["threshold"]["detail"]
 
@@ -515,6 +520,7 @@ async def test_member_events_project_decision_trace_and_incognito_beats_loop_pre
         {"status": "ok"},
         decision_trace=[
             {"gate": "auth", "status": "pass"},
+            {"gate": "progress", "status": "pass", "detail": "previous 20.0%", "previous_percent": "20.0"},
             {"gate": "media_filter", "status": "skip", "detail": "Path matched /mnt/private/.*"},
             {"gate": "delivery", "status": "pass", "detail": "trakt: ok, household: failed, media_servers: ok"},
         ],
@@ -533,6 +539,7 @@ async def test_member_events_project_decision_trace_and_incognito_beats_loop_pre
         assert member_resp.status_code == 200
         member_ev = member_resp.json()["events"][0]
         trace_by_gate = {step["gate"]: step for step in member_ev["decision_trace"]}
+        assert "progress" not in trace_by_gate
         assert trace_by_gate["media_filter"]["detail"] == "Excluded by media filter"
         assert "household" not in trace_by_gate["delivery"].get("detail", "")
         assert "media_servers" not in trace_by_gate["delivery"].get("detail", "")

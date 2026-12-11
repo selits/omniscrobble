@@ -513,6 +513,7 @@ __registerModule('./ui.js', (__exports, __require, __export) => {
             media_filter: 'Filter',
             incognito: 'Incognito',
             automation_rule: 'Rule',
+            progress: 'Progress',
             threshold: 'Threshold',
             delivery: 'Delivery',
         });
@@ -538,7 +539,9 @@ __registerModule('./ui.js', (__exports, __require, __export) => {
         function summarizeDecisionTrace(trace) {
             const steps = validTraceSteps(trace);
             if (!steps.length) return '';
-            const stopper = steps.find((step) => ['fail', 'hold', 'skip'].includes(String(step.status || '').toLowerCase()));
+            const stopper = steps.find(
+                (step) => step.gate !== 'progress' && ['fail', 'hold', 'skip'].includes(String(step.status || '').toLowerCase()),
+            );
             if (!stopper) return 'All gates passed';
             const gateKey = String(stopper.gate).trim();
             const gateName = formatGateLabel(gateKey);
@@ -558,7 +561,10 @@ __registerModule('./ui.js', (__exports, __require, __export) => {
                     const meta = DECISION_STATUS_META[statusKey];
                     const gateKey = String(step.gate).trim();
                     const gateLabel = formatGateLabel(gateKey);
-                    const detail = String(step.detail ?? '').trim();
+                    const viewing = gateKey === 'progress' && typeof step.viewing_ref === 'string'
+                        ? ` · Viewing ${step.viewing_ref}`
+                        : '';
+                    const detail = `${String(step.detail ?? '').trim()}${viewing}`;
                     const titleText = detail ? `${gateLabel} (${meta.label}): ${detail}` : `${gateLabel}: ${meta.label}`;
                     const detailHtml = detail
                         ? `<span class="decision-gate-sep" aria-hidden="true">·</span><span class="decision-gate-detail">${escapeHtml(detail)}</span>`
@@ -3485,6 +3491,11 @@ __registerModule('./playback.js', (__exports, __require, __export) => {
 
         let playbackRequest = 0;
         let currentMovieSession = null;
+        const playbackStateLabels = new Map([
+            ['playing', 'Currently Streaming'],
+            ['buffering', 'Buffering'],
+            ['ending', 'Waiting for Plex']
+        ]);
 
         async function toggleMovieSessionCowatch() {
             const btn = document.getElementById('stream-cowatch-btn');
@@ -3563,7 +3574,8 @@ __registerModule('./playback.js', (__exports, __require, __export) => {
                 card.hidden = false;
                 card.classList.remove('playback-state-playing', 'playback-state-paused', 'playback-state-finished');
                 card.classList.add(s.state === 'playing' ? 'playback-state-playing' : 'playback-state-paused');
-                document.getElementById('stream-state-badge').textContent = s.state === 'playing' ? 'Currently Streaming' : 'Paused';
+                const stateLabel = playbackStateLabels.get(s.state);
+                document.getElementById('stream-state-badge').textContent = stateLabel ?? 'Paused';
                 const devStr = (isAdmin && s.player) ? (` on ${s.player}${s.device ? ' (' + s.device + ')' : ''}`) : '';
                 document.getElementById('stream-user-device').textContent = `• ${s.username}${devStr}`;
                 document.getElementById('stream-title').textContent = s.title;
@@ -3950,7 +3962,7 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                 openUnlockModal();
                 return;
             }
-            const duplicateRisk = ['sync_history', 'scrobble_stop', 'simkl_sync_history'].includes(String(eventType || ''));
+            const duplicateRisk = ['sync_history', 'scrobble_stop', 'simkl_sync_history', 'simkl_scrobble_stop'].includes(String(eventType || ''));
             if (duplicateRisk && !confirmAction('This retry could create duplicate watch history if the tracker accepted the original request before the connection failed. Retry anyway?')) return;
             if (button) button.disabled = true;
             try {

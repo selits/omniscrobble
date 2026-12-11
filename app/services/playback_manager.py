@@ -3,11 +3,15 @@ import json
 import logging
 import time
 from asyncio import Task
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from functools import lru_cache
+from itertools import count
+from math import isfinite
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Literal, Optional
+from uuid import uuid4
 
 from app.media_identity import (
     IdentityIndex,
@@ -17,6 +21,7 @@ from app.media_identity import (
     playback_source,
     projected_media_identity,
 )
+from app.plex_parser import PlexSessionObservation
 
 try:
     from app.plex_parser import ParsedMedia
@@ -26,6 +31,39 @@ except ImportError:
     from atomic_writer import atomic_write_json
     from notifier import format_media_title, get_trakt_url
     from plex_parser import ParsedMedia
+
+
+logger = logging.getLogger("omniscrobble.playback")
+
+PlexPollCandidate = tuple[dict[str, Any], dict[str, Any]]
+PLEX_CLOSE_GUARD_SECONDS = 120.0
+PLEX_DISAPPEARANCE_GRACE_SECONDS = 30.0
+MAX_PLEX_CLOSE_RECORDS = 256
+MAX_PLEX_RECEIPT_SLOTS = 2048
+MAX_PENDING_PLEX_TERMINALS = 128
+PLEX_ORDERED_EVENTS = frozenset({"media.play", "media.resume", "media.pause", "media.stop", "media.scrobble"})
+
+
+@dataclass(frozen=True)
+class PlaybackMeasurement:
+    progress: float
+    age_seconds: float | None
+    source: Literal["playback_event", "plex_poll"] | None
+
+
+def measured_progress(offset: object, duration: object) -> float | None:
+    """Report a percentage only when an offset and runtime are both valid."""
+    if (
+        isinstance(offset, (int, float))
+        and isinstance(duration, (int, float))
+        and not isinstance(offset, bool)
+        and not isinstance(duration, bool)
+        and isfinite(duration)
+        and 0 < duration
+        and 0 <= offset <= duration
+    ):
+        return offset / duration * 100
+    return None
 
 
 def mask_username_simple(username: Optional[str]) -> str:
@@ -63,6 +101,10 @@ class PlaybackManager:
         # writing the same completion again after its active session was closed.
         self._completion_claims: dict[str, tuple[ParsedMedia, float]] = {}
         self._inflight_completions: dict[object, tuple[str, ParsedMedia]] = {}
+        self._pending_plex_terminals: set[tuple[str, str]] = set()
+        self._closed_plex_viewings: dict[str, float] = {}
+        self._plex_receipts = count(1)
+        self._latest_plex_receipt: dict[str, int] = {}
         self._state_path = state_path
         if self._state_path is not None:
             self._load_state()
@@ -117,6 +159,13 @@ class PlaybackManager:
                 key = key if isinstance(key, str) else restored_key
                 session = {name: value for name, value in item.items() if name != "media"}
                 session.update(key=key, parsed_media=media)
+                if not session.get("_generation"):
+                    session["_generation"] = uuid4().hex
+                # Legacy snapshots retain measured offsets but do not establish
+                # when they were measured. updated_at also tracks lifecycle changes.
+                session.setdefault("_progress_observed_at", None)
+                session.setdefault("_progress_source", None)
+                session.setdefault("_last_webhook_state", session.get("state"))
                 session.setdefault("last_heartbeat_at", session.get("updated_at", now))
                 self.sessions[key] = session
             for item in data.get("completion_claims", []):
@@ -126,6 +175,12 @@ class PlaybackManager:
                 key = item.get("key")
                 if isinstance(media_data, dict) and isinstance(key, str):
                     self._completion_claims[key] = (ParsedMedia(**media_data), float(item["claimed_at"]))
+            closed = data.get("closed_plex_viewings", {})
+            if isinstance(closed, dict):
+                self._closed_plex_viewings = {
+                    key: stamp for key, stamp in closed.items() if isinstance(stamp, (int, float))
+                }
+                self._prune_plex_close_records(now)
         except FileNotFoundError:
             return
         except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
@@ -150,6 +205,7 @@ class PlaybackManager:
                     {"key": key, "claimed_at": claimed_at, "media": self._stored_media(media)}
                     for key, (media, claimed_at) in self._completion_claims.items()
                 ],
+                "closed_plex_viewings": self._closed_plex_viewings,
             }
             atomic_write_json(self._state_path, data)
         except (OSError, TypeError, ValueError) as exc:
@@ -181,6 +237,90 @@ class PlaybackManager:
     def _get_key(self, media: ParsedMedia) -> str:
         # Do not publish provider account, server, device, or session IDs.
         return hashlib.sha256(json.dumps(self._source(media).key()).encode()).hexdigest()
+
+    def next_plex_receipt(self) -> int:
+        """Allocate a process-local receipt before asynchronously decoding the webhook."""
+        return next(self._plex_receipts)
+
+    def _plex_receipt_key(self, media: ParsedMedia) -> str | None:
+        if (
+            media.server_type != "plex"
+            or not media._live_webhook
+            or media._plex_receipt_sequence is None
+            or media.event not in PLEX_ORDERED_EVENTS
+        ):
+            return None
+        source = self._source(media)
+        endpoint = source.reference.source
+        if not (endpoint.instance and endpoint.account and source.device_id):
+            return None
+        return self._get_key(media)
+
+    def plex_receipt_is_superseded(self, media: ParsedMedia) -> bool:
+        if media._plex_terminal_retry_deadline is not None:
+            # Deferred checks already verify that they still belong to the original viewing.
+            return False
+        key = self._plex_receipt_key(media)
+        receipt = media._plex_receipt_sequence
+        return key is not None and receipt is not None and receipt < self._latest_plex_receipt.get(key, 0)
+
+    def _record_plex_receipt(self, media: ParsedMedia) -> None:
+        """Record an accepted observation without lowering the player's receipt order."""
+        key = self._plex_receipt_key(media)
+        receipt = media._plex_receipt_sequence
+        if key is None or receipt is None or receipt <= self._latest_plex_receipt.get(key, 0):
+            return
+        self._latest_plex_receipt.pop(key, None)
+        self._latest_plex_receipt[key] = receipt
+        if len(self._latest_plex_receipt) > MAX_PLEX_RECEIPT_SLOTS:
+            self._latest_plex_receipt.pop(next(iter(self._latest_plex_receipt)))
+
+    def _plex_close_key(self, media: ParsedMedia) -> str | None:
+        """Scope recent closures to a native item on an identified Plex player."""
+        if media.server_type != "plex":
+            return None
+        source = self._source(media)
+        endpoint = source.reference.source
+        rating_key = identifier(media.rating_key)
+        if not (endpoint.instance and endpoint.account and source.device_id and rating_key):
+            return None
+        identity = (*source.key(), media.media_type, rating_key)
+        return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+    def is_closed_plex_transition(self, media: ParsedMedia) -> bool:
+        """Check whether a live transition refers to a recently ended Plex viewing."""
+        if not media._live_webhook or media.event not in {"media.pause", "media.resume", "media.stop"}:
+            return False
+        key = self._plex_close_key(media)
+        if key is None:
+            return False
+        closed_at = self._closed_plex_viewings.get(key)
+        if closed_at is None:
+            return False
+        if not 0 <= self._clock() - closed_at < PLEX_CLOSE_GUARD_SECONDS:
+            self._closed_plex_viewings.pop(key, None)
+            return False
+        return True
+
+    def _prune_plex_close_records(self, now: float) -> None:
+        recent = [
+            (key, closed_at)
+            for key, closed_at in self._closed_plex_viewings.items()
+            if 0 <= now - closed_at < PLEX_CLOSE_GUARD_SECONDS
+        ]
+        recent.sort(key=lambda pair: pair[1])
+        self._closed_plex_viewings = dict(recent[-MAX_PLEX_CLOSE_RECORDS:])
+
+    def _record_plex_close(self, media: ParsedMedia, now: float) -> None:
+        key = self._plex_close_key(media)
+        if key is None:
+            return
+        self._prune_plex_close_records(now)
+        if key in self._closed_plex_viewings:
+            return
+        self._closed_plex_viewings[key] = now
+        if len(self._closed_plex_viewings) > MAX_PLEX_CLOSE_RECORDS:
+            self._closed_plex_viewings.pop(next(iter(self._closed_plex_viewings)))
 
     @staticmethod
     def _same_item(media: ParsedMedia, current: ParsedMedia, *, allow_legacy_slot: bool = False) -> bool:
@@ -214,10 +354,56 @@ class PlaybackManager:
             isinstance(previous, ParsedMedia)
             and session
             and self._clock() - session["updated_at"] <= self.stale_timeout_seconds
+            and (
+                media.event != "media.play"
+                or (
+                    session.get("state") != "ending"
+                    and (session.get("_generation"), "media.stop") not in self._pending_plex_terminals
+                )
+            )
             and self._same_item(media, previous, allow_legacy_slot=True)
         )
 
-    def recover_progress(self, media: ParsedMedia, *, require_new_evidence: bool = False) -> ParsedMedia:
+    def _visible_matching_session(self, media: ParsedMedia) -> dict[str, Any] | None:
+        session = self.sessions.get(self._get_key(media))
+        if session is None or not self._matches_session(media, session) or not self._allows_active_snapshot(session):
+            return None
+        return session
+
+    @staticmethod
+    def _viewing_reference(session: dict[str, Any]) -> str | None:
+        generation = session.get("_generation")
+        if not isinstance(generation, str) or not generation:
+            return None
+        digest = hashlib.sha256(f"omniscrobble:playback-trace:v1:{generation}".encode()).hexdigest()
+        return f"v-{digest[:16]}"
+
+    def viewing_reference(self, media: ParsedMedia) -> str | None:
+        """Correlate eligible playback diagnostics without exposing the private slot or generation."""
+        session = self._visible_matching_session(media)
+        return self._viewing_reference(session) if session is not None else None
+
+    def viewing_progress_context(self, media: ParsedMedia) -> tuple[str | None, PlaybackMeasurement | None]:
+        """Read diagnostics from the matching visible slot without refreshing it."""
+        session = self._visible_matching_session(media)
+        if session is None:
+            return None, None
+        return self._viewing_reference(session), self._measurement(session, self._clock())
+
+    @staticmethod
+    def _measurement(session: dict[str, Any], now: float) -> PlaybackMeasurement | None:
+        progress = measured_progress(session.get("observed_offset_ms"), session.get("duration_ms"))
+        if progress is None:
+            return None
+        observed_at = session.get("_progress_observed_at")
+        elapsed = now - observed_at if isinstance(observed_at, (int, float)) else None
+        age = elapsed if elapsed is not None and isfinite(elapsed) and elapsed >= 0 else None
+        source = session.get("_progress_source")
+        return PlaybackMeasurement(progress, age, source if source in ("playback_event", "plex_poll") else None)
+
+    def recover_progress(
+        self, media: ParsedMedia, *, require_new_evidence: bool = False, max_offset_age: float | None = None
+    ) -> ParsedMedia:
         """Fill missing evidence from a matching session, excluding display and heartbeat estimates."""
         session = self.sessions.get(self._get_key(media))
         if not self._matches_session(media, session) or session is None:
@@ -229,16 +415,30 @@ class PlaybackManager:
         if offset is None:
             if require_new_evidence and (not media.duration_ms or media.duration_ms == session["duration_ms"]):
                 return media
+            if max_offset_age is not None:
+                observed_at = session.get("_progress_observed_at")
+                if (
+                    media._playback_offset_rejected
+                    or not isinstance(observed_at, (int, float))
+                    or not 0 <= self._clock() - observed_at <= max_offset_age
+                ):
+                    return media
             offset = session.get("observed_offset_ms")
         if offset is None:
             return media
-        return media.model_copy(
+        if (max_offset_age is not None or (media._live_webhook and media.server_type == "plex")) and not (
+            0 <= offset <= duration
+        ):
+            return media
+        recovered = media.model_copy(
             update={
                 "duration_ms": duration,
                 "view_offset_ms": offset,
                 "progress": min(100.0, max(0.0, offset / duration * 100.0)),
             }
         )
+        recovered._playback_offset_recovered = media._playback_offset_recovered or media.view_offset_ms is None
+        return recovered
 
     def update_playback(self, media: ParsedMedia, state: str = "playing") -> dict[str, Any]:
         """Record or update active streaming session."""
@@ -248,25 +448,33 @@ class PlaybackManager:
 
         now = self._clock()
         existing_session = self.sessions.get(key)
-        same_media = self._matches_session(media, existing_session)
-        last_hb = existing_session.get("last_heartbeat_at", now) if same_media and existing_session else now
+        previous = existing_session if existing_session and self._matches_session(media, existing_session) else {}
 
+        duration_ms = media.duration_ms or previous.get("duration_ms")
         view_offset_ms = media.view_offset_ms
+        if (
+            media._live_webhook
+            and media.server_type == "plex"
+            and view_offset_ms is not None
+            and duration_ms
+            and view_offset_ms > duration_ms
+        ):
+            view_offset_ms = None
         observed_offset_ms = view_offset_ms
         progress = media.progress
-        if same_media and existing_session and view_offset_ms is None:
-            observed_offset_ms = existing_session.get("observed_offset_ms")
+        if previous and view_offset_ms is None:
+            observed_offset_ms = previous.get("observed_offset_ms")
             # Webhooks may omit position on play/resume updates. Carry forward
             # the estimated current position so refreshing the session does not
             # repeatedly restart dashboard progress at zero.
-            estimate = self.estimate_position(existing_session, now)
+            estimate = self.estimate_position(previous, now)
             if estimate:
                 current_sec, duration_sec = estimate
                 view_offset_ms = int(current_sec * 1000)
                 progress = max(progress, current_sec / duration_sec * 100.0)
             else:
-                view_offset_ms = existing_session.get("view_offset_ms")
-                progress = max(progress, float(existing_session.get("progress") or 0.0))
+                view_offset_ms = previous.get("view_offset_ms")
+                progress = max(progress, float(previous.get("progress") or 0.0))
 
         session = {
             "key": key,
@@ -281,23 +489,37 @@ class PlaybackManager:
             "year": media.year,
             "state": state,  # "playing" or "paused"
             "progress": round(progress, 1),
-            "duration_ms": media.duration_ms
-            or (existing_session.get("duration_ms") if same_media and existing_session else None),
+            "duration_ms": duration_ms,
             "view_offset_ms": view_offset_ms,
             "observed_offset_ms": observed_offset_ms,
             "updated_at": now,
-            "last_heartbeat_at": last_hb,
+            "last_heartbeat_at": previous.get("last_heartbeat_at", now),
             "trakt_url": trakt_url,
             "poster_url": media.poster_url,
             "backdrop_url": media.backdrop_url,
             "ids": media.ids,
             "parsed_media": media,
-            "_first_observed_at": existing_session.get("_first_observed_at", now) if same_media else now,
+            "_first_observed_at": previous.get("_first_observed_at", now),
+            "_generation": previous["_generation"] if previous else uuid4().hex,
+            "_progress_observed_at": previous.get("_progress_observed_at"),
+            "_progress_source": previous.get("_progress_source"),
+            "_plex_session_id": previous.get("_plex_session_id"),
+            "_last_webhook_state": state,
             # Preserve completion and live movie Co-Watch override across pause/resume updates.
-            "scrobbled": bool(same_media and existing_session.get("scrobbled")),
-            "cowatch_override": existing_session.get("cowatch_override") if same_media and existing_session else None,
+            "scrobbled": bool(previous.get("scrobbled")),
+            "cowatch_override": previous.get("cowatch_override"),
         }
+        if media.view_offset_ms == observed_offset_ms:
+            self._record_progress_observation(session, media, now)
         self.sessions[key] = session
+        self._record_plex_receipt(media)
+        if media._live_webhook and media.event == "media.play":
+            replaced = existing_session.get("parsed_media") if existing_session and not previous else None
+            if isinstance(replaced, ParsedMedia):
+                self._record_plex_close(replaced, now)
+            closed_key = self._plex_close_key(media)
+            if closed_key is not None:
+                self._closed_plex_viewings.pop(closed_key, None)
         self._save_state()
         return session
 
@@ -334,11 +556,15 @@ class PlaybackManager:
     def suppress_duplicate_transition(self, media: ParsedMedia, state: str) -> bool:
         """Keep new runtime evidence without dispatching a repeated playback transition."""
         session = self.sessions.get(self._get_key(media))
-        if not self._matches_session(media, session) or session is None or session.get("state") != state:
+        if (
+            not self._matches_session(media, session) or session is None
+            or session.get("_last_webhook_state", session.get("state")) != state or session.get("state") != state
+        ):
             return False
         offset = session.get("observed_offset_ms")
         if media.view_offset_ms is not None and media.view_offset_ms != offset:
             return False
+        self._record_plex_receipt(media)
         duration = media.duration_ms
         if not session.get("scrobbled") and duration and duration > 0 and duration != session.get("duration_ms"):
             if offset is None:
@@ -413,14 +639,22 @@ class PlaybackManager:
             session["scrobbled"] = False
         self._save_state()
 
+    @staticmethod
+    def _record_progress_observation(session: dict[str, Any], media: ParsedMedia, now: float) -> None:
+        if media.view_offset_ms is not None and not media._playback_offset_recovered:
+            session["_progress_observed_at"] = now
+            session["_progress_source"] = "playback_event"
+
     def _update_measured_position(self, session: dict[str, Any], media: ParsedMedia) -> None:
+        now = self._clock()
         session.update(
             progress=round(media.progress, 1),
             duration_ms=media.duration_ms,
             view_offset_ms=media.view_offset_ms,
             observed_offset_ms=media.view_offset_ms,
-            updated_at=self._clock(),
+            updated_at=now,
         )
+        self._record_progress_observation(session, media, now)
 
     def observe_deferred_completion(self, media: ParsedMedia) -> None:
         """Save a changed position from a deferred watched signal in the matched active slot."""
@@ -432,6 +666,7 @@ class PlaybackManager:
         if (session.get("observed_offset_ms"), session.get("duration_ms")) == (media.view_offset_ms, media.duration_ms):
             return
         self._update_measured_position(session, media)
+        self._record_plex_receipt(media)
         self._save_state()
 
     def mark_scrobbled(self, media: ParsedMedia) -> None:
@@ -439,6 +674,7 @@ class PlaybackManager:
         session = self.sessions.get(self._get_key(media))
         if session and self._matches_session(media, session):
             session["scrobbled"] = True
+            self._record_plex_receipt(media)
             if media.view_offset_ms is not None and media.duration_ms:
                 self._update_measured_position(session, media)
             self._save_state()
@@ -447,10 +683,15 @@ class PlaybackManager:
         """Remove an ended playback session, saving it to recently finished."""
         if media.view_offset_ms is None or not media.duration_ms:
             media = self.recover_progress(media)
+        if media._live_webhook and media.event == "media.stop":
+            self._record_plex_close(media, self._clock())
         key = self._get_key(media)
         title_str = format_media_title(media)
         existing = self.sessions.get(key)
-        if self._matches_session(media, existing):
+        matched = self._matches_session(media, existing)
+        if existing is None or matched:
+            self._record_plex_receipt(media)
+        if matched:
             self.sessions.pop(key, None)
         else:
             existing = None
@@ -505,16 +746,27 @@ class PlaybackManager:
         self._save_state()
         return finished_entry
 
+    def expire_stale_sessions(self, *, now: float | None = None) -> None:
+        """Remove expired viewing slots and persist the remaining active state."""
+        now = self._clock() if now is None else now
+        expired = [
+            key
+            for key, session in self.sessions.items()
+            if now - session.get("updated_at", 0) > self.stale_timeout_seconds
+        ]
+        for key in expired:
+            self.sessions.pop(key, None)
+        if expired:
+            self._save_state()
+
     def get_active_sessions(
         self, is_admin: bool = True, profile_username: Optional[str] = None
     ) -> list[dict[str, Any]]:
         """Return non-stale active streaming sessions, applying privacy masking if needed."""
         now = self._clock()
+        self.expire_stale_sessions(now=now)
         active = []
-        for key, s in list(self.sessions.items()):
-            if now - s.get("updated_at", 0) > self.stale_timeout_seconds:
-                self.sessions.pop(key, None)
-                continue
+        for s in list(self.sessions.values()):
             if (
                 profile_username is not None
                 and str(s.get("username") or "").strip().lower() != profile_username.lower()
@@ -522,9 +774,7 @@ class PlaybackManager:
                 continue
             if not self._allows_active_snapshot(s):
                 continue
-            item = dict(s)
-            item.pop("parsed_media", None)
-            item.pop("_first_observed_at", None)
+            item = {name: value for name, value in s.items() if not name.startswith("_") and name != "parsed_media"}
 
             # Estimate real-time playback progress when streaming
             pos = self.estimate_position(s, now)
@@ -535,8 +785,10 @@ class PlaybackManager:
                     est_prog = min(99.0, max(0.0, (current_sec / dur_sec) * 100.0))
                     item["progress"] = round(est_prog, 1)
                     item["remaining_str"] = f"{rem_min}m left"
-                else:
+                elif s.get("state") == "paused":
                     item["remaining_str"] = f"{rem_min}m left (paused)"
+                else:
+                    item["remaining_str"] = f"{rem_min}m left"
 
             if not is_admin:
                 item["username"] = mask_username_simple(item["username"])
@@ -550,15 +802,66 @@ class PlaybackManager:
         return active
 
     def _allows_active_snapshot(self, session: dict[str, Any]) -> bool:
+        return self._allows_active_media(
+            session.get("parsed_media"), session.get("_first_observed_at", session.get("updated_at", 0.0))
+        )
+
+    def _allows_active_media(self, media: object, observed_at: float) -> bool:
         if self._visibility_guard is None:
             return True
-        media = session.get("parsed_media")
         if not isinstance(media, ParsedMedia):
             return False
         try:
-            return self._visibility_guard(media, session.get("_first_observed_at", session["updated_at"]))
+            return self._visibility_guard(media, observed_at)
         except Exception:
             return False
+
+    def has_matching_viewing_for_reconciliation(
+        self, media: ParsedMedia, server_instance: str | None = None
+    ) -> bool:
+        """Find an active viewing or unsettled completion for a watched update."""
+        target = projected_media_identity(media)
+        target_native = identifier(media.rating_key)
+        now = self._clock()
+
+        def matches(current: ParsedMedia) -> bool:
+            active = projected_media_identity(current)
+            if target.kind != active.kind or conflicting_ids(target, active):
+                return False
+            if target.coordinates and active.coordinates and target.coordinates != active.coordinates:
+                return False
+            if (
+                server_instance
+                and current.server_type == media.server_type
+                and target_native
+                and identifier(current.rating_key) == target_native
+                and self._source(current).reference.source.instance == server_instance
+            ):
+                return True
+            if target.kind == "episode" and (target.coordinates is None or active.coordinates is None):
+                return False
+            return bool(target.ids.items() & active.ids.items())
+
+        for session in self.sessions.values():
+            current = session.get("parsed_media")
+            age = now - session["updated_at"]
+            grace = session.get("_plex_missing_since")
+            if (
+                not isinstance(current, ParsedMedia)
+                or not 0 <= age <= self.stale_timeout_seconds
+                or (
+                    session.get("state") == "ending"
+                    and (not isinstance(grace, (int, float)) or now - grace >= PLEX_DISAPPEARANCE_GRACE_SECONDS)
+                )
+            ):
+                continue
+            if matches(current) and self._allows_active_snapshot(session):
+                return True
+
+        return any(
+            matches(current) and self._allows_active_media(current, now)
+            for _, current in self._inflight_completions.values()
+        )
 
     def admits_active_observation(self, media: ParsedMedia) -> bool:
         """Keep a matching hidden playback slot from dispatching after resume."""
@@ -568,6 +871,189 @@ class PlaybackManager:
         if self._clock() - session["updated_at"] > self.stale_timeout_seconds:
             return True
         return self._allows_active_snapshot(session)
+
+    def _can_poll_plex(self, session: dict[str, Any], allowed_users: Sequence[str], now: float) -> bool:
+        media = session.get("parsed_media")
+        if (
+            not isinstance(media, ParsedMedia) or media.server_type != "plex" or not identifier(media.rating_key)
+            or (allowed_users and media.username not in allowed_users)
+            or now - session["updated_at"] > self.stale_timeout_seconds
+        ):
+            return False
+        source = self._source(media)
+        return bool(
+            source.reference.source.instance and source.reference.source.account and source.device_id
+            and self._allows_active_snapshot(session)
+        )
+
+    def plex_poll_candidates(self, allowed_users: Sequence[str]) -> list[PlexPollCandidate]:
+        """Snapshot admitted, identified slots before awaiting Plex."""
+        now = self._clock()
+        return [
+            (session, session.copy())
+            for session in self.sessions.values()
+            if self._can_poll_plex(session, allowed_users, now)
+        ]
+
+    def plex_terminal_poll_candidate(
+        self, media: ParsedMedia, allowed_users: Sequence[str]
+    ) -> PlexPollCandidate | None:
+        """Target one exact media-server item for a terminal lookup."""
+        session = self.sessions.get(self._get_key(media))
+        if (
+            session is None or session.get("scrobbled") or self.is_completion_in_flight(media)
+            or not self._can_poll_plex(session, allowed_users, self._clock())
+            or identifier(media.rating_key) != identifier(session["parsed_media"].rating_key)
+            or not self._matches_session(media, session)
+        ):
+            return None
+        return session, session.copy()
+
+    def plex_poll_candidate_is_current(self, candidate: PlexPollCandidate) -> bool:
+        session, snapshot = candidate
+        return (
+            self.sessions.get(session["key"]) is session
+            and session == snapshot
+            and self._allows_active_snapshot(session)
+        )
+
+    def reserve_plex_terminal(self, generation: str, event: str) -> Literal["reserved", "pending", "full"]:
+        key = (generation, event)
+        if key in self._pending_plex_terminals:
+            return "pending"
+        if len(self._pending_plex_terminals) >= MAX_PENDING_PLEX_TERMINALS:
+            return "full"
+        self._pending_plex_terminals.add(key)
+        return "reserved"
+
+    def release_plex_terminal(self, generation: str, event: str) -> None:
+        self._pending_plex_terminals.discard((generation, event))
+
+    def plex_terminal_generation_is_current(self, media: ParsedMedia, generation: str) -> bool:
+        session = self.sessions.get(self._get_key(media))
+        return bool(
+            session
+            and session.get("_generation") == generation
+            and self._matches_session(media, session)
+            and self._allows_active_snapshot(session)
+        )
+
+    def apply_plex_poll(
+        self,
+        server_id: str,
+        observations: Sequence[PlexSessionObservation],
+        candidates: Sequence[PlexPollCandidate],
+        allow_media: Callable[[ParsedMedia], bool],
+        *,
+        terminal: bool = False,
+    ) -> int:
+        """Apply only unique observations to the same admitted slots that started the poll."""
+        indexed: dict[tuple[str, str, str, str], list[PlexSessionObservation]] = {}
+        for observation in observations:
+            key = (observation.account_id, observation.player_id, observation.rating_key, observation.media_type)
+            indexed.setdefault(key, []).append(observation)
+
+        now = self._clock()
+        changed = False
+        matched = 0
+        for candidate in candidates:
+            if not self.plex_poll_candidate_is_current(candidate):
+                continue
+            session, _ = candidate
+            media = session["parsed_media"]
+            source = self._source(media)
+            if source.reference.source.instance != server_id:
+                continue
+            matches = indexed.get(
+                (
+                    source.reference.source.account or "",
+                    source.device_id or "",
+                    identifier(media.rating_key) or "",
+                    media.media_type,
+                ),
+                [],
+            )
+            if len(matches) > 1:
+                continue
+            known_id = session.get("_plex_session_id")
+            observation = matches[0] if matches else None
+            if observation is not None and (not observation.session_id or not observation.state):
+                continue
+            if observation is None or (known_id and known_id != observation.session_id):
+                if known_id and not terminal:
+                    self._observe_plex_disappearance(session, now)
+                    changed = True
+                continue
+            if terminal and observation.offset_ms is None:
+                continue
+            evidence = media.model_copy(update={
+                "duration_ms": observation.duration_ms or media.duration_ms,
+                "library_section_title": observation.library or media.library_section_title,
+                "file_path": observation.file_path or media.file_path,
+            })
+            evidence._requires_filter_evidence = True
+            if not allow_media(evidence):
+                continue
+            self._apply_plex_observation(session, observation, now, terminal=terminal)
+            matched += 1
+            changed = True
+        if changed:
+            self._save_state()
+        return matched
+
+    def _freeze_display_position(self, session: dict[str, Any], now: float) -> None:
+        position = self.estimate_position(session, now)
+        if position is not None:
+            current, duration = position
+            session["view_offset_ms"] = int(current * 1000)
+            session["progress"] = round(current / duration * 100, 1)
+
+    def _apply_plex_observation(
+        self, session: dict[str, Any], observation: PlexSessionObservation, now: float, *, terminal: bool
+    ) -> None:
+        if logger.isEnabledFor(logging.DEBUG):
+            self._log_plex_poll(session, observation, now, terminal=terminal)
+        session["_plex_session_id"] = observation.session_id
+        session.pop("_plex_missing_since", None)
+        if observation.duration_ms and observation.offset_ms is not None:
+            session.update(
+                duration_ms=observation.duration_ms,
+                view_offset_ms=observation.offset_ms,
+                observed_offset_ms=observation.offset_ms,
+                progress=round(observation.offset_ms / observation.duration_ms * 100, 1),
+                _progress_source="plex_poll",
+                _progress_observed_at=now,
+            )
+        else:
+            self._freeze_display_position(session, now)
+        session.update(state=observation.state, updated_at=now)
+
+    def _log_plex_poll(
+        self, session: dict[str, Any], observation: PlexSessionObservation, now: float, *, terminal: bool
+    ) -> None:
+        previous = self._measurement(session, now)
+        observed = measured_progress(observation.offset_ms, observation.duration_ms)
+        logger.debug(
+            "Plex poll viewing=%s kind=%s state=%s previous_percent=%s previous_age_seconds=%s "
+            "observed_percent=%s accepted_percent=%s reason=%s",
+            self._viewing_reference(session) or "unknown",
+            "terminal" if terminal else "periodic",
+            observation.state if observation.state in {"playing", "paused", "buffering"} else "unknown",
+            previous.progress if previous is not None else None,
+            previous.age_seconds if previous is not None else None,
+            observed,
+            observed,
+            "measured_progress" if observed is not None else "missing_measurement",
+        )
+
+    def _observe_plex_disappearance(self, session: dict[str, Any], now: float) -> None:
+        missing_since = session.get("_plex_missing_since")
+        if isinstance(missing_since, (float, int)) and now - missing_since >= PLEX_DISAPPEARANCE_GRACE_SECONDS:
+            self._record_plex_close(session["parsed_media"], now)
+            self.sessions.pop(session["key"])
+        elif missing_since is None:
+            self._freeze_display_position(session, now)
+            session.update(state="ending", _plex_missing_since=now)
 
     def get_heartbeat_candidates(self, interval_seconds: int = 600) -> list[dict[str, Any]]:
         """Return active streaming sessions in playing state that need keep-alive heartbeats."""
@@ -649,6 +1135,9 @@ class PlaybackManager:
         self.sessions.clear()
         self.recently_finished = None
         self._completion_claims.clear()
+        self._pending_plex_terminals.clear()
+        self._closed_plex_viewings.clear()
+        self._latest_plex_receipt.clear()
         self._save_state()
 
 

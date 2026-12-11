@@ -20,6 +20,7 @@ from datetime import timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, Optional
 
+import httpx
 import uvicorn as uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi import Form as Form
@@ -33,6 +34,7 @@ from app.clients.anilist_client import AniListClient as AniListClient
 from app.clients.letterboxd_client import LetterboxdClient as LetterboxdClient
 from app.clients.mal_client import MyAnimeListClient as MyAnimeListClient
 from app.clients.overseerr_client import OverseerrClient
+from app.clients.plex_api_client import PLEX_PLAYBACK_READ_TIMEOUT
 from app.clients.plex_api_client import PlexApiClient as PlexApiClient
 from app.clients.radarr_client import RadarrClient
 from app.clients.simkl_client import SimklClient as SimklClient
@@ -50,8 +52,9 @@ from app.dependencies import TrackerClients
 from app.emby_parser import parse_emby_webhook as parse_emby_webhook
 from app.jellyfin_parser import parse_jellyfin_webhook as parse_jellyfin_webhook
 from app.lifecycle import ApplicationLifecycle
+from app.media_identity import playback_source
 from app.metrics import MetricsRegistry
-from app.plex_parser import ParsedMedia
+from app.plex_parser import ParsedMedia, PlexSessionObservation
 from app.plex_parser import parse_plex_webhook as parse_plex_webhook
 from app.resources import construction_scope
 from app.routes.accounts import DashboardAccountHandlers
@@ -152,26 +155,33 @@ from app.services.dashboard_renderer import (
     should_display_cowatch_badge as should_display_cowatch_badge,
 )
 from app.services.dashboard_view import DashboardViewBuilder
-from app.services.decision_trace import update_trace_delivery
+from app.services.decision_trace import capture_decision_trace, update_trace_delivery
 from app.services.demo_manager import DemoManager
-from app.services.eligibility import EligibilityDecision, is_viewing_observation, send_with_eligibility
+from app.services.eligibility import (
+    EligibilityDecision,
+    blocked_media_send,
+    is_viewing_observation,
+    send_with_eligibility,
+)
 from app.services.household_manager import HouseholdManager as HouseholdManager
 from app.services.incognito_store import IncognitoStoreError
 from app.services.log_context import install_access_redaction
 from app.services.manual_scrobble import ManualScrobbleRequest as ManualScrobbleRequest
 from app.services.manual_scrobble import ManualScrobbleWorkflow
 from app.services.manual_scrobble import RemoveHistoryRequest as RemoveHistoryRequest
-from app.services.media_events import MediaEventProcessor
+from app.services.media_events import PLEX_COMPLETION_OFFSET_MAX_AGE, MediaEventProcessor, PlexTerminalProgress
 from app.services.multi_tracker import MultiTrackerManager as MultiTrackerManager
 from app.services.operation_conversion import observation_from_media
+from app.services.playback_manager import PlexPollCandidate
+from app.services.queue_manager import LiveCompletionRetry, PreparedSimklCompletion, QueueRestoreBusy, process_queue
 from app.services.queue_manager import QueueManager as QueueManager
-from app.services.queue_manager import QueueRestoreBusy, process_queue
 from app.services.recovery_diagnostics import RecoveryDiagnostics
 from app.services.result_normalizer import (
     RetryDisposition,
     aggregate_delivery_states,
     delivery_outcome,
     normalize_result,
+    trakt_history_result,
 )
 from app.services.retained_activity import (
     ACTIVITY_SESSION_KEY,
@@ -419,6 +429,7 @@ class HouseholdRuleRequest(BaseModel):
 MAX_FAILED_UNLOCK_ATTEMPTS = 5
 
 UNLOCK_LOCKOUT_SECONDS = 60
+PLEX_TERMINAL_RESOLUTION_WINDOW = 30.0
 
 
 class AdminUnlockRequest(BaseModel):
@@ -1400,15 +1411,13 @@ class ProductionRuntime:
                         self.logger.info(
                             "Periodic reverse sync worker: scanning for discrepancies on %s...", target_srv
                         )
-                        diff = await self.reverse_sync_mgr.scan_discrepancies(server=target_srv)
-                        if diff:
-                            dir_def = recon.get("direction_default", "trakt_to_server")
-                            if dir_def in ("all", "trakt_to_plex"):
-                                dir_def = "trakt_to_server"
-                            self.logger.info(
-                                f"Periodic reverse sync worker: reconciling {len(diff)} items on {target_srv}..."
-                            )
-                            await self.reverse_sync_mgr.execute_reconciliation(direction=dir_def, server=target_srv)
+                        diff = await self.reverse_sync_mgr.scan_discrepancies(server=target_srv, require_fresh=True)
+                        direction = recon.get("direction_default", "trakt_to_server")
+                        if direction in ("all", "trakt_to_plex"):
+                            direction = "trakt_to_server"
+                        await self.reverse_sync_mgr.execute_reconciliation(
+                            direction=direction, server=target_srv, preview_items=diff, trigger="periodic"
+                        )
                 else:
                     await self.reverse_sync_config_updated.wait()
                     self.reverse_sync_config_updated.clear()
@@ -1516,14 +1525,148 @@ class ProductionRuntime:
             except Exception as e:
                 self.logger.error(self.log_mgr.sanitize_line(f"Error in periodic background cloud sync worker: {e}"))
 
+    async def _read_plex_playback(
+        self, operation: str, timeout: float | None = None
+    ) -> tuple[str, list[PlexSessionObservation]] | None:
+        try:
+            async with asyncio.timeout(timeout):
+                return await self.reverse_sync_mgr.plex.get_playback_sessions()
+        except httpx.HTTPStatusError as exc:
+            self.logger.warning("Plex playback %s failed with HTTP %d.", operation, exc.response.status_code)
+        except (httpx.RequestError, ValueError, TimeoutError) as exc:
+            self.logger.warning("Plex playback %s failed (%s).", operation, type(exc).__name__)
+        return None
+
+    def _allows_plex_playback_poll(self, media: ParsedMedia) -> bool:
+        allowed_users = self.config.PLEX_ALLOWED_USERS
+        return (not allowed_users or media.username in allowed_users) and self.multi_tracker.eligibility.media(
+            media
+        ).eligible
+
+    async def _refresh_plex_playback(self) -> bool:
+        plex = self.reverse_sync_mgr.plex
+        if not self.settings_mgr.is_server_enabled("plex") or not plex.is_configured():
+            return True
+        candidates = self.playback_mgr.plex_poll_candidates(self.config.PLEX_ALLOWED_USERS)
+        if not candidates:
+            return True
+        playback = await self._read_plex_playback("session poll")
+        if playback is None:
+            return False
+        if self.settings_mgr.is_server_enabled("plex"):
+            matched = self.playback_mgr.apply_plex_poll(*playback, candidates, self._allows_plex_playback_poll)
+            self.logger.debug("Plex playback session poll matched %d of %d eligible slots.", matched, len(candidates))
+        return True
+
+    async def _refresh_plex_terminal_progress(self, media: ParsedMedia) -> PlexTerminalProgress:
+        """Look up measured progress and reserve at most one deferred check per terminal event."""
+        if not self.settings_mgr.is_server_enabled("plex") or not self.reverse_sync_mgr.plex.is_configured():
+            return PlexTerminalProgress(media)
+        candidate = self.playback_mgr.plex_terminal_poll_candidate(media, self.config.PLEX_ALLOWED_USERS)
+        if candidate is None:
+            return PlexTerminalProgress(media)
+        deadline = media._plex_terminal_retry_deadline
+        if deadline is not None:
+            if self.monotonic() >= deadline:
+                return PlexTerminalProgress(media)
+            return PlexTerminalProgress(await self._lookup_plex_terminal_progress(media, candidate, deadline))
+
+        generation = candidate[1]["_generation"]
+        reservation = self.playback_mgr.reserve_plex_terminal(generation, media.event)
+        if reservation != "reserved":
+            return PlexTerminalProgress(media, pending=reservation == "pending")
+        deadline = self.monotonic() + PLEX_TERMINAL_RESOLUTION_WINDOW
+        scheduled = False
+        try:
+            refreshed = await self._lookup_plex_terminal_progress(media, candidate, deadline)
+            if (
+                refreshed is None
+                or (refreshed.view_offset_ms is not None and refreshed.duration_ms)
+                or self.monotonic() >= deadline
+            ):
+                return PlexTerminalProgress(refreshed)
+
+            task = self.create_task(self._retry_plex_terminal_progress(media, generation, deadline))
+            task.add_done_callback(lambda _: self.playback_mgr.release_plex_terminal(generation, media.event))
+            scheduled = True
+            return PlexTerminalProgress(media, pending=True)
+        finally:
+            if not scheduled:
+                self.playback_mgr.release_plex_terminal(generation, media.event)
+
+    async def _lookup_plex_terminal_progress(
+        self, media: ParsedMedia, candidate: PlexPollCandidate, deadline: float
+    ) -> ParsedMedia | None:
+        playback = await self._read_plex_playback("terminal lookup", deadline - self.monotonic())
+        current = self.playback_mgr.plex_terminal_poll_candidate(media, self.config.PLEX_ALLOWED_USERS)
+        if (
+            not self.settings_mgr.is_server_enabled("plex")
+            or not self._allows_plex_playback_poll(media)
+            or self.playback_mgr.plex_receipt_is_superseded(media)
+            or current is None
+            or current[0] is not candidate[0]
+        ):
+            self.logger.debug("Plex terminal lookup discarded after the playback slot or eligibility changed.")
+            return None
+        if self.monotonic() >= deadline:
+            return media
+
+        # A concurrent poll can refresh the same slot while the terminal read waits for Plex.
+        resolved = playback is not None and self.playback_mgr.apply_plex_poll(
+            *playback, [current], self._allows_plex_playback_poll, terminal=True
+        )
+        source = playback_source(media.server_type, media.username, media.player, media.device, media.raw_payload)
+        missing = playback is None or (not playback[1] and playback[0] == source.reference.source.instance)
+        concurrent_measurement = (
+            missing
+            and current[1].get("_progress_source") == "plex_poll"
+            and current[1].get("_progress_observed_at") != candidate[1].get("_progress_observed_at")
+        )
+        if resolved or concurrent_measurement:
+            # Resolve the Plex API offset and duration as one observation.
+            terminal = media.model_copy(update={"view_offset_ms": None, "duration_ms": None, "progress": 0.0})
+            self.logger.debug("Plex terminal lookup resolved a current measured playback position.")
+            return self.playback_mgr.recover_progress(terminal, max_offset_age=PLEX_COMPLETION_OFFSET_MAX_AGE)
+        self.logger.debug("Plex terminal lookup found no eligible measured playback position.")
+        return media
+
+    async def _retry_plex_terminal_progress(self, media: ParsedMedia, generation: str, deadline: float) -> None:
+        """Give delayed observations one opportunity to settle without holding the webhook request."""
+        await self.sleep(max(0.0, deadline - self.monotonic() - PLEX_PLAYBACK_READ_TIMEOUT))
+        if (
+            self.monotonic() >= deadline
+            or not self.settings_mgr.is_server_enabled("plex")
+            or not self._allows_plex_playback_poll(media)
+            or not self.playback_mgr.plex_terminal_generation_is_current(media, generation)
+        ):
+            self.logger.debug("Deferred Plex terminal event expired or was superseded.")
+            return
+        retry = media.model_copy()
+        retry._plex_terminal_retry_deadline = deadline
+        with capture_decision_trace():
+            outcome = await self._media_event_processor(record_webhook_request=False).process_media_event(retry)
+        if outcome.get("status") == "deferred":
+            self.logger.debug("Deferred Plex completion expired without a qualifying measurement.")
+        else:
+            self.logger.debug("Deferred Plex terminal event finished with status %s.", outcome.get("status", "unknown"))
+
     async def scrobble_heartbeat_worker_loop(self):
-        """Background worker periodically sending Trakt keep-alives for active sessions."""
+        """Refresh measured Plex progress and send due Trakt keep-alives."""
         self.logger.info("Scrobble heartbeat worker started (checking active streaming sessions every 60s)...")
+        next_plex_poll = self.monotonic()
+        plex_failures = 0
         while True:
             try:
                 await self.sleep(60.0)
                 self.lifecycle.worker_heartbeat("heartbeat")
+                self.playback_mgr.expire_stale_sessions()
                 self.refresh_diary_snapshot_if_expired()
+                if self.monotonic() >= next_plex_poll:
+                    if await self._refresh_plex_playback():
+                        plex_failures = 0
+                    else:
+                        plex_failures = min(plex_failures + 1, 3)
+                        next_plex_poll = self.monotonic() + min(300, 60 * 2**plex_failures)
                 candidates = self.playback_mgr.get_heartbeat_candidates(interval_seconds=600)
                 if not candidates:
                     continue
@@ -1537,6 +1680,11 @@ class ProductionRuntime:
                         if not media:
                             self.playback_mgr.record_heartbeat(key)
                             continue
+                        snapshot = candidate.copy()
+                        if media._plex_receipt_sequence is not None:
+                            # A keep-alive represents the current session snapshot, not its original webhook.
+                            media = media.model_copy()
+                            media._plex_receipt_sequence = None
 
                         est_prog = candidate.get("progress", 0.0)
                         pos = self.playback_mgr.estimate_position(candidate, self.clock())
@@ -1546,8 +1694,11 @@ class ProductionRuntime:
 
                         policy = self.multi_tracker.eligibility
 
+                        def snapshot_is_current() -> bool:
+                            return self.playback_mgr.heartbeat_is_current(candidate) and candidate == snapshot
+
                         def heartbeat_policy() -> EligibilityDecision:
-                            if not self.playback_mgr.heartbeat_is_current(candidate):
+                            if not snapshot_is_current():
                                 return EligibilityDecision(False, "Playback snapshot is no longer current.", "stale")
                             return policy.execution(media, "trakt", "realtime_playback")
 
@@ -1555,15 +1706,12 @@ class ProductionRuntime:
                             self.playback_mgr.record_heartbeat(key)
                             continue
                         user_client = self.user_mgr.get_client(media.username)
-                        if (
-                            user_client.is_authenticated()
-                            and policy.execution(media, "trakt", "realtime_playback").eligible
-                        ):
+                        if user_client.is_authenticated() and heartbeat_policy().eligible:
                             payload = media.to_trakt_scrobble_payload()
                             payload["progress"] = round(est_prog, 1)
                             await send_with_eligibility(heartbeat_policy, user_client.scrobble_start(payload))
 
-                        if self.playback_mgr.heartbeat_is_current(candidate):
+                        if snapshot_is_current():
                             self.playback_mgr.record_heartbeat(key, progress=est_prog)
                             self.logger.debug(
                                 f"Heartbeat keep-alive refreshed for {candidate.get('title')} ({est_prog:.1f}%)"
@@ -1628,12 +1776,17 @@ class ProductionRuntime:
             except Exception as e:
                 self.logger.error(self.log_mgr.sanitize_line(f"Error in weekly digest worker loop: {e}"))
 
-    async def execute_simkl_scrobble(self, parsed: ParsedMedia, action_taken: str, event: str):
+    async def execute_simkl_scrobble(
+        self, parsed: ParsedMedia, action_taken: str, event: str, *, event_id: str | None = None,
+        prepared: PreparedSimklCompletion | None = None,
+    ):
         """Dispatch playback scrobble event asynchronously to Simkl."""
         decision = self.multi_tracker.completion_policy.decide(
             parsed.media_type, parsed.progress, progress_source="runtime_event"
         )
         completion = decision.eligible and (event == "media.scrobble" or action_taken == "scrobble_stop")
+        if prepared is not None and not completion:
+            return {"status": "skipped", "reason": "Playback is below the current completion threshold."}
         policy = self.multi_tracker.eligibility
 
         def skip_reason(capability: str) -> str | None:
@@ -1648,13 +1801,41 @@ class ProductionRuntime:
         reason = skip_reason(capability)
         if reason:
             return {"status": "skipped", "reason": reason}
+        watched_at = prepared.watched_at if prepared else self.now(timezone.utc).isoformat() if completion else None
+        native_stop = (
+            prepared.native_stop if prepared else completion and event != "media.scrobble" and decision.uses_native_stop
+        )
+
+        retry: LiveCompletionRetry | None = None
+
+        def report_retry(item: LiveCompletionRetry) -> None:
+            if event_id is not None:
+                self.record_queue_delivery(event_id, item.event_type, item.item_id, item.state, item.reason, 1)
+
+        async def send_completion():
+            nonlocal retry
+            assert watched_at is not None
+
+            def send():
+                if native_stop:
+                    return self.simkl.scrobble_stop(parsed, progress=parsed.progress)
+                return self.simkl.sync_history(parsed, watched_at=watched_at)
+
+            response, retry = await self.queue_mgr.send_simkl_completion(
+                parsed,
+                send,
+                native_stop=native_stop,
+                watched_at=watched_at,
+                event_id=event_id,
+                on_interrupted=report_retry,
+                prepared=prepared,
+            )
+            return response
+
+        interrupted = False
         try:
             if completion:
-                request = (
-                    self.simkl.sync_history(parsed, watched_at=self.now(timezone.utc).isoformat())
-                    if event == "media.scrobble" or not decision.uses_native_stop
-                    else self.simkl.scrobble_stop(parsed, progress=parsed.progress)
-                )
+                request = send_completion()
             elif event in ("media.play", "media.resume"):
                 request = self.simkl.scrobble_start(parsed, progress=parsed.progress)
             elif event == "media.pause":
@@ -1666,22 +1847,32 @@ class ProductionRuntime:
             else:
                 return {"status": "skipped", "reason": "This event type is not supported by Simkl."}
             response = await policy.send(parsed, "simkl", capability, request)
-            state = self._tracker_result_state(response)
-            if state == "queued":
-                return {"status": "queued", "reason": "Saved for retry after a temporary error."}
-            if state == "failed":
-                error = self._delivery_reason("failed", response)
-                if completion:
-                    self.create_task(self.notifier.send_failure_alert(parsed, "Simkl", error, user=parsed.username))
-                return {"status": "failed", "error": error}
-            return {"status": "success" if state == "success" else "skipped"}
         except Exception as e:
             self.logger.warning(self.log_mgr.sanitize_line(f"Simkl dispatch error for {parsed.title}: {e}"))
-            self.create_task(self.notifier.send_failure_alert(parsed, "Simkl", str(e), user=parsed.username))
-            return {"status": "failed", "error": str(e)}
+            response = {"status": "failed", "error": str(e)}
+            interrupted = True
+
+        if retry is not None:
+            report_retry(retry)
+        state = retry.state if retry is not None else self._tracker_result_state(response)
+        if state == "queued":
+            queued = {"status": "queued", "queued": True}
+            if retry is not None:
+                return {**queued, "reason": retry.reason, "queue_item_id": retry.item_id}
+            return {**queued, "reason": "Simkl reported a pending write."}
+        if state == "failed":
+            error = retry.reason if retry is not None else self._delivery_reason("failed", response)
+            if completion or interrupted:
+                self.create_task(self.notifier.send_failure_alert(parsed, "Simkl", error, user=parsed.username))
+            failure = {"status": "failed", "error": error}
+            if retry is not None:
+                return {**failure, "queue_item_id": retry.item_id}
+            return failure
+        return {"status": "success" if state == "success" else "skipped"}
 
     async def execute_multi_tracker_dispatch(
-        self, parsed: ParsedMedia, action_taken: str, event: str, progress: float, event_id: Optional[str] = None
+        self, parsed: ParsedMedia, action_taken: str, event: str, progress: float, event_id: str | None = None,
+        *, prepared_simkl: PreparedSimklCompletion | None = None,
     ):
         """Dispatch playback scrobble and rating events asynchronously to Simkl, AniList, and MyAnimeList."""
         media_eligibility = self.multi_tracker.eligibility.media(parsed)
@@ -1699,9 +1890,13 @@ class ProductionRuntime:
         delivery: dict[str, str] = {}
         delivery_results: dict[str, Any] = {}
         if self.settings_mgr.is_tracker_enabled("simkl") and self.simkl.is_enabled() and self.simkl.is_authenticated():
-            simkl_result = await self.execute_simkl_scrobble(parsed, action_taken, event)
-            delivery["simkl"] = self._tracker_result_state(simkl_result)
-            delivery_results["simkl"] = simkl_result
+            simkl_result = await self.execute_simkl_scrobble(
+                parsed, action_taken, event, event_id=event_id, prepared=prepared_simkl
+            )
+            # Queue updates own the badge, including retries that finish while other trackers run.
+            if not simkl_result.get("queue_item_id"):
+                delivery["simkl"] = self._tracker_result_state(simkl_result)
+                delivery_results["simkl"] = simkl_result
 
         ani_active = (
             self.settings_mgr.is_tracker_enabled("anilist")
@@ -2041,6 +2236,62 @@ class ProductionRuntime:
                 self.record_queue_delivery(event_id, trakt_action, item_id, state, reason, 1)
             return state
 
+        async def send_household_history(
+            payload: dict[str, Any], user: str, client: TraktClient
+        ) -> tuple[dict[str, Any], bool, LiveCompletionRetry | None]:
+            def report_retry(retry: LiveCompletionRetry) -> None:
+                if event_id is not None:
+                    self.record_queue_delivery(event_id, retry.event_type, retry.item_id, retry.state, retry.reason, 1)
+
+            async def send() -> tuple[dict[str, Any], bool, LiveCompletionRetry | None]:
+                if (blocked := blocked_media_send()) is not None:
+                    return blocked, False, None
+                with self.queue_mgr.reserve_live_completion(
+                    "sync_history",
+                    payload,
+                    parsed,
+                    username=user,
+                    event_id=event_id,
+                    source_service=source_service,
+                    on_interrupted=report_retry,
+                    household=True,
+                ) as item_id:
+                    try:
+                        response = await client.sync_history(payload)
+                        candidate = response if "added" in response else {**response, "added": {}}
+                        normalized = trakt_history_result(candidate)
+                    except Exception as exc:
+                        retry = self.queue_mgr.finish_live_completion("sync_history", item_id, interrupted=True)
+                        return {"status": "error", "error": self.log_mgr.sanitize_line(str(exc))}, False, retry
+                    retry = self.queue_mgr.finish_live_completion("sync_history", item_id, normalized)
+                    return normalized, normalized is not candidate, retry
+
+            result, unmatched, retry = await send_with_eligibility(
+                lambda: send_policy(user, "trakt", "history", client), send()
+            )
+            if retry is not None:
+                report_retry(retry)
+            return result, unmatched, retry
+
+        async def sync_household_history(user: str, client: TraktClient) -> str:
+            response, unmatched, retry = await send_household_history(trakt_payload(), user, client)
+            if unmatched and parsed.media_type == "episode" and parsed.ids:
+                # A definitive no-add result allows the show/season/episode matcher.
+                fallback_media = parsed.model_copy(update={"ids": {}})
+                payload = fallback_media.to_trakt_history_payload(watched_at=watched_at_ts)
+                response, unmatched, retry = await send_household_history(payload, user, client)
+            state = retry.state if retry is not None else normalize_result(response).state
+            if state == "failed" and outcome_details is not None:
+                reason = (
+                    "Trakt could not match this episode by ID or show/season/episode."
+                    if unmatched and parsed.media_type == "episode"
+                    else str(response.get("error") or "Household Trakt history delivery failed.")
+                )
+                outcome_details.append(reason)
+            if state in {"success", "queued", "failed"}:
+                self.metrics_registry.record_cowatch(state)
+            return state
+
         async def track_outcome(call, user: str, tracker: str):
             try:
                 status = await call
@@ -2072,6 +2323,8 @@ class ProductionRuntime:
                 async def _sync_trakt(u=target_user, client=cw_trakt):
                     if not write_allowed(u, "trakt", delivery_capability, client):
                         return "skipped"
+                    if not is_rating:
+                        return await sync_household_history(u, client)
                     payload = trakt_payload()
                     try:
                         self.logger.info(
@@ -2079,7 +2332,7 @@ class ProductionRuntime:
                                 f"Household sync triggering for profile @{u} (Trakt): {parsed.title}"
                             )
                         )
-                        request = client.sync_ratings(payload) if is_rating else client.sync_history(payload)
+                        request = client.sync_ratings(payload)
                         res = await send_with_eligibility(
                             lambda: send_policy(u, "trakt", delivery_capability, client),
                             request,
@@ -2091,37 +2344,11 @@ class ProductionRuntime:
                             and isinstance(res.get("not_found"), dict)
                             and any(res["not_found"].values())
                         ):
-                            if not is_rating and parsed.media_type == "episode" and parsed.ids:
-                                # Some upstream IDs resolve the show but not its episode. Retry with
-                                # Trakt's show/season/episode matcher before reporting delivery failure.
-                                if not write_allowed(u, "trakt", "history", client):
-                                    return "skipped"
-                                fallback_media = parsed.model_copy(update={"ids": {}})
-                                payload = fallback_media.to_trakt_history_payload(watched_at=watched_at_ts)
-                                res = await send_with_eligibility(
-                                    lambda: send_policy(u, "trakt", "history", client), client.sync_history(payload)
-                                )
-                                if isinstance(res, dict) and res.get("send_blocked") is True:
-                                    return "skipped"
-                            if (
-                                isinstance(res, dict)
-                                and isinstance(res.get("not_found"), dict)
-                                and any(res["not_found"].values())
-                            ):
-                                reason = (
-                                    "Trakt could not match media for this rating."
-                                    if is_rating
-                                    else "Trakt could not match this episode by ID or show/season/episode."
-                                )
-                                self.logger.warning(
-                                    self.log_mgr.sanitize_line(
-                                        f"Household Trakt did not match episode for @{u}: {parsed.title}"
-                                    )
-                                )
-                                if outcome_details is not None:
-                                    outcome_details.append(reason)
-                                self.metrics_registry.record_cowatch("failed")
-                                return "failed"
+                            reason = "Trakt could not match media for this rating."
+                            if outcome_details is not None:
+                                outcome_details.append(reason)
+                            self.metrics_registry.record_cowatch("failed")
+                            return "failed"
                         if self.is_temporary_error(res):
                             state = enqueue_household(
                                 payload, str(res.get("error", "")), u, response=res, attempted=True
@@ -2193,14 +2420,37 @@ class ProductionRuntime:
                                 f"Household sync triggering for profile @{u} (Simkl): {parsed.title}"
                             )
                         )
-                        request = (
-                            client.sync_ratings(parsed, rating=int(parsed.rating or 10))
-                            if is_rating
-                            else client.sync_history(parsed, watched_at=watched_at_ts)
+                        if is_rating:
+                            response = await send_with_eligibility(
+                                lambda: send_policy(u, "simkl", "ratings", client),
+                                client.sync_ratings(parsed, rating=int(parsed.rating or 10)),
+                            )
+                            return self._tracker_result_state(response)
+                        if client is self.simkl:
+                            return "skipped"
+
+                        def report_retry(retry: LiveCompletionRetry) -> None:
+                            if event_id is not None:
+                                self.record_queue_delivery(
+                                    event_id, retry.event_type, retry.item_id, retry.state, retry.reason, 1
+                                )
+
+                        response, retry = await send_with_eligibility(
+                            lambda: send_policy(u, "simkl", "history", client),
+                            self.queue_mgr.send_simkl_completion(
+                                parsed,
+                                lambda: client.sync_history(parsed, watched_at=watched_at_ts),
+                                native_stop=False,
+                                watched_at=watched_at_ts,
+                                event_id=event_id,
+                                on_interrupted=report_retry,
+                                household_profile=u,
+                                source_service=source_service,
+                            ),
                         )
-                        response = await send_with_eligibility(
-                            lambda: send_policy(u, "simkl", delivery_capability, client), request
-                        )
+                        if retry is not None:
+                            report_retry(retry)
+                            return retry.state
                         return self._tracker_result_state(response)
                     except Exception as e:
                         self.logger.warning(
@@ -2337,7 +2587,7 @@ class ProductionRuntime:
             status = "failed"
         self.update_event_cowatch_status(event_id, status, "; ".join(outcome_details) or None)
 
-    def _media_event_processor(self) -> MediaEventProcessor:
+    def _media_event_processor(self, *, record_webhook_request: bool = True) -> MediaEventProcessor:
         """Bind current owned dependencies for one stateless workflow invocation."""
         return MediaEventProcessor(
             config=self.config,
@@ -2365,6 +2615,8 @@ class ProductionRuntime:
             update_event_tracker_delivery=self.update_event_tracker_delivery,
             _tracker_delivery_from_result=self._tracker_delivery_from_result,
             record_queue_delivery=self.record_queue_delivery,
+            refresh_plex_terminal_progress=self._refresh_plex_terminal_progress,
+            record_webhook_request=record_webhook_request,
         )
 
     def _ingestion_handlers(self) -> IngestionHandlers:
@@ -2376,6 +2628,7 @@ class ProductionRuntime:
             logger=self.logger,
             process_media_event=self.process_media_event,
             observation_policy=self.multi_tracker.eligibility,
+            next_plex_receipt=self.playback_mgr.next_plex_receipt,
         )
 
     def get_webhook_info(self):

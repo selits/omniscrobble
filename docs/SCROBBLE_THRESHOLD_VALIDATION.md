@@ -91,8 +91,8 @@ and mirroring was disabled at export time.
   regression tests. Run focused live Plex/Trakt/Simkl checks with dedicated
   accounts before clearing the incident gates and releasing v4.1.0.
 
-The regression suite replays the logged timing and Trakt rejection with
-mocked provider actions. It exercises both omitted and explicit zero offsets
+The regression suite replays the logged timing with mocked provider actions and
+verifies that a stop below 1% is withheld. It exercises both omitted and explicit zero offsets
 because the log records normalized progress and omits the source payloads.
 It also exercises the settled code defects
 independently. Completion no longer uses wall-clock or heartbeat estimates,
@@ -106,7 +106,7 @@ needed to determine whether any path caused the reported incident.
 
 | Path | Evidence to correlate |
 | --- | --- |
-| Live webhook and automation routing | Webhook timestamps, measured offsets, media and playback identity, matched rule, and primary and partner delivery results. The replay of the reported sequence sends zero-progress starts and stop on the mocked Trakt transport. The Trakt client skips zero-progress pauses, and the replay sends no explicit history request. Compare with real provider history for these operations. |
+| Live webhook and automation routing | Webhook timestamps, measured offsets, media and playback identity, matched rule, and primary and partner delivery results. The replay of the reported sequence sends zero-progress starts on the mocked Trakt transport. The Trakt client skips zero-progress pauses and stops, and the replay sends no explicit history request. Compare with real provider history for these operations. |
 | Offline queue and replay | Compare queue creation, claim, and delivery times with the original operation and its source profile. Include dashboard-triggered flushes and confirmed retries. Distinguish an interrupted write from a definite rejection before retrying. |
 | Server reconciliation | Compare the server's native watched timestamp and reconciliation job times with `recent_history_imports` in `data/sync_state.json` or the admin `/api/sync/background/status` response. The startup scan only writes toward media servers. Server-to-Trakt reconciliation can write primary history when its direction allows it. The cloud cycle passes its configured direction, including `all`, to the server reconciler. The bounded audit records only successful imports from new cloud cycles and cannot attribute older entries. |
 | Cross-tracker reconciliation and mirroring | Correlate `data/cross_sync_provenance.json` and the admin cross-sync provenance endpoint with source tracker history and primary Trakt history. Cross-tracker reconciliation can import watched records into the primary Trakt profile. Live mirroring updates media-server watched status, which can later surface in a server reconciliation. |

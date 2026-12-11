@@ -109,6 +109,57 @@ def update_trace_delivery(
     return trace
 
 
+def build_progress_step(
+    *,
+    status: str,
+    reason: str,
+    source: str,
+    incoming: float | None,
+    accepted: float | None,
+    previous: float | None = None,
+    previous_age: float | None = None,
+    previous_source: str | None = None,
+    cache_freshness: str | None = None,
+) -> dict[str, str]:
+    """Build a safe trace from measurement values and fixed source and reason labels."""
+    details = {
+        "measured_progress": "Measured progress",
+        "cached_progress": "Recovered measured progress",
+        "cached_duration": "Combined webhook offset with cached runtime",
+        "terminal_lookup": "Refreshed from Plex",
+        "terminal_recheck": "Refreshed from deferred Plex check",
+        "waiting_for_plex": "Waiting for Plex",
+        "playback_changed": "Playback changed during the Plex lookup",
+        "playback_closed": "Playback already ended",
+        "playback_superseded": "A newer Plex transition was accepted",
+        "stale_cache": "Cached position expired",
+        "invalid_offset": "Invalid webhook offset",
+        "missing_duration": "Runtime unavailable",
+        "missing_offset": "Measured position unavailable",
+    }
+    parts = [details[reason]]
+    parts.append(f"Incoming {incoming:.1f}%" if incoming is not None else "Incoming unknown")
+    parts.append(f"accepted {accepted:.1f}%" if accepted is not None else "accepted unknown")
+    if previous is not None:
+        age = f" ({previous_age:.0f}s old)" if previous_age is not None else ""
+        parts.append(f"previous {previous:.1f}%{age}")
+    step = make_trace_step("progress", status, ", ".join(parts))
+    step.update(reason_code=reason, source=source)
+    for key, value in (
+        ("incoming_percent", incoming),
+        ("accepted_percent", accepted),
+        ("previous_percent", previous),
+        ("previous_age_seconds", previous_age),
+    ):
+        if value is not None:
+            step[key] = str(value)
+    if previous_source is not None:
+        step["previous_source"] = previous_source
+    if cache_freshness is not None:
+        step["cache_freshness"] = cache_freshness
+    return step
+
+
 def build_threshold_step(
     *,
     event: str,
@@ -200,6 +251,8 @@ def project_member_decision_trace(
             continue
         status = str(raw_step.get("status") or "pass").lower()
         detail = str(raw_step.get("detail") or "").strip()
+        if gate == "progress":
+            continue
         if gate == "media_filter" and status != "pass":
             projected.append(make_trace_step(gate, status, "Excluded by media filter"))
         elif gate == "delivery":

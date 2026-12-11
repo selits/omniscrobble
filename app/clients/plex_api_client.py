@@ -1,17 +1,19 @@
 """Plex Media Server REST API client for two-way library reconciliation and scrobbling."""
 
+import asyncio
 import logging
 from typing import Any, Optional
 
 import httpx
 
 from app.config import Config
-from app.media_identity import find_unique_media
-from app.plex_parser import parse_plex_ids
+from app.media_identity import find_unique_media, identifier, mapping
+from app.plex_parser import PlexSessionObservation, parse_plex_ids, parse_plex_session
 from app.services.eligibility import require_media_send
 from app.transports import TransportFactory, create_http_client
 
 logger = logging.getLogger("omniscrobble.plex_api")
+PLEX_PLAYBACK_READ_TIMEOUT = 5.0
 
 
 class PlexApiClient:
@@ -30,6 +32,9 @@ class PlexApiClient:
         self.token = token if token is not None else Config.PLEX_TOKEN
         self._external_client = client
         self._internal_client: Optional[httpx.AsyncClient] = None
+        self._playback_server_id: str | None = None
+        self._playback_connection: tuple[str, str] | None = None
+        self._playback_read_lock = asyncio.Lock()
 
     def is_configured(self) -> bool:
         """Returns True if the Plex server URL and token are configured."""
@@ -82,6 +87,41 @@ class PlexApiClient:
         except httpx.RequestError as exc:
             logger.warning("Failed to connect to Plex at %s: %s", self.base_url, exc)
             return {"status": "unreachable", "message": str(exc)}
+
+    @property
+    def playback_server_id(self) -> str | None:
+        """Return the identity verified for the current playback connection."""
+        if self._playback_connection != (self.base_url, self.token):
+            return None
+        return self._playback_server_id
+
+    async def get_playback_sessions(self) -> tuple[str, list[PlexSessionObservation]]:
+        """Read the configured server's current sessions under one request deadline."""
+        async with asyncio.timeout(PLEX_PLAYBACK_READ_TIMEOUT), self._playback_read_lock:
+            if not self.is_configured():
+                raise ValueError("Plex playback connection is unconfigured")
+            base_url = self.base_url
+            connection = (base_url, self.token)
+            headers = self._get_headers()
+            client = self.get_client()
+            server_id = self.playback_server_id
+            if server_id is None:
+                response = await client.get(f"{base_url}/identity", headers=headers)
+                response.raise_for_status()
+                container = mapping(mapping(response.json()).get("MediaContainer"))
+                server_id = identifier(container.get("machineIdentifier"))
+                if not server_id:
+                    raise ValueError("Plex identity is missing")
+            response = await client.get(f"{base_url}/status/sessions", headers=headers)
+            response.raise_for_status()
+            container = mapping(mapping(response.json()).get("MediaContainer"))
+            rows = container.get("Metadata", [] if container.get("size") in (0, "0") else None)
+            if not isinstance(rows, list):
+                raise ValueError("Invalid Plex sessions response")
+            if (self.base_url, self.token) != connection:
+                raise ValueError("Plex connection changed during session polling")
+            self._playback_connection, self._playback_server_id = connection, server_id
+        return server_id, [session for row in rows if (session := parse_plex_session(row)) is not None]
 
     async def get_library_sections(self) -> list[dict[str, Any]]:
         """Return all movie and show library sections on the Plex server."""

@@ -1,10 +1,11 @@
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Optional
 
 from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
-from app.media_identity import split_release_year
+from app.media_identity import identifier, mapping, split_release_year
 
 logger = logging.getLogger("plex_parser")
 
@@ -100,6 +101,10 @@ class ParsedMedia(BaseModel):
     _manual_history_action: bool = PrivateAttr(default=False)
     _incognito_override_confirmed: bool = PrivateAttr(default=False)
     _live_webhook: bool = PrivateAttr(default=False)
+    _plex_receipt_sequence: int | None = PrivateAttr(default=None)
+    _playback_offset_recovered: bool = PrivateAttr(default=False)
+    _playback_offset_rejected: bool = PrivateAttr(default=False)
+    _plex_terminal_retry_deadline: float | None = PrivateAttr(default=None)
 
     @property
     def duration_seconds(self) -> float:
@@ -460,6 +465,59 @@ def parse_plex_ids(guid_list: list[dict[str, str]], legacy_guid: str = "") -> di
     return ids
 
 
+def _playback_milliseconds(value: Any) -> int | None:
+    """Read a Plex integer field without coercing invalid text or booleans."""
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        return None
+    try:
+        number = int(value)
+    except ValueError:
+        return None
+    return number if number >= 0 else None
+
+
+@dataclass(frozen=True, repr=False)
+class PlexSessionObservation:
+    """The fields used to join a Plex API observation to a webhook session."""
+
+    account_id: str
+    player_id: str
+    rating_key: str
+    session_id: str | None
+    media_type: str
+    state: str | None
+    duration_ms: int | None
+    offset_ms: int | None
+    library: str | None
+    file_path: str | None
+
+
+def parse_plex_session(item: object) -> PlexSessionObservation | None:
+    row = mapping(item)
+    player = mapping(row.get("Player"))
+    account_id = identifier(mapping(row.get("User")).get("id"))
+    player_id = identifier(player.get("machineIdentifier"))
+    rating_key = identifier(row.get("ratingKey"))
+    session_id = identifier(mapping(row.get("Session")).get("id"))
+    media_type, state = row.get("type"), player.get("state")
+    if not account_id or not player_id or not rating_key:
+        return None
+    if media_type not in ("movie", "episode"):
+        return None
+    state = str(state) if state in ("playing", "paused", "buffering") else None
+    duration = _playback_milliseconds(row.get("duration")) or None
+    offset = _playback_milliseconds(row.get("viewOffset"))
+    if duration is None or offset is None or offset > duration:
+        offset = None
+    media = row.get("Media")
+    parts = mapping(media[0]).get("Part") if isinstance(media, list) and media else None
+    file_path = identifier(mapping(parts[0]).get("file")) if isinstance(parts, list) and parts else None
+    return PlexSessionObservation(
+        account_id, player_id, rating_key, session_id, str(media_type), state, duration, offset,
+        identifier(row.get("librarySectionTitle")), file_path,
+    )
+
+
 def parse_plex_webhook(
     payload: dict[str, Any],
     allowed_users: Optional[list[str]] = None,
@@ -504,16 +562,11 @@ def parse_plex_webhook(
     # Calculate progress %
     duration_raw = metadata.get("duration")
     view_offset_raw = metadata.get("viewOffset") if metadata.get("viewOffset") is not None else payload.get("viewOffset")
-    duration_ms = int(duration_raw) if duration_raw is not None else None
-    # Keep a missing offset distinct from an explicit seek to 0. PlaybackManager
-    # can then retain its estimated position when a webhook omits viewOffset.
-    view_offset_ms = int(view_offset_raw) if view_offset_raw is not None else None
-
-    duration = float(duration_ms or 0)
-    view_offset = float(view_offset_ms or 0)
-    progress = 0.0
-    if duration > 0:
-        progress = min(100.0, max(0.0, (view_offset / duration) * 100.0))
+    duration_ms = _playback_milliseconds(duration_raw) or None
+    view_offset_ms = _playback_milliseconds(view_offset_raw)
+    if duration_ms is not None and view_offset_ms is not None and view_offset_ms > duration_ms:
+        view_offset_ms = None
+    progress = view_offset_ms / duration_ms * 100.0 if duration_ms and view_offset_ms is not None else 0.0
 
     # Extract user rating if present (media.rate event or userRating/rating fields)
     raw_rating = (
@@ -570,7 +623,7 @@ def parse_plex_webhook(
     if media_type == "episode":
         grandparent_year = metadata.get("grandparentYear")
         show_year = int(grandparent_year) if grandparent_year else None
-        return ParsedMedia(
+        parsed = ParsedMedia(
             event=event,
             username=username,
             media_type="episode",
@@ -598,7 +651,7 @@ def parse_plex_webhook(
             raw_payload=payload,
         )
     elif media_type == "show":
-        return ParsedMedia(
+        parsed = ParsedMedia(
             event=event,
             username=username,
             media_type="show",
@@ -622,7 +675,7 @@ def parse_plex_webhook(
             raw_payload=payload,
         )
     else:  # movie
-        return ParsedMedia(
+        parsed = ParsedMedia(
             event=event,
             username=username,
             media_type="movie",
@@ -645,3 +698,5 @@ def parse_plex_webhook(
             ids=ids,
             raw_payload=payload,
         )
+    parsed._playback_offset_rejected = view_offset_raw is not None and view_offset_ms is None
+    return parsed
