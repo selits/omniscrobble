@@ -120,12 +120,7 @@ class QueueHandlers:
 
     def retry_queue_item(self, item_id: int, request: Request, payload: QueueItemRetryRequest) -> dict[str, Any]:
         self._require_live_admin(request)
-        item = self.queue_mgr.get_item(item_id, include_eligibility=True, include_source_context=True)
-        if not item:
-            raise HTTPException(status_code=404, detail="Queue item not found")
-        if not self.item_allowed(item):
-            raise HTTPException(status_code=409, detail="Queue item is held by privacy policy")
-        return self._retry_item(item_id, item["event_id"], payload.confirm_duplicate_history)
+        return self._retry_item(item_id, payload.confirm_duplicate_history)
 
     def discard_queue_item(self, item_id: int, request: Request) -> dict[str, Any]:
         self._require_live_admin(request)
@@ -151,8 +146,7 @@ class QueueHandlers:
 
     async def retry_event_delivery(self, event_id: str, request: Request) -> dict[str, Any]:
         """Retry one failed queued destination operation linked to an activity event."""
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        self._require_live_admin(request)
         try:
             payload = await request.json()
             queue_item_id = int(payload.get("queue_item_id"))
@@ -160,9 +154,19 @@ class QueueHandlers:
         except (ValueError, TypeError, AttributeError):
             raise HTTPException(status_code=400, detail="A valid queue_item_id is required")
 
-        return self._retry_item(queue_item_id, event_id, confirm_duplicate_history)
+        return self._retry_item(queue_item_id, confirm_duplicate_history, event_id=event_id)
 
-    def _retry_item(self, queue_item_id: int, event_id: str | None, confirm_duplicate_history: bool) -> dict[str, Any]:
+    def _retry_item(
+        self, queue_item_id: int, confirm_duplicate_history: bool, *, event_id: str | None = None
+    ) -> dict[str, Any]:
+        item = self.queue_mgr.get_item(queue_item_id, include_eligibility=True, include_source_context=True)
+        if item is None or (event_id is not None and item["event_id"] != event_id):
+            detail = "Failed queue item was not found for this activity event" if event_id else "Queue item not found"
+            raise HTTPException(status_code=404, detail=detail)
+        if not self.item_allowed(item):
+            raise HTTPException(status_code=409, detail="Queue item is held by privacy policy")
+
+        event_id = item["event_id"]
         status = self.queue_mgr.retry_failed_item(queue_item_id, event_id, confirm_duplicate_history)
         if status == "not_found":
             raise HTTPException(status_code=404, detail="Failed queue item was not found for this activity event")

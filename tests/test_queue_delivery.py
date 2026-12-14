@@ -265,12 +265,20 @@ async def test_event_delivery_retry_endpoint_requires_admin_and_duplicate_confir
     monkeypatch.setattr(runtime.activity_delivery_mgr, "save_events", lambda: None)
     monkeypatch.setattr(runtime, "save_scrobble_stats", lambda: None)
     media = ParsedMedia(
-        event="media.scrobble", username="retry-test", media_type="movie", title="Retry Test", progress=100
+        event="media.scrobble",
+        username="retry-test",
+        media_type="movie",
+        title="Retry Test",
+        ids={"tmdb": 123},
+        duration_ms=5_400_000,
+        progress=100,
     )
     runtime.recent_events.clear()
     try:
         event_id = runtime.log_event(media, "mark_watched", {"status": 503, "error": "HTTP 503"})
-        queue_id = qm.enqueue("sync_history", {"movies": []}, event_id=event_id)
+        queue_id = qm.enqueue(
+            "sync_history", media.to_trakt_history_payload(), event_id=event_id, eligibility_media=media
+        )
         qm.mark_failure(queue_id, "HTTP 503", max_retries=1)
 
         with patch.object(runtime.Config, "WEBHOOK_SECRET", "retry-secret"):
@@ -283,6 +291,7 @@ async def test_event_delivery_retry_endpoint_requires_admin_and_duplicate_confir
                 headers={"x-webhook-secret": "retry-secret"},
             )
             assert confirmation_required.status_code == 409
+            assert "duplicate watch history" in confirmation_required.json()["detail"]
 
             retried = await client.post(
                 f"/api/events/{event_id}/retry",
@@ -780,6 +789,41 @@ async def test_queue_inspector_isolates_auth_privacy_and_item_mutations(runtime,
         assert (await client.delete(f"/api/queue/items/{visible_id}", headers=csrf)).status_code == 409
         assert (await client.delete(f"/api/queue/items/{held_id}", headers=csrf)).status_code == 200
         assert queue.get_item(held_id) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resume", [False, True])
+async def test_both_manual_retry_routes_hold_incognito_history(runtime, monkeypatch, resume):
+    secret = "queue-policy-fixture"
+    monkeypatch.setattr(runtime.config, "WEBHOOK_SECRET", secret)
+    runtime.incognito_mgr.activate_pause("global")
+    media = ParsedMedia(
+        event="media.scrobble", username="viewer", media_type="movie", title="Fixture film", progress=100
+    )
+    event_id = "held-fixture-event"
+    queue_id = runtime.queue_mgr.enqueue(
+        "sync_history",
+        {"movies": [{"title": media.title}]},
+        event_id=event_id,
+        eligibility_media=media,
+        status="failed",
+        error="HTTP 503",
+    )
+    if resume:
+        runtime.incognito_mgr.resume_pause("global")
+
+    async with make_async_test_client(runtime.app) as client:
+        headers = {"x-webhook-secret": secret}
+        body = {"queue_item_id": queue_id, "confirm_duplicate_history": True}
+        wrong_event = await client.post("/api/events/unrelated-event/retry", headers=headers, json=body)
+        assert wrong_event.status_code == 404
+        demo = await client.post(f"/api/events/{event_id}/retry?demo=true", headers=headers, json=body)
+        assert demo.status_code == 401
+        for path in (f"/api/events/{event_id}/retry", f"/api/queue/items/{queue_id}/retry"):
+            held = await client.post(path, headers=headers, json=body)
+            assert held.status_code == 409
+            assert held.json()["detail"] == "Queue item is held by privacy policy"
+    assert runtime.queue_mgr.get_item(queue_id)["status"] == "failed"
 
 
 @pytest.mark.asyncio
