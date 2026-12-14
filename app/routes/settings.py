@@ -154,6 +154,8 @@ class SettingsHandlers:
             except ExternalUrlError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         updated = self.settings_mgr.update_all_settings(data)
+        if not payload.arr and {"servers", "trackers", "credentials", "reconciliation"}.intersection(data):
+            self.arr_bridge.invalidate_public_status()
 
         # Dynamic in-memory reconfiguration
         if payload.credentials:
@@ -255,6 +257,7 @@ class SettingsHandlers:
         else:
             raise HTTPException(status_code=400, detail=f"Invalid category '{payload.category}'")
 
+        self.arr_bridge.invalidate_public_status()
         return {"status": "success", "category": cat, "key": k, "enabled": payload.enabled, "settings": updated}
 
     async def test_notification_endpoint(

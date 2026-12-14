@@ -261,9 +261,14 @@ def render_arr_bridge_card(view: ArrBridgeCardView) -> str:
             f'u-color-text-muted u-padding-2px-8px u-border-radius-4px u-font-size-11px">{poll_text}</span>'
         )
 
-        sonarr_desc = "Online" if view.sonarr_connected else "Unreachable"
-        radarr_desc = "Online" if view.radarr_connected else "Unreachable"
-        overseerr_desc = "Online" if view.overseerr_connected else "Unreachable"
+        def connection_label(connected: bool) -> str:
+            if not view.status_checked:
+                return "Not checked"
+            return "Online" if connected else "Unreachable"
+
+        sonarr_desc = connection_label(view.sonarr_connected)
+        radarr_desc = connection_label(view.radarr_connected)
+        overseerr_desc = connection_label(view.overseerr_connected)
         overseerr_app_esc = esc(view.overseerr_app_name)
 
         overseerr_pill = (

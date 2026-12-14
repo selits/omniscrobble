@@ -315,18 +315,28 @@ def test_user_client_manager(tmp_path, runtime):
     unames = [u["username"] for u in users]
     assert "default" in unames
 
-    # 4. Username with dots & deduplication test
+    # 4. A dotted profile stays isolated until an administrator resolves the legacy filename
     with patch.object(runtime.Config, "CO_WATCH_USER", "bon.vivant"):
-        # Simulate bonvivant_tokens.json existing
-        (mgr.tokens_dir / "bonvivant_tokens.json").write_text(json.dumps({"access_token": "abc"}))
+        legacy_file = mgr.tokens_dir / "bonvivant_tokens.json"
+        legacy_file.write_text(json.dumps({"access_token": "abc"}))
+        assert mgr.get_tokens_file("bon.vivant") == mgr.tokens_dir / "bon.vivant_tokens.json"
+        assert not mgr.is_user_authenticated("bon.vivant")
+
+        report = mgr.migrate_legacy_token_files(["bon.vivant"])
+        assert report["migrated"] == []
+        assert report["ambiguous"][0]["candidates"] == ["bon.vivant", "bonvivant"]
+        assert legacy_file.exists()
+        assert mgr.reassign_legacy_token_file(legacy_file.name, "bon.vivant")["status"] == "reassigned"
+        assert not legacy_file.exists()
+        assert (mgr.tokens_dir / "bon.vivant_tokens.json").exists()
+
         users_cowatch = mgr.list_configured_users()
         user_names_cowatch = [u["username"] for u in users_cowatch]
-        # Should not have both bonvivant and bon.vivant
         assert user_names_cowatch.count("bon.vivant") == 1
         assert "bonvivant" not in user_names_cowatch
         cw_entry = next(u for u in users_cowatch if u["username"] == "bon.vivant")
         assert cw_entry["is_cowatch_target"] is True
-        assert cw_entry["tokens_file"] == "bonvivant_tokens.json"
+        assert cw_entry["tokens_file"] == "bon.vivant_tokens.json"
 
 
 def test_library_filtering():

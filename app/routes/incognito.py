@@ -148,7 +148,7 @@ class IncognitoHandlers:
         principal = self._require_personal_account(request)
         if self.refresh_expired_diary_snapshot is not None:
             self.refresh_expired_diary_snapshot()
-        status = self.incognito_mgr.personal_status(principal.username)
+        status = self.incognito_mgr.personal_status(principal.privacy_owner_id)
         personal = status.personal_pause
         bindings = self.dashboard_auth_mgr.get_media_bindings(principal.username)
         available = status.coverage != "unavailable"
@@ -170,7 +170,9 @@ class IncognitoHandlers:
             raise HTTPException(status_code=409, detail="Link a verified media-server profile before pausing tracking.")
         duration_seconds = payload.duration_minutes * 60 if payload.duration_minutes is not None else None
         with _protection_store_access():
-            pause = self.incognito_mgr.activate_pause("personal", principal.username, duration_seconds=duration_seconds)
+            pause = self.incognito_mgr.activate_pause(
+                "personal", principal.privacy_owner_id, duration_seconds=duration_seconds
+            )
         duration_label = f"{payload.duration_minutes}m" if payload.duration_minutes is not None else "indefinite"
         self._record_change(request, "incognito_personal_pause_enabled", duration_label)
         return {
@@ -184,9 +186,9 @@ class IncognitoHandlers:
     def disable_personal(self, request: Request) -> dict[str, Any]:
         principal = self._require_personal_account(request)
         with _protection_store_access():
-            resumed = self.incognito_mgr.resume_pause("personal", principal.username)
+            resumed = self.incognito_mgr.resume_pause("personal", principal.privacy_owner_id)
         self._record_change(request, "incognito_personal_pause_resumed", principal.username)
-        status = self.incognito_mgr.personal_status(principal.username)
+        status = self.incognito_mgr.personal_status(principal.privacy_owner_id)
         return {
             "status": "held" if status.viewing_held else "active",
             "scope": "personal",
@@ -298,7 +300,7 @@ class IncognitoHandlers:
         if not self.dashboard_auth_mgr.get_media_bindings(principal.username):
             return {"sessions": []}
         with _protection_store_access():
-            candidates = self._active_candidates(owner_id=principal.username)
+            candidates = self._active_candidates(owner_id=principal.privacy_owner_id)
         return {
             "sessions": [
                 {
@@ -313,7 +315,7 @@ class IncognitoHandlers:
 
     async def skip_personal(self, payload: IncognitoSkipRequest, request: Request) -> dict[str, str]:
         principal = self._require_personal_account(request)
-        session = await run_in_threadpool(self._skip_playback, payload.session_id, principal.username)
+        session = await run_in_threadpool(self._skip_playback, payload.session_id, principal.privacy_owner_id)
         self._remove_selected_snapshot(session)
         await run_in_threadpool(self._record_change, request, "incognito_personal_session_skipped", "playback")
         return {"status": "private"}

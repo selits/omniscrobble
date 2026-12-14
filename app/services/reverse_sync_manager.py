@@ -308,45 +308,41 @@ class ReverseSyncManager:
                 "direction_default": recon.get("direction_default", "all"),
             }
 
-        plex_cfg = self.plex.is_configured()
-        plex_conn = False
-        if plex_cfg:
-            p_res = await self.plex.check_connection()
-            plex_conn = p_res.get("status") == "connected"
+        connections = {}
+        for name, client in (("plex", self.plex), ("jellyfin", self.jellyfin), ("emby", self.emby)):
+            connections[name] = (
+                client.is_configured() and (await client.check_connection()).get("status") == "connected"
+            )
+        return self._status_summary(recon, active_srv, connections)
 
-        jf_cfg = self.jellyfin.is_configured()
-        jf_conn = False
-        if jf_cfg:
-            jf_res = await self.jellyfin.check_connection()
-            jf_conn = jf_res.get("status") == "connected"
+    def get_public_status(self, server: str | None = None) -> dict[str, Any]:
+        """Report configured services without probing media servers."""
+        recon = self.settings.get_reconciliation_settings(mask_token=True)
+        active_server = (server or recon.get("server_type") or "plex").strip().lower()
+        return self._status_summary(recon, active_server, None)
 
-        emby_cfg = self.emby.is_configured()
-        emby_conn = False
-        if emby_cfg:
-            emby_res = await self.emby.check_connection()
-            emby_conn = emby_res.get("status") == "connected"
-
+    def _status_summary(
+        self, recon: dict[str, Any], active_server: str, connections: dict[str, bool] | None
+    ) -> dict[str, Any]:
+        configured = {
+            "plex": self.plex.is_configured(),
+            "jellyfin": self.jellyfin.is_configured(),
+            "emby": self.emby.is_configured(),
+        }
+        active_server = active_server if active_server in configured else "plex"
+        connected = {name: None if connections is None else connections[name] for name in configured}
         trakt_auth = self.get_trakt().is_authenticated()
-
-        active_cfg = jf_cfg if active_srv == "jellyfin" else emby_cfg if active_srv == "emby" else plex_cfg
-        active_conn = jf_conn if active_srv == "jellyfin" else emby_conn if active_srv == "emby" else plex_conn
-
-        return {
-            "configured": (plex_cfg or jf_cfg or emby_cfg) and trakt_auth,
-            "server_type": active_srv,
-            "active_server": active_srv,
-            "active_server_configured": active_cfg,
-            "active_server_connected": active_conn,
-            "plex_configured": plex_cfg,
-            "plex_connected": plex_conn,
-            "jellyfin_configured": jf_cfg,
-            "jellyfin_connected": jf_conn,
-            "emby_configured": emby_cfg,
-            "emby_connected": emby_conn,
+        summary = {
+            "configured": any(configured.values()) and trakt_auth,
+            "server_type": active_server,
+            "active_server": active_server,
+            "active_server_configured": configured[active_server],
+            "active_server_connected": connected[active_server],
+            "status_checked": connections is not None,
+            **{f"{name}_configured": value for name, value in configured.items()},
+            **{f"{name}_connected": value for name, value in connected.items()},
             "servers": {
-                "plex": {"configured": plex_cfg, "connected": plex_conn},
-                "jellyfin": {"configured": jf_cfg, "connected": jf_conn},
-                "emby": {"configured": emby_cfg, "connected": emby_conn},
+                name: {"configured": value, "connected": connected[name]} for name, value in configured.items()
             },
             "trakt_authenticated": trakt_auth,
             "is_scanning": self._is_scanning,
@@ -354,12 +350,14 @@ class ReverseSyncManager:
             "last_scan_time": self._last_scan_time,
             "last_sync_time": self._last_sync_time,
             "diff_count": len(self._last_diff),
-            "sync_progress": self._sync_progress,
             "interval_minutes": recon.get("interval_minutes", self.config.REVERSE_SYNC_INTERVAL),
             "sync_on_startup": recon.get("sync_on_startup", self.config.REVERSE_SYNC_ON_STARTUP),
             "sync_ratings": recon.get("sync_ratings", self.config.REVERSE_SYNC_RATINGS),
             "direction_default": recon.get("direction_default", "all"),
         }
+        if connections is not None:
+            summary["sync_progress"] = self._sync_progress
+        return summary
 
     async def scan_discrepancies(
         self,

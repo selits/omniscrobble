@@ -603,11 +603,12 @@ class WebhookHandlers:
     async def replay_debug_webhook(self, request: Request, body: ReplayWebhookRequest) -> dict[str, Any]:
         """Replay or simulate a captured webhook payload through parser and pipeline."""
         is_demo = request.query_params.get("demo") == "true"
-        if not self.is_admin_request(request) and not is_demo:
+        is_admin = self.is_admin_request(request)
+        if not is_admin and not is_demo:
             raise HTTPException(status_code=403, detail="Admin authorization required to replay webhooks")
 
         # Pipeline dispatch strictly requires admin authorization (cannot be bypassed via ?demo=true)
-        if body.dispatch and not self.is_admin_request(request):
+        if body.dispatch and (is_demo or not is_admin):
             raise HTTPException(
                 status_code=403,
                 detail="Admin authorization required to dispatch replayed webhooks into the pipeline",
@@ -615,6 +616,18 @@ class WebhookHandlers:
 
         source = body.source.lower().strip()
         raw = body.payload
+        if is_demo:
+            fixture = next(
+                (
+                    entry["payload"]
+                    for entry in self.demo_mgr.get_demo_webhook_debug_history()
+                    if entry.get("source") == ("standalone" if source == "player" else source)
+                ),
+                None,
+            )
+            if fixture is None:
+                return {"status": "filtered", "message": "No demo webhook fixture for this source."}
+            raw = fixture
         parsed: Optional[ParsedMedia] = None
         entrypoint = f"debug_replay_{source}"
         guard = self.observation_policy if not is_demo or body.dispatch else None
@@ -624,9 +637,9 @@ class WebhookHandlers:
             try:
                 parsed = providers[source](
                     raw,
-                    allowed_users=self.config.PLEX_ALLOWED_USERS,
-                    allowed_libraries=self.config.ALLOWED_LIBRARIES,
-                    excluded_libraries=self.get_effective_excluded_libraries(),
+                    allowed_users=[] if is_demo else self.config.PLEX_ALLOWED_USERS,
+                    allowed_libraries=[] if is_demo else self.config.ALLOWED_LIBRARIES,
+                    excluded_libraries=[] if is_demo else self.get_effective_excluded_libraries(),
                 )
             except (AttributeError, KeyError, TypeError, ValueError):
                 if guard is not None and guard.observation_guard_enabled:
@@ -638,7 +651,7 @@ class WebhookHandlers:
             _, _, parsed = parse_radarr_webhook(raw)
         elif source in ("standalone", "player"):
             try:
-                parsed = StandaloneScrobblePayload(**raw).to_media(self.config.PLEX_ALLOWED_USERS)
+                parsed = StandaloneScrobblePayload(**raw).to_media([] if is_demo else self.config.PLEX_ALLOWED_USERS)
             except Exception as e:
                 if guard is not None and guard.observation_guard_enabled:
                     return {"status": "error", "message": "Invalid media payload."}

@@ -270,12 +270,15 @@ async def test_dashboard_webhook_secret_is_encoded_as_query_data(dashboard):
 
 
 @pytest.mark.asyncio
-async def test_upstream_gather_failure_propagates_without_partial_view(dashboard):
+async def test_only_admin_gather_checks_live_acquisition_services(dashboard):
     h = dashboard
     original = RuntimeError("status unavailable")
     h.builder.arr_bridge.get_ecosystem_status.side_effect = original
+    await h.builder.gather(scope())
+    h.builder.arr_bridge.get_ecosystem_status.assert_not_awaited()
+    h.builder.arr_bridge.get_status.assert_not_awaited()
     with pytest.raises(RuntimeError) as caught:
-        await h.builder.gather(scope())
+        await h.builder.gather(scope("admin"))
     assert caught.value is original
 
 

@@ -8,7 +8,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from app.services.dashboard_cards.html_utils import esc
+from app.services.retained_activity import project_dashboard_activity
 from app.services.url_resolver import ExternalUrlResolver
+from app.services.user_manager import is_valid_named_profile
 
 if TYPE_CHECKING:
     from app.clients.sonarr_client import SonarrClient
@@ -199,9 +201,14 @@ class DashboardViewBuilder:
                 "o Mode</a>"
             )
             is_admin = scope.is_admin
-            dashboard_trakt = self.user_mgr.get_client(member_profile) if member_profile else self.trackers.trakt
-            auth_status = dashboard_trakt.is_authenticated()
-            profile = await self.get_cached_trakt_profile() if auth_status and not member_profile else None
+            member_valid = bool(member_profile and is_valid_named_profile(member_profile))
+            dashboard_trakt = (
+                self.user_mgr.get_client(member_profile)
+                if member_valid
+                else (None if member_profile else self.trackers.trakt)
+            )
+            auth_status = dashboard_trakt.is_authenticated() if dashboard_trakt is not None else False
+            profile = await self.get_cached_trakt_profile() if is_admin and auth_status and not member_profile else None
             raw_username = member_profile or (profile.get("username") if profile else None)
 
             display_username = raw_username if is_admin else self.mask_username(raw_username)
@@ -230,7 +237,7 @@ class DashboardViewBuilder:
                 allowed_libs_display = "All Libraries"
 
             # Token health calculation
-            token_info = dashboard_trakt.get_token_info()
+            token_info = dashboard_trakt.get_token_info() if dashboard_trakt is not None else {}
             if auth_status:
                 if token_info.get("healthy"):
                     days = token_info.get("days_remaining", 0)
@@ -371,6 +378,13 @@ class DashboardViewBuilder:
             events_list = [
                 ev for ev in events_list if str(ev.get("user") or "").strip().lower() == member_profile.lower()
             ]
+        activity_mask = self.mask_username
+        if not is_admin and not is_demo:
+            events_list = [
+                project_dashboard_activity(ev, member=bool(member_profile), mask_username=self.mask_username)
+                for ev in events_list
+            ]
+            activity_mask = str
         rows, events_page_info, events_page_num, events_next_disabled = (
             self.dashboard_renderer.render_activity_table_rows(
                 events_list=events_list,
@@ -378,7 +392,7 @@ class DashboardViewBuilder:
                 is_demo=is_demo,
                 cowatch_user=self.config.CO_WATCH_USER,
                 is_cowatch_show_fn=self.cowatch_mgr.is_cowatch_show,
-                mask_username_fn=self.mask_username,
+                mask_username_fn=activity_mask,
             )
         )
 
@@ -442,11 +456,13 @@ class DashboardViewBuilder:
         else:
             cw_user = self.config.CO_WATCH_USER
             cw_user_display = cw_user if is_admin else "●●●●●●●●"
-            cw_shows = sorted(self.cowatch_mgr.get_shows(), key=lambda x: x.lower())
-            cw_devices = self.cowatch_mgr.get_devices()
-            configured_users = self.user_mgr.list_configured_users()
-            cw_trackers = self.user_mgr.get_user_trackers_status(cw_user) if cw_user else {}
-            household_rules = self.household_mgr.get_rules()
+            cw_shows = sorted(self.cowatch_mgr.get_shows(), key=str.lower)
+            cw_devices = self.cowatch_mgr.get_devices() if is_admin else []
+            configured_users = self.user_mgr.list_configured_users() if is_admin else []
+            cw_trackers = (
+                self.user_mgr.get_user_trackers_status(cw_user) if is_admin and is_valid_named_profile(cw_user) else {}
+            )
+            household_rules = self.household_mgr.get_rules() if is_admin else []
 
         if member_profile:
             cw_user, cw_user_display = "", ""
@@ -470,10 +486,8 @@ class DashboardViewBuilder:
         )
 
         # Two-Way Library Reconciliation Card
-        sync_status = (
-            await self.reverse_sync_mgr.get_status()
-            if not is_demo
-            else {
+        if is_demo:
+            sync_status = {
                 "configured": True,
                 "plex_configured": True,
                 "plex_connected": True,
@@ -483,7 +497,10 @@ class DashboardViewBuilder:
                 "sync_on_startup": False,
                 "sync_ratings": True,
             }
-        )
+        elif is_admin:
+            sync_status = await self.reverse_sync_mgr.get_status()
+        else:
+            sync_status = self.reverse_sync_mgr.get_public_status()
         bg_sync_state = (
             self.cloud_sync_mgr.get_status() if not is_demo else self.demo_mgr.get_demo_background_sync_status()
         )
@@ -509,15 +526,18 @@ class DashboardViewBuilder:
         analytics_card_html = self.dashboard_renderer.render_analytics_card(analytics_data, is_admin=is_admin)
 
         # Multi-Server Ecosystem Health Card
-        eco_data = await self.arr_bridge.get_ecosystem_status(
-            demo=is_demo,
-            plex_client=self.reverse_sync_mgr.plex,
-            jellyfin_client=self.reverse_sync_mgr.jellyfin,
-            emby_client=self.reverse_sync_mgr.emby,
-            simkl_client=self.trackers.simkl,
-            anilist_client=self.trackers.anilist,
-            mal_client=self.trackers.mal,
-        )
+        if is_admin or is_demo:
+            eco_data = await self.arr_bridge.get_ecosystem_status(
+                demo=is_demo,
+                plex_client=self.reverse_sync_mgr.plex,
+                jellyfin_client=self.reverse_sync_mgr.jellyfin,
+                emby_client=self.reverse_sync_mgr.emby,
+                simkl_client=self.trackers.simkl,
+                anilist_client=self.trackers.anilist,
+                mal_client=self.trackers.mal,
+            )
+        else:
+            eco_data = self.arr_bridge.get_public_ecosystem_status()
         ecosystem_card_html = self.dashboard_renderer.render_ecosystem_card(
             eco_data=eco_data,
             is_admin=is_admin,
@@ -526,8 +546,10 @@ class DashboardViewBuilder:
         # Multi-Tracker Architecture Hub Card & Cloud Diagnostics
         if is_demo:
             trk_status_all = self.demo_mgr.get_demo_trackers_status()
-        else:
+        elif is_admin:
             trk_status_all = await self.multi_tracker.get_status()
+        else:
+            trk_status_all = self.multi_tracker.get_public_status()
 
         simkl_card_html = self.dashboard_renderer.render_multi_tracker_hub_card(
             trk_status_all=trk_status_all,
@@ -539,7 +561,11 @@ class DashboardViewBuilder:
         anime_card_html = ""
 
         # Arr Watchlist Automation Bridge Card
-        arr_status = await self.arr_bridge.get_status(demo=is_demo)
+        arr_status = (
+            await self.arr_bridge.get_status(demo=is_demo)
+            if is_admin or is_demo
+            else self.arr_bridge.get_public_arr_status()
+        )
         arr_bridge_card_html = self.dashboard_renderer.render_arr_bridge_card(
             arr_status=arr_status,
             is_admin=is_admin,
@@ -596,14 +622,16 @@ class DashboardViewBuilder:
 
         if member_profile:
             tmdb_configured = letterboxd_configured = False
-            own_trackers = self.user_mgr.get_user_trackers_status(member_profile)
+            own_trackers = self.user_mgr.get_user_trackers_status(member_profile) if member_valid else {}
             simkl_configured = bool(own_trackers.get("simkl", {}).get("authenticated"))
             anilist_configured = bool(own_trackers.get("anilist", {}).get("authenticated"))
             mal_configured = bool(own_trackers.get("mal", {}).get("authenticated"))
 
         cowatch_user = "" if member_profile else self.config.CO_WATCH_USER
         cowatch_disp = (cowatch_user if is_admin else self.mask_username(cowatch_user)) if cowatch_user else ""
-        has_cowatch_partner = bool(cowatch_user and (is_demo or self.user_mgr.is_user_authenticated(cowatch_user)))
+        has_cowatch_partner = is_valid_named_profile(cowatch_user) and (
+            is_demo or self.user_mgr.is_user_authenticated(cowatch_user)
+        )
         incognito_header_btn = (
             '<button type="button" id="incognito-status-button" class="btn-sm" '
             'onclick="openIncognitoControls()" aria-label="Open Incognito controls">Incognito</button>'

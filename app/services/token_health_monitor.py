@@ -15,6 +15,7 @@ from typing import Any, Optional
 
 from app.config import Config
 from app.services.url_resolver import ExternalUrlResolver
+from app.services.user_manager import is_valid_named_profile
 
 logger = logging.getLogger("omniscrobble.token_monitor")
 
@@ -246,8 +247,8 @@ class TokenHealthMonitor:
             results["mal"] = mal_status
 
         # 4. Partner Trakt accounts
-        if user_mgr and getattr(self.config, "CO_WATCH_USER", ""):
-            partner_username = self.config.CO_WATCH_USER.strip()
+        partner_username = getattr(self.config, "CO_WATCH_USER", "").strip()
+        if user_mgr and is_valid_named_profile(partner_username):
             partner_client = user_mgr.get_client(partner_username)
             if partner_client:
                 partner_status = await self.evaluate_trakt(partner_client)

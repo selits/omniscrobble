@@ -309,6 +309,7 @@ class ArrBridgeCardView:
     interval_minutes: int
     is_admin: bool
     repo_url: str
+    status_checked: bool = True
 
     @classmethod
     def from_raw(
@@ -333,6 +334,7 @@ class ArrBridgeCardView:
             interval_minutes=_as_int(arr_status.get("interval_minutes")),
             is_admin=is_admin,
             repo_url=repo_url,
+            status_checked=_as_bool(arr_status.get("status_checked"), True),
         )
 
 

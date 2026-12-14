@@ -778,13 +778,18 @@ async def test_simkl_api_endpoints_and_views(runtime):
         with patch.object(
             runtime.simkl,
             "poll_device_pin",
-            return_value={"status": "success", "result": "OK", "access_token": "tok123"},
+            return_value={
+                "status": "success", "result": "OK", "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh", "user_name": "fixture-simkl-user",
+            },
         ) as mock_poll:
             poll_resp = await client.post(
                 "/api/simkl/poll?token=testsecret", json={"user_code": "ABCD-1234", "device_code": "dev_123"}
             )
             assert poll_resp.status_code == 200
-            assert poll_resp.json()["status"] == "success"
+            assert poll_resp.json() == {
+                "status": "success", "result": "OK", "user_name": "fixture-simkl-user",
+            }
             mock_poll.assert_called_once_with("ABCD-1234", device_code="dev_123")
 
 

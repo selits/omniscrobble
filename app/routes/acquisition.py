@@ -246,7 +246,10 @@ class AcquisitionHandlers:
 
     async def get_status(self, request: Request):
         """Return Sonarr/Radarr and Trakt Watchlist automation status."""
-        return await self.arr_bridge.get_status(demo=request.query_params.get("demo") == "true")
+        demo = request.query_params.get("demo") == "true"
+        if not demo and not self.is_admin_request(request):
+            return self.arr_bridge.get_public_arr_status()
+        return await self.arr_bridge.get_status(demo=demo)
 
     async def trigger_sync(self, request: Request):
         """Run a Trakt Watchlist synchronization into Sonarr and Radarr."""
@@ -257,10 +260,10 @@ class AcquisitionHandlers:
 
     async def get_ecosystem_status(self, request: Request):
         """Return current media server and tracker ecosystem status."""
-        return await self.arr_bridge.get_ecosystem_status(
-            demo=request.query_params.get("demo") == "true",
-            **self.ecosystem_clients,
-        )
+        demo = request.query_params.get("demo") == "true"
+        if not demo and not self.is_admin_request(request):
+            return self.arr_bridge.get_public_ecosystem_status()
+        return await self.arr_bridge.get_ecosystem_status(demo=demo, **self.ecosystem_clients)
 
 
 _ROUTES = (

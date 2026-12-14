@@ -18,7 +18,7 @@ from app.services.eligibility import blocked_media_send, media_file_path, send_w
 from app.services.log_manager import sanitize_credentials
 from app.services.operation_conversion import ELIGIBILITY_MEDIA_KEY as ELIGIBILITY_MEDIA_KEY
 from app.services.operation_conversion import LegacyQueueOperation, from_queue_record, source_facts_from_media
-from app.services.user_manager import profile_key
+from app.services.user_manager import is_valid_named_profile
 
 try:
     from app.clients.trakt_client import TraktClient
@@ -57,6 +57,14 @@ def _is_live_completion(event_type: str, eligibility: Any) -> bool:
         and isinstance(eligibility, dict)
         and eligibility.get("live_completion") is True
     )
+
+
+def _shares_primary_tokens(client: Any, primary_client: Any) -> bool:
+    client_file = getattr(client, "tokens_file", None)
+    primary_file = getattr(primary_client, "tokens_file", None)
+    if isinstance(client_file, Path) and isinstance(primary_file, Path):
+        return client_file.resolve() == primary_file.resolve()
+    return False
 
 
 @dataclass(frozen=True)
@@ -270,8 +278,17 @@ class QueueManager:
             "media": media.model_dump(
                 mode="json",
                 include={
-                    "event", "username", "media_type", "title", "year", "show_title", "show_year",
-                    "season", "episode", "ids", "progress",
+                    "event",
+                    "username",
+                    "media_type",
+                    "title",
+                    "year",
+                    "show_title",
+                    "show_year",
+                    "season",
+                    "episode",
+                    "ids",
+                    "progress",
                 },
             ),
             "watched_at": watched_at,
@@ -336,8 +353,8 @@ class QueueManager:
         """Reserve the original operation before starting a duplicate-sensitive provider call."""
         if (blocked := blocked_media_send()) is not None:
             return blocked, None
-        if household_profile is not None and profile_key(household_profile) == "default":
-            return {"status": "skipped", "reason": "Household Simkl delivery requires a named profile."}, None
+        if household_profile is not None and not is_valid_named_profile(household_profile):
+            return {"status": "skipped", "reason": "Household Simkl delivery requires a valid named profile."}, None
         event_type = "simkl_scrobble_stop" if native_stop else "simkl_sync_history"
         claimed_at = None
         if prepared is not None:
@@ -565,12 +582,9 @@ class QueueManager:
                 return "unsupported"
             last_error = str(row["last_error"] or "").lower()
             _, eligibility = _decode_queue_payload(row["payload"])
-            can_retry_after_reauth = (
-                _is_live_completion(event_type, eligibility)
-                and (
-                    re.match(r"^http (401|403)\b", last_error) is not None
-                    or last_error in {"unauthorized", "forbidden", "authentication failed (token refresh failed)"}
-                )
+            can_retry_after_reauth = _is_live_completion(event_type, eligibility) and (
+                re.match(r"^http (401|403)\b", last_error) is not None
+                or last_error in {"unauthorized", "forbidden", "authentication failed (token refresh failed)"}
             )
             if not can_retry_after_reauth and any(
                 term in last_error
@@ -1109,7 +1123,6 @@ async def process_queue(
         payload_is_valid = isinstance(raw_payload, dict)
         payload = cast(dict[str, Any], raw_payload) if payload_is_valid else {}
         eligibility_data = item.get(ELIGIBILITY_MEDIA_KEY)
-        household_simkl = is_simkl and isinstance(eligibility_data, dict) and eligibility_data.get("household") is True
 
         def report(state: str, reason: str = "") -> None:
             if on_result is None:
@@ -1164,24 +1177,48 @@ async def process_queue(
                 failed += 1
                 continue
 
-        if household_simkl and profile_key(username) == "default":
-            reason = "Queued household Simkl history requires a named destination."
+        is_household = isinstance(eligibility_data, dict) and eligibility_data.get("household") is True
+        raw_username = str(username or "").strip()
+        is_primary_target = (not is_household) and (is_simkl or not raw_username or raw_username.lower() == "default")
+
+        if not is_primary_target:
+            if not is_valid_named_profile(raw_username):
+                tracker = "Simkl" if is_simkl else "Trakt"
+                reason = f"Queued {tracker} delivery requires a valid named destination profile."
+                queue_mgr.mark_failure(item_id, reason, max_retries=1)
+                report("failed", reason)
+                failed += 1
+                continue
+            if user_mgr is None:
+                tracker = "Simkl" if is_simkl else "Trakt"
+                reason = f"Queued {tracker} delivery requires its profile resolver; item remains pending."
+                queue_mgr.release_claim(item_id)
+                report("queued", reason)
+                continue
+
+        client = trakt_client
+        active_simkl = simkl_client
+        if not is_primary_target:
+            assert user_mgr is not None
+            try:
+                if is_simkl:
+                    active_simkl = user_mgr.get_tracker_client(raw_username, "simkl")
+                    if active_simkl is simkl_client or _shares_primary_tokens(active_simkl, simkl_client):
+                        active_simkl = None
+                else:
+                    client = user_mgr.get_client(raw_username)
+            except (ValueError, OSError):
+                reason = "The queued destination's token file could not be opened safely. Review its profile."
+                queue_mgr.mark_failure(item_id, reason, max_retries=1)
+                report("failed", reason)
+                failed += 1
+                continue
+        if not is_simkl and not is_primary_target and _shares_primary_tokens(client, trakt_client):
+            reason = "Queued Trakt delivery for a named profile cannot target the primary client."
             queue_mgr.mark_failure(item_id, reason, max_retries=1)
             report("failed", reason)
             failed += 1
             continue
-
-        needs_profile_resolver = household_simkl or (
-            not is_simkl and username and str(username).strip().lower() != "default"
-        )
-        if needs_profile_resolver and user_mgr is None:
-            tracker = "Simkl" if is_simkl else "Trakt"
-            reason = f"Queued {tracker} delivery requires its profile resolver; item remains pending."
-            queue_mgr.release_claim(item_id)
-            report("queued", reason)
-            continue
-
-        client = user_mgr.get_client(username) if user_mgr and not is_simkl else trakt_client
 
         if not payload_is_valid:
             reason = "Queued item payload is malformed; manual review required."
@@ -1255,14 +1292,7 @@ async def process_queue(
         # Keep user-specific work pending until that profile is connected.
         # Otherwise an unauthenticated response can be mistaken for success
         # and permanently discard Co-Watch history.
-        active_simkl = simkl_client
-        if household_simkl:
-            active_simkl = user_mgr.get_tracker_client(username, "simkl")
-            if active_simkl is simkl_client:
-                active_simkl = None
-        if is_simkl and (
-            active_simkl is None or not active_simkl.is_enabled() or not active_simkl.is_authenticated()
-        ):
+        if is_simkl and (active_simkl is None or not active_simkl.is_enabled() or not active_simkl.is_authenticated()):
             logger.info("Queued Simkl event %s is waiting for Simkl authentication.", item_id)
             queue_mgr.release_claim(item_id)
             continue

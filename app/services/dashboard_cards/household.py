@@ -141,12 +141,13 @@ def render_cowatch_card(
     if view.cw_user:
         cw_user_enc = url_quote(view.cw_user)
         tracker_badges: list[str] = []
-        for trk_key, trk_name in (
+        tracker_labels = (
             ("trakt", "Trakt"),
             ("simkl", "Simkl"),
             ("anilist", "AniList"),
             ("mal", "MyAnimeList"),
-        ):
+        )
+        for trk_key, trk_name in tracker_labels if is_admin else ():
             info = view.cw_trackers.get(trk_key, {})
             auth = bool(info.get("authenticated", False))
             badge_class = "connected" if auth else "disconnected"

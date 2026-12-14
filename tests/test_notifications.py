@@ -302,8 +302,8 @@ async def test_health_and_dashboard_notification_status(runtime):
         patch.object(runtime.Config, "TELEGRAM_BOT_TOKEN", ""),
         patch.object(runtime.Config, "TELEGRAM_CHAT_ID", ""),
     ):
-        # 1. Check /health
-        res_health = await client.get("/health")
+        # 1. Check admin health details
+        res_health = await client.get("/api/health/details")
         assert res_health.status_code == 200
         data = res_health.json()
         assert "notifications" in data

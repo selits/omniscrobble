@@ -23,6 +23,12 @@ from app.services.log_manager import is_sensitive_key, sanitize_credentials
 from app.services.operation_conversion import from_queue_record
 from app.services.queue_manager import ELIGIBILITY_MEDIA_KEY, QUEUE_SCHEMA_VERSION
 from app.services.url_resolver import ExternalUrlResolver
+from app.services.user_manager import (
+    PRIMARY_PROFILE_KEY,
+    is_valid_named_profile,
+    named_profile_key,
+    parse_token_filename,
+)
 
 if TYPE_CHECKING:
     from app.clients.sonarr_client import SonarrClient
@@ -79,7 +85,6 @@ _BUNDLE_IPV6_RE = re.compile(
     flags=re.IGNORECASE,
 )
 _PUBLIC_WEBHOOK_HOSTS = frozenset({"discord.com", "discordapp.com", "hooks.slack.com", "api.telegram.org"})
-_ALPHA_NUM_RE = re.compile(r"[^a-z0-9]")
 _BUNDLE_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _QUEUE_NON_VIEWING_EVENTS = frozenset({"sync_ratings", "sync_collection", "sync_watchlist"})
 _CREDENTIAL_SCALAR_KEYS = frozenset(
@@ -972,15 +977,13 @@ class RecoveryDiagnostics:
         user_crypto = getattr(self.user_mgr, "crypto", None) or getattr(self.settings_mgr, "crypto", None)
         if isinstance(tokens_dir, Path) and tokens_dir.exists():
             for path in sorted(tokens_dir.glob("*.json")):
-                stem = path.stem
-                if stem == "default":
+                if path.is_symlink():
                     continue
-                for suffix in ("_simkl_tokens", "_anilist_tokens", "_mal_tokens", "_tokens"):
-                    if stem.endswith(suffix):
-                        partner_name = stem[: -len(suffix)]
-                        if partner_name and partner_name != "default":
-                            add_user(partner_name)
-                        break
+                parsed = parse_token_filename(path.name)
+                if parsed and is_valid_named_profile(parsed[0]):
+                    add_user(parsed[0])
+                    if not path.name.startswith("_") and parsed[1] != "trakt":
+                        add_user(path.stem.removesuffix("_tokens"))
                 if user_crypto is not None and callable(getattr(user_crypto, "read_secure_json", None)):
                     try:
                         token_data = user_crypto.read_secure_json(path) or {}
@@ -997,13 +1000,14 @@ class RecoveryDiagnostics:
         cached_clients = getattr(self.user_mgr, "_clients", None)
         if isinstance(cached_clients, dict):
             for uname, client in cached_clients.items():
-                add_user(uname)
+                if uname not in {"default", PRIMARY_PROFILE_KEY}:
+                    add_user(uname)
                 for attr in ("access_token", "refresh_token"):
                     add_secret(getattr(client, attr, None))
         cached_tracker_clients = getattr(self.user_mgr, "_tracker_clients", None)
         if isinstance(cached_tracker_clients, dict):
             for cache_key, client in cached_tracker_clients.items():
-                if isinstance(cache_key, tuple) and cache_key:
+                if isinstance(cache_key, tuple) and cache_key and cache_key[0] not in {"default", PRIMARY_PROFILE_KEY}:
                     add_user(cache_key[0])
                 for attr in ("access_token", "refresh_token", "client_secret"):
                     add_secret(getattr(client, attr, None))
@@ -1245,30 +1249,27 @@ class RecoveryDiagnostics:
         }
 
         # Summarize partner accounts by aggregate count only (read-only, zero partner usernames)
-        partner_groups: dict[str, set[str]] = {}
-        clean_user_fn = getattr(self.user_mgr, "_clean_username", None)
+        partner_keys: set[str] = set()
 
         def register_partner(raw_name: Any) -> None:
             text = str(raw_name or "").strip()
-            if not text:
+            if not text or text.lower() in {"default", PRIMARY_PROFILE_KEY.lower()}:
                 return
-            key = clean_user_fn(text) if callable(clean_user_fn) else text.lower()
-            if not key or key == "default":
+            if not is_valid_named_profile(text):
                 return
-            alpha_key = _ALPHA_NUM_RE.sub("", key) or key
-            partner_groups.setdefault(alpha_key, set()).add(key)
+            partner_keys.add(named_profile_key(text))
 
         register_partner(getattr(self.config, "CO_WATCH_USER", ""))
         tokens_dir = getattr(self.user_mgr, "tokens_dir", None)
         if isinstance(tokens_dir, Path) and tokens_dir.exists():
             for path in sorted(tokens_dir.glob("*.json")):
-                stem = path.stem
-                if stem == "default":
-                    continue
-                for suffix in ("_simkl_tokens", "_anilist_tokens", "_mal_tokens", "_tokens"):
-                    if stem.endswith(suffix):
-                        register_partner(stem[: -len(suffix)])
-                        break
+                parsed = parse_token_filename(path.name)
+                if not path.is_symlink() and parsed and is_valid_named_profile(parsed[0]):
+                    try:
+                        if self.user_mgr.get_tokens_file(*parsed, allow_primary=False) == path:
+                            register_partner(parsed[0])
+                    except ValueError:
+                        continue
         cached_clients = getattr(self.user_mgr, "_clients", None)
         if isinstance(cached_clients, dict):
             for uname in cached_clients:
@@ -1283,51 +1284,41 @@ class RecoveryDiagnostics:
         partner_healthy = 0
         partner_needs_reauth = 0
         user_crypto = getattr(self.user_mgr, "crypto", None) or getattr(self.settings_mgr, "crypto", None)
-        for alpha_key in sorted(partner_groups):
-            candidate_names = sorted(partner_groups[alpha_key] | {alpha_key})
+        for partner_key in sorted(partner_keys):
             p_tokens: dict[str, Any] = {}
             p_authenticated = False
-            if isinstance(cached_clients, dict):
-                for cname in candidate_names:
-                    if cname in cached_clients:
-                        pclient = cached_clients[cname]
-                        if callable(getattr(pclient, "is_authenticated", None)) and pclient.is_authenticated():
-                            p_authenticated = True
-                            loader = getattr(pclient, "load_tokens", None)
-                            if callable(loader):
-                                try:
-                                    loaded = loader()
-                                    if isinstance(loaded, dict):
-                                        p_tokens = loaded
-                                except Exception:
-                                    p_tokens = {}
-                            break
-            if not p_authenticated and isinstance(cached_tracker_clients, dict):
-                for cname in candidate_names:
-                    for tracker_id in ("simkl", "anilist", "mal"):
-                        tclient = cached_tracker_clients.get((cname, tracker_id))
-                        if tclient is not None and callable(getattr(tclient, "is_authenticated", None)):
-                            if tclient.is_authenticated():
-                                p_authenticated = True
-                                break
-                    if p_authenticated:
-                        break
-            if not p_authenticated and isinstance(tokens_dir, Path) and user_crypto is not None:
-                for cname in candidate_names:
-                    for suffix in ("_tokens.json", "_simkl_tokens.json", "_anilist_tokens.json", "_mal_tokens.json"):
-                        token_file = tokens_dir / f"{cname}{suffix}"
-                        if not token_file.exists():
-                            continue
+            if isinstance(cached_clients, dict) and partner_key in cached_clients:
+                pclient = cached_clients[partner_key]
+                if callable(getattr(pclient, "is_authenticated", None)) and pclient.is_authenticated():
+                    p_authenticated = True
+                    loader = getattr(pclient, "load_tokens", None)
+                    if callable(loader):
                         try:
-                            loaded = user_crypto.read_secure_json(token_file)
-                            if isinstance(loaded, dict) and loaded.get("access_token"):
+                            loaded = loader()
+                            if isinstance(loaded, dict):
                                 p_tokens = loaded
-                                p_authenticated = True
-                                break
                         except Exception:
+                            p_tokens = {}
+            if not p_authenticated and isinstance(cached_tracker_clients, dict):
+                for tracker_id in ("simkl", "anilist", "mal"):
+                    tclient = cached_tracker_clients.get((partner_key, tracker_id))
+                    if tclient is not None and callable(getattr(tclient, "is_authenticated", None)):
+                        if tclient.is_authenticated():
+                            p_authenticated = True
+                            break
+            if not p_authenticated and isinstance(tokens_dir, Path) and user_crypto is not None:
+                for tracker_id in ("trakt", "simkl", "anilist", "mal"):
+                    try:
+                        token_file = self.user_mgr.get_tokens_file(partner_key, tracker_id, allow_primary=False)
+                        if not token_file.is_file():
                             continue
-                    if p_authenticated:
-                        break
+                        loaded = user_crypto.read_secure_json(token_file)
+                        if isinstance(loaded, dict) and loaded.get("access_token"):
+                            p_tokens = loaded
+                            p_authenticated = True
+                            break
+                    except Exception:
+                        continue
 
             if not p_authenticated:
                 if bool(getattr(self.trackers.trakt, "client_id", None)) and self.settings_mgr.is_tracker_enabled(
@@ -1357,7 +1348,7 @@ class RecoveryDiagnostics:
         return {
             "trackers": trackers_summary,
             "partners": {
-                "configured_count": len(partner_groups),
+                "configured_count": len(partner_keys),
                 "authenticated_count": partner_authenticated,
                 "healthy_count": partner_healthy,
                 "needs_reauth_count": partner_needs_reauth,

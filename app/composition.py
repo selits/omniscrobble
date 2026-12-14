@@ -226,22 +226,34 @@ def build_services(
         logs = LogManager(config=config, attach=False, log_disclosure=incognito.log_disclosure)
         resources.callback(logs.close)
         watch_lists = WatchListManager(data / "watch_lists.json", clock=clock)
+        users = UserClientManager(
+            config,
+            default_client=trakt,
+            settings=settings,
+            crypto=crypto,
+            clock=clock,
+            transport_factory=transport_factory,
+            sleep=sleep,
+        )
+        household = HouseholdManager(config, shared_movie_matcher=watch_lists.find_shared_movie_list)
+        known_usernames: list[str] = []
+        if getattr(config, "CO_WATCH_USER", ""):
+            known_usernames.append(config.CO_WATCH_USER)
+        for rule in household.get_rules():
+            if isinstance(rule, dict):
+                known_usernames.extend(str(target) for target in rule.get("targets", []) if target)
+        for account in auth.list_accounts():
+            if isinstance(account, dict) and account.get("username"):
+                known_usernames.append(str(account["username"]))
+        users.migrate_legacy_token_files(known_usernames)
         return ProductionServices(
             settings=settings,
             transport_factory=transport_factory,
             sleep=resolve_sleep(sleep),
             playback=playback,
             queue=QueueManager(config.QUEUE_DB_FILE, clock=clock, sanitize_error=logs.sanitize_line),
-            users=UserClientManager(
-                config,
-                default_client=trakt,
-                settings=settings,
-                crypto=crypto,
-                clock=clock,
-                transport_factory=transport_factory,
-                sleep=sleep,
-            ),
-            household=HouseholdManager(config, shared_movie_matcher=watch_lists.find_shared_movie_list),
+            users=users,
+            household=household,
             reconciliation=reconciliation,
             notifications=notifications,
             trackers=TrackerClients(trakt, simkl, anilist, mal, tmdb, letterboxd),

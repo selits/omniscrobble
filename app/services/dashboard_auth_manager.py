@@ -17,6 +17,7 @@ from app.services.atomic_writer import atomic_write_json
 from app.services.persistence_guard import persisted_mutation
 
 _USERNAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{2,31}$")
+RESERVED_USERNAMES = frozenset({"default"})
 _PBKDF2_ITERATIONS = 310_000
 _SESSION_LIFETIME_SECONDS = 12 * 60 * 60
 _DUMMY_PASSWORD_RECORD = f"pbkdf2_sha256${_PBKDF2_ITERATIONS}${'00' * 16}${'00' * 32}"
@@ -42,6 +43,11 @@ class DashboardPrincipal:
     username: str
     role: str
     source: str
+    privacy_owner: str | None = None
+
+    @property
+    def privacy_owner_id(self) -> str:
+        return self.privacy_owner or self.username
 
 
 @dataclass(frozen=True)
@@ -69,6 +75,7 @@ class DashboardAuthManager:
         self.session_lifetime_seconds = session_lifetime_seconds
         self._lock = threading.RLock()
         self._accounts: dict[str, dict[str, Any]] = {}
+        self._retired_usernames: set[str] = set()
         self._future_schema_version: int | None = None
         self._sessions: dict[str, dict[str, Any]] = {}
         self._failed_logins: dict[str, list[float]] = {}
@@ -76,12 +83,14 @@ class DashboardAuthManager:
         self._load()
 
     @staticmethod
-    def normalize_username(username: str) -> str:
+    def normalize_username(username: str, *, allow_reserved: bool = False) -> str:
         normalized = str(username or "").strip().lower()
-        if not _USERNAME_RE.fullmatch(normalized):
+        if not _USERNAME_RE.fullmatch(normalized) or ".." in normalized or normalized.endswith("."):
             raise ValueError(
                 "Username must be 3–32 characters and use letters, numbers, dots, underscores, or hyphens."
             )
+        if not allow_reserved and normalized in RESERVED_USERNAMES:
+            raise ValueError("The username 'default' is reserved for the primary profile and cannot be used.")
         return normalized
 
     @staticmethod
@@ -106,6 +115,7 @@ class DashboardAuthManager:
 
     def _load(self) -> None:
         self._future_schema_version = None
+        self._retired_usernames = set()
         try:
             payload = json.loads(self.accounts_file.read_text(encoding="utf-8"))
             version = payload.get("version", 0) if isinstance(payload, dict) else None
@@ -120,6 +130,13 @@ class DashboardAuthManager:
                 and isinstance(item.get("username"), str)
                 and isinstance(item.get("password_hash"), str)
             }
+            retired = payload.get("retired_usernames", []) if isinstance(payload, dict) else []
+            if isinstance(retired, list):
+                self._retired_usernames.update(name for name in retired if isinstance(name, str))
+            for name, account in self._accounts.items():
+                former_name = account.get("privacy_owner")
+                if isinstance(former_name, str) and former_name != name and _USERNAME_RE.fullmatch(former_name):
+                    self._retired_usernames.add(former_name)
         except FileNotFoundError:
             self._accounts = {}
         except (OSError, ValueError, TypeError):
@@ -135,7 +152,14 @@ class DashboardAuthManager:
     def _save(self) -> None:
         if self._future_schema_version is not None:
             raise RuntimeError("Dashboard accounts use a newer schema; refusing to overwrite them with this version.")
-        atomic_write_json(self.accounts_file, {"version": 1, "accounts": list(self._accounts.values())})
+        atomic_write_json(
+            self.accounts_file,
+            {
+                "version": 1,
+                "accounts": list(self._accounts.values()),
+                "retired_usernames": sorted(self._retired_usernames),
+            },
+        )
 
     @persisted_mutation("_accounts", RuntimeError)
     def create_account(self, username: str, password: str, role: str = "member") -> dict[str, Any]:
@@ -147,6 +171,8 @@ class DashboardAuthManager:
         with self._lock:
             if name in self._accounts:
                 raise ValueError("An account with that username already exists.")
+            if name in self._retired_usernames:
+                raise ValueError("That username is retired and cannot be reused.")
             now = int(self._clock())
             self._accounts[name] = {
                 "username": name,
@@ -161,9 +187,12 @@ class DashboardAuthManager:
 
     @staticmethod
     def _public_account(account: dict[str, Any]) -> dict[str, Any]:
-        return {
+        public = {
             key: account[key] for key in ("username", "role", "enabled", "created_at", "updated_at") if key in account
         }
+        if account.get("username") in RESERVED_USERNAMES:
+            public["requires_rename"] = True
+        return public
 
     def list_accounts(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -232,7 +261,7 @@ class DashboardAuthManager:
             return None
         with self._lock:
             owners = [
-                name
+                account.get("privacy_owner", name)
                 for name, account in self._accounts.items()
                 if account.get("enabled") and (source, instance, upstream) in self._media_binding_keys(account)
             ]
@@ -347,7 +376,9 @@ class DashboardAuthManager:
                 "expires_at": now + self.session_lifetime_seconds,
             }
             session = DashboardSession(
-                DashboardPrincipal(name, account["role"], "local_account"), session_token, csrf_token
+                DashboardPrincipal(name, account["role"], "local_account", account.get("privacy_owner")),
+                session_token,
+                csrf_token,
             )
             self.record_audit(name, "login", name)
             return session
@@ -367,7 +398,9 @@ class DashboardAuthManager:
             if not account or not account.get("enabled"):
                 self._sessions.pop(key, None)
                 return None
-            return DashboardPrincipal(account["username"], account["role"], "local_account")
+            return DashboardPrincipal(
+                account["username"], account["role"], "local_account", account.get("privacy_owner")
+            )
 
     def session_has_csrf(self, session_token: str, csrf_token: str) -> bool:
         if not session_token or not csrf_token:
@@ -387,7 +420,11 @@ class DashboardAuthManager:
             with self._lock:
                 self._sessions.pop(hashlib.sha256(session_token.encode()).hexdigest(), None)
 
-    @persisted_mutation("_accounts", RuntimeError)
+    def rename_account(self, old_username: str, new_username: str) -> Optional[dict[str, Any]]:
+        """Rename an existing dashboard account while preserving password, role, and bindings."""
+        return self.update_account(old_username, new_username=new_username)
+
+    @persisted_mutation(("_accounts", "_retired_usernames"), RuntimeError)
     def update_account(
         self,
         username: str,
@@ -395,12 +432,20 @@ class DashboardAuthManager:
         role: Optional[str] = None,
         password: Optional[str] = None,
         enabled: Optional[bool] = None,
+        new_username: Optional[str] = None,
     ) -> Optional[dict[str, Any]]:
         name = str(username or "").strip().lower()
         with self._lock:
             account = self._accounts.get(name)
             if not account:
                 return None
+            target_name = name
+            if new_username is not None:
+                target_name = self.normalize_username(new_username)
+                if target_name != name and target_name in self._accounts:
+                    raise ValueError("An account with that username already exists.")
+                if target_name != name and target_name in self._retired_usernames:
+                    raise ValueError("That username is retired and cannot be reused.")
             if enabled and not account.get("enabled"):
                 self._check_media_binding_conflicts(name, self._media_binding_keys(account))
             if role is not None:
@@ -413,22 +458,36 @@ class DashboardAuthManager:
                 account["password_hash"] = self._password_record(password)
             if enabled is not None:
                 account["enabled"] = bool(enabled)
+            renamed = target_name != name
+            if renamed:
+                account.setdefault("privacy_owner", name)
+                self._retired_usernames.add(name)
+                del self._accounts[name]
+                account["username"] = target_name
+                self._accounts[target_name] = account
             account["updated_at"] = int(self._clock())
             self._save()
-            if not account["enabled"] or password is not None or role is not None:
+            if renamed or not account["enabled"] or password is not None or role is not None:
                 self._revoke_user_sessions(name)
+                if renamed:
+                    self._revoke_user_sessions(target_name)
             return self._public_account(account)
 
-    @persisted_mutation("_accounts", RuntimeError)
     def delete_account(self, username: str) -> bool:
+        return self.delete_account_and_get_owner(username) is not None
+
+    @persisted_mutation(("_accounts", "_retired_usernames"), RuntimeError)
+    def delete_account_and_get_owner(self, username: str) -> str | None:
+        """Delete the account and return its stable Incognito owner key."""
         name = str(username or "").strip().lower()
         with self._lock:
-            if name not in self._accounts:
-                return False
-            del self._accounts[name]
+            account = self._accounts.pop(name, None)
+            if account is None:
+                return None
+            self._retired_usernames.add(name)
             self._save()
             self._revoke_user_sessions(name)
-            return True
+            return account.get("privacy_owner", name)
 
     def _revoke_user_sessions(self, username: str) -> None:
         for token_hash, session in list(self._sessions.items()):

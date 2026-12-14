@@ -106,16 +106,20 @@ def test_outbound_http_log_keeps_status_and_hides_provider_url() -> None:
     assert manager.sanitize_line(line) == 'HTTP Request: POST [redacted URL] "HTTP/1.1 204 No Content"'
 
 
-def test_uvicorn_access_log_filter_redacts_webhook_query_token(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_uvicorn_access_log_filter_redacts_query_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Config, "WEBHOOK_SECRET", "private-secret")
     record = logging.LogRecord(
         "uvicorn.access", logging.INFO, __file__, 1,
-        'request: %s', ("POST /webhook?token=private-secret HTTP/1.1",), None,
+        'request: %s',
+        ("GET /api/backup?token=private-secret&passphrase=fixture%20archive&source=dashboard HTTP/1.1",),
+        None,
     )
 
     assert SecretRedactionFilter().filter(record)
     assert "private-secret" not in record.getMessage()
     assert "token=●●●●●●●●" in record.getMessage()
+    assert "passphrase=●●●●●●●●&source=dashboard" in record.getMessage()
+    assert "fixture%20archive" not in record.getMessage()
 
 
 @pytest.mark.parametrize("logger_name", ["omniscrobble.log-test", "uvicorn.error"])
@@ -133,7 +137,12 @@ def test_scoped_output_redacts_messages_and_tracebacks(tmp_path, logger_name):
     try:
         with manager.capture_context():
             try:
-                raise ValueError("failed at /webhook?token=query-credential&source=plex")
+                raise ValueError(
+                    "failed at /webhook?token=query-credential&source=plex "
+                    "{'refresh_token': 'OAuth fixture', 'X-Api-Key': 'fixture-arr-key'} "
+                    "https://api.telegram.org/botfixture-bot-secret/sendMessage "
+                    "https://discord.com/api/webhooks/000/fixture-hook-secret"
+                )
             except ValueError:
                 logger.exception("Delivery failed for %s with Bearer %s", "scoped-webhook-secret", "api-credential")
 
@@ -141,7 +150,10 @@ def test_scoped_output_redacts_messages_and_tracebacks(tmp_path, logger_name):
         if logger_name != "uvicorn.error":
             outputs.append((tmp_path / "data" / "logs" / "omniscrobble.log").read_text(encoding="utf-8"))
             outputs.append("\n".join(manager.get_buffer_logs()))
-        credentials = ("scoped-webhook-secret", "api-credential", "query-credential")
+        credentials = (
+            "scoped-webhook-secret", "api-credential", "query-credential", "OAuth fixture", "fixture-arr-key",
+            "fixture-bot-secret", "fixture-hook-secret",
+        )
         for output in outputs:
             assert "Delivery failed" in output
             assert "ValueError: failed at /webhook?token=●●●●●●●●&source=plex" in output
@@ -242,3 +254,13 @@ def test_redacted_access_record_remains_compatible_with_uvicorn(monkeypatch, pat
     assert "private-secret" not in record.getMessage()
     if "token=" in path:
         assert "token=●●●●●●●●&source=plex" in rendered
+
+
+@pytest.mark.parametrize("line", [
+    "Provider error at https://example.invalid/account?session_id=fixture-session&source=tmdb",
+    'TMDb detail: {"session_id": "fixture-session"}',
+])
+def test_tmdb_session_id_is_redacted(line: str) -> None:
+    cleaned = make_log_manager().sanitize_line(line)
+    assert "session_id" in cleaned
+    assert "fixture-session" not in cleaned

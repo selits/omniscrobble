@@ -18,11 +18,11 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager, nullcontext
 from datetime import timezone
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
 import httpx
 import uvicorn as uvicorn
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi import Form as Form
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.responses import JSONResponse as JSONResponse
@@ -196,6 +196,7 @@ from app.services.retained_activity import (
 )
 from app.services.token_health_monitor import TokenHealthMonitor
 from app.services.tracker_adapters import SimklDeliveryAdapter
+from app.services.user_manager import is_valid_named_profile, named_profile_key
 from app.services.watch_list_manager import WatchListError
 from app.services.watch_list_manager import WatchListManager as WatchListManager
 from app.transports import TransportFactory
@@ -678,6 +679,7 @@ class ProductionRuntime:
             create_system_router(
                 {
                     "health_check": self.health_check,
+                    "get_health_details": self.get_health_details,
                     "get_token_health": self.get_token_health,
                     "pwa_manifest": self.pwa_manifest,
                     "service_worker": self.service_worker,
@@ -805,6 +807,8 @@ class ProductionRuntime:
             require_dashboard_permission=self.require_dashboard_permission,
             get_dashboard_principal=self.get_dashboard_principal,
             get_settings_manager=lambda: self.settings_mgr,
+            get_user_manager=lambda: self.user_mgr,
+            get_household_manager=lambda: self.household_mgr,
             transport_factory=self.transport_factory,
             clock=self.clock,
             on_account_deleted=self._close_deleted_account_pause,
@@ -825,6 +829,8 @@ class ProductionRuntime:
                     "create_dashboard_account": self.dashboard_account_handlers.create_account,
                     "update_dashboard_account": self.dashboard_account_handlers.update_account,
                     "delete_dashboard_account": self.dashboard_account_handlers.delete_account,
+                    "list_legacy_tokens": self.dashboard_account_handlers.list_legacy_tokens,
+                    "reassign_legacy_token": self.dashboard_account_handlers.reassign_legacy_token,
                     "admin_unlock": self.admin_unlock,
                     "admin_lock": self.admin_lock,
                 }
@@ -1244,125 +1250,125 @@ class ProductionRuntime:
             return username[:1] + "*" * (len(username) - 1)
         return username[:2] + "*" * (len(username) - 2)
 
-    def is_admin_request(self, request: Request) -> bool:
-        """Check if the incoming request has administrative privileges.
+    _MUTATING_HTTP_METHODS = frozenset({"POST", "DELETE", "PUT", "PATCH"})
 
-        Admin mode is unavailable without WEBHOOK_SECRET unless the explicit
-        local-only ALLOW_OPEN_ADMIN compatibility option is enabled.
-        Otherwise, verifies against x-webhook-secret or the admin_token HTTP-only
-        cookie using timing-safe comparison. Query tokens are reserved for webhook
-        ingestion; the compatibility branch is available only to explicit fixtures.
-        When authenticated via cookie on state-mutating requests (POST, DELETE, PUT, PATCH),
-        validates CSRF protection (X-CSRF-Token header matching csrf_token cookie).
-        """
-        session_token = request.cookies.get("dashboard_session", "")
-        local_principal = self.dashboard_auth_mgr.resolve_session(session_token)
-        if local_principal and local_principal.role == "admin":
-            if request.method in ("POST", "DELETE", "PUT", "PATCH"):
-                csrf_cookie = request.cookies.get("csrf_token", "")
-                csrf_header = request.headers.get("x-csrf-token", "")
-                if (
-                    request.headers.get("sec-fetch-site") == "cross-site"
-                    or not self.dashboard_auth_mgr.session_has_csrf(session_token, csrf_cookie)
-                    or not secrets.compare_digest(csrf_cookie, csrf_header)
-                ):
-                    return False
-            return True
-
-        if not self.config.WEBHOOK_SECRET:
-            return bool(getattr(self.config, "ALLOW_OPEN_ADMIN", False))
-
-        # Query tokens are accepted only when a caller explicitly enables the
-        # legacy compatibility path. Production defaults use headers or cookies.
-        token = request.query_params.get("token") if getattr(self.config, "ALLOW_QUERY_ADMIN_TOKEN", False) else None
-        if token and secrets.compare_digest(token, self.config.WEBHOOK_SECRET):
-            return True
-
-        # Request header (x-webhook-secret: ...)
-        header_token = request.headers.get("x-webhook-secret")
-        if header_token and secrets.compare_digest(header_token, self.config.WEBHOOK_SECRET):
-            return True
-
-        # Secure cookie (admin_token=...)
-        cookie_token = request.cookies.get("admin_token")
-        if cookie_token and secrets.compare_digest(cookie_token, self.config.WEBHOOK_SECRET):
-            # Enforce CSRF protection for cookie-authenticated mutating requests
-            if request.method in ("POST", "DELETE", "PUT", "PATCH"):
-                fetch_site = request.headers.get("sec-fetch-site")
-                if fetch_site == "cross-site":
-                    self.logger.warning(
-                        "CSRF check blocked cross-site mutating admin request from %s",
-                        request.client.host if request.client else "unknown",
-                    )
-                    return False
-                header_csrf = request.headers.get("x-csrf-token")
-                cookie_csrf = request.cookies.get("csrf_token")
-                if not cookie_csrf or not header_csrf or not secrets.compare_digest(header_csrf, cookie_csrf):
-                    self.logger.warning(
-                        (
-                            "CSRF check failed (missing or mismatched token) "
-                            "on cookie-authenticated admin request from %s"
-                        ),
-                        request.client.host if request.client else "unknown",
-                    )
-                    return False
-            return True
-
-        return False
-
-    def get_dashboard_principal(self, request: Request) -> Optional[DashboardPrincipal]:
-        """Resolve the current dashboard identity, preserving legacy admin access."""
+    def _resolve_request_auth(self, request: Request) -> tuple[Optional[DashboardPrincipal], str]:
+        """Resolve the single effective dashboard principal and credential source for a request."""
         if not self.config.WEBHOOK_SECRET:
             if getattr(self.config, "ALLOW_OPEN_ADMIN", False):
-                return DashboardPrincipal("admin", "admin", "legacy_open_mode")
-            return None
-        session_principal = self.dashboard_auth_mgr.resolve_session(request.cookies.get("dashboard_session", ""))
-        if session_principal and session_principal.role == "admin":
-            return session_principal
-        if self.is_admin_request(request):
-            return DashboardPrincipal("admin", "admin", "shared_secret")
-        return session_principal
+                return DashboardPrincipal("admin", "admin", "legacy_open_mode"), "open"
+            return None, "none"
+
+        token = request.query_params.get("token") if getattr(self.config, "ALLOW_QUERY_ADMIN_TOKEN", False) else None
+        if token and secrets.compare_digest(token, self.config.WEBHOOK_SECRET):
+            return DashboardPrincipal("admin", "admin", "shared_secret"), "secret_query"
+
+        header_token = request.headers.get("x-webhook-secret")
+        if header_token and secrets.compare_digest(header_token, self.config.WEBHOOK_SECRET):
+            return DashboardPrincipal("admin", "admin", "shared_secret"), "secret_header"
+
+        # Always resolve an active local account session before any legacy admin_token cookie
+        # so a member login never inherits admin privileges from a prior unlock.
+        session_token = request.cookies.get("dashboard_session", "")
+        local_principal = self.dashboard_auth_mgr.resolve_session(session_token)
+        if local_principal is not None:
+            return local_principal, "local_session"
+
+        cookie_token = request.cookies.get("admin_token")
+        if cookie_token and secrets.compare_digest(cookie_token, self.config.WEBHOOK_SECRET):
+            return DashboardPrincipal("admin", "admin", "shared_secret"), "admin_cookie"
+
+        return None, "none"
+
+    def _is_csrf_valid(self, request: Request, auth_mode: str) -> bool:
+        """Validate CSRF protection consistently for cookie-authenticated mutating requests."""
+        if request.method not in self._MUTATING_HTTP_METHODS:
+            return True
+        if auth_mode in {"open", "secret_header", "secret_query"}:
+            return True
+        if auth_mode not in {"local_session", "admin_cookie"}:
+            return False
+
+        if request.headers.get("sec-fetch-site") == "cross-site":
+            if auth_mode == "admin_cookie":
+                self.logger.warning(
+                    "CSRF check blocked cross-site mutating admin request from %s",
+                    request.client.host if request.client else "unknown",
+                )
+            return False
+
+        cookie_csrf = request.cookies.get("csrf_token", "")
+        header_csrf = request.headers.get("x-csrf-token", "")
+        if not cookie_csrf or not header_csrf or not secrets.compare_digest(header_csrf, cookie_csrf):
+            if auth_mode == "admin_cookie":
+                self.logger.warning(
+                    "CSRF check failed (missing or mismatched token) on cookie-authenticated admin request from %s",
+                    request.client.host if request.client else "unknown",
+                )
+            return False
+
+        if auth_mode == "local_session":
+            session_token = request.cookies.get("dashboard_session", "")
+            return self.dashboard_auth_mgr.session_has_csrf(session_token, cookie_csrf)
+
+        return True
+
+    def is_admin_request(self, request: Request) -> bool:
+        """Check if the incoming request has administrative privileges and passes CSRF validation."""
+        principal, auth_mode = self._resolve_request_auth(request)
+        if principal is None or principal.role != "admin":
+            return False
+        return self._is_csrf_valid(request, auth_mode)
+
+    def get_dashboard_principal(self, request: Request) -> Optional[DashboardPrincipal]:
+        """Resolve the current dashboard identity using the unified request-auth helper."""
+        principal, _auth_mode = self._resolve_request_auth(request)
+        return principal
 
     def require_dashboard_permission(
         self, request: Request, permission: str, profile_owner: Optional[str] = None
     ) -> DashboardPrincipal:
-        principal = self.get_dashboard_principal(request)
+        principal, auth_mode = self._resolve_request_auth(request)
         if not principal:
             raise HTTPException(status_code=401, detail="Authentication is required.")
-        if principal.role == "admin":
-            if (
-                principal.source == "local_account"
-                and request.method in ("POST", "DELETE", "PUT", "PATCH")
-                and not self.is_admin_request(request)
+        if principal.role != "admin":
+            if not self.dashboard_auth_mgr.has_permission(principal.role, permission):
+                raise HTTPException(status_code=403, detail="Your dashboard role does not allow this action.")
+            if (permission == "manage_personal_trackers" or profile_owner is not None) and not is_valid_named_profile(
+                principal.username
             ):
-                raise HTTPException(status_code=403, detail="CSRF validation failed.")
-            return principal
-        if not self.dashboard_auth_mgr.has_permission(principal.role, permission):
-            raise HTTPException(status_code=403, detail="Your dashboard role does not allow this action.")
-        if profile_owner is not None and profile_owner.strip().lower() != principal.username.lower():
-            raise HTTPException(status_code=403, detail="You can only access your own profile.")
-        if request.method in ("POST", "DELETE", "PUT", "PATCH"):
-            session_token = request.cookies.get("dashboard_session", "")
-            csrf_cookie = request.cookies.get("csrf_token", "")
-            csrf_header = request.headers.get("x-csrf-token", "")
-            if (
-                request.headers.get("sec-fetch-site") == "cross-site"
-                or not self.dashboard_auth_mgr.session_has_csrf(session_token, csrf_cookie)
-                or not secrets.compare_digest(csrf_cookie, csrf_header)
-            ):
-                raise HTTPException(status_code=403, detail="CSRF validation failed.")
+                raise HTTPException(
+                    status_code=403,
+                    detail="Account username 'default' is reserved; ask an administrator to rename it.",
+                )
+            if profile_owner is not None and profile_owner.strip().lower() != principal.username.lower():
+                raise HTTPException(status_code=403, detail="You can only access your own profile.")
+        if not self._is_csrf_valid(request, auth_mode):
+            raise HTTPException(status_code=403, detail="CSRF validation failed.")
         return principal
 
     def profile_for_request(self, request: Request, requested_username: Optional[str]) -> Optional[str]:
         principal = self.get_dashboard_principal(request)
         requested = requested_username.strip() if requested_username else None
         if principal and principal.role == "member":
+            if not is_valid_named_profile(principal.username):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Account username 'default' is reserved; ask an administrator to rename it.",
+                )
             if requested and requested.lower() != principal.username.lower():
                 raise HTTPException(status_code=403, detail="You can only access your own profile.")
-            return principal.username
+            return named_profile_key(principal.username)
         if not principal and requested:
             raise HTTPException(status_code=401, detail="Authentication is required to select a profile.")
-        return requested
+        if requested is not None:
+            if not is_valid_named_profile(requested):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Profile username is invalid or uses the reserved name 'default'.",
+                )
+            return named_profile_key(requested)
+        return None
 
     async def queue_worker_loop(self):
         """Background worker periodically checking and retrying offline queued events."""
@@ -1488,12 +1494,14 @@ class ProductionRuntime:
                 await self.sleep(43200)
                 self.lifecycle.worker_heartbeat("partner_refresh")
                 users_to_check = set()
-                if self.config.CO_WATCH_USER:
-                    users_to_check.add(self.config.CO_WATCH_USER)
+                if is_valid_named_profile(self.config.CO_WATCH_USER):
+                    users_to_check.add(named_profile_key(self.config.CO_WATCH_USER))
                 for u in self.user_mgr.list_configured_users():
+                    if u.get("is_default"):
+                        continue
                     uname = u.get("username")
-                    if uname:
-                        users_to_check.add(uname)
+                    if is_valid_named_profile(uname):
+                        users_to_check.add(named_profile_key(uname))
 
                 for target_user in users_to_check:
                     # 1. Partner Trakt token refresh
@@ -1791,7 +1799,10 @@ class ProductionRuntime:
                         if not policy.media(media).eligible:
                             self.playback_mgr.record_heartbeat(key)
                             continue
-                        user_client = self.user_mgr.get_client(media.username)
+                        try:
+                            user_client = self.user_mgr.get_client(media.username)
+                        except ValueError:
+                            user_client = self.trakt
                         if user_client.is_authenticated() and heartbeat_policy().eligible:
                             payload = media.to_trakt_scrobble_payload()
                             payload["progress"] = round(est_prog, 1)
@@ -2281,6 +2292,10 @@ class ProductionRuntime:
         trakt_action = "sync_ratings" if is_rating else "sync_history"
 
         def target_allowed(user: str) -> bool:
+            if not is_valid_named_profile(user):
+                if outcome_details is not None:
+                    outcome_details.append("Household delivery requires a valid named destination profile.")
+                return False
             if not revalidate_targets or user in self.household_mgr.resolve_targets(
                 parsed, session_override=session_override
             ):
@@ -2328,6 +2343,7 @@ class ProductionRuntime:
                 status=status,
                 eligibility_media=parsed,
                 source_service=source_service,
+                household=True,
             )
             state = "queued" if status == "pending" else "failed"
             if event_id:
@@ -2901,6 +2917,11 @@ class ProductionRuntime:
         )
 
     async def health_check(self):
+        return {"status": "healthy"}
+
+    async def get_health_details(self, request: Request):
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Admin access is required to inspect health details.")
         return await self._recovery_diagnostics().health_check()
 
     async def get_token_health(self, request: Request):
@@ -3245,14 +3266,19 @@ self.addEventListener('fetch', (event) => {{
             "warnings": warnings,
         }
 
-    async def export_backup(self, request: Request, passphrase: Optional[str] = None):
+    async def export_backup(
+        self, request: Request, passphrase: Annotated[str | None, Header(alias="X-Backup-Passphrase")] = None
+    ):
         """Download a zip archive containing server configuration, tokens, and databases.
 
-        If passphrase, x-backup-passphrase header, or CONFIG_ENCRYPTION_KEY is provided,
+        If the x-backup-passphrase header or CONFIG_ENCRYPTION_KEY is provided,
         encrypts the archive with AES-256-GCM.
         """
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+
+        if "passphrase" in request.query_params:
+            raise HTTPException(status_code=400, detail="Send the backup passphrase in the X-Backup-Passphrase header.")
 
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -3344,11 +3370,7 @@ self.addEventListener('fetch', (event) => {{
         zip_bytes = buffer.getvalue()
         if len(zip_bytes) > MAX_BACKUP_ARCHIVE_BYTES:
             raise HTTPException(status_code=413, detail="Backup exceeds the maximum download size.")
-        key = (
-            passphrase
-            or request.headers.get("x-backup-passphrase")
-            or getattr(self.config, "CONFIG_ENCRYPTION_KEY", "")
-        )
+        key = passphrase or getattr(self.config, "CONFIG_ENCRYPTION_KEY", "")
 
         if key:
             from app.services.crypto_manager import encrypt_bytes
@@ -3768,19 +3790,7 @@ self.addEventListener('fetch', (event) => {{
 
     def _watch_list_actor(self, request: Request, *, mutate: bool = False):
         permission = "manage_shared_watch_lists" if mutate else "view_shared_watch_lists"
-        principal = self.require_dashboard_permission(request, permission)
-        if mutate and principal.source == "local_account":
-            session_token = request.cookies.get("dashboard_session", "")
-            csrf_cookie = request.cookies.get("csrf_token", "")
-            csrf_header = request.headers.get("x-csrf-token", "")
-            if (
-                request.headers.get("sec-fetch-site") == "cross-site"
-                or not self.dashboard_auth_mgr.session_has_csrf(session_token, csrf_cookie)
-                or not csrf_cookie
-                or not secrets.compare_digest(csrf_cookie, csrf_header)
-            ):
-                raise HTTPException(status_code=403, detail="CSRF validation failed.")
-        return principal
+        return self.require_dashboard_permission(request, permission)
 
     def _require_watch_list_access(self, list_id: str, principal, *, edit: bool = False, manage: bool = False) -> str:
         try:
@@ -4263,18 +4273,20 @@ self.addEventListener('fetch', (event) => {{
     def get_cowatch_details(self, request: Request):
         is_admin = self.is_admin_request(request)
         status = self.cowatch_mgr.get_status()
-        users = self.user_mgr.list_configured_users()
         if not is_admin:
-            if status.get("co_watch_user"):
-                status["co_watch_user"] = self.mask_username(status["co_watch_user"])
-            # Privacy shielding: hide show titles and player devices for non-admin viewers
-            status["shows_count"] = len(status.get("shows", []))
-            status["shows"] = []
-            status["co_watch_players"] = []
-            users = [{**u, "username": self.mask_username(u["username"])} for u in users]
+            return {
+                "status": {
+                    "co_watch_user": "●●●●●●●●" if status.get("co_watch_user") else None,
+                    "enabled": bool(status.get("enabled")),
+                    "shows_count": len(status.get("shows", [])),
+                    "shows": [],
+                    "co_watch_players": [],
+                },
+                "configured_users": [],
+            }
         return {
             "status": status,
-            "configured_users": users,
+            "configured_users": self.user_mgr.list_configured_users(),
         }
 
     def add_cowatch_show(self, payload: AddShowRequest, request: Request):
@@ -4339,6 +4351,9 @@ self.addEventListener('fetch', (event) => {{
         target_user = payload.target_user or self.config.CO_WATCH_USER
         if not target_user:
             raise HTTPException(status_code=400, detail="No co-watch target user configured")
+        if not is_valid_named_profile(target_user):
+            raise HTTPException(status_code=400, detail="Co-watch target must be a valid named profile.")
+        target_user = named_profile_key(target_user)
         media = ParsedMedia(
             event="manual.cowatch",
             username=target_user,
@@ -4401,6 +4416,7 @@ self.addEventListener('fetch', (event) => {{
                 status=outcome.queue_status,
                 eligibility_media=media,
                 source_service="dashboard",
+                household=True,
             )
         return {"status": "success", "target_user": target_user, "result": res}
 
@@ -4462,6 +4478,9 @@ self.addEventListener('fetch', (event) => {{
         target_user = request.query_params.get("user") or self.config.CO_WATCH_USER
         if not target_user:
             return {"configured": False, "user": None, "trackers": {}}
+        if not is_valid_named_profile(target_user):
+            raise HTTPException(status_code=400, detail="Household target must be a valid named profile.")
+        target_user = named_profile_key(target_user)
         trackers = self.user_mgr.get_user_trackers_status(target_user)
         is_admin = self.is_admin_request(request)
         display_user = target_user if is_admin else self.mask_username(target_user)
@@ -4480,12 +4499,7 @@ self.addEventListener('fetch', (event) => {{
         is_admin = self.is_admin_request(request)
         rules = self.household_mgr.get_rules()
         if not is_admin:
-            masked_rules = []
-            for r in rules:
-                r_copy = dict(r)
-                r_copy["targets"] = [self.mask_username(t) for t in r.get("targets", [])]
-                masked_rules.append(r_copy)
-            rules = masked_rules
+            rules = [{"enabled": bool(rule.get("enabled")), "targets": []} for rule in rules]
         return {"status": "ok", "rules": rules}
 
     def save_household_rule(self, payload: HouseholdRuleRequest, request: Request):
@@ -4499,6 +4513,9 @@ self.addEventListener('fetch', (event) => {{
         clean_targets = [t.strip() for t in payload.targets if t and t.strip()]
         if not clean_targets:
             raise HTTPException(status_code=400, detail="Rule must have at least one target username")
+        if any(not is_valid_named_profile(t) for t in clean_targets):
+            raise HTTPException(status_code=400, detail="Rule targets must be valid named profiles.")
+        clean_targets = [named_profile_key(t) for t in clean_targets]
 
         if payload.id:
             existing = self.household_mgr.update_rule(payload.id, payload.model_dump(exclude_unset=True))
@@ -4544,7 +4561,10 @@ self.addEventListener('fetch', (event) => {{
         return await self.reconciliation_settings_handlers.get_settings(request)
 
     async def save_sync_settings(self, payload: ReconcileSettingsRequest, request: Request):
-        return await self.reconciliation_settings_handlers.save_settings(payload, request)
+        result = await self.reconciliation_settings_handlers.save_settings(payload, request)
+        if request.query_params.get("demo") != "true":
+            self.arr_bridge.invalidate_public_status()
+        return result
 
     async def test_sync_connection(self, payload: MediaServerTestConnectionRequest, request: Request):
         return await self.reconciliation_settings_handlers.test_connection(payload, request)
@@ -4552,6 +4572,8 @@ self.addEventListener('fetch', (event) => {{
     async def get_sync_status(self, request: Request, server: Optional[str] = None):
         """Return status of two-way sync and media server direct connection."""
         is_demo = request.query_params.get("demo") == "true"
+        if not is_demo and not self.is_admin_request(request):
+            return self.reverse_sync_mgr.get_public_status(server)
         return await self.reverse_sync_mgr.get_status(demo=is_demo, server=server)
 
     async def get_sync_diff(
@@ -4719,6 +4741,8 @@ self.addEventListener('fetch', (event) => {{
             raise HTTPException(status_code=401, detail="Invalid admin secret")
 
         self.record_successful_unlock(client_ip)
+        self.dashboard_auth_mgr.revoke_session(request.cookies.get("dashboard_session", ""))
+        response.delete_cookie(key="dashboard_session", path="/")
         samesite_policy = getattr(self.config, "COOKIE_SAMESITE", "lax") or "lax"
         csrf_token = secrets.token_hex(16)
         response.set_cookie(
@@ -5056,10 +5080,12 @@ self.addEventListener('fetch', (event) => {{
 
     async def auth_page(self, request: Request, user: Optional[str] = None):
         principal = self.get_dashboard_principal(request)
-        if not principal or (principal.role != "admin" and user and user.strip().lower() != principal.username.lower()):
+        if not principal:
             return HTMLResponse(content=AUTH_LOCKED_HTML, status_code=401)
-
-        target_uname = self.profile_for_request(request, user) or ""
+        try:
+            target_uname = self.profile_for_request(request, user)
+        except HTTPException as exc:
+            return HTMLResponse(content=AUTH_LOCKED_HTML, status_code=exc.status_code)
         target_client = self.user_mgr.get_client(target_uname)
         already_connected = target_client.is_authenticated()
 
@@ -5098,7 +5124,7 @@ self.addEventListener('fetch', (event) => {{
         )
 
         target_uname_js = (
-            json.dumps(target_uname).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+            json.dumps(target_uname or "").replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
         )
         rendered = (
             AUTH_HTML.replace("{{PAGE_TITLE}}", page_title)

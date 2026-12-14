@@ -171,7 +171,7 @@ async def test_sonarr_api_routes(runtime):
         assert res_radarr_test.json()["status"] == "success"
 
         # 7. Health check includes sonarr
-        res_health = await client.get("/health")
+        res_health = await client.get("/api/health/details")
         assert res_health.status_code == 200
         assert "sonarr" in res_health.json()
 
@@ -232,9 +232,9 @@ def test_720p_resolution_mapping():
 
 @pytest.mark.asyncio
 async def test_health_includes_radarr(runtime):
-    """Verify /health reports Radarr integration info alongside Sonarr."""
+    """Verify admin health details report Radarr integration info alongside Sonarr."""
     client = make_async_test_client(runtime.app)
-    resp = await client.get("/health")
+    resp = await client.get("/api/health/details")
     assert resp.status_code == 200
     data = resp.json()
     assert "radarr" in data

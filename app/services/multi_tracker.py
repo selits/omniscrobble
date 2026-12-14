@@ -32,7 +32,7 @@ from app.services.completion_policy import CompletionPolicy
 from app.services.eligibility import EligibilityPolicy
 from app.services.result_normalizer import normalize_result
 from app.services.tracker_adapters import SimklDeliveryAdapter, TraktDeliveryAdapter
-from app.services.tracker_capabilities import TRACKER_REGISTRY, capability_skip_reason
+from app.services.tracker_capabilities import TRACKER_REGISTRY, capability_skip_reason, project_tracker_status
 from app.transports import TransportFactory
 
 logger = logging.getLogger("omniscrobble.multi_tracker")
@@ -992,6 +992,30 @@ class MultiTrackerManager:
             logger.warning("Anime resolution exception during unscrobble: %s", e)
 
         return results
+
+    def get_public_status(self) -> dict[str, Any]:
+        """Show local tracker configuration without validating credentials upstream."""
+        trackers = {
+            key: {**metadata, "enabled": self.settings.is_tracker_enabled("mal" if key == "myanimelist" else key)}
+            for key, metadata in TRACKER_REGISTRY.items()
+        }
+        for tracker, configured in {
+            "trakt": bool(self.settings.get_tracker_credentials("trakt").get("client_id")),
+            "simkl": bool(self.simkl_client.effective_client_id),
+            "tmdb": self.tmdb_client.is_configured(),
+            "anilist": self.anilist_client.is_authenticated(),
+            "myanimelist": self.mal_client.is_authenticated(),
+            "letterboxd": self.letterboxd_client.is_configured(),
+        }.items():
+            trackers[tracker].update(configured=configured, status="unchecked" if configured else "unconfigured")
+        return project_tracker_status({
+            "trackers": trackers,
+            "categories": {
+                category: [key for key, info in trackers.items() if info["category"] == category]
+                for category in ("universal", "anime", "social_diary")
+            },
+            "active_trackers": [],
+        })
 
     async def get_status(self) -> dict[str, Any]:
         """Return connectivity, authentication, and categorization diagnostics for all trackers."""

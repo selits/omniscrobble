@@ -9,6 +9,15 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
+from app.services.tracker_capabilities import project_connection_status
+
+
+def _personal_connection_summary(status: Mapping[str, Any]) -> dict[str, Any]:
+    summary = project_connection_status(status)
+    if summary.get("authenticated") and isinstance(status.get("user"), str):
+        summary["user"] = status["user"]
+    return summary
+
 
 class DevicePollRequest(BaseModel):
     device_code: str
@@ -57,13 +66,23 @@ class TrackerAccountHandlers:
         self.auth_mal_html = auth_mal_html
 
     def _user(self, request: Request, explicit: Optional[str] = None) -> Optional[str]:
-        return self.profile_for_request(request, request.query_params.get("user") or explicit)
+        query_raw = request.query_params.get("user")
+        query_clean = query_raw.strip() if query_raw and query_raw.strip() else None
+        explicit_clean = explicit.strip() if explicit and explicit.strip() else None
+        if query_clean and explicit_clean and query_clean.lower() != explicit_clean.lower():
+            raise HTTPException(status_code=400, detail="Conflicting user parameters in query and request body.")
+        return self.profile_for_request(request, query_clean or explicit_clean)
 
     def _authorize(self, request: Request, user: Optional[str]) -> None:
         self.require_dashboard_permission(request, "manage_personal_trackers", user)
 
+    def _trakt_client(self, user: Optional[str]):
+        if user is None:
+            return self.user_mgr.get_client(None)
+        return self.user_mgr.get_client(user)
+
     def _client(self, user: Optional[str], tracker: str):
-        if not user:
+        if user is None:
             return {"simkl": self.simkl, "anilist": self.anilist, "mal": self.mal}[tracker]
         return self.user_mgr.get_tracker_client(user, tracker)
 
@@ -71,20 +90,20 @@ class TrackerAccountHandlers:
         query_user = self._user(request, user)
         self._authorize(request, query_user)
         try:
-            return await self.user_mgr.get_client(query_user).generate_device_code()
+            return await self._trakt_client(query_user).generate_device_code()
         except Exception as exc:
             self.logger.error("Failed to generate device code: %s", exc)
             raise HTTPException(status_code=500, detail=str(exc))
 
     async def auth_poll(self, payload: DevicePollRequest, request: Request):
-        target_user = self.profile_for_request(request, payload.user)
+        target_user = self._user(request, payload.user)
         self._authorize(request, target_user)
         if not payload.device_code or not str(payload.device_code).strip() or payload.device_code == "undefined":
             return {"status": "error", "message": "Missing device_code"}
         try:
-            result = await self.user_mgr.get_client(target_user).poll_for_token(payload.device_code)
+            result = await self._trakt_client(target_user).poll_for_token(payload.device_code)
             if "access_token" in result:
-                if not target_user or target_user == "default":
+                if target_user is None:
                     self.invalidate_trakt_profile()
                 return {"status": "success", "user": target_user or "default"}
             if result.get("status") in ("pending", "slow_down"):
@@ -101,11 +120,11 @@ class TrackerAccountHandlers:
             client = self.user_mgr.get_client(None)
             return {"enabled": client.is_enabled(), "configured": bool(client.effective_client_id), "authenticated": client.is_authenticated()}
         self._authorize(request, query_user)
-        client = self.user_mgr.get_client(query_user)
+        client = self._trakt_client(query_user)
         authenticated = client.is_authenticated()
         username = None
         if authenticated:
-            if not query_user or query_user == "default":
+            if query_user is None:
                 profile = await self.get_cached_trakt_profile()
                 username = profile.get("username") if profile else None
             else:
@@ -116,9 +135,11 @@ class TrackerAccountHandlers:
     async def disconnect_trakt(self, request: Request, user: Optional[str] = None):
         query_user = self._user(request, user)
         self._authorize(request, query_user)
-        self.user_mgr.get_client(query_user).delete_tokens()
-        if not query_user or query_user == "default":
+        if query_user is None:
+            self.user_mgr.get_client(None).delete_tokens()
             self.invalidate_trakt_profile()
+        else:
+            self.user_mgr.disconnect_user_tracker(query_user, "trakt")
         return {"status": "ok", "message": "Trakt disconnected"}
 
     async def get_simkl_status(self, request: Request):
@@ -134,7 +155,7 @@ class TrackerAccountHandlers:
         status = await client.check_connection()
         status["enabled"] = client.is_enabled()
         status["configured"] = bool(client.effective_client_id)
-        return status
+        return status if self.is_admin_request(request) else _personal_connection_summary(status)
 
     async def get_simkl_pin(self, request: Request):
         user = self._user(request)
@@ -154,19 +175,33 @@ class TrackerAccountHandlers:
             raise HTTPException(status_code=500, detail=str(exc))
 
     async def poll_simkl_pin(self, payload: SimklPollRequest, request: Request):
-        user = self.profile_for_request(request, payload.user or request.query_params.get("user"))
+        user = self._user(request, payload.user)
         self._authorize(request, user)
         if not payload.user_code or not str(payload.user_code).strip() or payload.user_code == "undefined":
             return {"status": "error", "result": "error", "message": "Missing user_code"}
         try:
-            return await self._client(user, "simkl").poll_device_pin(payload.user_code, device_code=payload.device_code)
-        except Exception as exc:
-            return {"result": "error", "message": str(exc)}
+            client = self._client(user, "simkl")
+            result = await client.poll_device_pin(payload.user_code, device_code=payload.device_code)
+        except Exception:
+            self.logger.exception("Simkl authorization polling failed")
+            return {"status": "error", "result": "error", "message": "Simkl authorization failed."}
+        if result.get("status") == "success" or result.get("result") == "OK":
+            profile = result.get("user_name")
+            return {"status": "success", "result": "OK", "user_name": profile if isinstance(profile, str) else None}
+        if result.get("status") == "pending":
+            message = "slow_down" if result.get("message") == "slow_down" else "authorization_pending"
+            return {"status": "pending", "message": message}
+        message = (
+            "The PIN has expired. Please generate a new code."
+            if result.get("error") == "Activation code expired"
+            else "Simkl authorization failed."
+        )
+        return {"status": "error", "result": "error", "message": message}
 
     async def disconnect_simkl(self, request: Request):
         user = self._user(request)
         self._authorize(request, user)
-        if user:
+        if user is not None:
             self.user_mgr.disconnect_user_tracker(user, "simkl")
             return {"status": "ok", "message": f"Simkl disconnected for {user}"}
         self.simkl.delete_tokens()
@@ -190,13 +225,13 @@ class TrackerAccountHandlers:
         status = await client.check_connection()
         status["enabled"] = client.is_enabled()
         status["configured"] = bool(getattr(self.config, "ANILIST_CLIENT_ID", "") or client.is_authenticated())
-        return status
+        return status if self.is_admin_request(request) else _personal_connection_summary(status)
 
     async def save_anilist_token(self, payload: TokenSubmitRequest, request: Request):
         return await self._save_token(payload, request, "anilist", "AniList")
 
     async def _save_token(self, payload: TokenSubmitRequest, request: Request, tracker: str, display_name: str):
-        user = self.profile_for_request(request, payload.user or request.query_params.get("user"))
+        user = self._user(request, payload.user)
         self._authorize(request, user)
         token = payload.token.strip()
         if not token:
@@ -215,7 +250,7 @@ class TrackerAccountHandlers:
     async def disconnect_anilist(self, request: Request):
         user = self._user(request)
         self._authorize(request, user)
-        if user:
+        if user is not None:
             self.user_mgr.disconnect_user_tracker(user, "anilist")
             return {"status": "ok", "message": f"AniList disconnected for {user}"}
         self.anilist.delete_tokens()
@@ -247,7 +282,7 @@ class TrackerAccountHandlers:
         status = await client.check_connection()
         status["enabled"] = client.is_enabled()
         status["configured"] = bool(client.effective_client_id or client.is_authenticated())
-        return status
+        return status if self.is_admin_request(request) else _personal_connection_summary(status)
 
     async def save_mal_token(self, payload: TokenSubmitRequest, request: Request):
         return await self._save_token(payload, request, "mal", "MyAnimeList")
@@ -255,7 +290,7 @@ class TrackerAccountHandlers:
     async def disconnect_mal(self, request: Request):
         user = self._user(request)
         self._authorize(request, user)
-        if user:
+        if user is not None:
             self.user_mgr.disconnect_user_tracker(user, "mal")
             return {"status": "ok", "message": f"MyAnimeList disconnected for {user}"}
         self.mal.delete_tokens()
@@ -306,49 +341,28 @@ class TrackerDiagnosticsHandlers:
     async def get_multi_trackers_status(self, request: Request):
         if request.query_params.get("demo") == "true":
             return self.demo_mgr.get_demo_trackers_status()
-        status = await self.multi_tracker.get_status()
         if not self.is_admin_request(request):
-            for info in status.get("trackers", {}).values():
-                if isinstance(info, dict):
-                    if info.get("user"):
-                        info["user"] = self.mask_username(info["user"])
-                    if info.get("username"):
-                        info["username"] = self.mask_username(info["username"])
-                    if info.get("account_id"):
-                        info["account_id"] = "******"
-        return status
+            return self.multi_tracker.get_public_status()
+        return await self.multi_tracker.get_status()
 
     async def get_tmdb_status(self, request: Request):
         if request.query_params.get("demo") == "true":
             return self.demo_mgr.get_demo_tmdb_status()
+        if not self.is_admin_request(request):
+            return project_connection_status(self.multi_tracker.get_public_status()["tmdb"])
         status = await self.tmdb.check_connection()
         status["enabled"] = self.settings_mgr.is_tracker_enabled("tmdb")
-        if not self.is_admin_request(request):
-            if status.get("user"):
-                status["user"] = self.mask_username(status["user"])
-            if status.get("username"):
-                status["username"] = self.mask_username(status["username"])
-            if status.get("account_id"):
-                status["account_id"] = "******"
-            if status.get("message") and status.get("username"):
-                status["message"] = f"Connected as @{status['username']}"
         return status
 
     async def get_letterboxd_status(self, request: Request):
         if request.query_params.get("demo") == "true":
             return self.demo_mgr.get_demo_letterboxd_status()
+        if not self.is_admin_request(request):
+            return project_connection_status(self.multi_tracker.get_public_status()["letterboxd"])
         if self.refresh_expired_diary_snapshot is not None:
             self.refresh_expired_diary_snapshot()
         status = await self.letterboxd.check_connection()
         status["enabled"] = self.settings_mgr.is_tracker_enabled("letterboxd")
-        if not self.is_admin_request(request):
-            if status.get("user"):
-                status["user"] = self.mask_username(status["user"])
-            if status.get("username"):
-                status["username"] = self.mask_username(status["username"])
-            if status.get("message") and self.letterboxd.username:
-                count = status.get("diary_count", 0)
-                status["message"] = f"Diary ready ({count} films logged for @{self.mask_username(self.letterboxd.username)})"
         return status
 
     async def export_letterboxd_csv(self, request: Request):
