@@ -1,13 +1,38 @@
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Optional
+from urllib.parse import parse_qsl, urlsplit
 
 from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
 from app.media_identity import identifier, mapping, split_release_year
 
 logger = logging.getLogger("plex_parser")
+
+_ARTWORK_SECRET_QUERY_KEYS = frozenset(
+    {"token", "x-plex-token", "api_key", "apikey", "key", "secret", "access_token", "authorization", "password"}
+)
+
+
+def _safe_plex_artwork_url(value: object) -> str | None:
+    """Reject artwork URLs that could disclose credentials in a browser request."""
+    candidate = str(value or "").strip()
+    try:
+        parsed = urlsplit(candidate)
+        if (
+            parsed.scheme.lower() not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.fragment
+            or any(key.lower() in _ARTWORK_SECRET_QUERY_KEYS for key, _ in parse_qsl(parsed.query))
+        ):
+            return None
+    except ValueError:
+        return None
+    return candidate
 
 
 def map_plex_resolution(res: Optional[str]) -> Optional[str]:
@@ -102,6 +127,9 @@ class ParsedMedia(BaseModel):
     _incognito_override_confirmed: bool = PrivateAttr(default=False)
     _live_webhook: bool = PrivateAttr(default=False)
     _plex_receipt_sequence: int | None = PrivateAttr(default=None)
+    _plex_viewing_generation: str | None = PrivateAttr(default=None)
+    _plex_recovered_start_guard: Callable[[], bool] | None = PrivateAttr(default=None)
+    _plex_recovered_start_destination_guard: Callable[[str], bool] | None = PrivateAttr(default=None)
     _playback_offset_recovered: bool = PrivateAttr(default=False)
     _playback_offset_rejected: bool = PrivateAttr(default=False)
     _plex_terminal_retry_deadline: float | None = PrivateAttr(default=None)
@@ -111,6 +139,15 @@ class ParsedMedia(BaseModel):
         if self.duration_ms:
             return self.duration_ms / 1000.0
         return 0.0
+
+    @property
+    def realtime_progress_skip_reason(self) -> str | None:
+        """Distinguish missing Plex evidence from measured zero at tracker delivery."""
+        if self.server_type == "plex" and self._live_webhook:
+            offset, duration = self.view_offset_ms, self.duration_ms
+            if offset is None or duration is None or duration <= 0 or not 0 <= offset <= duration:
+                return "Plex playback progress is unavailable."
+        return None
 
     @model_validator(mode="before")
     @classmethod
@@ -248,14 +285,11 @@ class ParsedMedia(BaseModel):
             movie_obj.update(meta)
             return {"movies": [movie_obj]}
 
-
     def to_trakt_scrobble_payload(self) -> dict[str, Any]:
         """Convert to Trakt /scrobble/{start,pause,stop} payload format."""
         if self.media_type == "episode":
             show_title, show_year = split_release_year(self.show_title or self.title, self.show_year)
-            show_obj: dict[str, Any] = {
-                "title": show_title
-            }
+            show_obj: dict[str, Any] = {"title": show_title}
             if show_year:
                 show_obj["year"] = show_year
             episode_obj: dict[str, Any] = {
@@ -266,7 +300,6 @@ class ParsedMedia(BaseModel):
                 episode_obj["ids"] = self.ids
             if self.title:
                 episode_obj["title"] = self.title
-
 
             return {
                 "show": show_obj,
@@ -313,15 +346,13 @@ class ParsedMedia(BaseModel):
                                 "number": self.episode if self.episode is not None else 1,
                                 "watched_at": timestamp,
                             }
-                        ]
+                        ],
                     }
-                ]
+                ],
             }
             if show_year:
                 show_obj["year"] = show_year
-            return {
-                "shows": [show_obj]
-            }
+            return {"shows": [show_obj]}
         else:
             movie_item: dict[str, Any] = {
                 "title": self.title,
@@ -331,9 +362,7 @@ class ParsedMedia(BaseModel):
                 movie_item["year"] = self.year
             if self.ids:
                 movie_item["ids"] = self.ids
-            return {
-                "movies": [movie_item]
-            }
+            return {"movies": [movie_item]}
 
     def to_trakt_rating_payload(self, rating: Optional[int] = None) -> dict[str, Any]:
         """Convert to Trakt /sync/ratings payload format."""
@@ -388,9 +417,7 @@ class ParsedMedia(BaseModel):
                 movie_item["year"] = self.year
             if self.ids:
                 movie_item["ids"] = self.ids
-            return {
-                "movies": [movie_item]
-            }
+            return {"movies": [movie_item]}
 
 
 def parse_plex_ids(guid_list: list[dict[str, str]], legacy_guid: str = "") -> dict[str, Any]:
@@ -513,8 +540,16 @@ def parse_plex_session(item: object) -> PlexSessionObservation | None:
     parts = mapping(media[0]).get("Part") if isinstance(media, list) and media else None
     file_path = identifier(mapping(parts[0]).get("file")) if isinstance(parts, list) and parts else None
     return PlexSessionObservation(
-        account_id, player_id, rating_key, session_id, str(media_type), state, duration, offset,
-        identifier(row.get("librarySectionTitle")), file_path,
+        account_id,
+        player_id,
+        rating_key,
+        session_id,
+        str(media_type),
+        state,
+        duration,
+        offset,
+        identifier(row.get("librarySectionTitle")),
+        file_path,
     )
 
 
@@ -561,7 +596,9 @@ def parse_plex_webhook(
 
     # Calculate progress %
     duration_raw = metadata.get("duration")
-    view_offset_raw = metadata.get("viewOffset") if metadata.get("viewOffset") is not None else payload.get("viewOffset")
+    view_offset_raw = (
+        metadata.get("viewOffset") if metadata.get("viewOffset") is not None else payload.get("viewOffset")
+    )
     duration_ms = _playback_milliseconds(duration_raw) or None
     view_offset_ms = _playback_milliseconds(view_offset_raw)
     if duration_ms is not None and view_offset_ms is not None and view_offset_ms > duration_ms:
@@ -592,7 +629,9 @@ def parse_plex_webhook(
 
     # Technical stream metadata
     media_list = metadata.get("Media", [])
-    first_media = media_list[0] if (isinstance(media_list, list) and media_list and isinstance(media_list[0], dict)) else {}
+    first_media = (
+        media_list[0] if (isinstance(media_list, list) and media_list and isinstance(media_list[0], dict)) else {}
+    )
     video_res = first_media.get("videoResolution")
     audio_codec = first_media.get("audioCodec")
     audio_channels_val = first_media.get("audioChannels")
@@ -610,14 +649,12 @@ def parse_plex_webhook(
     backdrop_url = None
     thumb = metadata.get("thumb") or metadata.get("grandparentThumb")
     art = metadata.get("art") or metadata.get("grandparentArt")
-    if thumb and str(thumb).startswith(("http://", "https://")):
-        poster_url = str(thumb)
-    elif imdb_id:
+    poster_url = _safe_plex_artwork_url(thumb)
+    if poster_url is None and imdb_id:
         poster_url = f"https://images.metahub.space/poster/medium/{imdb_id}/img"
 
-    if art and str(art).startswith(("http://", "https://")):
-        backdrop_url = str(art)
-    elif imdb_id:
+    backdrop_url = _safe_plex_artwork_url(art)
+    if backdrop_url is None and imdb_id:
         backdrop_url = f"https://images.metahub.space/background/medium/{imdb_id}/img"
 
     if media_type == "episode":

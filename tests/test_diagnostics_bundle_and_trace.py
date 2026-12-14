@@ -14,7 +14,7 @@ from urllib.parse import quote
 import httpx
 import pytest
 
-from app.plex_parser import ParsedMedia
+from app.plex_parser import ParsedMedia, parse_plex_webhook
 from app.services.dashboard_auth_manager import DashboardPrincipal
 
 
@@ -81,6 +81,7 @@ async def test_diagnostics_bundle_requires_admin_and_supports_demo_mode(runtime)
         assert "generated_at" in data
         assert "included" in data["redaction_notice"] and "excluded" in data["redaction_notice"]
         assert data["runtime"]["app_version"] == runtime.APP_VERSION
+        assert data["plex_playback_poll"] == {"state": "not_sampled"}
         assert data["runtime"]["runtime_mode"] in {"docker", "host"}
         assert {"queue_db", "incognito_db", "watch_lists_json", "settings_json"} <= data["schema_versions"].keys()
         assert data["schema_versions"]["incognito_db"]["coverage"] == "complete"
@@ -96,6 +97,153 @@ async def test_diagnostics_bundle_requires_admin_and_supports_demo_mode(runtime)
         } <= data["feature_flags"].keys()
         assert data["feature_flags"]["webhook_secret_enabled"] is True
         assert "super_secret_admin_token" not in json.dumps(data)
+
+
+@pytest.mark.asyncio
+async def test_diagnostics_bundle_reports_latest_plex_poll_with_no_network_probe(runtime, monkeypatch):
+    runtime.settings_mgr.set_server_enabled("plex", True)
+    monkeypatch.setattr(runtime, "is_admin_request", lambda _request: True)
+    plex = runtime.reverse_sync_mgr.plex
+    monkeypatch.setattr(plex, "base_url", "https://plex.example.test")
+    monkeypatch.setattr(plex, "token", "fixture-plex-token")
+    requests: list[str] = []
+    response = httpx.Response(401)
+
+    def respond(request):
+        requests.append(request.url.path)
+        if request.url.path == "/identity":
+            return httpx.Response(200, json={"MediaContainer": {"machineIdentifier": "plex-server-uuid-1"}})
+        return response
+
+    async with (
+        make_async_test_client(runtime.app) as client,
+        httpx.AsyncClient(transport=httpx.MockTransport(respond)) as plex_http,
+    ):
+        monkeypatch.setattr(plex, "_external_client", plex_http)
+
+        async def poll_report():
+            before = len(requests)
+            bundle = (await client.get("/api/diagnostics/bundle")).json()
+            assert len(requests) == before
+            return bundle["plex_playback_poll"]
+
+        assert await runtime._refresh_plex_playback()
+        assert (await poll_report())["state"] == "idle"
+        assert await runtime._refresh_plex_playback(kind="targeted")
+        targeted_report = await poll_report()
+        assert targeted_report["state"] == "idle"
+        assert targeted_report["kind"] == "targeted"
+        assert isinstance(targeted_report["elapsed_ms"], int)
+
+        payload = _plex_movie_payload(event="media.play", title="Fixture with missing identity")
+        payload["Metadata"].pop("ratingKey")
+        runtime.playback_mgr.update_playback(parse_plex_webhook(payload))
+        assert await runtime._refresh_plex_playback()
+        report = await poll_report()
+        assert report["state"] == "waiting_for_identity"
+        assert report["outcomes"] == {"missing_identity": 1}
+        assert not requests
+
+        runtime.playback_mgr.clear()
+        payload = _plex_movie_payload(event="media.play", title="Fixture with exact identity")
+        runtime.playback_mgr.update_playback(parse_plex_webhook(payload))
+        assert not await runtime._refresh_plex_playback()
+        report = await poll_report()
+        assert report["state"] == "read_failed"
+        assert report["read_failure"] == 401
+        assert "last_attempt_at" in report and "last_successful_read_at" not in report
+
+        response = httpx.Response(200, json={"MediaContainer": {"size": 1, "Metadata": {}}})
+        assert not await runtime._refresh_plex_playback()
+        report = await poll_report()
+        assert report["read_failure"] == "invalid_response"
+
+        response = httpx.Response(200, json={"MediaContainer": {"size": 0}})
+        assert await runtime._refresh_plex_playback()
+        report = await poll_report()
+        assert report["state"] == "awaiting_measurement"
+        assert report["outcomes"] == {"no_exact_match": 1}
+        assert report["last_successful_read_at"] == report["checked_at"]
+        assert "last_measurement_at" not in report
+
+        row = {
+            "type": "movie",
+            "ratingKey": "99001",
+            "duration": 9_960_000,
+            "viewOffset": 0,
+            "User": {"id": 1},
+            "Player": {"machineIdentifier": "player-uuid-1", "state": "playing"},
+            "Session": {"id": "fixture-private-session"},
+        }
+        response = httpx.Response(200, json={"MediaContainer": {"size": 1, "Metadata": [row]}})
+        assert await runtime._refresh_plex_playback()
+        report = await poll_report()
+        assert report["state"] == "measured"
+        assert report["outcomes"] == {"measured": 1}
+        assert report["last_measurement_at"] == report["checked_at"]
+        assert not any(
+            value in json.dumps(report) for value in ("plex-server-uuid-1", "player-uuid-1", "fixture-private-session")
+        )
+
+        runtime.incognito_mgr.activate_pause("global", duration_seconds=1800)
+        assert await runtime._refresh_plex_playback()
+        assert await poll_report() == {"state": "withheld"}
+
+
+@pytest.mark.asyncio
+async def test_diagnostics_bundle_retains_simkl_rejection_after_queue_cleanup(runtime, monkeypatch):
+    runtime.settings_mgr.set_tracker_enabled("simkl", True)
+    monkeypatch.setattr(runtime, "is_admin_request", lambda _request: True)
+    monkeypatch.setattr(runtime.simkl, "is_authenticated", lambda: True)
+    monkeypatch.setattr(runtime.simkl, "is_enabled", lambda: True)
+    monkeypatch.setattr(runtime.simkl, "_clock", lambda: 1_700_000_000.0)
+    monkeypatch.setattr(runtime.notifier, "send_failure_alert", AsyncMock())
+    paths: list[str] = []
+
+    def respond(request):
+        paths.append(request.url.path)
+        if request.url.path == "/scrobble/stop":
+            return httpx.Response(404, json={"error": "id_err", "detail": "Private fixture title"})
+        assert request.url.path == "/sync/history"
+        return httpx.Response(200, json={"added": {"episodes": 1}})
+
+    media = ParsedMedia(
+        event="media.pause", username="viewer", media_type="episode",
+        title="Private fixture title", season=1, episode=2, progress=89.0,
+    )
+    async with (
+        httpx.AsyncClient(transport=httpx.MockTransport(respond)) as simkl_http,
+        make_async_test_client(runtime.app) as client,
+    ):
+        monkeypatch.setattr(runtime.simkl, "get_client", lambda: simkl_http)
+        result = await runtime.execute_simkl_scrobble(media, "scrobble_stop", "media.pause")
+        assert result["status"] == "failed"
+        assert not runtime.queue_mgr.list_inspectable_items("all", limit=10, offset=0)
+
+        # A separately requested history operation can have a different provider outcome.
+        history = media.model_copy(update={"event": "media.scrobble"})
+        result = await runtime.execute_simkl_scrobble(history, "mark_watched", "media.scrobble")
+        assert result["status"] == "success"
+
+        bundle = await client.get("/api/diagnostics/bundle")
+        report = bundle.json()["simkl_delivery"]
+        assert report["destination_scope"] == "primary"
+        assert [
+            (entry["operation"], entry["state"], entry["reason"], entry["http_status"])
+            for entry in report["outcomes"]
+        ] == [
+            ("scrobble_stop", "rejected", "id_err", 404),
+            ("history_add", "http_2xx", None, 200),
+        ]
+        assert "Private fixture title" not in bundle.text
+        assert paths == ["/scrobble/stop", "/sync/history"]
+
+        runtime.incognito_mgr.activate_pause("global", duration_seconds=1800)
+        monkeypatch.setattr(runtime.simkl, "_clock", time.time)
+        await runtime.simkl.sync_history(history)
+        assert len(runtime.simkl.get_delivery_observations()) == 3
+        filtered_report = (await client.get("/api/diagnostics/bundle")).json()["simkl_delivery"]
+        assert filtered_report == report
 
 
 @pytest.mark.asyncio

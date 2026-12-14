@@ -152,18 +152,6 @@
       "count": 1
     },
     {
-      "fingerprint": "2d5683c5414b90d0401ebf8d97e3307ccbcc6b3f1fbf647bf6d58debc3c4b733",
-      "path": "app/plex_parser.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "c6e94d76655b3fbfa7a2e28b4995d7de0dab793d7d182f6867fc8ce635d3d0d7",
-      "path": "app/plex_parser.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "38c585efb0da92fcf95ae332a116c0f67420641d169c893b75eaf272c1a64592",
       "path": "app/routes/integrations.py",
       "code": "E501",
@@ -1388,12 +1376,6 @@
       "count": 1
     },
     {
-      "fingerprint": "61e91cf8991dd7ec68fb678320d7a12ec34109081168aafa31767f4ce273d97d",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "61f5e3cb8a865973a89fee0243d61df3e405ac915dc1f46d9a34803ad3f700df",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
@@ -1533,12 +1515,6 @@
     },
     {
       "fingerprint": "79401b8cf416a01a654699a02a001e5580186473ba71b7ef72687b7623142f5d",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "79402277b04465929a257a00fa87529019a3057236a0746b8f3011ffdd8254a2",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
       "count": 1

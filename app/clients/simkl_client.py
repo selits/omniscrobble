@@ -6,7 +6,12 @@ and real-time scrobble (start, pause, stop) and history/ratings sync.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+from collections import deque
+from collections.abc import Callable
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -21,6 +26,17 @@ from app.transports import TransportFactory, create_http_client
 
 logger = logging.getLogger("omniscrobble.simkl")
 
+_DELIVERY_OPERATIONS = {
+    "/scrobble/start": "scrobble_start",
+    "/scrobble/pause": "scrobble_pause",
+    "/scrobble/stop": "scrobble_stop",
+    "/sync/history": "history_add",
+}
+_PLAYBACK_ID_REJECTION_TTL_SECONDS = 300.0
+_MAX_PLAYBACK_ID_REJECTIONS = 128
+_playback_rejection_auth: ContextVar[Callable[[str], None] | None] = ContextVar(
+    "simkl_playback_rejection_auth", default=None
+)
 
 
 class SimklClient:
@@ -54,6 +70,8 @@ class SimklClient:
         self.tokens_file = tokens_file or config.SIMKL_TOKENS_FILE
         self._external_client = client is not None
         self._client: Optional[httpx.AsyncClient] = client
+        self._delivery_observations: deque[dict[str, Any]] = deque(maxlen=24)
+        self._playback_id_rejections: dict[bytes, float] = {}
 
         self.access_token: Optional[str] = None
         self.refresh_token: Optional[str] = None
@@ -551,14 +569,46 @@ class SimklClient:
         payload = self.build_media_payload(media, progress=progress)
         # Starting a title can finalize the previous open playback. Use
         # Simkl's highest supported minimum when the previous item is unknown.
-        return await self._post("/scrobble/start?min_progress=100", payload)
+        return await self._post_playback("/scrobble/start?min_progress=100", media, payload)
 
     async def scrobble_pause(self, media: ParsedMedia, progress: float = 0.0) -> dict[str, Any]:
         """Send a playback pause event to Simkl."""
         if not self.is_authenticated():
             return {"status": "skipped", "reason": "not_authenticated"}
         payload = self.build_media_payload(media, progress=progress)
-        return await self._post("/scrobble/pause", payload)
+        return await self._post_playback("/scrobble/pause", media, payload)
+
+    async def _post_playback(self, endpoint: str, media: ParsedMedia, payload: dict[str, Any]) -> dict[str, Any]:
+        generation = media._plex_viewing_generation
+        if generation is None:
+            return await self._post(endpoint, payload)
+        if denied := blocked_media_send():
+            return denied
+        def fingerprint(authorization: str) -> bytes:
+            data = json.dumps((generation, authorization, endpoint, payload), sort_keys=True).encode()
+            return hashlib.sha256(data).digest()
+
+        key = fingerprint(self._get_headers(auth=True).get("Authorization", ""))
+        rejected_at = self._playback_id_rejections.get(key)
+        if rejected_at is not None and 0 <= self._clock() - rejected_at < _PLAYBACK_ID_REJECTION_TTL_SECONDS:
+            return {"status": "skipped", "reason": "Simkl already rejected this playback request (id_err)."}
+        self._playback_id_rejections.pop(key, None)
+        rejected_key = key
+
+        def record_authorization(authorization: str) -> None:
+            nonlocal rejected_key
+            rejected_key = fingerprint(authorization)
+
+        token = _playback_rejection_auth.set(record_authorization)
+        try:
+            result = await self._post(endpoint, payload)
+        finally:
+            _playback_rejection_auth.reset(token)
+        if result.get("code") == 404 and result.get("reason") == "id_err":
+            self._playback_id_rejections[rejected_key] = self._clock()
+            if len(self._playback_id_rejections) > _MAX_PLAYBACK_ID_REJECTIONS:
+                self._playback_id_rejections.pop(next(iter(self._playback_id_rejections)))
+        return result
 
     async def scrobble_stop(
         self, media: ParsedMedia, progress: float = 100.0, *, min_progress: int | None = None
@@ -726,6 +776,39 @@ class SimklClient:
             logger.error("Network error communicating with Simkl on %s: %s", endpoint, e)
             return {"error": "network_error", "detail": str(e)}
 
+    def get_delivery_observations(self) -> list[dict[str, Any]]:
+        return [entry.copy() for entry in self._delivery_observations]
+
+    def _observe_delivery(self, operation: str, started_at: str, response: httpx.Response | None) -> str | None:
+        code = response.status_code if response is not None else None
+        reason = None
+        if code in (200, 201):
+            state = "http_2xx"
+        elif code == 429:
+            state, reason = "rejected", "rate_limited"
+        elif code is not None and 400 <= code < 500 and code != 408:
+            state, reason = "rejected", "http_rejection"
+            if code == 404 and response is not None:
+                try:
+                    body = response.json()
+                except ValueError:
+                    body = response.text.strip()
+                if body == "id_err" or (isinstance(body, dict) and body.get("error") == "id_err"):
+                    reason = "id_err"
+        else:
+            state, reason = "unconfirmed", "transport_error" if code is None else "http_error"
+        self._delivery_observations.append(
+            {
+                "operation": operation,
+                "started_at": started_at,
+                "observed_at": datetime.fromtimestamp(self._clock(), timezone.utc).isoformat(),
+                "state": state,
+                "reason": reason,
+                "http_status": code,
+            }
+        )
+        return reason
+
     async def _post(self, endpoint: str, payload: dict[str, Any]) -> dict[str, Any]:
         """Internal helper to execute authorized POST requests."""
         url = f"{self.base_url}{endpoint}"
@@ -733,17 +816,20 @@ class SimklClient:
         denied = blocked_media_send()
         if denied:
             return denied
+        operation = _DELIVERY_OPERATIONS.get(endpoint.partition("?")[0])
+        started_at = datetime.fromtimestamp(self._clock(), timezone.utc).isoformat() if operation else None
         try:
             resp = await self.get_client().post(url, json=payload, headers=headers)
             if resp.status_code == 401:
                 logger.warning("Simkl authentication rejected (401 Unauthorized)")
                 if self.refresh_token and await self.refresh_access_token():
-                    retry_headers = self._get_headers(auth=True)
+                    headers = self._get_headers(auth=True)
                     denied = blocked_media_send()
                     if denied:
                         return {"status": "error", "error": "unauthorized", "code": 401,
                                 "retry_blocked": denied["reason"]}
-                    resp = await self.get_client().post(url, json=payload, headers=retry_headers)
+                    resp = await self.get_client().post(url, json=payload, headers=headers)
+            reason = self._observe_delivery(operation, started_at, resp) if operation and started_at else None
             if resp.status_code in (200, 201):
                 try:
                     return {"status": "success", "data": resp.json()}
@@ -754,10 +840,22 @@ class SimklClient:
             if resp.status_code == 429:
                 logger.warning("Simkl rate limit reached (429 Too Many Requests)")
                 return {"status": "error", "error": "rate_limited", "code": 429}
-            logger.warning("Simkl API error (%s) on %s: %s", resp.status_code, endpoint, resp.text)
-            return {"status": "error", "code": resp.status_code, "detail": resp.text}
+            if operation:
+                logger.warning("Simkl API error (%s) for %s: %s", resp.status_code, operation, reason)
+            else:
+                logger.warning("Simkl API error (%s) on %s: %s", resp.status_code, endpoint, resp.text)
+            error = {"status": "error", "code": resp.status_code, "detail": resp.text}
+            if reason == "id_err":
+                error["reason"] = reason
+                if record_authorization := _playback_rejection_auth.get():
+                    record_authorization(headers.get("Authorization", ""))
+            return error
         except httpx.RequestError as e:
-            logger.error("Network error communicating with Simkl on %s: %s", endpoint, e)
+            if operation and started_at:
+                self._observe_delivery(operation, started_at, None)
+                logger.error("Network error communicating with Simkl for %s", operation)
+            else:
+                logger.error("Network error communicating with Simkl on %s: %s", endpoint, e)
             return {"status": "error", "error": "network_error", "detail": str(e)}
 
     def get_client(self) -> httpx.AsyncClient:

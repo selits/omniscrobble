@@ -133,6 +133,7 @@ def build_progress_step(
         "playback_closed": "Playback already ended",
         "playback_superseded": "A newer Plex transition was accepted",
         "stale_cache": "Cached position expired",
+        "runtime_mismatch": "Runtime changed without a measured position",
         "invalid_offset": "Invalid webhook offset",
         "missing_duration": "Runtime unavailable",
         "missing_offset": "Measured position unavailable",
@@ -164,7 +165,7 @@ def build_threshold_step(
     *,
     event: str,
     media_type: str,
-    progress: float,
+    progress: float | None,
     threshold: float,
     scrobble_mode: str = "scrobble",
     already_scrobbled: bool = False,
@@ -181,6 +182,8 @@ def build_threshold_step(
         return make_trace_step("threshold", "pass", "Collection sync enabled")
     if event == "media.rate":
         return make_trace_step("threshold", "pass", "Rating event")
+    if progress is None:
+        return make_trace_step("threshold", "skip", "Measured playback progress is unavailable")
     if event == "media.scrobble":
         if progress >= threshold:
             return make_trace_step("threshold", "pass", f"{progress:.1f}% >= {threshold:.1f}% {kind} threshold")

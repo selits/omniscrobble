@@ -125,7 +125,7 @@ class MultiTrackerManager:
 
     def _write_allowed(self, media: ParsedMedia, tracker: str, capability: str, skipped: dict[str, Any]) -> bool:
         decision = self.eligibility.execution(media, tracker, capability)
-        if decision.code in ("media_filtered", "playback_event_superseded"):
+        if decision.code in ("media_filtered", "playback_event_superseded", "automation_rule_changed"):
             skipped[tracker] = {"status": "skipped", "reason": decision.reason}
         return decision.eligible
 
@@ -178,14 +178,17 @@ class MultiTrackerManager:
             "skipped": {},
         }
 
+        skip_reason = None
         if action == "scrobble" and not completion.eligible:
-            reason = "Playback is below the effective completion threshold; no watched history was sent."
-            results["status"] = "skipped"
-            results["reason"] = reason
+            skip_reason = "Playback is below the effective completion threshold; no watched history was sent."
+        elif action in {"start", "pause", "stop"} and not is_completion:
+            skip_reason = media.realtime_progress_skip_reason
+        if skip_reason:
+            results.update(status="skipped", reason=skip_reason)
             for target in targets:
                 results["skipped"]["mal" if target == "myanimelist" else target] = {
                     "status": "skipped",
-                    "reason": reason,
+                    "reason": skip_reason,
                 }
             return results
 

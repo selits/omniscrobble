@@ -18,6 +18,59 @@ from tests.helpers import (
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 
 
+@pytest.mark.asyncio
+async def test_simkl_playback_id_rejection_expires_and_leaves_history_independent(runtime, monkeypatch):
+    now = 1_700_000_000.0
+    monkeypatch.setattr(runtime.simkl, "_clock", lambda: now)
+    monkeypatch.setattr(runtime.simkl, "access_token", "fixture-access")
+    requests = []
+
+    def respond(request):
+        requests.append(request.url.path)
+        if request.url.path == "/scrobble/start":
+            return httpx.Response(404, json={"error": "id_err"})
+        return httpx.Response(200, json={"added": {"movies": 1}})
+
+    media = ParsedMedia(event="media.play", username="viewer", media_type="movie", title="Fixture film")
+    media._plex_viewing_generation = "fixture-generation"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(runtime.simkl, "get_client", lambda: client)
+        assert (await runtime.simkl.scrobble_start(media, 10))["reason"] == "id_err"
+        assert (await runtime.simkl.scrobble_start(media, 10))["status"] == "skipped"
+        assert (await runtime.simkl.sync_history(media))["status"] == "success"
+        now += 300
+        assert (await runtime.simkl.scrobble_start(media, 10))["reason"] == "id_err"
+
+    assert requests == ["/scrobble/start", "/sync/history", "/scrobble/start"]
+
+
+@pytest.mark.asyncio
+async def test_simkl_id_rejection_after_refresh_belongs_to_credentials_that_received_it(runtime, monkeypatch):
+    monkeypatch.setattr(runtime.simkl, "access_token", "fixture-old")
+    monkeypatch.setattr(runtime.simkl, "refresh_token", "fixture-refresh")
+    authorization = []
+
+    async def refresh():
+        runtime.simkl.access_token = "fixture-new"
+        return True
+
+    def respond(request):
+        authorization.append(request.headers["authorization"])
+        if len(authorization) == 1:
+            return httpx.Response(401)
+        return httpx.Response(404, json={"error": "id_err"})
+
+    monkeypatch.setattr(runtime.simkl, "refresh_access_token", refresh)
+    media = ParsedMedia(event="media.play", username="viewer", media_type="movie", title="Fixture film")
+    media._plex_viewing_generation = "fixture-generation"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(runtime.simkl, "get_client", lambda: client)
+        assert (await runtime.simkl.scrobble_start(media, 10))["reason"] == "id_err"
+        assert (await runtime.simkl.scrobble_start(media, 10))["status"] == "skipped"
+
+    assert authorization == ["Bearer fixture-old", "Bearer fixture-new"]
+
+
 @pytest.mark.parametrize(
     "event,progress,native",
     [("media.scrobble", 95, False), ("media.stop", 95, True), ("media.pause", 95, True), ("media.stop", 75, False)],
@@ -94,6 +147,8 @@ async def test_simkl_completion_uses_response_after_token_refresh(runtime, monke
 async def test_live_simkl_completion_retry_survives_queue_reopen_and_keeps_trakt_success(
     runtime, monkeypatch, offline_anime_resolution, tmp_path, routed, event, code, raise_threshold
 ):
+    now = int(runtime.queue_mgr._clock())
+    monkeypatch.setattr(runtime.queue_mgr, "_clock", lambda: now)
     monkeypatch.setattr(runtime.config, "PLEX_ALLOWED_USERS", ["fixture-viewer"])
     monkeypatch.setattr(runtime.simkl, "is_authenticated", lambda: True)
     monkeypatch.setattr(runtime.simkl, "is_enabled", lambda: True)
@@ -109,7 +164,13 @@ async def test_live_simkl_completion_retry_survives_queue_reopen_and_keeps_trakt
             lambda _: {"decision": "route", "reason": "Fixture route", "trackers": ["trakt", "simkl"]},
         )
 
-    trakt_stop = AsyncMock(return_value={"action": "scrobble"})
+    async def send_trakt_stop(_payload, **_kwargs):
+        nonlocal now
+        # A routed Simkl reservation can exist before Trakt finishes sending.
+        now += 1
+        return {"action": "scrobble"}
+
+    trakt_stop = AsyncMock(side_effect=send_trakt_stop)
     monkeypatch.setattr(runtime.trakt, "scrobble_stop", trakt_stop)
 
     checked_reservation = False
@@ -119,7 +180,7 @@ async def test_live_simkl_completion_retry_survives_queue_reopen_and_keeps_trakt
         if simkl_post.await_count > 1:
             return {"status": "success", "data": {"added": {"movies": 1}}}
 
-        current = QueueManager(db_path=runtime.queue_mgr.db_path)
+        current = QueueManager(db_path=runtime.queue_mgr.db_path, clock=lambda: now)
         (reservation,) = current.list_inspectable_items("processing", limit=10, offset=0)
         assert current.claim_pending() == []
         assert reservation["event_type"] == ("simkl_scrobble_stop" if event == "media.stop" else "simkl_sync_history")
@@ -130,12 +191,16 @@ async def test_live_simkl_completion_retry_survives_queue_reopen_and_keeps_trakt
             runtime.queue_mgr.restore_snapshot(snapshot)
 
         # Reopen a copy of the database as it stood during the first outbound call.
-        # The lease expires without receiving any provider response.
+        # The lease runs from the claim, which can follow the reservation.
+        recovery_time = now + QUEUE_CLAIM_LEASE_SECONDS - 1
         recovered = QueueManager(
             db_path=tmp_path / "interrupted-queue.db",
-            clock=lambda: reservation["created_at"] + QUEUE_CLAIM_LEASE_SECONDS,
+            clock=lambda: recovery_time,
         )
         recovered.restore_snapshot(snapshot)
+        assert recovered.claim_pending() == []
+        assert recovered.get_item(reservation["id"])["status"] == "processing"
+        recovery_time += 1
         assert recovered.claim_pending() == []
         failed = recovered.get_item(reservation["id"])
         assert failed["status"] == "failed"
@@ -178,7 +243,7 @@ async def test_live_simkl_completion_retry_survives_queue_reopen_and_keeps_trakt
     simkl_post.assert_awaited_once()
     assert checked_reservation
 
-    queue = QueueManager(db_path=runtime.queue_mgr.db_path)
+    queue = QueueManager(db_path=runtime.queue_mgr.db_path, clock=lambda: now)
     rows = queue.list_inspectable_items("all", limit=10, offset=0)
     if code == 422:
         assert rows == []

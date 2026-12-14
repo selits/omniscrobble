@@ -1018,6 +1018,16 @@ async def test_ambient_visuals_compact_mode_and_card_visibility(runtime):
     assert parsed_plex.poster_url == "https://custom-art.com/poster.jpg"
     assert parsed_plex.backdrop_url == "https://custom-art.com/fanart.jpg"
 
+    # Token-bearing image URLs must never reach the dashboard or browser request.
+    credentialed_art = {**plex_payload, "Metadata": {**plex_payload["Metadata"]}}
+    credentialed_art["Metadata"]["thumb"] = "https://custom-art.com/poster.jpg?X-Plex-Token=fixture-secret"
+    credentialed_art["Metadata"]["art"] = "https://user:fixture-secret@custom-art.com/fanart.jpg"
+    parsed_credentialed = parse_plex_webhook(credentialed_art)
+    assert parsed_credentialed is not None
+    assert parsed_credentialed.poster_url == "https://images.metahub.space/poster/medium/tt1375666/img"
+    assert parsed_credentialed.backdrop_url == "https://images.metahub.space/background/medium/tt1375666/img"
+    assert "fixture-secret" not in str((parsed_credentialed.poster_url, parsed_credentialed.backdrop_url))
+
     # Plex fallback to Metahub CDN using IMDb ID
     plex_meta = {
         "event": "media.play",
@@ -1160,3 +1170,12 @@ async def test_ambient_visuals_compact_mode_and_card_visibility(runtime):
     assert "function applyCardVisibility()" in html
     assert "function renderCardVisibilityPickers()" in html
     assert "function initAppearance()" in html
+
+
+def test_static_demo_contains_playback_progress_elements():
+    """Keep docs/index.html aligned with playback.js DOM expectations."""
+    demo_html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text(encoding="utf-8")
+    assert 'id="stream-progress-track"' in demo_html
+    assert 'id="stream-threshold-status"' in demo_html
+    assert 'data-movie-threshold="90"' in demo_html
+    assert 'data-episode-threshold="80"' in demo_html

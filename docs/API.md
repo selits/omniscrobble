@@ -103,6 +103,24 @@ Local household accounts are enabled only when `WEBHOOK_SECRET` is configured. C
 | **`/static/icons/icon-192.svg`** | `GET` | Public | **PWA Icon**: Serves the 192px application icon. |
 | **`/static/icons/icon-512.svg`** | `GET` | Public | **PWA Icon**: Serves the 512px application icon. |
 
+The live support bundle's `plex_playback_poll` field reports the latest
+periodic or targeted refresh state and aggregate outcomes, including refresh
+kind and elapsed milliseconds. It records the last attempted read, successful
+read, and accepted measurement separately. A failure is
+represented by its HTTP status or a fixed reason code. The worker also
+reports the consecutive failure count and the retry delay scheduled by that
+cycle. A bundle download only reads the captured snapshot. The field reports
+`not_sampled` before the worker has checked and `withheld` for a protected
+sample.
+
+The live bundle's `simkl_delivery` field contains up to 24 recent HTTP
+outcomes for primary-account Simkl playback and watched-history requests.
+It keeps scrobble and history operations separate and includes only the
+operation, state, fixed reason code, HTTP status and observation time.
+Incognito filters apply to both request and response times. An `http_2xx`
+entry records the HTTP response and cannot establish that an item appears
+in the provider's history.
+
 Administrators control the global pause for all viewing accounts. Signed-in
 local accounts can pause and skip viewing for their verified media-server
 bindings. Members can resume their own pause after unlinking their last
@@ -152,6 +170,31 @@ An untimestamped native playback start can resume tracking for a new session
 or player/item match after the applicable pause ends. This fallback applies
 to live ingestion. A completion or replay alone cannot establish a new start.
 
+Live Plex play, pause, resume, and stop events can update local playback when
+the offset or duration is missing. The default and automation routes withhold
+real-time requests while the position is unavailable. When polling measures
+a still-current play or resume, the service can send its deferred start to
+the original eligible destinations and update the originating activity event.
+Before each send it checks that the measured position and runtime still match,
+that the offset is fresh, and that current automation permits the destination
+using the latest verified Plex metadata. An explicit approval from the
+automation review retains its existing rule override.
+An explicit zero with a valid duration follows each tracker's usual playback
+rules.
+
+When an offsetless Plex webhook or matched API observation supplies a
+different runtime, the previous position is cleared from the viewing.
+Completion can resume from a new measurement with a matching position and
+runtime, including an eligible terminal lookup.
+An exact Plex match that fails the current media rules clears the cached
+position and runtime. Subsequent webhooks recheck the viewing's verified
+filter evidence even when they supply their own progress. After restart, a
+restored viewing must supply the evidence required by current media rules.
+A known policy denial also applies to late stop events while the close
+record is active. When an eligible poll supplies the first runtime, a fresh
+offset from the same viewing can release a deferred start once playback is
+playing.
+
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
 | **`/webhook`** | `POST` | Webhook Secret | **Plex Ingestion**: Ingests Plex multipart/form-data or JSON payloads (`media.play`, `media.pause`, `media.resume`, `media.stop`, `media.scrobble`, `media.rate`, `library.new`). When a completion event omits position, matching measured offsets can qualify for at most 120 seconds after receipt. An eligible stop or scrobble can check Plex directly within five seconds. If still unresolved, the response can return `deferred` with reason `playback_progress_pending` while one background check runs within the 30-second resolution window. Late pause, resume, or incomplete stop for a recently closed Plex viewing can return `playback_already_closed`. An identified playback event can return `playback_event_superseded` if a later-received event updated the same player first. These cases return `ignored`. An explicit new play establishes a new viewing. Estimated progress and invalid offsets cannot qualify. |
@@ -187,12 +230,23 @@ Activity and the application log viewer omit historical records marked as
 viewing bypasses by the media filter. Analytics exports and weekly digests
 use the same activity projection.
 
+The `recently_finished` playback response describes the last ended viewing.
+The dashboard uses its reported position instead of deriving a percentage
+from the fact that playback ended. For native Plex, `progress_available` also
+applies to this response. A stop can use a valid same-item measurement from
+the playback cache within the terminal freshness window.
+
+An active native Plex stream with available progress exposes
+`progress_estimated` when the displayed percentage differs from the measured
+position and `progress_stale` when the measurement is more than 120 seconds
+old or has no known timestamp. Stale snapshots omit remaining time.
+
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
 | **`/api/events`** | `GET` | Public / Admin | **Recent Activity Feed**: Returns recent scrobbles, ratings, aggregate `delivery_status` (`success`, `queued`, `failed`, `partial`, or `skipped`), Co-Watch sync statuses (`scheduled`, `success`, `queued`, `partial`, `failed`, or `skipped`), an `is_anime` boolean when known, and per-tracker `tracker_delivery` states (`success`, `queued`, `failed`, or `skipped`). Admin and signed-in member event records include a structured, privacy-safe `decision_trace` gate array (`auth`, `server_enabled`, `loop_prevention`, `user_allowed`, `media_filter`, `incognito`, `automation_rule`, `threshold`, `delivery`) showing why an event synced, skipped, held, or failed; Incognito-blocked viewings drop silently and are never stored in traces (non-viewing media-filter bypasses record a `media_filter` skip gate, and member responses omit household routing, server mirroring, filter path patterns, and raw exception details). Admin event records also include a stable `operation_id` and `tracker_delivery_details`, with a redacted reason, outcome category, update timestamp, attempt count, and up to 10 outcome history entries per destination. Queue retries, including Co-Watch partner retries, remain linked to their originating events. Household retry outcomes are aggregated separately from the owner's tracker delivery. An interrupted household Trakt or Simkl history request retains the original partner destination and Activity link after a restart. Uncertain live, routed, manual and household history writes, including expired history leases, appear as failed deliveries with an explicit retry action; confirmed rate limits remain queued. Admin Plex activity can include a `progress` step with measurement source, accepted and previous evidence, cache age, and an opaque `viewing_ref` when a viewing is identified. Public responses omit operation IDs, media payloads, raw results, decision traces, and delivery details. Asynchronous sync results update the originating event and its `delivery` trace gate. Supports optional pagination (`?limit=10&offset=0`) and returns `{ events: [...], total: N }`. |
 | **`/api/events/clear`** | `POST` | Admin | **Clear Activity Feed**: Purges the recent events history from disk (`data/events.json`). |
 | **`/api/events/{event_id}/retry`** | `POST` | Admin | **Retry Failed Delivery**: Requeues one failed transient queue operation associated with the activity event. Request JSON: `{"queue_item_id": 42, "confirm_duplicate_history": false}`. Authorization, configuration, and permanent client errors must be corrected before retrying. Trakt and Simkl history writes, including native Simkl completion stops, require `confirm_duplicate_history: true` because an upstream timeout can leave the original outcome uncertain. Returns the event and queue item IDs. |
-| **`/api/playback`** | `GET` | Public | **Active Playback**: Returns active streams, calculated progress, and recently finished media visible under the current Incognito policy. Plex polling can report `buffering` or `ending` while a stream is buffering or temporarily absent. Playback snapshots are rechecked on each read, including after a later pause, session skip, or protection-store failure. Treat the active stream key as opaque. |
+| **`/api/playback`** | `GET` | Public | **Active Playback**: Returns active streams, calculated progress, and recently finished media visible under the current Incognito policy. Native Plex sessions report `progress_available: false` when an offset or duration is unavailable. In that case the legacy numeric `progress` field is a placeholder and remaining time is omitted. A valid measured zero has `progress_available: true`. Plex polling can report `buffering` or `ending` while a stream is buffering or temporarily absent. Playback snapshots are rechecked on each read, including after a later pause, session skip, or protection-store failure. Treat the active stream key as opaque. |
 | **`/api/stats/reset`** | `POST` | Admin | **Reset Stats**: Resets lifetime counters (movies, episodes, scrobbles, ratings) in `data/stats.json`. |
 | **`/api/logs`** | `GET` | Admin | **Application Log Viewer**: Reads this app's redacted buffer with UTC timestamps and structured timestamp, level, logger, message, and rendered line fields. `auto` and `journalctl` requests return `app_buffer`; process-wide journals may contain another app's private records and are available through operator tools outside the dashboard. The dashboard filters by severity, displays local times with UTC tooltips, and offers optional 10-, 30-, or 60-second refresh. Sanitized rotating archives stay in this app's `data/logs/` with a bounded file count. App-scoped HTTP success and redirect records are available at DEBUG. HTTP 4xx responses are warnings, and 5xx responses are errors. Outbound request records contain the method and status. Supports `?level=ALL \| ERROR \| WARNING \| INFO` and `?limit=500`. |
 

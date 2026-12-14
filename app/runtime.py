@@ -13,7 +13,7 @@ import sqlite3
 import stat
 import time
 import zipfile
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable
 from contextlib import asynccontextmanager, nullcontext
 from datetime import timezone
@@ -169,10 +169,15 @@ from app.services.log_context import install_access_redaction
 from app.services.manual_scrobble import ManualScrobbleRequest as ManualScrobbleRequest
 from app.services.manual_scrobble import ManualScrobbleWorkflow
 from app.services.manual_scrobble import RemoveHistoryRequest as RemoveHistoryRequest
-from app.services.media_events import PLEX_COMPLETION_OFFSET_MAX_AGE, MediaEventProcessor, PlexTerminalProgress
+from app.services.media_events import MediaEventProcessor, PlexTerminalProgress
 from app.services.multi_tracker import MultiTrackerManager as MultiTrackerManager
 from app.services.operation_conversion import observation_from_media
-from app.services.playback_manager import PlexPollCandidate
+from app.services.playback_manager import (
+    PLEX_COMPLETION_OFFSET_MAX_AGE,
+    PlexPollCandidate,
+    PlexStartDelivery,
+    measured_progress,
+)
 from app.services.queue_manager import LiveCompletionRetry, PreparedSimklCompletion, QueueRestoreBusy, process_queue
 from app.services.queue_manager import QueueManager as QueueManager
 from app.services.recovery_diagnostics import RecoveryDiagnostics
@@ -486,6 +491,13 @@ class ProductionRuntime:
         self.metrics_registry = MetricsRegistry()
         self.process_queue = process_queue
         self.logger = logging.getLogger("plex_trakt_scrobbler")
+        self._plex_poll_status: dict[str, Any] = {}
+        self._plex_poll_lock = asyncio.Lock()
+        self._plex_poll_failures = 0
+        self._plex_retry_at = 0.0
+        self._plex_targeted_refresh_task: asyncio.Task[Any] | None = None
+        self._plex_targeted_candidates: list[PlexPollCandidate] | None = None
+        self._plex_targeted_refresh_pending = False
         self.application_services = (
             services
             if services is not None
@@ -1527,36 +1539,111 @@ class ProductionRuntime:
 
     async def _read_plex_playback(
         self, operation: str, timeout: float | None = None
-    ) -> tuple[str, list[PlexSessionObservation]] | None:
+    ) -> tuple[tuple[str, list[PlexSessionObservation]] | None, str | int | None]:
         try:
             async with asyncio.timeout(timeout):
-                return await self.reverse_sync_mgr.plex.get_playback_sessions()
+                return await self.reverse_sync_mgr.plex.get_playback_sessions(), None
         except httpx.HTTPStatusError as exc:
             self.logger.warning("Plex playback %s failed with HTTP %d.", operation, exc.response.status_code)
-        except (httpx.RequestError, ValueError, TimeoutError) as exc:
-            self.logger.warning("Plex playback %s failed (%s).", operation, type(exc).__name__)
-        return None
+            return None, exc.response.status_code
+        except (httpx.TimeoutException, TimeoutError):
+            self.logger.warning("Plex playback %s timed out.", operation)
+            return None, "timeout"
+        except httpx.RequestError:
+            self.logger.warning("Plex playback %s failed to connect.", operation)
+            return None, "transport_error"
+        except ValueError:
+            self.logger.warning("Plex playback %s received invalid data.", operation)
+            return None, "invalid_response"
 
     def _allows_plex_playback_poll(self, media: ParsedMedia) -> bool:
         allowed_users = self.config.PLEX_ALLOWED_USERS
-        return (not allowed_users or media.username in allowed_users) and self.multi_tracker.eligibility.media(
-            media
-        ).eligible
+        return (
+            self.settings_mgr.is_server_enabled("plex")
+            and (not allowed_users or media.username in allowed_users)
+            and self.multi_tracker.eligibility.media(media).eligible
+        )
 
-    async def _refresh_plex_playback(self) -> bool:
+    async def _refresh_due_plex_playback(self, *, kind: Literal["periodic", "targeted"] = "periodic") -> bool:
+        # Check again under the lock in case a periodic or targeted read just failed.
+        async with self._plex_poll_lock:
+            if self.monotonic() < self._plex_retry_at:
+                return False
+            succeeded = await self._refresh_plex_playback(kind=kind)
+            delay = 0
+            if succeeded:
+                self._plex_poll_failures = 0
+                self._plex_retry_at = 0.0
+            else:
+                self._plex_poll_failures = min(self._plex_poll_failures + 1, 3)
+                delay = min(300, 60 * 2**self._plex_poll_failures)
+                self._plex_retry_at = self.monotonic() + delay
+            if self._plex_poll_status:
+                self._plex_poll_status.update(consecutive_failures=self._plex_poll_failures, retry_delay_seconds=delay)
+            return succeeded
+
+    async def _refresh_plex_playback(self, *, kind: Literal["periodic", "targeted"] = "periodic") -> bool:
+        started_monotonic = self.monotonic()
         plex = self.reverse_sync_mgr.plex
-        if not self.settings_mgr.is_server_enabled("plex") or not plex.is_configured():
-            return True
-        candidates = self.playback_mgr.plex_poll_candidates(self.config.PLEX_ALLOWED_USERS)
-        if not candidates:
-            return True
-        playback = await self._read_plex_playback("session poll")
-        if playback is None:
-            return False
-        if self.settings_mgr.is_server_enabled("plex"):
-            matched = self.playback_mgr.apply_plex_poll(*playback, candidates, self._allows_plex_playback_poll)
-            self.logger.debug("Plex playback session poll matched %d of %d eligible slots.", matched, len(candidates))
-        return True
+        started_at = self.now(timezone.utc).isoformat()
+        outcomes: Counter[str] = Counter()
+        read_failure: str | int | None = None
+        read_succeeded = False
+        if not self.settings_mgr.is_server_enabled("plex"):
+            state = "listener_disabled"
+        elif not plex.is_configured():
+            state = "connection_unconfigured"
+        else:
+            candidates = self.playback_mgr.plex_poll_candidates(self.config.PLEX_ALLOWED_USERS, outcomes=outcomes)
+            if kind == "targeted":
+                self._plex_targeted_candidates = candidates
+            if not candidates:
+                state = "waiting_for_identity" if outcomes["missing_identity"] else "idle"
+            else:
+                playback, read_failure = await self._read_plex_playback("session poll")
+                read_succeeded = playback is not None
+                if playback is None:
+                    state = "read_failed"
+                elif not self.settings_mgr.is_server_enabled("plex"):
+                    state = "listener_disabled"
+                else:
+                    deferred_starts: list[tuple[PlexStartDelivery, ParsedMedia]] = []
+                    self.playback_mgr.apply_plex_poll(
+                        *playback,
+                        candidates,
+                        self._allows_plex_playback_poll,
+                        outcomes=outcomes,
+                        deferred_starts=deferred_starts,
+                    )
+                    for send, media in deferred_starts:
+                        self.create_task(send(media))
+                    if not outcomes:
+                        state = "no_current_result"
+                    elif not outcomes["measured"]:
+                        state = "awaiting_measurement"
+                    elif outcomes["measured"] < outcomes.total():
+                        state = "partial_measurement"
+                    else:
+                        state = "measured"
+        checked_at = self.now(timezone.utc).isoformat()
+        status = self._plex_poll_status
+        status.update(
+            started_at=started_at,
+            checked_at=checked_at,
+            kind=kind,
+            elapsed_ms=max(0, round((self.monotonic() - started_monotonic) * 1000)),
+            state=state,
+            outcomes=dict(outcomes),
+            read_failure=read_failure,
+        )
+        if read_succeeded or read_failure is not None:
+            status["last_attempt_at"] = started_at
+        if read_succeeded:
+            status["last_successful_read_at"] = checked_at
+        if outcomes["measured"]:
+            status["last_measurement_at"] = checked_at
+        self.logger.debug("Plex playback session poll state=%s.", state)
+        return read_failure is None
 
     async def _refresh_plex_terminal_progress(self, media: ParsedMedia) -> PlexTerminalProgress:
         """Look up measured progress and reserve at most one deferred check per terminal event."""
@@ -1597,7 +1684,7 @@ class ProductionRuntime:
     async def _lookup_plex_terminal_progress(
         self, media: ParsedMedia, candidate: PlexPollCandidate, deadline: float
     ) -> ParsedMedia | None:
-        playback = await self._read_plex_playback("terminal lookup", deadline - self.monotonic())
+        playback, _ = await self._read_plex_playback("terminal lookup", deadline - self.monotonic())
         current = self.playback_mgr.plex_terminal_poll_candidate(media, self.config.PLEX_ALLOWED_USERS)
         if (
             not self.settings_mgr.is_server_enabled("plex")
@@ -1615,6 +1702,8 @@ class ProductionRuntime:
         resolved = playback is not None and self.playback_mgr.apply_plex_poll(
             *playback, [current], self._allows_plex_playback_poll, terminal=True
         )
+        if not self.playback_mgr.admits_active_observation(media):
+            return None
         source = playback_source(media.server_type, media.username, media.player, media.device, media.raw_payload)
         missing = playback is None or (not playback[1] and playback[0] == source.reference.source.instance)
         concurrent_measurement = (
@@ -1653,20 +1742,14 @@ class ProductionRuntime:
     async def scrobble_heartbeat_worker_loop(self):
         """Refresh measured Plex progress and send due Trakt keep-alives."""
         self.logger.info("Scrobble heartbeat worker started (checking active streaming sessions every 60s)...")
-        next_plex_poll = self.monotonic()
-        plex_failures = 0
         while True:
             try:
                 await self.sleep(60.0)
                 self.lifecycle.worker_heartbeat("heartbeat")
                 self.playback_mgr.expire_stale_sessions()
                 self.refresh_diary_snapshot_if_expired()
-                if self.monotonic() >= next_plex_poll:
-                    if await self._refresh_plex_playback():
-                        plex_failures = 0
-                    else:
-                        plex_failures = min(plex_failures + 1, 3)
-                        next_plex_poll = self.monotonic() + min(300, 60 * 2**plex_failures)
+                if self.monotonic() >= self._plex_retry_at:
+                    await self._refresh_due_plex_playback()
                 candidates = self.playback_mgr.get_heartbeat_candidates(interval_seconds=600)
                 if not candidates:
                     continue
@@ -1688,6 +1771,9 @@ class ProductionRuntime:
 
                         est_prog = candidate.get("progress", 0.0)
                         pos = self.playback_mgr.estimate_position(candidate, self.clock())
+                        if pos is None and candidate.get("_native_plex"):
+                            self.playback_mgr.record_heartbeat(key)
+                            continue
                         if pos:
                             current_sec, dur_sec = pos
                             est_prog = min(99.0, max(0.0, (current_sec / dur_sec) * 100.0))
@@ -1804,6 +1890,8 @@ class ProductionRuntime:
 
         capability = "history" if completion else "ratings" if event == "media.rate" else "realtime_playback"
         reason = skip_reason(capability)
+        if reason is None and capability == "realtime_playback":
+            reason = parsed.realtime_progress_skip_reason
         if reason:
             return {"status": "skipped", "reason": reason}
         watched_at = prepared.watched_at if prepared else self.now(timezone.utc).isoformat() if completion else None
@@ -2662,7 +2750,44 @@ class ProductionRuntime:
         self, parsed: ParsedMedia, evaluation: dict[str, Any], endpoint_name: str
     ) -> dict[str, Any]:
         """Dispatch one matched route rule through existing tracker and household services."""
-        return await self._media_event_processor().execute_automation_route(parsed, evaluation, endpoint_name)
+        outcome = await self._media_event_processor().execute_automation_route(parsed, evaluation, endpoint_name)
+        self._schedule_plex_playback_refresh(parsed)
+        return outcome
+
+    def _schedule_plex_playback_refresh(self, media: ParsedMedia) -> None:
+        """Coalesce a background session read after admitted offsetless Plex starts."""
+        if (
+            media.server_type != "plex"
+            or media.event not in {"media.play", "media.resume"}
+            or self.monotonic() < self._plex_retry_at
+            or measured_progress(media.view_offset_ms, media.duration_ms) is not None
+            or not self.reverse_sync_mgr.plex.is_configured()
+            or not self._allows_plex_playback_poll(media)
+        ):
+            return
+        candidate = self.playback_mgr.plex_terminal_poll_candidate(media, self.config.PLEX_ALLOWED_USERS)
+        if candidate is None:
+            return
+        _, current_measurement = self.playback_mgr.viewing_progress_context(media)
+        if current_measurement is not None:
+            return
+        task = self._plex_targeted_refresh_task
+        if task is not None and not task.done():
+            candidates = self._plex_targeted_candidates
+            if candidates is not None and candidate not in candidates:
+                self._plex_targeted_refresh_pending = True
+            return
+        self._plex_targeted_refresh_task = self.create_task(self._run_targeted_plex_refresh())
+
+    async def _run_targeted_plex_refresh(self) -> None:
+        try:
+            while await self._refresh_due_plex_playback(kind="targeted") and self._plex_targeted_refresh_pending:
+                self._plex_targeted_refresh_pending = False
+                self._plex_targeted_candidates = None
+        finally:
+            self._plex_targeted_refresh_task = None
+            self._plex_targeted_candidates = None
+            self._plex_targeted_refresh_pending = False
 
     async def process_media_event(
         self,
@@ -2670,7 +2795,9 @@ class ProductionRuntime:
         endpoint_name: str = "webhook",
         skip_automation_rules: bool = False,
     ) -> dict[str, Any]:
-        return await self._media_event_processor().process_media_event(parsed, endpoint_name, skip_automation_rules)
+        outcome = await self._media_event_processor().process_media_event(parsed, endpoint_name, skip_automation_rules)
+        self._schedule_plex_playback_refresh(parsed)
+        return outcome
 
     async def plex_webhook(self, request: Request):
         """Receives multipart/form-data or json webhook notifications from Plex Media Server."""
@@ -2755,6 +2882,7 @@ class ProductionRuntime:
             worker_tasks=self.application_services.worker_tasks,
             worker_states=self.application_services.worker_status,
             dispatch_state=self.application_services.dispatch_status,
+            plex_poll_status=self._plex_poll_status,
             log_mgr=self.log_mgr,
             monotonic=self.monotonic,
         )

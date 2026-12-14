@@ -1,5 +1,141 @@
 # Playback Session Integrity Investigation
 
+## 4.0.1 follow-up, Phase 0
+
+Phase 0 started from `60dbe531dffebd2da35c8c1ebf3f51351383c13a`, the PR #108
+merge commit and current `origin/main` at branch creation. The source reports
+4.0.0. The production checkout or image digest, configuration source, and live
+schema versions still need to be verified on the deployment host.
+
+The synthetic `test_phase_zero_consecutive_episode_progress_provenance` fixture
+uses a fake clock and different durations for successive episodes on one player.
+It reproduced these observations on the baseline.
+
+| Input | First observable result |
+| --- | --- |
+| Missing opening offset, valid duration | The parser retains an absent offset and sets compatibility progress to zero. The active projection displays zero and can estimate from that anchor. |
+| Valid episode pause measurements | The same playback generation advances to 13.4%, 18.6% and 86.7% from its own offsets. |
+| Next episode 12 seconds later with missing or explicit-zero offset | The new generation gets its own duration and offset. The old poll candidate is invalidated and the previous completion flag is cleared. |
+| Next episode with 2,177,280 ms already present in the synthetic webhook | Progress is 75.6% at parse time and the active projection estimates 76.4% after 23 seconds. An estimate above 80% cannot be recovered as a terminal measurement. A later 35.0% pause, resume and 88.9% pause retain the new generation. |
+
+The synthetic high offset enters at the webhook boundary. The origin of the
+production offset and the event that first corrected it remain open. Existing
+mocked transport coverage also exercises recovery from missing or zero offsets
+when a correctly identified Plex observation is available.
+
+The missing-anchor case also reproduced on the Trakt keep-alive path. The worker
+interpolated from zero and sent that estimate after the keep-alive interval.
+Native Plex sessions now require a valid observed offset and duration before
+interpolating. The keep-alive skips unavailable progress. Both dashboard renders
+show `Progress unavailable` and omit threshold remaining and ETA until a
+measurement arrives. The API carries the availability flag alongside its numeric
+compatibility field. Manual starts keep their explicit progress.
+
+The live webhook also sent compatibility progress as a real-time tracker
+update when Plex supplied no valid offset or duration. A failing ASGI
+fixture reproduced the send through both the default and automation routes.
+Those routes now retain the local transition and skip the corresponding
+Trakt and Simkl playback requests when position is unavailable. The tests
+cover missing offset, missing duration, and explicit zero for play, resume,
+pause, and stop. A valid zero still reaches providers that accept it for
+that action.
+
+The recently ended card also rendered a hard-coded 100% for early stops.
+The dashboard now shows the available stop position and labels the state
+`Playback Ended`. If Plex reports no valid position, the stop snapshot can
+use a fresh same-item measurement. An expired or missing measurement leaves
+the card at `Progress unavailable`. This applies to the initial dashboard
+render and later polls.
+
+The active card previously used one format for measured and estimated
+progress. A fake-clock regression now exercises a displayed estimate
+crossing the configured threshold, an expired measurement, and a verified
+backward correction. The dashboard labels estimated and stale values,
+displays an estimated threshold crossing as such, and waits for a fresh
+measurement before showing remaining time again. The threshold forecast
+applies only while playback is active and the underlying measurement is
+fresh.
+
+The Plex artwork path takes absolute `thumb` and `art` URLs directly from
+webhook metadata. URLs with embedded credentials or sensitive query keys such
+as `X-Plex-Token` are now rejected; an IMDb artwork URL is used when available.
+When no usable URL exists or an image request fails, the card displays its
+existing neutral placeholder. Parser and Chromium tests cover both cases. The
+Yellowjackets screenshot does not reveal whether its missing artwork came from
+absent metadata or a failed image request, so that production cause remains
+unknown.
+
+An offsetless Plex terminal event could recompute a cached 66.7% position as
+90% by supplying a shorter runtime. The test reproduced a watched-history
+send. Plex now discards a cached position when an offsetless event reports a
+different runtime, while retaining the same viewing generation. This also
+prevents a second terminal event from reusing the earlier position while a
+lookup is pending. A separate test confirms that an exact Plex lookup can
+complete with a fresh offset and its corresponding runtime.
+
+The final `scripts/test_local.sh` run passed 1,707 unit and integration tests
+and 97 browser tests. WebKit skipped 49 cases because host dependencies were
+unavailable, and one mobile case runs only in Chromium.
+The Simkl queue recovery test uses a controlled clock to verify lease expiry
+from the claim when the reservation was created earlier.
+Both CI Ruff format checks, the Ruff quality gate, mypy, JavaScript lint,
+Markdown lint, and the dashboard bundle check passed. A regenerated static
+demo matched the repository after normalizing sample dates and timestamps.
+Gitleaks found no leaks in Git history or the working diff. The local quality
+gate runs unit coverage and Playwright separately to match CI after the
+combined shuffled run stalled during asyncio teardown. Unit coverage was
+86.77% overall and 96.95% for the result normalizer.
+
+The support bundle now includes `plex_playback_poll`, a read-only snapshot
+of the latest Plex progress refresh, including whether it was periodic or
+targeted and its elapsed time. It distinguishes a disabled or unconfigured
+connection, an idle cycle, visible playback missing identity, a failed API
+read, a read with no current match or measurement, and a measured or partially
+measured cycle. Separate UTC timestamps show the last attempted read,
+successful read and accepted measurement. The worker records its failure
+count and scheduled retry delay. Tests exercise an exact match at measured
+zero, missing identity, HTTP 401, a malformed response, an empty response,
+recovery after HTTP 503, and Incognito suppression of the snapshot.
+
+Aggregate outcomes retain server mismatch, no exact match, ambiguous match,
+missing state or session ID, changed session ID, policy denial, and missing
+measurement.
+These counts come from visible candidates. Raw response rows, identifiers
+and provider payloads are excluded. A no-match reason can still mean an absent
+row, parser rejection, or a mismatch in one of the join fields.
+
+Simkl documents `id_err` as failed item recognition and documents
+`min_progress` for both start and stop. Playback and direct history are separate
+requests. The client puts parsed IDs under `show.ids` and season/episode numbers
+under `episode` for TV playback. The exact production request and catalog match
+are unverified. The successful personal history was reported by the user, and
+the writer, timestamps and duplicate counts remain unknown.
+[Simkl scrobbling guide](https://api.simkl.org/guides/scrobble)
+
+A mocked Simkl stop returning HTTP 404 `id_err` demonstrated an observation
+gap. The queue removed the terminal reservation and the support export had
+no separate result for that request. The live bundle now retains up to 24
+redacted primary-account HTTP outcomes in memory. The test verifies that a
+rejected native stop and a separately invoked history call remain visible
+as distinct observations after queue cleanup. The reported production history
+still has unknown attribution.
+
+Identical Simkl start or pause requests rejected with `id_err` are held for
+up to five minutes within the same Plex viewing and Simkl connection. The
+bounded in-memory cache keeps only fingerprints and rejection times. Changed
+requests, new viewings, and watched-history operations remain independent.
+Rejections are scoped to the credentials that received the provider response,
+including responses after a token refresh.
+
+The maintainer confirmed that the available production evidence is final.
+The read-only SSH check could not authenticate. The deployed revision,
+Plex server and player field values, initial player position, first corrective
+observation, and exact Simkl request and provider history details remain
+unverified. The Phase 0 exit gate for production causes remains unmet. Use
+synthetic fixtures to verify independently demonstrable behavior.
+
+## Prior investigation
+
 Investigation baseline is `1018578` on `origin/main`. PR #97 added shared
 threshold enforcement. PR #107 added measured-offset recovery, duplicate
 transition suppression, persisted sessions and completion claims, guarded
@@ -130,15 +266,52 @@ and durable per-destination completion across restarts.
   is enabled, a Plex connection is configured, and an eligible webhook slot
   has stable identity. It verifies the server via `/identity`, caches successful
   identity verification for that connection, and limits a poll to five seconds.
-  Consecutive failures back off from two minutes to five minutes. The existing
-  Trakt keep-alive cadence remains independent.
+  Periodic and targeted reads share a retry deadline. Consecutive failures
+  back off from two minutes to five minutes. The existing Trakt keep-alive
+  cadence remains independent.
   [Plex current sessions API](https://developer.plex.tv/pms/#tag/Status)
+- An admitted Plex play or resume with missing or invalid measured progress
+  schedules this same refresh in a tracked background task after event handling.
+  It requires a current matching slot with no available cached measurement.
+  Starts covered by the current snapshot share its read. A synthetic test
+  replaced an item after the first read began and reproduced the lost refresh
+  for the new item. A successful read now triggers a fresh snapshot when a
+  start arrives that the first snapshot cannot cover. The test confirms the
+  old result cannot update the new item and the follow-up records its measured
+  offset. Candidate identity, eligibility and snapshot checks govern each read.
+  The webhook response does not wait for this targeted refresh. This improves
+  recovery timing but does not establish that the historical stuck-at-zero
+  event had a matching Plex row.
+- A measured poll can release one deferred real-time start for the same
+  active transition. It retains the original eligible tracker selection and
+  updates the original activity entry. A pause, replacement, or changed
+  measured position cancels the unsent start. A current automation rule can
+  withhold all original destinations or narrow them. Both checks run again
+  before a second tracker send after the first has begun. Automation uses
+  the latest verified media metadata for the viewing.
 - Polling matches server, account, player, item and media type and binds the
   Plex session ID to that viewing. Ambiguous results, changed local snapshots,
   and newly disallowed sessions do not supply progress. The captured measurement
   goes into the same state that completion reads. Existing admitted snapshots
   can be refreshed after restart. Unmatched Plex sessions stay outside local
   playback tracking until a webhook establishes an admitted slot.
+- A matched API observation with a different runtime and no position clears
+  the cached offset, just as a conflicting webhook does. The regression
+  reproduced a stop sending 94% from the old runtime after such a poll.
+- An exact Plex observation denied by the current media rules clears the
+  cached offset and runtime. A subsequent stop rechecks the verified filter
+  evidence even if the webhook supplies its own measurement. Only the denial
+  marker is persisted. A restored viewing without in-memory evidence must
+  satisfy the current filters using fresh evidence. An eligible poll can
+  clear a restored denial. A close record retains a known policy denial for
+  its lifetime, including across a restart.
+- An eligible poll that supplies the first runtime can pair it with a fresh
+  offset from the same viewing. A later playing observation can release a
+  deferred start if buffering had held it. Every provider send rechecks the
+  offset's age.
+- An end-to-end fixture replays two consecutive episodes on the same Plex
+  player, including a late stop for the first episode. It verifies one
+  completion per episode for the primary account and the Co-Watch partner.
 - Measured playing, paused and buffering states update the dashboard. A bound
   stream missing from a successful poll retains its last measured offset and
   stops advancing on the dashboard. A later successful poll clears the slot if

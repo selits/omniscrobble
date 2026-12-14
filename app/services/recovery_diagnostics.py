@@ -116,6 +116,7 @@ class RecoveryDiagnostics:
     worker_tasks: Mapping[str, asyncio.Task[Any]]
     worker_states: Mapping[str, Mapping[str, Any]] | None = None
     dispatch_state: Mapping[str, Any] | None = None
+    plex_poll_status: Mapping[str, Any] | None = None
     log_mgr: LogManager | None = None
     monotonic: Callable[[], float] = time.monotonic
 
@@ -1460,6 +1461,22 @@ class RecoveryDiagnostics:
         is_docker = Path("/.dockerenv").exists() or bool(self.environment.get("CONTAINER"))
         log_entries = self.log_mgr.get_buffer_entries(lines=200) if self.log_mgr is not None else []
         raw_log_lines = [entry.get("line", "") for entry in log_entries if permits_time(entry.get("timestamp"))]
+        plex_poll = self.plex_poll_status
+        if not plex_poll:
+            plex_poll_summary: dict[str, Any] = {"state": "not_sampled"}
+        elif not (permits_time(plex_poll.get("started_at")) and permits_time(plex_poll.get("checked_at"))):
+            plex_poll_summary = {"state": "withheld"}
+        else:
+            plex_poll_summary = {
+                key: value
+                for key, value in plex_poll.items()
+                if key != "started_at" and (not key.startswith("last_") or permits_time(value))
+            }
+        simkl_outcomes = [
+            {key: value for key, value in entry.items() if key != "started_at"}
+            for entry in self.trackers.simkl.get_delivery_observations()
+            if permits_time(entry["started_at"]) and permits_time(entry["observed_at"])
+        ]
 
         queue_summary = self.queue_mgr.get_diagnostic_summary(
             max_errors=10,
@@ -1474,6 +1491,8 @@ class RecoveryDiagnostics:
                     "Application, Python, OS/runtime mode, and local schema versions",
                     "Feature flags, server/tracker enablement, and scrobble thresholds",
                     "Read-only setup and recovery check summary",
+                    "Latest Plex playback poll state and aggregate outcomes",
+                    "Recent primary Simkl playback and history request outcomes",
                     "Webhook auth rejection counts by endpoint",
                     "Local tracker token health summary (without usernames or URLs)",
                     "Offline queue status/event-type counts and redacted recent errors",
@@ -1531,6 +1550,8 @@ class RecoveryDiagnostics:
                 "configured_notification_channels": configured_channels,
             },
             "recovery_summary": recovery_snapshot,
+            "plex_playback_poll": plex_poll_summary,
+            "simkl_delivery": {"destination_scope": "primary", "outcomes": simkl_outcomes},
             "webhook_auth_rejections": self.webhook_debugger.get_auth_rejection_summary(),
             "token_health": self._token_health_summary(),
             "offline_queue": queue_summary,

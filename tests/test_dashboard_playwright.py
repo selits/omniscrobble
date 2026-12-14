@@ -386,7 +386,7 @@ async def test_playback_state_label_keeps_text_background_transparent(dashboard_
             card.className = `playback-card playback-state-${state}`;
             const label = document.createElement('span');
             label.className = 'playback-state-label';
-            label.textContent = state === 'finished' ? 'Recently Finished' : 'Paused';
+            label.textContent = state === 'finished' ? 'Playback Ended' : 'Paused';
             const indicator = document.createElement('span');
             indicator.className = 'pulse-indicator';
             card.append(label, indicator);
@@ -573,6 +573,176 @@ async def test_plex_authorization_restart_reuses_controls(admin_dashboard_page: 
     await page.wait_for_function(
         "document.querySelector('#account-modal-status').textContent.includes('has not finished authorization')"
     )
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_dashboard_clears_progress_for_unmeasured_plex_item(admin_dashboard_page: Page, runtime, monkeypatch):
+    page = admin_dashboard_page
+    monkeypatch.setattr(runtime.playback_mgr, "_clock", lambda: 1_000_000.0)
+    movie = ParsedMedia(
+        event="media.play",
+        username="viewer",
+        media_type="movie",
+        title="Measured movie",
+        rating_key="fixture-measured-item",
+        duration_ms=3_600_000,
+        view_offset_ms=1_260_000,
+        progress=35.0,
+    )
+    runtime.playback_mgr.update_playback(movie)
+    await page.reload(wait_until="domcontentloaded")
+    progress = page.locator("#stream-progress-text")
+    threshold = page.locator("#stream-threshold-status")
+    track = page.locator("#stream-progress-track")
+    await expect(progress).to_contain_text("35.0%")
+    await expect(threshold).to_contain_text("55 percentage points remaining")
+
+    await page.set_viewport_size({"width": 390, "height": 844})
+    replacement = movie.model_copy(
+        update={"title": "Next movie", "rating_key": "fixture-next-item", "view_offset_ms": None, "progress": 0.0}
+    )
+    runtime.playback_mgr.update_playback(replacement)
+    await page.evaluate("fetchPlayback()")
+    await expect(progress).to_have_text("Progress unavailable")
+    await expect(threshold).to_be_empty()
+    await expect(track).to_be_hidden()
+
+    await page.reload(wait_until="domcontentloaded")
+    await expect(progress).to_have_text("Progress unavailable")
+    await expect(threshold).to_be_empty()
+
+    runtime.playback_mgr.update_playback(replacement.model_copy(update={"view_offset_ms": 0}))
+    await page.evaluate("fetchPlayback()")
+    await expect(progress).to_contain_text("0.0%")
+    await expect(threshold).to_contain_text("90 percentage points remaining")
+    await expect(track).to_be_visible()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_dashboard_shows_reported_playback_at_stop(admin_dashboard_page: Page, runtime):
+    page = admin_dashboard_page
+    progress = page.locator("#stream-progress-text")
+    badge = page.locator("#stream-state-badge")
+    track = page.locator("#stream-progress-track")
+    threshold = page.locator("#stream-threshold-status")
+    movie = ParsedMedia(
+        event="media.play",
+        username="viewer",
+        media_type="movie",
+        title="Partial viewing",
+        rating_key="fixture-partial-item",
+        duration_ms=3_600_000,
+        view_offset_ms=900_000,
+        progress=25.0,
+    )
+    runtime.playback_mgr.update_playback(movie)
+    await page.evaluate("fetchPlayback()")
+    await expect(threshold).to_contain_text("percentage points remaining")
+    runtime.playback_mgr.stop_playback(
+        movie.model_copy(update={"event": "media.stop", "view_offset_ms": 1_260_000, "progress": 35.0})
+    )
+    await page.evaluate("fetchPlayback()")
+    await expect(badge).to_have_text("Playback Ended")
+    await expect(progress).to_have_text("35.0%")
+    await expect(track).to_be_visible()
+    await expect(threshold).to_be_empty()
+
+    await page.reload(wait_until="domcontentloaded")
+    await expect(progress).to_have_text("35.0%")
+
+    unknown = movie.model_copy(
+        update={
+            "title": "Unmeasured viewing",
+            "rating_key": "fixture-unmeasured-item",
+            "view_offset_ms": None,
+            "progress": 0.0,
+        }
+    )
+    runtime.playback_mgr.update_playback(unknown)
+    runtime.playback_mgr.stop_playback(unknown.model_copy(update={"event": "media.stop"}))
+    await page.evaluate("fetchPlayback()")
+    await expect(progress).to_have_text("Progress unavailable")
+    await expect(track).to_be_hidden()
+    await page.reload(wait_until="domcontentloaded")
+    await expect(progress).to_have_text("Progress unavailable")
+    await expect(track).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_dashboard_labels_estimated_threshold_and_stale_progress(
+    admin_dashboard_page: Page, runtime, monkeypatch
+):
+    page = admin_dashboard_page
+    now = 1_000_000.0
+    monkeypatch.setattr(runtime.playback_mgr, "_clock", lambda: now)
+    await page.set_viewport_size({"width": 390, "height": 844})
+    movie = ParsedMedia(
+        event="media.play",
+        username="viewer",
+        media_type="movie",
+        title="Estimate fixture",
+        rating_key="fixture-estimate",
+        duration_ms=3_600_000,
+        view_offset_ms=3_204_000,
+        progress=89.0,
+    )
+    runtime.playback_mgr.update_playback(movie)
+    await page.evaluate("fetchPlayback()")
+    progress = page.locator("#stream-progress-text")
+    threshold = page.locator("#stream-threshold-status")
+    await expect(progress).to_contain_text("89.0%")
+    await expect(threshold).to_contain_text("to threshold")
+
+    now += 72
+    await page.evaluate("fetchPlayback()")
+    await expect(progress).to_contain_text("Estimated 91.0%")
+    await expect(threshold).to_have_text("Threshold: 90% · reached by estimate")
+
+    now += 49
+    await page.reload(wait_until="domcontentloaded")
+    await expect(progress).to_contain_text("Stale estimate")
+    await expect(progress).not_to_contain_text("m left")
+    await expect(threshold).to_have_text("Threshold: 90% · awaiting a fresh measurement")
+
+    paused = movie.model_copy(update={"event": "media.pause", "view_offset_ms": 1_512_000, "progress": 42.0})
+    runtime.playback_mgr.update_playback(paused, state="paused")
+    await page.evaluate("fetchPlayback()")
+    await expect(progress).to_have_text("42.0% • 35m left (paused)")
+    await expect(threshold).to_have_text("Threshold: 90% · 48 percentage points remaining")
+
+    resumed = movie.model_copy(update={"event": "media.resume", "view_offset_ms": 3_276_000, "progress": 91.0})
+    runtime.playback_mgr.update_playback(resumed)
+    now += 36
+    await page.evaluate("fetchPlayback()")
+    await expect(progress).to_contain_text("Estimated 92.0%")
+    await expect(threshold).to_have_text("Threshold: 90% · 0 percentage points remaining")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_render_playback_tolerates_missing_optional_progress_elements(admin_dashboard_page: Page):
+    page = admin_dashboard_page
+    await page.evaluate("""() => {
+        const card = document.getElementById('active-playback-card');
+        delete card.dataset.movieThreshold;
+        delete card.dataset.episodeThreshold;
+        document.getElementById('stream-progress-track')?.remove();
+        document.getElementById('stream-threshold-status')?.remove();
+        renderPlayback({
+            active_sessions: [{
+                title: 'Demo Stream',
+                username: 'viewer',
+                state: 'playing',
+                progress: 45.0,
+                media_type: 'movie',
+                duration_ms: 3600000,
+                observed_offset_ms: 1620000,
+                progress_available: true,
+            }],
+            recently_finished: null,
+        });
+    }""")
+    await expect(page.locator("#stream-progress-text")).to_have_text("45.0%")
+    await page.reload(wait_until="domcontentloaded")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -959,6 +1129,16 @@ async def test_notification_routes_render_as_cards_without_template_syntax(dashb
     assert await page.locator("#settings-notification-routes .notification-route-profiles").count() == 7
     assert await page.locator("#settings-notif-route-scrobble-destinations option").count() == 6
     assert await routes.first.evaluate("element => element.getBoundingClientRect().width > 0")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_unavailable_playback_artwork_shows_placeholder(dashboard_page: Page) -> None:
+    """A failed poster request should leave the deliberate fallback visible."""
+    page = dashboard_page
+    image = page.locator("#stream-poster-img")
+    fallback = page.locator("#stream-poster-fallback")
+    await expect(fallback).to_be_visible()
+    assert await image.is_hidden()
 
 
 @pytest.mark.asyncio(loop_scope="session")

@@ -30,6 +30,8 @@ async def drain_runtime_tasks(runtime: ProductionRuntime) -> None:
     """Wait for owned dispatch chains rather than guessing their duration."""
     while runtime.pending_tasks:
         await asyncio.gather(*tuple(runtime.pending_tasks), return_exceptions=True)
+        # Gathering already-finished tasks can return before their done callbacks run.
+        await asyncio.sleep(0)
 
 
 async def dashboard_asset_text(client: httpx.AsyncClient) -> str:
