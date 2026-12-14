@@ -486,12 +486,20 @@ async def test_cloud_sync_manager_run_cycle_and_letterboxd_export(tmp_path, runt
     monkeypatch.setattr(runtime.trakt, "get_watched_movies", AsyncMock(return_value=[{"movie": movie, "plays": 1}]))
     monkeypatch.setattr(runtime.trakt, "get_watched_shows", AsyncMock(return_value=[]))
     monkeypatch.setattr(runtime.trakt, "get_ratings", AsyncMock(return_value=[]))
-    trakt_write = AsyncMock(return_value={"status": 200})
+    trakt_write = AsyncMock(return_value={"status": 200, "added": {"movies": 1}})
     monkeypatch.setattr(runtime.trakt, "sync_history", trakt_write)
     monkeypatch.setattr(runtime.simkl, "is_authenticated", lambda: True)
-    monkeypatch.setattr(runtime.simkl, "get_all_items", AsyncMock(return_value={
-        "movies": [{"movie": simkl_only, "status": "completed"}],
-    }))
+    monkeypatch.setattr(
+        runtime.simkl,
+        "get_all_items",
+        AsyncMock(
+            side_effect=lambda kind: (
+                {"movies": [{"movie": simkl_only, "status": "completed"}]}
+                if kind == "movies"
+                else {kind: []}
+            )
+        ),
+    )
     monkeypatch.setattr(cross, "_tmdb_ratings_ready", lambda: False)
     monkeypatch.setattr(cross, "task_factory", MagicMock(side_effect=AssertionError("Unexpected detached worker")))
     runtime.settings_mgr.update_rules_settings({"min_duration_seconds": 0})

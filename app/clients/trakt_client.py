@@ -10,6 +10,11 @@ import httpx
 
 from app.clocks import Clock, Sleep, resolve_clock, resolve_sleep
 from app.services.eligibility import blocked_media_send
+from app.services.tracker_reconciliation import (
+    validate_account_rating,
+    validate_tracker_media,
+    validate_tracker_seasons,
+)
 from app.transports import TransportFactory, create_http_client
 
 try:
@@ -69,6 +74,7 @@ class TraktClient:
         self.api_url = getattr(config, "TRAKT_API_URL", "https://api.trakt.tv")
         self.tokens_file = tokens_file if tokens_file is not None else config.TRAKT_TOKENS_FILE
         self._tokens: Optional[dict[str, Any]] = None
+        self.account_generation = 0
         self._external_client = client is not None
         self._http_client: Optional[httpx.AsyncClient] = client
         self.access_token: Optional[str] = None
@@ -127,6 +133,7 @@ class TraktClient:
 
     def delete_tokens(self) -> None:
         """Clear tokens from memory and delete tokens file from disk."""
+        self.account_generation += 1
         self._tokens = None
         self.access_token = None
         if self.tokens_file.exists():
@@ -164,12 +171,16 @@ class TraktClient:
         if self.tokens_file.exists():
             try:
                 self._tokens = self.crypto.read_secure_json(self.tokens_file)
+                if self._tokens:
+                    self.account_generation += 1
                 return self._tokens
             except Exception as e:
                 logger.error(f"Error loading Trakt tokens from {self.tokens_file}: {e}")
         return None
 
-    def save_tokens(self, tokens: dict[str, Any]) -> None:
+    def save_tokens(self, tokens: dict[str, Any], *, refreshed: bool = False) -> None:
+        if not refreshed:
+            self.account_generation += 1
         self._tokens = tokens
         self.crypto.write_secure_json(self.tokens_file, tokens)
         logger.info(f"Successfully saved Trakt tokens to {self.tokens_file}")
@@ -317,13 +328,16 @@ class TraktClient:
             "grant_type": "refresh_token",
         }
         client = self.get_client()
+        generation = self.account_generation
         try:
             res = await client.post(url, json=payload)
             if res.status_code == 200:
+                if generation != self.account_generation:
+                    return None
                 new_tokens = res.json()
                 if "created_at" not in new_tokens:
                     new_tokens["created_at"] = int(self._clock())
-                self.save_tokens(new_tokens)
+                self.save_tokens(new_tokens, refreshed=True)
                 return new_tokens
             else:
                 logger.error(f"Failed to refresh Trakt token ({res.status_code}): {res.text}")
@@ -418,26 +432,53 @@ class TraktClient:
         return await self._get_watched("shows", extended="progress")
 
     async def _get_watched(self, kind: str, *, extended: str) -> list[dict[str, Any]]:
-        url = f"{self.api_url}/sync/watched/{kind}"
+        rows = await self._get_sync_snapshot(
+            f"/sync/watched/{kind}", "watched history", {"extended": extended}, require_pagination=True
+        )
+        media_type = kind.removesuffix("s")
+        for row in rows:
+            validate_tracker_media(row.get(media_type), media_type, "Trakt watched history")
+            if media_type == "show":
+                validate_tracker_seasons(row.get("seasons"), "Trakt watched history")
+        return rows
+
+    async def _get_sync_snapshot(
+        self, path: str, label: str, params: dict[str, Any], *, require_pagination: bool = False
+    ) -> list[dict[str, Any]]:
+        url = f"{self.api_url}{path}"
         rows = []
         page, page_count = 1, 1
+        expected_items: int | None = None
         while page <= page_count:
             pagination: dict[str, str] = {}
             response = await self._get_authenticated(
-                url, params={"extended": extended, "page": page}, pagination=pagination
+                url, params={**params, "page": page}, pagination=pagination
             )
-            if not isinstance(response, list):
-                raise RuntimeError("Could not read the complete watched history from Trakt.")
+            if not isinstance(response, list) or any(not isinstance(row, dict) for row in response):
+                raise RuntimeError(f"Could not read the complete {label} from Trakt.")
             rows.extend(response)
+            if page == 1 and not pagination and not require_pagination:
+                return rows
             try:
-                reported_count = int(pagination.get("page_count", "1"))
-                returned_page = int(pagination.get("page", str(page)))
+                reported_count = int(pagination["page_count"])
+                returned_page = int(pagination["page"])
+                item_count = int(pagination["item_count"]) if "item_count" in pagination else None
+            except KeyError as exc:
+                raise RuntimeError(f"Trakt {label} returned incomplete pagination metadata.") from exc
             except ValueError as exc:
-                raise RuntimeError("Trakt watched history returned invalid pagination.") from exc
+                raise RuntimeError(f"Trakt {label} returned invalid pagination.") from exc
             if returned_page != page or not 0 <= reported_count <= 10_000:
-                raise RuntimeError("Trakt watched history returned inconsistent pagination.")
+                raise RuntimeError(f"Trakt {label} returned inconsistent pagination.")
             if (page > 1 and reported_count != page_count) or (response and reported_count == 0):
-                raise RuntimeError("Trakt watched history returned inconsistent pagination.")
+                raise RuntimeError(f"Trakt {label} returned inconsistent pagination.")
+            if not response and reported_count > 1:
+                raise RuntimeError(f"Trakt {label} returned an empty page within a paginated snapshot.")
+            if expected_items is not None and item_count != expected_items:
+                raise RuntimeError(f"Trakt {label} returned an inconsistent item count.")
+            if item_count is not None:
+                expected_items = item_count
+                if item_count < len(rows) or (page >= reported_count and item_count != len(rows)):
+                    raise RuntimeError(f"Trakt {label} did not contain all advertised items.")
             page_count = reported_count
             page += 1
         return rows
@@ -445,9 +486,14 @@ class TraktClient:
     async def get_ratings(self, media_type: Optional[str] = None) -> list[dict[str, Any]]:
         """GET /sync/ratings/{type} - Fetch user's star ratings from Trakt."""
         subpath = f"/{media_type}" if media_type in ("movies", "shows", "seasons", "episodes") else ""
-        url = f"{self.api_url}/sync/ratings{subpath}"
-        res = await self._get_authenticated(url)
-        return res if isinstance(res, list) else []
+        rows = await self._get_sync_snapshot(f"/sync/ratings{subpath}", "ratings snapshot", {})
+        for row in rows:
+            kind = subpath[1:].removesuffix("s") if subpath else row.get("type")
+            if kind not in ("movie", "show", "season", "episode"):
+                raise RuntimeError("Trakt ratings snapshot contains an invalid media type.")
+            validate_tracker_media(row.get(kind), kind, "Trakt ratings snapshot")
+            validate_account_rating(row.get("rating"), "Trakt ratings snapshot")
+        return rows
 
     async def get_watchlist(self, media_type: str = "movies") -> list[dict[str, Any]]:
         """GET /sync/watchlist/{type} - Fetch user's Trakt watchlist items (movies or shows)."""
@@ -591,7 +637,7 @@ class TraktClient:
 
             if res.status_code == 200:
                 if pagination is not None:
-                    for key in ("page", "page-count"):
+                    for key in ("page", "page-count", "item-count"):
                         if value := res.headers.get(f"X-Pagination-{key}"):
                             pagination[key.replace("-", "_")] = value
                 return res.json()

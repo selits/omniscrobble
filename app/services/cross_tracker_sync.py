@@ -9,7 +9,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 from datetime import datetime, timezone
+from hashlib import sha256
 from pathlib import Path
 from typing import Any, Optional
 
@@ -21,6 +23,7 @@ from app.plex_parser import ParsedMedia
 from app.services.atomic_writer import atomic_write_json
 from app.services.demo_manager import DemoManager
 from app.services.eligibility import EligibilityDecision, EligibilityPolicy, send_with_eligibility
+from app.services.result_normalizer import normalize_result, trakt_history_result
 from app.services.tracker_reconciliation import (
     build_simkl_history_payload,
     build_simkl_ratings_payload,
@@ -43,6 +46,8 @@ _BATCH_ORDER = (
     ("simkl_to_trakt", "watched"),
     ("simkl_to_trakt", "rating"),
 )
+_SIMKL_DIRECTIONS = {"trakt_to_simkl", "simkl_to_trakt"}
+_TMDB_DIRECTIONS = {"trakt_to_tmdb", "tmdb_to_trakt"}
 
 
 
@@ -77,6 +82,8 @@ class CrossTrackerSyncManager:
         self._last_scan_time: Optional[float] = None
         self._last_sync_time: Optional[float] = None
         self._last_diff: list[dict[str, Any]] = []
+        self.scan_id: str | None = None
+        self._scan_connection: bytes | None = None
         self._sync_progress: dict[str, Any] = {
             "total": 0,
             "current": 0,
@@ -211,6 +218,30 @@ class CrossTrackerSyncManager:
             "sync_progress": self._sync_progress,
         }
 
+    def _connection_stamp(self) -> bytes:
+        """Compare scan and write credentials without retaining or exposing their values."""
+        values = (
+            id(self.trakt),
+            getattr(self.trakt, "account_generation", None),
+            getattr(self.trakt, "api_url", None),
+            getattr(self.trakt, "effective_client_id", None),
+            getattr(self.trakt, "access_token", None),
+            id(self.simkl),
+            getattr(self.simkl, "account_generation", None),
+            getattr(self.simkl, "base_url", None),
+            getattr(self.simkl, "effective_client_id", None),
+            id(self.tmdb),
+            getattr(self.tmdb, "api_key", None),
+            getattr(self.tmdb, "access_token", None),
+            getattr(self.tmdb, "session_id", None),
+        )
+        return sha256(json.dumps([str(value) for value in values]).encode()).digest()
+
+    def _clear_scan(self) -> None:
+        self._last_diff = []
+        self.scan_id = None
+        self._scan_connection = None
+
     async def scan_discrepancies(
         self, force: bool = False, demo: bool = False, *, require_fresh: bool = False,
     ) -> list[dict[str, Any]]:
@@ -222,47 +253,57 @@ class CrossTrackerSyncManager:
         simkl_ready = bool(self.simkl and self.simkl.is_authenticated())
         if not trakt_ready:
             logger.warning("Cross-tracker scan aborted: Trakt must be authenticated.")
+            self._clear_scan()
+            if require_fresh:
+                raise RuntimeError("Trakt authentication is required for reconciliation.")
             return []
 
         if self._is_scanning and not (force or require_fresh):
             logger.info("Cross-tracker scan already in progress; returning cached diff.")
             return self._last_diff
 
-        # The TMDb ratings path can run independently of Simkl. The original
-        # Trakt–Simkl scan remains intact when both clients are available.
-        if not simkl_ready:
-            if not self._tmdb_ratings_ready():
-                logger.warning("Cross-tracker scan needs Simkl or an authenticated TMDb account.")
-                return []
-            async with self._lock:
-                self._is_scanning = True
-                try:
-                    diff = await self._scan_trakt_tmdb_ratings()
-                    self._last_diff = diff
-                    self._last_scan_time = self._clock()
-                    return diff
-                except Exception as e:
-                    logger.error("Trakt-to-TMDb ratings scan failed: %s", e)
-                    if require_fresh:
-                        raise
-                    return self._last_diff
-                finally:
-                    self._is_scanning = False
-
         async with self._lock:
+            if self._is_syncing:
+                raise RuntimeError("Cross-tracker synchronization is already in progress.")
             self._is_scanning = True
+            self._clear_scan()
+            failures: list[Exception] = []
+            completed_scopes: list[list[dict[str, Any]]] = []
             try:
-                logger.info("Starting cross-tracker library reconciliation scan (Trakt <-> Simkl)...")
-                diff = await self._scan_trakt_simkl()
+                connection = self._connection_stamp()
+                if simkl_ready:
+                    try:
+                        logger.info("Starting cross-tracker library reconciliation scan (Trakt <-> Simkl)...")
+                        completed_scopes.append(await self._scan_trakt_simkl())
+                    except Exception as e:
+                        failures.append(e)
+                        logger.error("Trakt–Simkl scan failed; cached actions were invalidated: %s", e)
 
                 if self._tmdb_ratings_ready():
                     try:
-                        diff.extend(await self._scan_trakt_tmdb_ratings())
+                        completed_scopes.append(await self._scan_trakt_tmdb_ratings())
                     except Exception as e:
-                        logger.warning("TMDb ratings scan failed; retaining Trakt–Simkl results: %s", e)
+                        failures.append(e)
+                        logger.error("Trakt–TMDb scan failed; cached actions were invalidated: %s", e)
 
-                self._last_diff = diff
-                self._last_scan_time = self._clock()
+                if connection != self._connection_stamp():
+                    raise RuntimeError("Tracker credentials changed during the scan. Scan again.")
+                self._last_diff = [item for scope in completed_scopes for item in scope]
+                if completed_scopes:
+                    self._scan_connection = connection
+                    self.scan_id = secrets.token_urlsafe(24)
+                    self._last_scan_time = self._clock()
+
+                if not completed_scopes and not failures:
+                    failures.append(RuntimeError("Cross-tracker scan needs Simkl or an authenticated TMDb account."))
+                if failures and require_fresh:
+                    raise RuntimeError(
+                        "One or more reconciliation snapshots could not be read completely."
+                    ) from failures[0]
+
+                diff = self._last_diff
+                if failures:
+                    return diff
                 logger.info(
                     "Cross-tracker reconciliation completed: %d total discrepancies found (%d Trakt->Simkl, %d Simkl->Trakt).",
                     len(diff),
@@ -270,11 +311,6 @@ class CrossTrackerSyncManager:
                     len([d for d in diff if d["direction"] == "simkl_to_trakt"]),
                 )
                 return diff
-            except Exception as e:
-                logger.error("Error during cross-tracker reconciliation scan: %s", e, exc_info=True)
-                if require_fresh:
-                    raise
-                return self._last_diff
             finally:
                 self._is_scanning = False
 
@@ -313,6 +349,7 @@ class CrossTrackerSyncManager:
         demo: bool = False,
         *,
         wait_for_completion: bool = False,
+        scan_id: str | None = None,
     ) -> dict[str, Any]:
         """Execute synchronization for specified items or by direction."""
         if demo:
@@ -334,12 +371,20 @@ class CrossTrackerSyncManager:
                 "message": f"Successfully synchronized {count} cross-tracker items (Demo Mode).",
             }
 
-        if self._is_syncing:
+        if self._is_syncing or self._is_scanning:
             return {
                 "status": "in_progress",
-                "message": "Cross-tracker sync is currently running.",
+                "message": "A cross-tracker scan or sync is currently running.",
                 "progress": self._sync_progress,
             }
+
+        connection = self._connection_stamp()
+        if (scan_id is not None and scan_id != self.scan_id) or (
+            self._scan_connection is not None and self._scan_connection != connection
+        ):
+            if self._scan_connection != connection:
+                self._clear_scan()
+            return {"status": "error", "message": "The reconciliation scan is no longer current. Scan again."}
 
         # Filter candidate items from last scan
         candidates = list(self._last_diff)
@@ -370,8 +415,8 @@ class CrossTrackerSyncManager:
                 "synced_count": 0,
             }
 
-        has_tmdb_actions = any(item.get("direction") in {"trakt_to_tmdb", "tmdb_to_trakt"} for item in candidates)
-        has_simkl_actions = any(item.get("direction") in {"trakt_to_simkl", "simkl_to_trakt"} for item in candidates)
+        has_tmdb_actions = any(item.get("direction") in _TMDB_DIRECTIONS for item in candidates)
+        has_simkl_actions = any(item.get("direction") in _SIMKL_DIRECTIONS for item in candidates)
         if not (self.trakt and self.trakt.is_authenticated()) or (has_tmdb_actions and not self._tmdb_ratings_ready()) or (has_simkl_actions and not self.is_configured()):
             return {"status": "error", "message": "The source and destination trackers for these actions must be authenticated."}
 
@@ -390,10 +435,10 @@ class CrossTrackerSyncManager:
         }
 
         if wait_for_completion:
-            await self._run_sync_worker(candidates)
+            await self._run_sync_worker(candidates, connection)
             return dict(self._sync_progress)
 
-        self.task_factory(self._run_sync_worker(candidates))
+        self.task_factory(self._run_sync_worker(candidates, connection))
 
         return {
             "status": "started",
@@ -402,11 +447,12 @@ class CrossTrackerSyncManager:
             "progress": self._sync_progress,
         }
 
-    async def _run_sync_worker(self, items: list[dict[str, Any]]) -> None:
+    async def _run_sync_worker(self, items: list[dict[str, Any]], connection: bytes) -> None:
         """Background worker executing batch synchronization between trackers."""
         success_ids: set[str] = set()
         failed_count = 0
         provenance_warning = False
+        needs_rescan = False
 
         try:
             batches: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -420,10 +466,13 @@ class CrossTrackerSyncManager:
                 if not self._filter_execution_items([item]):
                     continue
                 ids = item.get("ids") or {}
-                response = await self.tmdb.sync_rating(
-                    media_type="tv" if item.get("media_type") == "show" else "movie",
-                    tmdb_id=ids.get("tmdb"),
-                    rating=item.get("source_rating"),
+                response = await send_with_eligibility(
+                    lambda: self._scan_write_eligibility(item, connection),
+                    self.tmdb.sync_rating(
+                        media_type="tv" if item.get("media_type") == "show" else "movie",
+                        tmdb_id=ids.get("tmdb"),
+                        rating=item.get("source_rating"),
+                    ),
                 )
                 if response.get("status") == "success":
                     success_ids.add(item["id"])
@@ -435,7 +484,14 @@ class CrossTrackerSyncManager:
                 batch = self._filter_execution_items(batches.get((direction, sync_type), []))
                 if not batch:
                     continue
-                status = await self._send_tracker_batch(direction, sync_type, batch)
+                status = None
+                try:
+                    status = await self._send_tracker_batch(direction, sync_type, batch, connection=connection)
+                finally:
+                    if sync_type == "watched" and status not in {"success", "skipped"}:
+                        attempted = {item["id"] for item in batch}
+                        self._last_diff = [item for item in self._last_diff if item["id"] not in attempted]
+                        needs_rescan = True
                 if status == "success":
                     success_ids.update(item["id"] for item in batch)
                 elif status == "skipped":
@@ -471,9 +527,10 @@ class CrossTrackerSyncManager:
                 else ""
             )
             provenance_note = " Conflict provenance could not be saved." if provenance_warning else ""
+            rescan_note = " Scan again before retrying unresolved history." if needs_rescan else ""
             self._sync_progress["message"] = (
                 f"Synchronization completed: {len(success_ids)} succeeded, {failed_count} failed."
-                f"{manual_note}{eligibility_note}{provenance_note}"
+                f"{manual_note}{eligibility_note}{provenance_note}{rescan_note}"
             )
             logger.info("Cross-tracker sync finished. %s", self._sync_progress["message"])
 
@@ -490,8 +547,13 @@ class CrossTrackerSyncManager:
         finally:
             self._is_syncing = False
 
+    def _scan_write_eligibility(self, item: dict[str, Any], connection: bytes) -> EligibilityDecision:
+        if self._connection_stamp() != connection:
+            return EligibilityDecision(False, "Tracker credentials changed. Scan again.", "stale")
+        return self.reconciliation_eligibility(item)
+
     async def _send_tracker_batch(
-        self, direction: str, sync_type: str, batch: list[dict[str, Any]]
+        self, direction: str, sync_type: str, batch: list[dict[str, Any]], *, connection: bytes | None = None
     ) -> str:
         simkl_destination = direction == "trakt_to_simkl"
         if simkl_destination:
@@ -506,7 +568,11 @@ class CrossTrackerSyncManager:
 
         def batch_decision() -> EligibilityDecision:
             for item in batch:
-                decision = self.reconciliation_eligibility(item)
+                decision = (
+                    self._scan_write_eligibility(item, connection)
+                    if connection is not None
+                    else self.reconciliation_eligibility(item)
+                )
                 if not decision.eligible:
                     return decision
             return EligibilityDecision(True, "Eligible for this tracker operation.", "eligible")
@@ -516,10 +582,54 @@ class CrossTrackerSyncManager:
             return "failed"
         if response.get("send_blocked") is True:
             return "skipped"
-        if simkl_destination:
-            return "success" if response.get("status") == "success" else "failed"
-        success_statuses = {200, 201, "success"} if direction == "tmdb_to_trakt" else {200, 201}
-        return "success" if "added" in response or response.get("status") in success_statuses else "failed"
+        if not simkl_destination and sync_type == "watched":
+            response = trakt_history_result(response)
+        if normalize_result(response).state != "success" or response.get("error"):
+            return "failed"
+
+        result = response
+        if simkl_destination and "data" in response:
+            if not isinstance(response["data"], dict):
+                return "failed"
+            result = response["data"]
+            if result.get("error"):
+                return "failed"
+        failures = ("not_found", "invalid", "failed", "errors")
+        if any(self._has_result_entries(body.get(key)) for body in (response, result) for key in failures):
+            return "failed"
+
+        outcome_fields = ("added", "existing", "updated", "rated")
+        if any(key in result for key in outcome_fields):
+            confirmed = 0
+            for key in outcome_fields:
+                if key not in result:
+                    continue
+                counts = result[key]
+                if not isinstance(counts, dict):
+                    return "failed"
+                for media_type, count in counts.items():
+                    if media_type == "statuses" and simkl_destination:
+                        continue
+                    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+                        return "failed"
+                    confirmed += count
+            return "success" if confirmed == len(batch) else "failed"
+
+        # Simkl's success status confirms the complete request when it omits
+        # item-count buckets. Trakt responses require an explicit item result.
+        if simkl_destination and "data" not in response and response.get("status") == "success":
+            return "success"
+        return "failed"
+
+    @staticmethod
+    def _has_result_entries(value: Any) -> bool:
+        if isinstance(value, dict):
+            return any(CrossTrackerSyncManager._has_result_entries(item) for item in value.values())
+        if isinstance(value, list):
+            return bool(value)
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value > 0
+        return bool(value)
 
     def _update_progress(self, batch_size: int, success: int, failed: int) -> None:
         self._sync_progress["current"] += batch_size

@@ -78,6 +78,7 @@ class SimklClient:
         self.created_at: Optional[int] = None
         self.expires_in: Optional[int] = None
         self.user_name: Optional[str] = None
+        self.account_generation = 0
         self.load_tokens()
 
     @property
@@ -126,6 +127,7 @@ class SimklClient:
         try:
             data = self.crypto.read_secure_json(self.tokens_file)
             if data and isinstance(data, dict):
+                self.account_generation += 1
                 self.access_token = data.get("access_token")
                 self.refresh_token = data.get("refresh_token")
                 self.created_at = data.get("created_at")
@@ -134,9 +136,11 @@ class SimklClient:
         except Exception as e:
             logger.error("Failed to load Simkl tokens from %s: %s", self.tokens_file, e)
 
-    def save_tokens(self, token_data: dict[str, Any]) -> None:
+    def save_tokens(self, token_data: dict[str, Any], *, refreshed: bool = False) -> None:
         """Atomically persist token data to disk."""
         try:
+            if not refreshed:
+                self.account_generation += 1
             self.access_token = token_data.get("access_token")
             if "refresh_token" in token_data:
                 self.refresh_token = token_data.get("refresh_token")
@@ -162,6 +166,7 @@ class SimklClient:
 
     def delete_tokens(self) -> None:
         """Delete stored tokens from disk and memory."""
+        self.account_generation += 1
         self.access_token = None
         self.refresh_token = None
         self.created_at = None
@@ -421,6 +426,7 @@ class SimklClient:
         c_secret = self.effective_client_secret
         if c_secret:
             data["client_secret"] = c_secret
+        generation = self.account_generation
         try:
             resp = await self.get_client().post(
                 token_url,
@@ -428,6 +434,8 @@ class SimklClient:
                 headers={"Content-Type": "application/x-www-form-urlencoded", "User-Agent": "Omniscrobble/2.5"},
             )
             if resp.status_code == 200:
+                if generation != self.account_generation:
+                    return False
                 token_data = resp.json()
                 self.access_token = token_data.get("access_token")
                 if token_data.get("refresh_token"):
@@ -440,7 +448,7 @@ class SimklClient:
                     "created_at": self.created_at,
                     "expires_in": self.expires_in,
                     "user_name": self.user_name,
-                })
+                }, refreshed=True)
                 logger.info("Successfully refreshed Simkl access token")
                 return True
             logger.warning("Simkl token refresh failed (%s): %s", resp.status_code, resp.text)
@@ -452,7 +460,7 @@ class SimklClient:
     async def get_user_profile(self) -> dict[str, Any]:
         """Fetch authenticated user profile settings."""
         if not self.is_authenticated():
-            return {"error": "Not authenticated"}
+            raise RuntimeError("Simkl authentication is required to read library snapshots.")
 
         url = f"{self.base_url}/users/settings"
         try:
@@ -715,7 +723,17 @@ class SimklClient:
             params["date_from"] = date_from
 
         res = await self._get(endpoint, params=params)
-        return res if isinstance(res, dict) else {}
+        if not isinstance(res, dict) or res.get("error") or res.get("code"):
+            raise RuntimeError("Could not read the complete library snapshot from Simkl.")
+        expected_key = media_type if media_type in {"movies", "shows", "anime"} else None
+        if expected_key is None:
+            raise ValueError("Unsupported Simkl library snapshot type.")
+        allowed_keys = {expected_key, "completed", "watching", "hold", "dropped", "plantowatch", "plan_to_watch"}
+        if any(key in res and not isinstance(res[key], list) for key in allowed_keys):
+            raise RuntimeError("Simkl library snapshot returned an invalid item collection.")
+        if not any(key in res for key in allowed_keys):
+            raise RuntimeError("Simkl library snapshot did not contain a recognized collection.")
+        return res
 
     async def get_activities(self) -> dict[str, Any]:
         """Fetch last activity timestamps for user's library."""

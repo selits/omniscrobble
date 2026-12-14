@@ -13,9 +13,42 @@ from app.media_identity import (
     episode_numbers,
     match_identity,
     movie_identity,
+    positive_number,
 )
 
 Record = dict[str, Any]
+
+
+def validate_tracker_media(media: Any, kind: str, label: str) -> None:
+    if (
+        not isinstance(media, dict)
+        or ("ids" in media and not isinstance(media["ids"], dict))
+        or not movie_identity(kind, media).usable
+    ):
+        raise RuntimeError(f"{label} contains an item without a usable media identity.")
+
+
+def validate_tracker_seasons(seasons: Any, label: str) -> None:
+    if not isinstance(seasons, list):
+        raise RuntimeError(f"{label} contains invalid season data.")
+    for season in seasons:
+        if (
+            not isinstance(season, dict)
+            or positive_number(season.get("number"), minimum=0) is None
+            or not isinstance(season.get("episodes"), list)
+        ):
+            raise RuntimeError(f"{label} contains invalid season data.")
+        if any(
+            not isinstance(episode, dict) or positive_number(episode.get("number")) is None
+            for episode in season["episodes"]
+        ):
+            raise RuntimeError(f"{label} contains invalid episode data.")
+
+
+def validate_account_rating(value: Any, label: str, minimum: float = 1) -> float:
+    if type(value) not in (int, float) or not minimum <= value <= 10:
+        raise RuntimeError(f"{label} contains an invalid rating.")
+    return float(value)
 
 
 @dataclass
@@ -245,20 +278,47 @@ def _compare_episodes(
 def extract_simkl_items(resp: dict[str, Any], key: str) -> list[dict[str, Any]]:
     """Extract lists of media items from varied Simkl API responses."""
     if not isinstance(resp, dict):
-        return []
+        raise RuntimeError("Simkl library snapshot is not an object.")
+    if resp.get("error") or resp.get("code"):
+        raise RuntimeError("Simkl library snapshot contains an API error.")
     items = resp.get(key)
     if isinstance(items, list):
-        return cast(list[Record], items)
+        return _validate_simkl_items(items, key)
+    if key in resp:
+        raise RuntimeError("Simkl library snapshot contains an invalid item collection.")
     # In some endpoints, Simkl groups by status: 'completed', 'watching', etc.
     combined: list[dict[str, Any]] = []
+    groups_found = False
     for status_group in ("completed", "watching", "hold", "dropped", "plantowatch", "plan_to_watch"):
-        if status_group in resp and isinstance(resp[status_group], list):
+        if status_group in resp:
+            groups_found = True
+            if not isinstance(resp[status_group], list):
+                raise RuntimeError("Simkl library snapshot contains an invalid status collection.")
             for item in resp[status_group]:
-                if isinstance(item, dict):
-                    item_copy = dict(item)
-                    item_copy.setdefault("status", status_group)
-                    combined.append(item_copy)
-    return combined
+                if not isinstance(item, dict):
+                    raise RuntimeError("Simkl library snapshot contains malformed items.")
+                item_copy = dict(item)
+                item_copy.setdefault("status", status_group)
+                combined.append(item_copy)
+    if not groups_found:
+        raise RuntimeError("Simkl library snapshot did not contain a recognized collection.")
+    return _validate_simkl_items(combined, key)
+
+
+def _validate_simkl_items(items: list[Any], key: str) -> list[Record]:
+    label = "Simkl library snapshot"
+    for item in items:
+        if not isinstance(item, dict):
+            raise RuntimeError(f"{label} contains malformed items.")
+        if key == "movies":
+            validate_tracker_media(_movie_item(item, simkl=True), "movie", label)
+            if item.get("user_rating") not in (None, 0):
+                validate_account_rating(item["user_rating"], label)
+        else:
+            validate_tracker_media(_series_item(item), "show", label)
+            if item.get("seasons") is not None:
+                validate_tracker_seasons(item["seasons"], label)
+    return cast(list[Record], items)
 
 
 def compare_trakt_tmdb(
@@ -274,13 +334,13 @@ def compare_trakt_tmdb(
     tmdb_items: dict[tuple[str, str], dict[str, Any]] = {}
     for media_type, entries in (("movie", tmdb_movies), ("show", tmdb_shows)):
         for entry in entries:
-            tmdb_id = str(entry.get("id") or "").strip()
-            rating = entry.get("rating")
-            if tmdb_id and rating is not None:
-                key = (media_type, tmdb_id)
-                tmdb_counts[key] += 1
-                tmdb_ratings[key] = float(rating)
-                tmdb_items[key] = entry
+            numeric_id = positive_number(entry.get("id"))
+            if numeric_id is None:
+                raise RuntimeError("TMDb ratings snapshot contains an invalid media ID.")
+            key = (media_type, str(numeric_id))
+            tmdb_counts[key] += 1
+            tmdb_ratings[key] = validate_account_rating(entry.get("rating"), "TMDb ratings snapshot", minimum=0.5)
+            tmdb_items[key] = entry
 
     discrepancies: list[dict[str, Any]] = []
     trakt_keys: set[tuple[str, str]] = set()

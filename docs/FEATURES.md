@@ -671,6 +671,8 @@ TMDb reads use its paginated [rated movies](https://developer.themoviedb.org/ref
 
 Matching requires a shared TMDb ID. Title and year are shown for review but are not used to authorize an update. For conflicts, choose a direction manually or use the source preference policy; newest-rated applies only when both timestamps exist and differ. A one-sided rating can be copied if the row has a TMDb ID. The TMDb account endpoints used here expose ratings only.
 
+Apply uses the scan you reviewed. Run a new scan if another scan replaced it or a tracker account was relinked. If a history write could not be confirmed, refresh the comparison before retrying so watches the provider already accepted are excluded.
+
 Fractional TMDb ratings are rounded to the nearest Trakt integer with halves rounded upward and values clamped to 1–10. Rating comparison follows that conversion. After a successful conflict resolution, both cached directions are invalidated.
 
 Applied cross-tracker watched-history imports and rating conflict choices are retained in a bounded local provenance history and included in application backups. Admins can review the source, destination, item, and timing for successful history imports through the cross-sync provenance API.

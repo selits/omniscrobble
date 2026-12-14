@@ -677,32 +677,53 @@ async def test_pause_committed_during_authentication_blocks_tracker_send(runtime
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("complete", [True, False])
-async def test_trakt_watch_scan_uses_all_pages_or_rejects_partial_history(runtime, monkeypatch, complete):
+@pytest.mark.parametrize("outcome", ["complete", "failed_page", "truncated_page"])
+async def test_trakt_watch_scan_uses_all_pages_or_rejects_partial_history(runtime, monkeypatch, outcome):
     pages = []
 
     def response(request):
         assert request.url.params["extended"] == "full"
         page = int(request.url.params["page"])
         pages.append(page)
-        if page == 2 and not complete:
+        if page == 2 and outcome == "failed_page":
             return httpx.Response(503)
         return httpx.Response(
             200,
-            headers={"X-Pagination-Page": str(page), "X-Pagination-Page-Count": "2"},
+            headers={
+                "X-Pagination-Page": str(page),
+                "X-Pagination-Page-Count": "2",
+                "X-Pagination-Item-Count": "3" if outcome == "truncated_page" else "2",
+            },
             json=[{"movie": {"runtime": 90, "ids": {"tmdb": page}}}],
         )
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(response)) as http:
         monkeypatch.setattr(runtime.trakt, "get_client", lambda: http)
         monkeypatch.setattr(runtime.trakt, "get_valid_token", AsyncMock(return_value="synthetic-token"))
-        if complete:
+        if outcome == "complete":
             rows = await runtime.trakt.get_watched_movies()
             assert [row["movie"]["ids"]["tmdb"] for row in rows] == [1, 2]
         else:
-            with pytest.raises(RuntimeError, match="complete watched history"):
+            with pytest.raises(RuntimeError, match="complete watched history|all advertised items"):
                 await runtime.trakt.get_watched_movies()
     assert pages == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_trakt_watch_scan_rejects_missing_pagination_metadata(runtime, monkeypatch):
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=[]))) as http:
+        monkeypatch.setattr(runtime.trakt, "get_client", lambda: http)
+        monkeypatch.setattr(runtime.trakt, "get_valid_token", AsyncMock(return_value="synthetic-token"))
+        with pytest.raises(RuntimeError, match="incomplete pagination"):
+            await runtime.trakt.get_watched_movies()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [{"error": "unauthorized", "status": 401}, [{"rating": 8}]])
+async def test_trakt_rating_scan_rejects_provider_errors_or_malformed_rows(runtime, monkeypatch, body):
+    monkeypatch.setattr(runtime.trakt, "_get_authenticated", AsyncMock(return_value=body))
+    with pytest.raises(RuntimeError, match="ratings snapshot"):
+        await runtime.trakt.get_ratings("movies")
 
 
 @pytest.mark.asyncio

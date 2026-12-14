@@ -984,6 +984,15 @@ async def test_simkl_client_all_items_and_bulk_sync(tmp_path, runtime):
 
 
 @pytest.mark.asyncio
+async def test_simkl_library_snapshot_rejects_provider_errors(runtime, monkeypatch):
+    monkeypatch.setattr(runtime.simkl, "is_authenticated", lambda: True)
+    monkeypatch.setattr(runtime.simkl, "_get", AsyncMock(return_value={"error": "rate_limited", "code": 429}))
+
+    with pytest.raises(RuntimeError, match="complete library snapshot"):
+        await runtime.simkl.get_all_items("movies")
+
+
+@pytest.mark.asyncio
 async def test_quick_scrobble_modal_defaults_and_simkl_button(runtime):
     """Verify that the quick scrobble modal only defaults to configured trackers and co-watch is unchecked."""
     client = make_async_test_client(runtime.app)

@@ -528,6 +528,7 @@ SIMKL_ENABLED=true</pre>
         // Cross-Tracker Synchronization (Trakt <-> Simkl)
         // -------------------------------------------------------------
         let crossSyncDiffItems = [];
+        let crossSyncScanId = null;
         let crossSyncSelectedIds = new Set();
         let crossSyncActiveFilter = 'all';
         let crossSyncProgressTimer = null;
@@ -551,6 +552,7 @@ SIMKL_ENABLED=true</pre>
         }
 
         async function fetchCrossSyncDiscrepancies(force = false) {
+            crossSyncScanId = null;
             const tbody = document.getElementById('cross-sync-tbody');
             const badge = document.getElementById('cross-sync-count-badge');
             if (tbody) {
@@ -564,6 +566,7 @@ SIMKL_ENABLED=true</pre>
                 if (res.ok) {
                     const data = await res.json();
                     crossSyncDiffItems = data.diff || [];
+                    crossSyncScanId = data.scan_id || null;
                     crossSyncSelectedIds.clear();
                     updateCrossSyncCounts();
                     renderCrossSyncTable();
@@ -759,7 +762,7 @@ SIMKL_ENABLED=true</pre>
                 const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ ...payload, conflict_policy: conflictPolicy })
+                    body: JSON.stringify({ ...payload, conflict_policy: conflictPolicy, scan_id: crossSyncScanId })
                 });
                 const data = await res.json();
 

@@ -22,7 +22,7 @@ from app.plex_parser import ParsedMedia
 from app.services.demo_manager import DemoManager
 from app.services.eligibility import EligibilityDecision, EligibilityPolicy, MediaSendHeld, send_with_eligibility
 from app.services.loop_prevention import LoopPreventionManager
-from app.services.result_normalizer import normalize_result, trakt_history_result
+from app.services.result_normalizer import RetryDisposition, delivery_outcome, normalize_result, trakt_history_result
 from app.services.server_reconciliation import TraktLibrary, trakt_history_payload, trakt_rating_payload
 from app.transports import TransportFactory
 
@@ -99,6 +99,8 @@ class ReverseSyncManager:
         self._last_scan_time: Optional[float] = None
         self._last_sync_time: Optional[float] = None
         self._last_diff: list[dict[str, Any]] = []
+        self._scan_generation = 0
+
         self._sync_progress: dict[str, Any] = {
             "total": 0,
             "current": 0,
@@ -181,6 +183,8 @@ class ReverseSyncManager:
         emby_user_id: Optional[str] = None,
     ) -> None:
         """Dynamically reconfigure media server credentials in-memory."""
+        self._scan_generation += 1
+        self._last_diff = []
         if plex_url is not None:
             self.plex.base_url = plex_url.rstrip("/")
         if plex_token is not None:
@@ -371,24 +375,36 @@ class ReverseSyncManager:
         if demo:
             return self.demo_mgr.get_demo_reconciliation()
 
+        if self._is_syncing:
+            raise RuntimeError("Reconciliation is already in progress.")
+
         client = self.get_server_client(server)
         server_name = getattr(client, "server_type", "plex") if hasattr(client, "server_type") else "plex"
 
         if not client.is_configured():
             logger.warning("Reverse sync scan aborted: %s API not configured.", server_name.capitalize())
+            self._last_diff = []
+            self._scan_generation += 1
+            if require_fresh:
+                raise RuntimeError(f"{server_name.capitalize()} is not configured for reconciliation.")
             return []
 
         trakt_client = self.get_trakt()
         if not trakt_client.is_authenticated():
             logger.warning("Reverse sync scan aborted: Trakt not authenticated.")
+            self._last_diff = []
+            self._scan_generation += 1
+            if require_fresh:
+                raise RuntimeError("Trakt authentication is required for reconciliation.")
             return []
 
-        if self._is_scanning and not require_fresh:
-            logger.info("Reverse sync scan already in progress; returning cached diff.")
-            return self._last_diff
-
         async with self._lock:
+            if self._is_syncing:
+                raise RuntimeError("Reconciliation is already in progress.")
             self._is_scanning = True
+            self._scan_generation += 1
+            generation = self._scan_generation
+            self._last_diff = []
             try:
                 logger.info("Starting library reconciliation scan between %s and Trakt...", server_name.capitalize())
                 diff: list[dict[str, Any]] = []
@@ -409,11 +425,18 @@ class ReverseSyncManager:
                         library.compare(server_name, kind, source_rows, ratings=self.config.REVERSE_SYNC_RATINGS)
                     )
 
+                if generation != self._scan_generation:
+                    raise RuntimeError("Server settings changed during reconciliation. Scan again.")
                 self._last_diff = diff
                 self._last_scan_time = self._clock()
                 logger.info("Library reconciliation scan complete: discovered %d discrepancies.", len(diff))
                 return diff
-
+            except Exception as exc:
+                self._last_diff = []
+                logger.error("Reverse sync snapshot failed; cached actions were invalidated: %s", exc)
+                if require_fresh:
+                    raise
+                return []
             finally:
                 self._is_scanning = False
 
@@ -421,11 +444,8 @@ class ReverseSyncManager:
         library = TraktLibrary()
         library.add_history(await client.get_watched_movies(), await client.get_watched_shows())
         if self.config.REVERSE_SYNC_RATINGS:
-            try:
-                library.add_movie_ratings(await client.get_ratings("movies"))
-                library.add_episode_ratings(await client.get_ratings("episodes"))
-            except Exception as exc:
-                logger.warning("Failed to fetch Trakt ratings during reverse sync scan: %s", exc)
+            library.add_movie_ratings(await client.get_ratings("movies"))
+            library.add_episode_ratings(await client.get_ratings("episodes"))
         return library
 
     def reconciliation_eligibility(
@@ -507,7 +527,7 @@ class ReverseSyncManager:
                 ],
             }
 
-        if self._is_syncing:
+        if self._is_syncing or self._is_scanning:
             return {"status": "in_progress", "message": "Reconciliation already in progress"}
 
         target_items = []
@@ -523,6 +543,7 @@ class ReverseSyncManager:
         target_items = [
             item for item in target_items
             if reconciliation_direction_matches(item.get("action_recommended", ""), direction)
+            and (not server or not item.get("server") or item["server"] == server.strip().lower())
         ]
 
         started_at = self._clock()
@@ -542,9 +563,11 @@ class ReverseSyncManager:
         }
 
         reconciled_items: dict[tuple[str, str], dict[str, Any]] = {}
+        uncertain_history: set[tuple[str, str]] = set()
         item_results: list[dict[str, Any]] = []
         status = "failed"
         automatic = trigger != "manual"
+        generation = self._scan_generation
 
         def item_key(item: dict[str, Any]) -> tuple[str, str]:
             return (item.get("server") or server or "plex", item.get("id", ""))
@@ -560,6 +583,8 @@ class ReverseSyncManager:
                 success = False
 
                 def check() -> EligibilityDecision:
+                    if generation != self._scan_generation:
+                        return EligibilityDecision(False, "Server settings changed. Scan again.", "stale")
                     return self.reconciliation_eligibility(item, server, automatic=automatic)
 
                 decision = check()
@@ -591,7 +616,7 @@ class ReverseSyncManager:
                         val = item.get("trakt_rating")
                         if val is not None:
                             ignore_echo()
-                            success = await client.set_user_rating(rating_key, float(val))
+                            success = await send_with_eligibility(check, client.set_user_rating(rating_key, float(val)))
                         else:
                             success = False
                     elif action == "sync_to_trakt" and trakt_client is not None:
@@ -610,6 +635,11 @@ class ReverseSyncManager:
                             )
                     if tracker_result is not None:
                         outcome = normalize_result(tracker_result)
+                        if action == "sync_to_trakt" and (
+                            delivery_outcome(tracker_result, duplicate_sensitive=True).retry
+                            == RetryDisposition.CONFIRM_HISTORY
+                        ):
+                            uncertain_history.add(item_key(item))
                         hold_reason = tracker_result.get("retry_blocked") or tracker_result.get("reason")
                         if outcome.state == "skipped" or tracker_result.get("retry_blocked"):
                             self._sync_progress["skipped"] += 1
@@ -626,7 +656,13 @@ class ReverseSyncManager:
                         {"id": item.get("id"), "action": action, "status": "skipped", "reason": str(exc)}
                     )
                     continue
+                except asyncio.CancelledError:
+                    if action == "sync_to_trakt":
+                        uncertain_history.add(item_key(item))
+                    raise
                 except Exception as exc:
+                    if action == "sync_to_trakt":
+                        uncertain_history.add(item_key(item))
                     logger.warning("Reconciliation item failed (%s).", type(exc).__name__)
                     success = False
 
@@ -646,15 +682,21 @@ class ReverseSyncManager:
                     item_results.append(result_item)
                 else:
                     self._sync_progress["failed"] += 1
-                    item_results.append({"id": item["id"], "action": action, "status": "failed"})
+                    failed_item = {"id": item["id"], "action": action, "status": "failed"}
+                    if item_key(item) in uncertain_history:
+                        failed_item["reason"] = "Trakt history write was unconfirmed. Scan again before retrying."
+                    item_results.append(failed_item)
 
             status = "completed"
         except asyncio.CancelledError:
             status = "cancelled"
             raise
         finally:
+            if uncertain_history:
+                self._scan_generation += 1
             self._last_diff = [
-                item for item in self._last_diff if reconciled_items.get(item_key(item)) != item
+                item for item in self._last_diff
+                if reconciled_items.get(item_key(item)) != item and item_key(item) not in uncertain_history
             ]
             finished_at = self._clock()
             progress = self._sync_progress

@@ -10,7 +10,8 @@ from tests.helpers import make_async_test_client
 
 
 @pytest.mark.asyncio
-async def test_preview_excludes_blocked_rows_and_keeps_its_own_snapshot(runtime, monkeypatch):
+@pytest.mark.parametrize("invalidation", [None, "failed_refresh", "settings_change"])
+async def test_preview_excludes_blocked_rows_and_keeps_its_own_snapshot(runtime, monkeypatch, invalidation):
     runtime.settings_mgr.set_server_enabled("plex", True)
     runtime.settings_mgr.set_tracker_enabled("trakt", False)
     eligible = {
@@ -41,9 +42,23 @@ async def test_preview_excludes_blocked_rows_and_keeps_its_own_snapshot(runtime,
         eligible["ids"]["tmdb"] = 123
         eligible["rating_key"] = "changed"
         write.assert_not_awaited()
+        if invalidation == "failed_refresh":
+            monkeypatch.undo()
+            monkeypatch.setattr(manager.plex, "mark_as_watched", write)
+            monkeypatch.setattr(manager.plex, "is_configured", lambda: True)
+            monkeypatch.setattr(manager.get_trakt(), "is_authenticated", lambda: True)
+            monkeypatch.setattr(manager, "_load_trakt_library", AsyncMock(side_effect=RuntimeError("read failed")))
+            failed = await client.post("/api/sync/reconcile/preview", json={"server": "plex"})
+            assert failed.status_code == 502
+        elif invalidation == "settings_change":
+            manager.update_config(plex_url="https://replacement.example.invalid")
         applied = await client.post("/api/sync/reconcile", json={"preview_id": result["preview_id"]})
-        assert applied.json()["reconciled"] == 1
-        write.assert_awaited_once_with("one")
+        if invalidation:
+            assert applied.status_code == 409
+            write.assert_not_awaited()
+        else:
+            assert applied.json()["reconciled"] == 1
+            write.assert_awaited_once_with("one")
 
 
 @pytest.mark.asyncio
@@ -77,6 +92,7 @@ async def test_tracker_preview_and_worker_share_policy_and_recheck_after_delay(r
     blocked = {**base_row, "id": "blocked", "direction": "trakt_to_simkl", "ids": {"tmdb": "3"}}
     runtime.settings_mgr.set_tracker_enabled("simkl", False)
     manager._last_diff = [first, second, blocked]
+    manager.scan_id = "fixture-scan"
     monkeypatch.setattr(manager, "scan_discrepancies", AsyncMock(return_value=manager._last_diff))
     monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
     monkeypatch.setattr(manager, "_tmdb_ratings_ready", lambda: True)
@@ -93,7 +109,10 @@ async def test_tracker_preview_and_worker_share_policy_and_recheck_after_delay(r
     async with make_async_test_client(runtime.app) as client:
         preview = await client.post("/api/cross-sync/scan")
         assert [item["id"] for item in preview.json()["diff"]] == ["first", "second"]
-        started = await client.post("/api/cross-sync/execute", json={"item_ids": ["first", "second"]})
+        started = await client.post(
+            "/api/cross-sync/execute",
+            json={"item_ids": ["first", "second"], "scan_id": preview.json()["scan_id"]},
+        )
         assert started.json()["status"] == "started"
     await tasks[0]
     write.assert_awaited_once_with(media_type="movie", tmdb_id="1", rating=8.0)
