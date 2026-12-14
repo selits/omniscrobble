@@ -521,9 +521,10 @@ async def test_execute_cowatch_sync_multi_tracker_dual_dispatch_and_failure_isol
         partner_simkl_mock.sync_history.assert_awaited_once()
 
 
+@pytest.mark.parametrize("paused", [False, True])
 @pytest.mark.asyncio
-async def test_execute_cowatch_sync_queues_history_for_unauthenticated_partner(runtime):
-    from app.plex_parser import ParsedMedia
+async def test_disconnected_partner_queues_only_eligible_history(runtime, paused):
+    from app.services.queue_manager import process_queue
 
     parsed = ParsedMedia(
         event="media.scrobble",
@@ -533,8 +534,11 @@ async def test_execute_cowatch_sync_queues_history_for_unauthenticated_partner(r
         show_title="Carrie",
         season=1,
         episode=2,
+        ids={"tvdb": 123},
         progress=100,
     )
+    if paused:
+        runtime.incognito_mgr.activate_pause("global")
     disconnected = MagicMock()
     disconnected.is_authenticated.return_value = False
     other_tracker = MagicMock()
@@ -544,15 +548,35 @@ async def test_execute_cowatch_sync_queues_history_for_unauthenticated_partner(r
         patch.object(runtime.Config, "CO_WATCH_USER", "partner"),
         patch.object(runtime.user_mgr, "get_client", return_value=disconnected),
         patch.object(runtime.user_mgr, "get_tracker_client", return_value=other_tracker),
-        patch.object(runtime.queue_mgr, "enqueue") as enqueue,
+        patch.object(runtime.queue_mgr, "enqueue", wraps=runtime.queue_mgr.enqueue) as enqueue,
     ):
-        await runtime.execute_cowatch_sync(parsed, "mark_watched", targets=["partner"])
+        result = await runtime.execute_cowatch_sync(parsed, "mark_watched", targets=["partner"])
 
+    if paused:
+        assert result == "skipped"
+        enqueue.assert_not_called()
+        assert runtime.queue_mgr.get_pending_count() == 0
+        return
+
+    assert result == "queued"
+    assert runtime.queue_mgr.get_pending_count() == 1
     enqueue.assert_called_once()
     args, kwargs = enqueue.call_args
     assert args[0] == "sync_history"
     assert kwargs["username"] == "partner"
     assert "not authenticated" in kwargs["error"]
+
+    disconnected.is_authenticated.return_value = True
+    disconnected.sync_history = AsyncMock(return_value={"added": {"episodes": 1}})
+    with patch.object(runtime.user_mgr, "get_client", return_value=disconnected):
+        replay = await process_queue(
+            runtime.trakt,
+            runtime.queue_mgr,
+            user_mgr=runtime.user_mgr,
+            eligibility_policy=runtime.multi_tracker.eligibility,
+        )
+    assert replay["succeeded"] == 1
+    disconnected.sync_history.assert_awaited_once()
 
 
 @pytest.mark.parametrize("change", ["none", "pause", "household_rule"])

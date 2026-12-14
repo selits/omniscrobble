@@ -215,6 +215,9 @@ async def test_activity_retry_keeps_recovery_classification(handlers, monkeypatc
     h = handlers
     retry = Mock(return_value=status)
     monkeypatch.setattr(h.queue.queue_mgr, "retry_failed_item", retry)
+    item = {"event_id": "event-casey", "event_type": "sync_history"}
+    get_item = Mock(return_value=item)
+    monkeypatch.setattr(h.queue.queue_mgr, "get_item", get_item)
     with pytest.raises(HTTPException) as exc:
         await h.queue.retry_event_delivery("event-casey", request(payload={"queue_item_id": 4}))
     assert exc.value.status_code == code
@@ -235,13 +238,14 @@ async def test_retry_links_original_event_and_requires_boolean_confirmation(hand
     h = handlers
     retry = Mock(return_value="queued")
     monkeypatch.setattr(h.queue.queue_mgr, "retry_failed_item", retry)
-    monkeypatch.setattr(
-        h.queue.queue_mgr, "get_item", lambda item_id: {"event_type": "simkl_history", "retry_count": 2}
-    )
+    get_item = Mock(return_value={"event_id": "event-casey", "event_type": "simkl_history", "retry_count": 2})
+    monkeypatch.setattr(h.queue.queue_mgr, "get_item", get_item)
     result = await h.queue.retry_event_delivery(
         "event-casey", request(payload={"queue_item_id": "4", "confirm_duplicate_history": True})
     )
     assert result == {"status": "queued", "event_id": "event-casey", "queue_item_id": 4}
+    get_item.assert_any_call(4, include_eligibility=True, include_source_context=True)
+    h.values["item_allowed"].assert_called_once()
     retry.assert_called_once_with(4, "event-casey", True)
     h.values["record_queue_delivery"].assert_called_once_with(
         "event-casey", "simkl_history", 4, "queued", "Manually queued for retry.", 4

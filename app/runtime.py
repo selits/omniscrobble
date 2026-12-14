@@ -2505,14 +2505,21 @@ class ProductionRuntime:
 
                 tasks.append(track_outcome(_sync_trakt(), target_user, "trakt"))
             elif (selected_trackers is None or "trakt" in selected_trackers) and trakt_eligible:
-                self.logger.warning(
-                    self.log_mgr.sanitize_line(
-                        f"Household profile @{target_user} Trakt is not authenticated. Queued {delivery_capability}."
+                admission = self.multi_tracker.eligibility.execution(parsed, "trakt", delivery_capability)
+                if admission.eligible:
+                    self.logger.warning(
+                        self.log_mgr.sanitize_line(
+                            f"Household profile @{target_user} Trakt is not authenticated. "
+                            f"Queued {delivery_capability}."
+                        )
                     )
-                )
-                enqueue_household(trakt_payload(), "Co-Watch target Trakt profile is not authenticated", target_user)
-                self.metrics_registry.record_cowatch("queued")
-                immediate_outcomes.append("queued")
+                    state = enqueue_household(
+                        trakt_payload(), "Co-Watch target Trakt profile is not authenticated", target_user
+                    )
+                    self.metrics_registry.record_cowatch(state)
+                    immediate_outcomes.append(state)
+                elif outcome_details is not None:
+                    outcome_details.append(admission.reason)
 
             # 2. Partner/Profile Simkl
             cw_simkl = self.user_mgr.get_tracker_client(target_user, "simkl")
