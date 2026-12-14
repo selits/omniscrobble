@@ -14,19 +14,7 @@
       "count": 1
     },
     {
-      "fingerprint": "0c440bef50f4d99036197e6aa586862bb86a9701caa0625d95f8442ebc4e8852",
-      "path": "app/clients/mediabrowser_api_client.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "1b28927d74a28aa1b49b93a41784efac32a5be4668f9565d4c0528433e773d68",
-      "path": "app/clients/mediabrowser_api_client.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "91197864257c1934f6b04ec3cf9258eee1064ebf66b71db9b09071960eaa3db3",
       "path": "app/clients/mediabrowser_api_client.py",
       "code": "E501",
       "count": 1

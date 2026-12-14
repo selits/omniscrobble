@@ -5,6 +5,51 @@ from unittest.mock import AsyncMock, MagicMock
 
 from app.clients.tmdb_client import TMDbClient
 from app.services.cross_tracker_sync import CrossTrackerSyncManager
+from app.services.tracker_reconciliation import compare_trakt_tmdb
+
+
+def test_tmdb_rating_without_id_invalidates_snapshot():
+    trakt = [{"movie": {"ids": {"tmdb": 42}}, "rating": 9}]
+    with pytest.raises(RuntimeError, match="invalid media ID"):
+        compare_trakt_tmdb(trakt, [{"rating": 6}], [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["scan", "connection"])
+async def test_cross_tracker_execute_rejects_stale_scan_or_connection(change):
+    trakt = MagicMock(access_token="fixture-trakt")
+    simkl = MagicMock(access_token="fixture-simkl", account_generation=1)
+    action = {"id": "rating", "direction": "trakt_to_simkl"}
+    manager = CrossTrackerSyncManager(trakt_client=trakt, simkl_client=simkl)
+    manager._scan_trakt_simkl = AsyncMock(return_value=[action])
+
+    assert await manager.scan_discrepancies() == [action]
+    reviewed = manager.scan_id
+    assert reviewed
+    if change == "scan":
+        await manager.scan_discrepancies(force=True)
+    else:
+        simkl.account_generation += 1
+
+    result = await manager.execute_sync(item_ids=["rating"], scan_id=reviewed)
+    assert result["status"] == "error"
+    assert "Scan again" in result["message"]
+    simkl.bulk_sync_ratings.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_tmdb_rejects_short_final_page_with_advertised_total():
+    client = TMDbClient(
+        api_key="test", session_id="session", account_id="42",
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json={
+            "page": 1, "total_pages": 1, "total_results": 2, "results": [{"id": 1, "rating": 8}],
+        })),
+    )
+    try:
+        with pytest.raises(RuntimeError, match="all advertised items"):
+            await client.get_rated_items("movie")
+    finally:
+        await client.close()
 
 
 @pytest.mark.asyncio
@@ -41,6 +86,75 @@ async def test_tmdb_rated_items_stops_on_rate_limit():
             await client.get_rated_items("tv")
     finally:
         await client.close()
+
+
+@pytest.mark.asyncio
+async def test_tmdb_rated_items_rejects_malformed_or_incomplete_pages():
+    client = TMDbClient(
+        api_key="test", session_id="session", account_id="42",
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json={"page": 1, "total_pages": 2})),
+    )
+    try:
+        with pytest.raises(RuntimeError, match="invalid page"):
+            await client.get_rated_items("movie")
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_failed_scope_refresh_invalidates_only_its_cached_actions():
+    trakt = MagicMock()
+    trakt.is_authenticated.return_value = True
+    simkl = MagicMock()
+    simkl.is_authenticated.return_value = True
+    tmdb = MagicMock()
+    tmdb.is_authenticated.return_value = True
+    manager = CrossTrackerSyncManager(trakt_client=trakt, simkl_client=simkl, tmdb_client=tmdb)
+    simkl_action = {"id": "simkl-action", "direction": "trakt_to_simkl"}
+    tmdb_action = {"id": "tmdb-action", "direction": "tmdb_to_trakt"}
+    manager._scan_trakt_simkl = AsyncMock(return_value=[simkl_action])
+    manager._scan_trakt_tmdb_ratings = AsyncMock(return_value=[tmdb_action])
+
+    assert await manager.scan_discrepancies(force=True) == [simkl_action, tmdb_action]
+    manager._scan_trakt_simkl.side_effect = RuntimeError("Simkl read failed")
+    with pytest.raises(RuntimeError, match="snapshots could not be read"):
+        await manager.scan_discrepancies(force=True, require_fresh=True)
+
+    assert manager._last_diff == [tmdb_action]
+
+
+@pytest.mark.asyncio
+async def test_tracker_batch_does_not_count_partial_upstream_results():
+    trakt = MagicMock()
+    trakt.sync_history = AsyncMock(return_value={
+        "status": 200,
+        "added": {"movies": 1},
+        "not_found": {"movies": [{"ids": {"tmdb": 2}}]},
+    })
+    simkl = MagicMock()
+    simkl.bulk_sync_history = AsyncMock(return_value={
+        "status": "success",
+        "data": {"added": {"movies": 1}, "not_found": {"movies": [{"ids": {"tmdb": 2}}]}},
+    })
+    manager = CrossTrackerSyncManager(trakt_client=trakt, simkl_client=simkl)
+    batch = [
+        {"id": "movie-1", "media_type": "movie", "title": "One", "ids": {"tmdb": "1"}},
+        {"id": "movie-2", "media_type": "movie", "title": "Two", "ids": {"tmdb": "2"}},
+    ]
+
+    assert await manager._send_tracker_batch("trakt_to_simkl", "watched", batch) == "failed"
+    assert await manager._send_tracker_batch("simkl_to_trakt", "watched", batch) == "failed"
+
+    manager._last_diff = [
+        {**item, "direction": "simkl_to_trakt", "sync_type": "watched"} for item in batch
+    ]
+    trakt.sync_history.reset_mock()
+    result = await manager.execute_sync(wait_for_completion=True)
+    assert (result["success"], result["failed"]) == (0, 2)
+    assert "Scan again" in result["message"]
+    assert manager.get_provenance() == []
+    await manager.execute_sync(wait_for_completion=True)
+    trakt.sync_history.assert_awaited_once()
 
 
 @pytest.mark.asyncio

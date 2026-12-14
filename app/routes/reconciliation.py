@@ -75,6 +75,7 @@ class RegisterWebhookRequest(BaseModel):
 
 class CrossSyncExecuteRequest(BaseModel):
     item_ids: Optional[list[str]] = None
+    scan_id: str | None = None
     direction: str = "both"
     conflict_policy: Literal["manual", "trakt", "simkl", "tmdb", "newest"] = "manual"
 
@@ -195,7 +196,12 @@ class ReconciliationWorkflowHandlers:
         is_demo = request.query_params.get("demo") == "true"
         if not is_demo and not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        diff = await self.reverse_sync_mgr.scan_discrepancies(force=True, demo=is_demo, server=payload.server)
+        try:
+            diff = await self.reverse_sync_mgr.scan_discrepancies(
+                force=True, demo=is_demo, server=payload.server, require_fresh=not is_demo
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail="Could not read the complete reconciliation snapshot.") from exc
         selected = set(payload.item_ids or [])
         proposed = []
         warnings = []
@@ -235,7 +241,10 @@ class ReconciliationWorkflowHandlers:
             while len(self.previews) >= 64:
                 oldest_key = min(self.previews, key=lambda k: self.previews[k]["created"])
                 self.previews.pop(oldest_key, None)
-            self.previews[preview_id] = {"created": now, "items": proposed, "demo": False}
+            self.previews[preview_id] = {
+                "created": now, "items": proposed, "demo": False,
+                "generation": self.reverse_sync_mgr._scan_generation, "server": payload.server,
+            }
         action_counts: dict[str, int] = {}
         for item in proposed:
             action = item.get("action_recommended", "unknown")
@@ -259,11 +268,18 @@ class ReconciliationWorkflowHandlers:
             preview = self.previews.pop(payload.preview_id, None)
             if not preview or preview["demo"] or time.monotonic() - preview["created"] > 600:
                 raise HTTPException(status_code=409, detail="Reconciliation preview expired or was already applied. Run a new preview.")
+            if preview["generation"] != self.reverse_sync_mgr._scan_generation or (
+                payload.server is not None and payload.server != preview["server"]
+            ):
+                raise HTTPException(
+                    status_code=409, detail="Reconciliation preview is no longer current. Run a new preview."
+                )
         if self.cloud_sync_mgr.sync_mutex.locked():
             raise HTTPException(status_code=409, detail="A cloud or reconciliation sync is already in progress")
         async with self.cloud_sync_mgr.sync_mutex:
             return await self.reverse_sync_mgr.execute_reconciliation(
-                item_ids=payload.item_ids, direction=payload.direction, server=payload.server,
+                item_ids=payload.item_ids, direction=payload.direction,
+                server=preview["server"] if preview else payload.server,
                 preview_items=preview["items"] if preview else None,
             )
 
@@ -344,7 +360,7 @@ class CrossTrackerSyncHandlers:
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         diff = await self.cross_tracker_sync.scan_discrepancies(force=force)
         diff = [item for item in diff if self.cross_tracker_sync.reconciliation_eligibility(item).eligible]
-        return {"status": "ok", "diff": diff, "count": len(diff)}
+        return {"status": "ok", "diff": diff, "count": len(diff), "scan_id": self.cross_tracker_sync.scan_id}
 
     async def scan(self, request: Request):
         """Trigger an on-demand scan of discrepancies between Trakt and Simkl."""
@@ -355,7 +371,7 @@ class CrossTrackerSyncHandlers:
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         diff = await self.cross_tracker_sync.scan_discrepancies(force=True)
         diff = [item for item in diff if self.cross_tracker_sync.reconciliation_eligibility(item).eligible]
-        return {"status": "ok", "diff": diff, "count": len(diff)}
+        return {"status": "ok", "diff": diff, "count": len(diff), "scan_id": self.cross_tracker_sync.scan_id}
 
     async def execute(self, payload: CrossSyncExecuteRequest, request: Request):
         """Execute selected cross-tracker reconciliation with a conflict policy."""
@@ -369,10 +385,12 @@ class CrossTrackerSyncHandlers:
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         if self.sync_mutex.locked():
             raise HTTPException(status_code=409, detail="A cloud or reconciliation sync is already in progress")
+        if not payload.scan_id:
+            raise HTTPException(status_code=409, detail="Scan again before applying tracker changes.")
         async with self.sync_mutex:
             return await self.cross_tracker_sync.execute_sync(
                 item_ids=payload.item_ids, direction=payload.direction,
-                conflict_policy=payload.conflict_policy,
+                conflict_policy=payload.conflict_policy, scan_id=payload.scan_id,
             )
 
     async def get_progress(self, request: Request):

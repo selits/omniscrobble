@@ -13,6 +13,28 @@ from app.transports import TransportFactory, create_http_client
 logger = logging.getLogger("omniscrobble.mediabrowser_api")
 
 
+def _mediabrowser_items(response: httpx.Response, label: str) -> list[dict[str, Any]]:
+    if response.status_code != 200:
+        raise RuntimeError(f"{label} request failed with HTTP {response.status_code}.")
+    body = response.json()
+    if not isinstance(body, dict):
+        raise RuntimeError(f"{label} response is malformed.")
+    if "Items" not in body and body.get("TotalRecordCount") != 0:
+        raise RuntimeError(f"{label} response is missing its item collection.")
+    items = body.get("Items", [])
+    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+        raise RuntimeError(f"{label} item collection is malformed.")
+    total = body.get("TotalRecordCount")
+    if total is not None:
+        try:
+            count = int(total)
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError(f"{label} total count is malformed.") from exc
+        if count != len(items):
+            raise RuntimeError(f"{label} snapshot is incomplete.")
+    return items
+
+
 class BaseMediaBrowserClient:
     """Asynchronous client for interacting with Jellyfin and Emby REST APIs."""
 
@@ -135,12 +157,7 @@ class BaseMediaBrowserClient:
                 url = f"{self.base_url}/Library/MediaFolders"
 
             resp = await client.get(url, headers=self._get_headers())
-            if resp.status_code != 200:
-                logger.error("Failed to fetch libraries from %s: HTTP %s", self.product_name, resp.status_code)
-                return []
-
-            data = resp.json()
-            items = data.get("Items", []) if isinstance(data, dict) else []
+            items = _mediabrowser_items(resp, f"{self.product_name} libraries")
             sections = []
             for item in items:
                 c_type = str(item.get("CollectionType") or "").lower()
@@ -159,7 +176,7 @@ class BaseMediaBrowserClient:
             return sections
         except httpx.RequestError as exc:
             logger.error("Network error fetching %s library sections: %s", self.product_name, exc)
-            return []
+            raise RuntimeError(f"{self.product_name} libraries could not be read completely.") from exc
 
     async def get_movies(self, section_key: str) -> list[dict[str, Any]]:
         """Fetch all movies in a given library section."""
@@ -178,11 +195,7 @@ class BaseMediaBrowserClient:
         }
         try:
             resp = await client.get(url, headers=self._get_headers(), params=params)
-            if resp.status_code != 200:
-                logger.error("Failed to fetch movies from %s section %s: HTTP %s", self.product_name, section_key, resp.status_code)
-                return []
-
-            container = resp.json().get("Items", [])
+            container = _mediabrowser_items(resp, f"{self.product_name} movies in section {section_key}")
             movies = []
             for item in container:
                 rating_key = str(item.get("Id", ""))
@@ -212,7 +225,9 @@ class BaseMediaBrowserClient:
             return movies
         except httpx.RequestError as exc:
             logger.error("Network error fetching movies from %s: %s", self.product_name, exc)
-            return []
+            raise RuntimeError(
+                f"{self.product_name} movies in section {section_key} could not be read completely."
+            ) from exc
 
     async def get_episodes(self, section_key: str) -> list[dict[str, Any]]:
         """Fetch all episodes in a given show library section."""
@@ -231,11 +246,7 @@ class BaseMediaBrowserClient:
         }
         try:
             resp = await client.get(url, headers=self._get_headers(), params=params)
-            if resp.status_code != 200:
-                logger.error("Failed to fetch episodes from %s section %s: HTTP %s", self.product_name, section_key, resp.status_code)
-                return []
-
-            container = resp.json().get("Items", [])
+            container = _mediabrowser_items(resp, f"{self.product_name} episodes in section {section_key}")
             parent_ids = {
                 str(item["SeriesId"])
                 for item in container
@@ -251,14 +262,16 @@ class BaseMediaBrowserClient:
                             "Fields": "ProviderIds,ProductionYear",
                         },
                     )
-                    if parent_response.status_code == 200:
-                        parents = {
-                            str(row["Id"]): row
-                            for row in parent_response.json().get("Items", [])
-                            if str(row.get("Id")) in parent_ids
-                        }
+                    parent_items = _mediabrowser_items(
+                        parent_response, f"{self.product_name} series in section {section_key}"
+                    )
+                    parents = {
+                        str(row["Id"]): row
+                        for row in parent_items
+                        if str(row.get("Id")) in parent_ids
+                    }
                 except httpx.RequestError:
-                    logger.warning("Could not fetch %s series identity for episode reconciliation.", self.product_name)
+                    raise RuntimeError(f"{self.product_name} series identities could not be read completely.")
             episodes = []
             for item in container:
                 rating_key = str(item.get("Id", ""))
@@ -299,7 +312,9 @@ class BaseMediaBrowserClient:
             return episodes
         except httpx.RequestError as exc:
             logger.error("Network error fetching episodes from %s: %s", self.product_name, exc)
-            return []
+            raise RuntimeError(
+                f"{self.product_name} episodes in section {section_key} could not be read completely."
+            ) from exc
 
     async def mark_as_watched(self, rating_key: str) -> bool:
         """Mark an item as played directly on the server."""
@@ -354,11 +369,13 @@ class BaseMediaBrowserClient:
         params = {"rating": str(round(float(rating_10), 1))}
         client = self.get_client()
         try:
+            require_media_send()
             resp = await client.post(url, headers=self._get_headers(), params=params)
             if resp.status_code in (200, 204):
                 return True
             # Fallback for Jellyfin favorites/likes
             likes_val = "true" if float(rating_10) >= 6.0 else "false"
+            require_media_send()
             resp2 = await client.post(url, headers=self._get_headers(), params={"likes": likes_val})
             return resp2.status_code in (200, 204)
         except httpx.RequestError as exc:

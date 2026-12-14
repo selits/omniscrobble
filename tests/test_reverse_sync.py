@@ -157,6 +157,7 @@ async def test_trakt_reverse_sync_fetch_methods(runtime):
         if "/sync/watched/movies" in url:
             return httpx.Response(
                 200,
+                headers={"X-Pagination-Page": "1", "X-Pagination-Page-Count": "1"},
                 json=[
                     {
                         "plays": 1,
@@ -168,6 +169,7 @@ async def test_trakt_reverse_sync_fetch_methods(runtime):
         elif "/sync/watched/shows" in url:
             return httpx.Response(
                 200,
+                headers={"X-Pagination-Page": "1", "X-Pagination-Page-Count": "1"},
                 json=[
                     {
                         "plays": 1,
@@ -278,14 +280,15 @@ async def test_webhook_echo_loop_suppression(runtime):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("matched", [True, False])
-async def test_reverse_sync_manager_scan_and_reconciliation(runtime, matched):
+@pytest.mark.parametrize("write_outcome", ["matched", "not_found", "uncertain"])
+async def test_reverse_sync_manager_scan_and_reconciliation(runtime, write_outcome):
     """Verify ReverseSyncManager discrepancy detection and selective sync execution."""
     from app.clients.plex_api_client import PlexApiClient
     from app.clients.trakt_client import TraktClient
     from app.services.loop_prevention import LoopPreventionManager
     from app.services.reverse_sync_manager import ReverseSyncManager
     runtime.settings_mgr.update_rules_settings({"min_duration_seconds": 0})
+    matched = write_outcome == "matched"
 
     # Mock Plex client
     scrobbled_keys = []
@@ -345,6 +348,7 @@ async def test_reverse_sync_manager_scan_and_reconciliation(runtime, matched):
             # Trakt does NOT have watched "Blade Runner 2049" (which Plex has watched)
             return httpx.Response(
                 200,
+                headers={"X-Pagination-Page": "1", "X-Pagination-Page-Count": "1"},
                 json=[
                     {
                         "plays": 1,
@@ -353,11 +357,17 @@ async def test_reverse_sync_manager_scan_and_reconciliation(runtime, matched):
                 ],
             )
         elif "/sync/watched/shows" in url:
-            return httpx.Response(200, json=[])
+            return httpx.Response(
+                200,
+                headers={"X-Pagination-Page": "1", "X-Pagination-Page-Count": "1"},
+                json=[],
+            )
         elif "/sync/ratings/movies" in url:
             return httpx.Response(200, json=[])
         elif "/sync/history" in url:
             history_synced.append(json.loads(request.content))
+            if write_outcome == "uncertain":
+                raise httpx.ReadTimeout("fixture timeout", request=request)
             body = {"added": {"movies": int(matched)}}
             if not matched:
                 body["not_found"] = {"movies": history_synced[-1]["movies"]}
@@ -427,9 +437,38 @@ async def test_reverse_sync_manager_scan_and_reconciliation(runtime, matched):
         assert import_record["source_server"] == "plex"
         assert import_record["media_type"] == "movie"
         assert import_record["title"] == "Blade Runner 2049"
-    else:
+    elif write_outcome == "not_found":
         assert import_record == {"id": br_diff["id"], "action": "sync_to_trakt", "status": "failed"}
         assert any(item["id"] == br_diff["id"] for item in mgr._last_diff)
+    else:
+        assert import_record["status"] == "failed"
+        assert "Scan again" in import_record["reason"]
+        assert all(item["id"] != br_diff["id"] for item in mgr._last_diff)
+        retried = await mgr.execute_reconciliation(direction="plex_to_trakt", item_ids=[br_diff["id"]])
+        assert retried["reconciled"] == 0
+        assert len(history_synced) == 1
+
+
+@pytest.mark.asyncio
+async def test_reverse_scan_failure_clears_cached_actions(runtime, monkeypatch):
+    manager = runtime.reverse_sync_mgr
+    server = MagicMock()
+    server.server_type = "plex"
+    server.is_configured.return_value = True
+    server.get_library_sections = AsyncMock(side_effect=RuntimeError("upstream read failed"))
+    trakt = MagicMock()
+    trakt.is_authenticated.return_value = True
+    trakt.get_watched_movies = AsyncMock(return_value=[])
+    trakt.get_watched_shows = AsyncMock(return_value=[])
+    trakt.get_ratings = AsyncMock(return_value=[])
+    monkeypatch.setattr(manager, "get_server_client", lambda _server=None: server)
+    monkeypatch.setattr(manager, "get_trakt", lambda: trakt)
+    manager._last_diff = [{"id": "stale-action", "server": "plex"}]
+
+    with pytest.raises(RuntimeError, match="upstream read failed"):
+        await manager.scan_discrepancies(require_fresh=True)
+
+    assert manager._last_diff == []
 
 
 @pytest.mark.asyncio
@@ -476,7 +515,7 @@ async def test_reconciliation_reports_selected_and_remaining_items(runtime, monk
     }
     assert result["elapsed_seconds"] == 2.25
     assert [item["status"] for item in result["items"]] == ["success", "failed", "skipped"]
-    assert manager._last_diff == [newer, other_server, unavailable, held, inbound]
+    assert manager._last_diff == [newer, other_server, held, inbound]
     assert manager._sync_progress["status"] == "completed"
     assert (
         "trigger=periodic direction=server_to_trakt discovered=4 selected=3 "
@@ -486,7 +525,7 @@ async def test_reconciliation_reports_selected_and_remaining_items(runtime, monk
 
 
 @pytest.mark.asyncio
-async def test_cancelled_reconciliation_preserves_completed_and_remaining_results(runtime, monkeypatch, caplog):
+async def test_cancelled_reconciliation_evicts_completed_and_interrupted_writes(runtime, monkeypatch, caplog):
     manager = runtime.reverse_sync_mgr
     runtime.settings_mgr.set_tracker_enabled("trakt", True)
     first = {
@@ -518,7 +557,7 @@ async def test_cancelled_reconciliation_preserves_completed_and_remaining_result
             with pytest.raises(asyncio.CancelledError):
                 await task
 
-    assert manager._last_diff == [second]
+    assert manager._last_diff == []
     assert manager._sync_progress["status"] == "cancelled"
     assert manager._sync_progress["success"] == manager._sync_progress["remaining"] == 1
     assert not manager._sync_progress["in_progress"] and not manager._is_syncing

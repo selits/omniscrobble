@@ -16,6 +16,31 @@ logger = logging.getLogger("omniscrobble.plex_api")
 PLEX_PLAYBACK_READ_TIMEOUT = 5.0
 
 
+def _plex_collection(response: httpx.Response, name: str, label: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    if response.status_code != 200:
+        raise RuntimeError(f"Plex {label} request failed with HTTP {response.status_code}.")
+    body = response.json()
+    container = body.get("MediaContainer") if isinstance(body, dict) else None
+    if not isinstance(container, dict):
+        raise RuntimeError(f"Plex {label} response is malformed.")
+    if name not in container and container.get("size") not in (0, "0"):
+        raise RuntimeError(f"Plex {label} collection is missing.")
+    rows = container.get(name, [])
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise RuntimeError(f"Plex {label} collection is malformed.")
+    for field in ("size", "totalSize"):
+        reported = container.get(field)
+        if reported is None:
+            continue
+        try:
+            count = int(reported)
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError(f"Plex {label} count is malformed.") from exc
+        if count != len(rows):
+            raise RuntimeError(f"Plex {label} snapshot is incomplete.")
+    return container, rows
+
+
 class PlexApiClient:
     """Asynchronous client for interacting with the local Plex Media Server REST API."""
 
@@ -132,12 +157,7 @@ class PlexApiClient:
         client = self.get_client()
         try:
             resp = await client.get(url, headers=self._get_headers())
-            if resp.status_code != 200:
-                logger.error("Failed to fetch library sections: HTTP %s", resp.status_code)
-                return []
-
-            data = resp.json().get("MediaContainer", {})
-            directories = data.get("Directory", [])
+            _, directories = _plex_collection(resp, "Directory", "library sections")
             sections = []
             for sec in directories:
                 sec_type = sec.get("type")
@@ -151,7 +171,7 @@ class PlexApiClient:
             return sections
         except httpx.RequestError as exc:
             logger.error("Network error fetching library sections: %s", exc)
-            return []
+            raise RuntimeError("Plex library sections could not be read completely.") from exc
 
     async def get_movies(self, section_key: str) -> list[dict[str, Any]]:
         """Fetch all movies in a given library section."""
@@ -162,12 +182,7 @@ class PlexApiClient:
         client = self.get_client()
         try:
             resp = await client.get(url, headers=self._get_headers())
-            if resp.status_code != 200:
-                logger.error("Failed to fetch movies from section %s: HTTP %s", section_key, resp.status_code)
-                return []
-
-            container = resp.json().get("MediaContainer", {})
-            metadata_list = container.get("Metadata", [])
+            _, metadata_list = _plex_collection(resp, "Metadata", f"movies in section {section_key}")
             movies = []
             for item in metadata_list:
                 rating_key = str(item.get("ratingKey", ""))
@@ -196,7 +211,7 @@ class PlexApiClient:
             return movies
         except httpx.RequestError as exc:
             logger.error("Network error fetching movies from section %s: %s", section_key, exc)
-            return []
+            raise RuntimeError(f"Plex movies in section {section_key} could not be read completely.") from exc
 
     async def get_episodes(self, section_key: str) -> list[dict[str, Any]]:
         """Fetch all episodes across all TV shows in a given show library section."""
@@ -207,12 +222,7 @@ class PlexApiClient:
         client = self.get_client()
         try:
             resp = await client.get(url, headers=self._get_headers())
-            if resp.status_code != 200:
-                logger.error("Failed to fetch episodes from section %s: HTTP %s", section_key, resp.status_code)
-                return []
-
-            container = resp.json().get("MediaContainer", {})
-            metadata_list = container.get("Metadata", [])
+            _, metadata_list = _plex_collection(resp, "Metadata", f"episodes in section {section_key}")
             parent_ids = {
                 str(item["grandparentRatingKey"])
                 for item in metadata_list
@@ -225,14 +235,14 @@ class PlexApiClient:
                     parent_response = await client.get(
                         f"{self.base_url}/library/sections/{section_key}/all?type=2", headers=self._get_headers()
                     )
-                    if parent_response.status_code == 200:
-                        parents = {
-                            str(row["ratingKey"]): row
-                            for row in parent_response.json().get("MediaContainer", {}).get("Metadata", [])
-                            if str(row.get("ratingKey")) in parent_ids
-                        }
+                    _, parent_rows = _plex_collection(parent_response, "Metadata", f"series in section {section_key}")
+                    parents = {
+                        str(row["ratingKey"]): row
+                        for row in parent_rows
+                        if str(row.get("ratingKey")) in parent_ids
+                    }
                 except httpx.RequestError:
-                    logger.warning("Could not fetch Plex series identity for episode reconciliation.")
+                    raise RuntimeError("Plex series identities could not be read completely.")
             episodes = []
             for item in metadata_list:
                 rating_key = str(item.get("ratingKey", ""))
@@ -274,7 +284,7 @@ class PlexApiClient:
             return episodes
         except httpx.RequestError as exc:
             logger.error("Network error fetching episodes from section %s: %s", section_key, exc)
-            return []
+            raise RuntimeError(f"Plex episodes in section {section_key} could not be read completely.") from exc
 
     async def mark_as_watched(self, rating_key: str) -> bool:
         """Mark an item as watched (scrobble) directly on the Plex server."""
@@ -320,6 +330,7 @@ class PlexApiClient:
         }
         client = self.get_client()
         try:
+            require_media_send()
             resp = await client.get(url, headers=self._get_headers(), params=params)
             return resp.status_code == 200
         except httpx.RequestError as exc:

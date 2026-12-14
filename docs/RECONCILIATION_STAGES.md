@@ -11,7 +11,9 @@
 | Execute and report | Apply executes the saved preview or selected cached rows and reports each succeeded, failed, or skipped action. | The worker sends provider-specific batches, tracks counts, and records successful conflict decisions in bounded provenance. |
 
 A server preview copies its proposed rows, including identifiers, before
-returning the short-lived preview ID. A later scan cannot mutate those rows.
+returning the short-lived preview ID. Changing the server settings or starting
+a new scan invalidates earlier preview IDs, including when that scan fails or
+is cancelled.
 Live apply rejects demo preview IDs. Demo scan and apply use synthetic results
 without replacing the live discrepancy cache or progress.
 
@@ -22,7 +24,12 @@ only by a generic reason in previews. Apply rechecks the decision before
 writing, including after a media server looks up its target account.
 
 Trakt watch retrieval reads every advertised page and rejects a partial scan
-on failure. Movie runtimes from full Trakt and Simkl responses support the
+or missing pagination metadata. Trakt and TMDb verify advertised item totals.
+Ratings and Simkl collection reads propagate
+authentication, provider, and malformed-response failures. TMDb rated-list
+reads validate each page before returning a snapshot. Failed refreshes remove
+cached actions for the affected tracker pair, while independently completed
+pairs remain usable. Movie runtimes from full Trakt and Simkl responses support the
 duration rule. The provider lists remain aggregate input. When an
 occurrence-level guard is active, those lists cannot establish the original
 account and session of each individual watch.
@@ -55,9 +62,15 @@ account and session of each individual watch.
   stay scoped to their own tracker pair. The newest policy requires two
   parseable, unequal timestamps. TMDb can supply `created_at` when
   `rated_at` is missing. [Media identity contracts](MEDIA_IDENTITY.md).
-- **Batch outcomes.** A successful tracker batch is reported at batch
-  granularity under the existing response contract. It does not independently
-  verify that every provider item was written.
+- **Batch outcomes.** The provider response must confirm the requested batch
+  before actions are cleared or provenance is recorded. A partial or unmatched
+  response leaves the batch unresolved. An unconfirmed history batch is removed
+  from the executable cache and requires a new scan before retry. This lets the
+  comparison account for watches the provider already accepted.
+- **Reviewed scan.** Live cross-tracker apply requires the scan ID from the
+  comparison the user reviewed. Relinking an account invalidates its previous
+  scan, while an OAuth refresh for the same account preserves it. An uncertain
+  server-to-Trakt history write also requires a new scan before retry.
 
 See the [reconciliation API](API.md) for endpoint authorization and response
 formats.

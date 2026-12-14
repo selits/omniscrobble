@@ -208,7 +208,12 @@ async def test_complete_http_apps_isolate_dispatch_credentials_history_metrics_s
 
         one, two = applications
         baseline = Path(__file__).resolve().parents[1] / "docs/baselines/cq0-2026-11-30/openapi.json"
-        assert one.openapi() == two.openapi() == json.loads(baseline.read_text())
+        expected_openapi = json.loads(baseline.read_text())
+        expected_openapi["components"]["schemas"]["CrossSyncExecuteRequest"]["properties"]["scan_id"] = {
+            "anyOf": [{"type": "string"}, {"type": "null"}],
+            "title": "Scan Id",
+        }
+        assert one.openapi() == two.openapi() == expected_openapi
         async with (
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=one),

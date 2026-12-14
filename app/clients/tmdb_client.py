@@ -212,6 +212,8 @@ class TMDbClient:
         client = self.get_client()
         results: list[dict[str, Any]] = []
         page = 1
+        expected_pages: int | None = None
+        expected_items: int | None = None
         endpoint = "movies" if media_type == "movie" else "tv"
         page_limit = min(max(1, max_pages), 500)
         while page <= page_limit:
@@ -222,8 +224,32 @@ class TMDbClient:
             if response.status_code != 200:
                 raise RuntimeError(f"TMDb rated {media_type} request failed with HTTP {response.status_code}")
             data = response.json()
-            results.extend(item for item in data.get("results", []) if isinstance(item, dict))
-            total_pages = max(1, int(data.get("total_pages", 1) or 1))
+            if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+                raise RuntimeError(f"TMDb rated {media_type} returned an invalid page.")
+            if any(not isinstance(item, dict) for item in data["results"]):
+                raise RuntimeError(f"TMDb rated {media_type} returned malformed items.")
+            try:
+                total_pages = int(data["total_pages"])
+                returned_page = int(data["page"])
+                item_count = int(data["total_results"]) if "total_results" in data else None
+            except (KeyError, TypeError, ValueError) as exc:
+                raise RuntimeError(f"TMDb rated {media_type} returned invalid pagination metadata.") from exc
+            if total_pages == 0 and page == returned_page == 1 and not data["results"] and item_count in (None, 0):
+                return []
+            if (
+                returned_page != page or total_pages < page
+                or (expected_pages is not None and total_pages != expected_pages)
+                or (total_pages > 1 and not data["results"])
+            ):
+                raise RuntimeError(f"TMDb rated {media_type} returned inconsistent pagination metadata.")
+            expected_pages = total_pages
+            results.extend(data["results"])
+            if expected_items is not None and item_count != expected_items:
+                raise RuntimeError(f"TMDb rated {media_type} returned an inconsistent item count.")
+            if item_count is not None:
+                expected_items = item_count
+                if item_count < len(results) or (page == total_pages and item_count != len(results)):
+                    raise RuntimeError(f"TMDb rated {media_type} did not contain all advertised items.")
             if total_pages > page_limit:
                 raise RuntimeError(f"TMDb rated {media_type} list exceeds the {page_limit}-page scan limit")
             if page >= total_pages:

@@ -137,7 +137,7 @@ async def test_sync_telemetry_and_schedule_share_owner_clock(clocked_runtime, mo
     monkeypatch.setattr(runtime.trakt, "get_watched_shows", AsyncMock(return_value=[]))
     monkeypatch.setattr(runtime.trakt, "get_ratings", AsyncMock(return_value=[]))
     monkeypatch.setattr(runtime.simkl, "is_authenticated", lambda: True)
-    monkeypatch.setattr(runtime.simkl, "get_all_items", AsyncMock(return_value={}))
+    monkeypatch.setattr(runtime.simkl, "get_all_items", AsyncMock(side_effect=lambda kind: {kind: []}))
     await runtime.reverse_sync_mgr.scan_discrepancies()
     await runtime.cross_tracker_sync.scan_discrepancies()
     assert (await runtime.reverse_sync_mgr.get_status())["last_scan_time"] == clock()
