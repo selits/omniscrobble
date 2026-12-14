@@ -13,7 +13,7 @@ import pytest
 from app.clients.trakt_client import TraktClient
 from app.operations import EndpointReference
 from app.plex_parser import ParsedMedia
-from app.services.queue_manager import process_queue
+from app.services.queue_manager import QueueManager, process_queue
 from tests.helpers import (
     _ensure_servers_enabled_for_tests,  # noqa: F401
     make_async_test_client,
@@ -2378,3 +2378,239 @@ async def test_backup_restore_enforces_actual_decompressed_byte_limit(runtime, m
     )
     assert res.status_code == 400
     assert "maximum expanded size" in res.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_full_backup_round_trips_primary_and_named_tracker_credentials(runtime, tmp_path, monkeypatch):
+    configured_file = tmp_path / "configured-primary" / "simkl.json"
+    configured_file.parent.mkdir()
+    monkeypatch.setattr(runtime.Config, "SIMKL_TOKENS_FILE", configured_file)
+    monkeypatch.setattr(runtime.simkl, "tokens_file", configured_file)
+    primary = {
+        "trakt_tokens.json": runtime.trakt,
+        "data/simkl_tokens.json": runtime.simkl,
+        "data/anilist_tokens.json": runtime.anilist,
+        "data/mal_tokens.json": runtime.mal,
+    }
+    partner = runtime.user_mgr.get_tracker_client("fixture-user", "simkl", allow_primary=False)
+    for index, tracker in enumerate(primary.values()):
+        tracker.save_tokens({"access_token": f"fixture-primary-{index}"})
+    partner.save_tokens({"access_token": "fixture-partner"})
+    runtime.cowatch_mgr.set_cowatch_movies(True)
+    rule = runtime.household_mgr.add_rule("Fixture household rule", ["fixture-user"])
+
+    async with make_async_test_client(runtime.app) as client:
+        backup = await client.get("/api/backup")
+        assert backup.status_code == 200
+        files = {"backup_file": ("backup.zip", backup.content)}
+        preview = await client.post("/api/restore/preview", files=files)
+        assert preview.status_code == 200, preview.text
+        categories = preview.json()["categories"]
+        assert set(primary) <= set(categories["tracker credentials"]["replace"])
+        assert "data/cowatch_settings.json" in categories["household data"]["replace"]
+        assert "data/household_rules.json" in categories["household data"]["replace"]
+
+        for tracker in (*primary.values(), partner):
+            tracker.save_tokens({"access_token": "replace-me"})
+        runtime.cowatch_mgr.set_cowatch_movies(False)
+        runtime.household_mgr.delete_rule(rule["id"])
+        restored = await client.post("/api/restore", files=files)
+        assert restored.status_code == 200, restored.text
+
+    assert runtime.trakt.load_tokens()["access_token"] == "fixture-primary-0"
+    for index, tracker in enumerate((runtime.simkl, runtime.anilist, runtime.mal), start=1):
+        assert tracker.access_token == f"fixture-primary-{index}"
+    for tracker in primary.values():
+        assert tracker.tokens_file.stat().st_mode & 0o777 == 0o600
+    fresh_partner = runtime.user_mgr.get_tracker_client("fixture-user", "simkl", allow_primary=False)
+    assert fresh_partner is not partner
+    assert fresh_partner.access_token == "fixture-partner"
+    assert partner.access_token is None
+    assert runtime.cowatch_mgr.config.CO_WATCH_MOVIES is True
+    assert runtime.household_mgr.get_rules() == [rule]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "entry", ["data/unregistered.json", "data/queue.db-wal", "data/tokens/nested/user_tokens.json", "data/queue.db"]
+)
+async def test_invalid_backup_entry_preserves_live_state(runtime, entry):
+    runtime.settings_mgr.update_notifications({"weekly_digest_enabled": True})
+    before = runtime.settings_mgr.settings_file.read_bytes()
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as backup:
+        backup.writestr("data/settings.json", "{}")
+        backup.writestr(entry, "{}")
+    async with make_async_test_client(runtime.app) as client:
+        for endpoint in ("/api/restore/preview", "/api/restore"):
+            response = await client.post(endpoint, files={"backup_file": ("backup.zip", archive.getvalue())})
+            assert response.status_code == 400
+    assert runtime.settings_mgr.settings_file.read_bytes() == before
+    assert runtime.incognito_mgr.global_status().coverage == "complete"
+
+
+@pytest.mark.asyncio
+async def test_backup_preview_rejects_link_to_another_live_file(runtime):
+    destination = runtime.cowatch_mgr.devices_file
+    protected = runtime.settings_mgr.settings_file
+    runtime.settings_mgr.update_notifications({"weekly_digest_enabled": True})
+    before = protected.read_bytes()
+    destination.unlink(missing_ok=True)
+    destination.symlink_to(protected)
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as backup:
+        backup.writestr("data/cowatch_devices.json", '["Fixture device"]')
+    async with make_async_test_client(runtime.app) as client:
+        for endpoint in ("/api/restore/preview", "/api/restore"):
+            response = await client.post(endpoint, files={"backup_file": ("backup.zip", archive.getvalue())})
+            assert response.status_code == 400
+    assert protected.read_bytes() == before
+    assert destination.is_symlink()
+
+
+@pytest.mark.asyncio
+async def test_chunked_backup_upload_stops_reading_at_limit(runtime, monkeypatch):
+    import app.runtime as runtime_mod
+
+    monkeypatch.setattr(runtime_mod, "MAX_BACKUP_ARCHIVE_BYTES", 128)
+
+    async def chunks():
+        yield b'--fixture\r\nContent-Disposition: form-data; name="backup_file"; filename="backup.zip"\r\n\r\n'
+        yield b"x" * (70 * 1024)
+        pytest.fail("Restore continued consuming an oversized upload")
+
+    async with make_async_test_client(runtime.app) as client:
+        response = await client.post(
+            "/api/restore", content=chunks(), headers={"Content-Type": "multipart/form-data; boundary=fixture"}
+        )
+    assert response.status_code == 413
+    assert runtime.incognito_mgr.global_status().coverage == "complete"
+
+
+@pytest.mark.asyncio
+async def test_partial_backup_apply_reloads_written_state_and_preserves_incognito(runtime, monkeypatch):
+    import app.runtime as runtime_mod
+
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as backup:
+        backup.writestr("data/cowatch_shows.json", '["Restored show"]')
+        backup.writestr("data/cowatch_devices.json", '["Unapplied device"]')
+    write = runtime_mod.write_restored_file
+
+    def fail_second_file(path, payload):
+        if path == runtime.cowatch_mgr.devices_file:
+            raise OSError("fixture write failure")
+        write(path, payload)
+
+    monkeypatch.setattr(runtime_mod, "write_restored_file", fail_second_file)
+    async with make_async_test_client(runtime.app) as client:
+        response = await client.post("/api/restore", files={"backup_file": ("backup.zip", archive.getvalue())})
+    assert response.status_code == 503
+    assert "Restored show" in runtime.cowatch_mgr.get_shows()
+    assert "Unapplied device" not in runtime.cowatch_mgr.get_devices()
+    assert runtime.incognito_mgr.global_status().coverage == "incomplete"
+
+
+@pytest.mark.asyncio
+async def test_partial_credential_restore_keeps_both_queues_from_draining(runtime, tmp_path, monkeypatch):
+    import app.runtime as runtime_mod
+
+    queue = runtime.queue_mgr
+    queue.enqueue("sync_ratings", {"movies": []}, event_id="live-queue")
+    archived_queue = QueueManager(tmp_path / "archived-queue.db")
+    archived_queue.enqueue("sync_ratings", {"movies": []}, event_id="backup-queue")
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as backup:
+        backup.writestr("data/queue.db", archived_queue.backup_snapshot())
+        backup.writestr("trakt_tokens.json", '{"access_token":"restored-fixture"}')
+    upload = {"backup_file": ("backup.zip", archive.getvalue())}
+    write = runtime_mod.write_restored_file
+
+    def broken_credential_write(path, contents):
+        if path == runtime.Config.TRAKT_TOKENS_FILE:
+            raise OSError("fixture credential write failed")
+        write(path, contents)
+
+    monkeypatch.setattr(runtime_mod, "write_restored_file", broken_credential_write)
+    async with make_async_test_client(runtime.app) as client:
+        failed = await client.post("/api/restore", files=upload)
+        assert failed.status_code == 503
+        assert [item["event_id"] for item in queue.get_pending()] == ["live-queue"]
+        assert queue.claim_pending() == []
+        assert QueueManager(queue.db_path).claim_pending() == []
+        assert (await client.get("/api/backup")).status_code == 409
+
+        unrelated = io.BytesIO()
+        with zipfile.ZipFile(unrelated, "w") as backup:
+            backup.writestr("data/cowatch_devices.json", "[]")
+        response = await client.post("/api/restore", files={"backup_file": ("other.zip", unrelated.getvalue())})
+        assert response.status_code == 409
+
+        monkeypatch.setattr(runtime_mod, "write_restored_file", write)
+        retry = await client.post("/api/restore", files=upload)
+        assert retry.status_code == 200, retry.text
+    assert not queue.restore_hold_path.exists()
+    assert [item["event_id"] for item in queue.claim_pending()] == ["backup-queue"]
+    assert runtime.trakt.load_tokens()["access_token"] == "restored-fixture"
+
+
+@pytest.mark.asyncio
+async def test_malformed_dashboard_accounts_backup_preserves_roster_and_sessions(runtime):
+    auth = runtime.dashboard_auth_mgr
+    auth.create_account("fixture-admin", "fixture-password", role="admin")
+    session = auth.authenticate("fixture-admin", "fixture-password")
+    assert session is not None
+    original = auth.accounts_file.read_bytes()
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as backup:
+        backup.writestr("data/dashboard_accounts.json", '{"version":1,"accounts":[{"username":"fixture-admin"}]}')
+    async with make_async_test_client(runtime.app) as client:
+        for endpoint in ("/api/restore/preview", "/api/restore"):
+            response = await client.post(endpoint, files={"backup_file": ("malformed.zip", archive.getvalue())})
+            assert response.status_code == 400
+    assert auth.accounts_file.read_bytes() == original
+    assert auth.resolve_session(session.session_token) is not None
+
+
+@pytest.mark.asyncio
+async def test_restore_reloads_tokens_and_revokes_sessions_despite_logging_error(runtime, monkeypatch):
+    auth = runtime.dashboard_auth_mgr
+    auth.create_account("fixture-admin", "fixture-password", role="admin")
+    session = auth.authenticate("fixture-admin", "fixture-password")
+    assert session is not None
+    runtime.trakt.save_tokens({"access_token": "pre-restore-fixture"})
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as backup:
+        backup.writestr("data/settings.json", "{}")
+        backup.writestr("data/dashboard_accounts.json", auth.accounts_file.read_bytes())
+        backup.writestr("trakt_tokens.json", '{"access_token":"restored-fixture"}')
+        backup.writestr("data/cowatch_shows.json", '["Fixture restored show"]')
+
+    def broken_reconfigure(**settings):
+        raise OSError("fixture log configuration error")
+
+    monkeypatch.setattr(runtime.log_mgr, "reconfigure_archive", broken_reconfigure)
+    async with make_async_test_client(runtime.app) as client:
+        response = await client.post("/api/restore", files={"backup_file": ("backup.zip", archive.getvalue())})
+    assert response.status_code == 503
+    assert runtime.trakt.load_tokens()["access_token"] == "restored-fixture"
+    assert auth.resolve_session(session.session_token) is None
+    assert "Fixture restored show" in runtime.cowatch_mgr.get_shows()
+    assert runtime.queue_mgr.restore_hold_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_restore_preview_reports_ambiguous_legacy_token_files(runtime):
+    legacy = "data/tokens/fixture_simkl_tokens.json"
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as backup:
+        backup.writestr(legacy, '{"access_token":"legacy-fixture"}')
+    async with make_async_test_client(runtime.app) as client:
+        response = await client.post("/api/restore/preview", files={"backup_file": ("legacy.zip", archive.getvalue())})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    category = body["categories"]["tracker credentials"]
+    assert category["requires_reassignment"] == [legacy]
+    assert legacy not in category["replace"]
+    assert any(legacy in warning for warning in body["warnings"])
+    assert not (runtime.user_mgr.tokens_dir / "fixture_simkl_tokens.json").exists()

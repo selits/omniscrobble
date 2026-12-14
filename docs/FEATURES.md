@@ -210,8 +210,8 @@ stateDiagram-v2
 
 ### 1-Click System Backup & Restore
 
-- **Snapshot Export (`GET /api/backup`)**: Downloads a timestamped zip archive containing configuration (`settings.json`), statistics (`stats.json`), co-watching rules (`cowatch_shows.json`), automation rules (`automation_rules.json`), and encrypted OAuth token caches.
-- **Safe Drag-and-Drop Restore (`POST /api/restore`)**: Restore settings instantly via the web dashboard. Includes built-in Zip Slip path sanitization to guarantee safe extraction.
+- **Snapshot Export (`GET /api/backup`)**: Downloads settings, household routing and Co-Watch rules, primary and named profile OAuth files, and SQLite snapshots.
+- **Restore (`POST /api/restore`)**: Preview the supported files that will be replaced, preserved, or merged. The restore validates the entire archive before applying it.
 
 ---
 
@@ -631,7 +631,16 @@ Every admitted media event and captured webhook carries a compact, ordered `deci
 
 System workspace backup restore first validates the selected archive and summarizes the files that would be replaced or preserved. ZIP and passphrase-protected backups are supported. Validation checks the versioned manifest when present, archive integrity, allowed paths, duplicate entries, symbolic links, JSON files, entry count, and maximum expanded size. Legacy archives without a manifest remain supported with a warning.
 
-Preview does not write files. Applying a restore runs the same validation again before writes, then reloads the affected in-memory settings, watch lists, activity, and tracker clients. A malformed or incompatible archive is rejected before restore begins. This validation does not make a multi-file restore transactional if the filesystem fails during the write stage.
+Preview leaves live files untouched. Restore runs the same validation, merges
+Incognito records, and reloads affected settings, household rules, activity,
+and tracker clients before installing the queue. Preview identifies legacy
+token files that need explicit account reassignment.
+
+Each file is replaced atomically. If a later write fails, already applied
+files remain and Incognito protection is preserved. When a backup containing
+destination configuration only partially restores, queue delivery stays paused
+across restarts and exports are blocked. Resolve the failure and retry the same
+backup to resume delivery.
 
 ## 19. Backup, Restore, and Recovery
 

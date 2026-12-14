@@ -437,9 +437,8 @@ async def test_watch_list_api_requires_admin_and_supports_crud(tmp_path, monkeyp
 @pytest.mark.asyncio
 async def test_full_backup_includes_watch_lists(tmp_path, monkeypatch, runtime):
     monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "test-admin-secret")
-    monkeypatch.setattr(runtime.Config, "BASE_DIR", tmp_path)
-    watch_file = tmp_path / "data" / "watch_lists.json"
-    watch_file.parent.mkdir()
+    watch_file = runtime.watch_list_mgr.file_path
+    watch_file.parent.mkdir(parents=True, exist_ok=True)
     watch_file.write_text(json.dumps({"version": 1, "lists": []}), encoding="utf-8")
     transport = httpx.ASGITransport(app=runtime.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:

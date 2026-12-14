@@ -297,11 +297,26 @@ the queue worker once its five-minute hold for live dispatch expires.
 | **`/api/queue/retry`** | `POST` | Admin | **Flush Queue**: Immediately drains pending offline items against Trakt and Simkl. If current eligibility blocks an item before its first POST, it stays pending without consuming a retry. Uncertain history writes require item-level duplicate-history confirmation. Definite rate-limit responses remain eligible for policy-checked automatic retry. |
 | **`/api/queue/clear`** | `POST` | Admin | **Purge Queue**: Clears all pending and failed offline items from the SQLite database. |
 | **`/api/queue/prune`** | `POST` | Admin | **Prune Queue Retention**: Prunes completed and expired offline queue records older than configured retention period (default 90 days). Accepts optional JSON body `{"days": <int>}`. |
-| **`/api/backup`** | `GET` | Admin | **Download Backup**: Exports a timestamped archive containing OAuth tokens, settings, a consistent SQLite queue snapshot, private watch lists, household account hashes and audit records, plus the active sanitized log and retained rotated log archives, with a versioned manifest. Restore reloads accounts and revokes active dashboard sessions. Supports AES-256-GCM encryption via the `X-Backup-Passphrase` request header or `CONFIG_ENCRYPTION_KEY`. A URL passphrase receives HTTP 400. |
+| **`/api/backup`** | `GET` | Admin | **Download Backup**: Exports configured primary Trakt, Simkl, AniList, and MyAnimeList token files and named profile token files, settings, SQLite queue and Incognito snapshots, private watch lists, household rules and accounts, and sanitized logs with a versioned manifest. Supports AES-256-GCM encryption via the `X-Backup-Passphrase` request header or `CONFIG_ENCRYPTION_KEY`. A URL passphrase receives HTTP 400. |
 | **`/api/backup/snapshots`** | `GET` | Admin | **List Local Backup Snapshots**: Lists retained local snapshots with filename, size, creation time, and configured retention count. |
 | **`/api/backup/snapshots`** | `POST` | Admin | **Create Local Backup Snapshot**: Writes a permission-restricted snapshot under `data/backups/` and removes older snapshots beyond `BACKUP_RETENTION_COUNT` (bounded to 1–50). |
-| **`/api/restore/preview`** | `POST` | Admin | **Preview Backup Restore**: Accepts a multipart archive upload and optional passphrase, validates encryption, format version, manifest, paths, file integrity, JSON files, the Incognito database, and size limits, then reports the restore impact. Warns if Incognito coverage is missing or incomplete. Leaves live data untouched. |
-| **`/api/restore`** | `POST` | Admin | **Restore Backup**: Accepts a multipart archive upload with the archive validation used by restore preview, safe-path checks, and transparent AES-256-GCM decryption via form field `passphrase` or header. A queue snapshot undergoes SQLite integrity checks and supported schema migration before installation. Returns `HTTP 409 Conflict` if the archive includes the queue and a queue delivery is active. Restored watch lists and Letterboxd diary entries become available to the running app. |
+| **`/api/restore/preview`** | `POST` | Admin | **Preview Backup Restore**: Validates a multipart archive upload, optional passphrase, supported manifest entries, restore targets, JSON documents, and both SQLite snapshots. Warns about incomplete Incognito coverage and legacy token files that require reassignment. Leaves live files untouched. |
+| **`/api/restore`** | `POST` | Admin | **Restore Backup**: Runs the same validation as preview. Merges Incognito protection, atomically replaces ordinary files with owner-only permissions, and reloads affected state before installing the queue. Restoring accounts revokes existing dashboard sessions. Returns `409` if reconciliation is active, a queue delivery is active when restoring the queue or destination configuration, or the upload differs from a backup whose partial restore holds queue delivery. |
+
+Both restore endpoints enforce a 300 MiB archive upload limit and allow up to
+64 KiB of multipart overhead. An oversized upload returns `413` even without
+a declared content length. Archives may contain up to 500 entries and 256 MiB
+of expanded data. Version 1 and legacy archives containing supported files
+are accepted. Raw SQLite journals and sidecars are rejected. Files protected
+at rest require the matching `CONFIG_ENCRYPTION_KEY` on the restoring app.
+
+Each file replacement is atomic. If a later write fails, restore returns
+`503`; earlier replacements may already be active, and Incognito protection
+is kept. If the archive includes destination configuration, a partial restore
+holds queue delivery across restarts and blocks new exports. Fix the
+reported error and upload the same backup again to finish the restore and
+resume queue delivery. If a service could not reload, restart the app as
+directed by the error response.
 
 ---
 

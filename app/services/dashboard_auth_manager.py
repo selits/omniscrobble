@@ -113,6 +113,39 @@ class DashboardAuthManager:
         except (ValueError, TypeError):
             return False
 
+    @classmethod
+    def validate_backup_accounts(cls, document: dict[str, Any]) -> None:
+        """Reject account records that the live roster would drop or cannot authenticate."""
+        names: set[str] = set()
+        for account in document["accounts"]:
+            username = account.get("username")
+            password_hash = account.get("password_hash")
+            if not isinstance(username, str) or username != username.strip() or not isinstance(password_hash, str):
+                raise ValueError("Account username and password hash are required.")
+            name = cls.normalize_username(username, allow_reserved=True)
+            scheme, iterations, salt, digest = password_hash.split("$")
+            role = account.get("role")
+            if (
+                name in names
+                or not isinstance(role, str)
+                or role not in ROLE_PERMISSIONS
+                or type(account.get("enabled", True)) is not bool
+                or scheme != "pbkdf2_sha256"
+                or not iterations.isascii()
+                or not iterations.isdecimal()
+                or len(iterations) > 7
+                or not 10_000 <= int(iterations) <= 2_000_000
+                or not re.fullmatch(r"[a-fA-F0-9]{32}", salt)
+                or not re.fullmatch(r"[a-fA-F0-9]{64}", digest)
+            ):
+                raise ValueError("Invalid dashboard account record.")
+            names.add(name)
+        retired = document.get("retired_usernames", [])
+        if not isinstance(retired, list) or any(not isinstance(name, str) for name in retired):
+            raise ValueError("Invalid retired dashboard usernames.")
+        for name in retired:
+            cls.normalize_username(name, allow_reserved=True)
+
     def _load(self) -> None:
         self._future_schema_version = None
         self._retired_usernames = set()

@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from app.clocks import Clock, resolve_clock
 from app.operations import TimeValue
+from app.services.atomic_writer import atomic_write_text
 from app.services.completion_policy import NATIVE_WATCH_THRESHOLD, CompletionPolicy
 from app.services.eligibility import blocked_media_send, media_file_path, send_with_eligibility
 from app.services.log_manager import sanitize_credentials
@@ -100,6 +101,7 @@ class QueueManager:
         self.db_path = db_path or Config.QUEUE_DB_FILE
         self._future_schema_version: int | None = None
         self._active_deliveries = 0
+        self._restore_in_progress = False
         self.next_worker_check_at: float | None = None
         self.init_db()
 
@@ -130,24 +132,94 @@ class QueueManager:
                 source.backup(target)
             return snapshot.read_bytes()
 
-    def restore_snapshot(self, content: bytes) -> None:
-        """Replace the queue through SQLite so stale WAL pages cannot overlay the restored rows."""
-        if self._active_deliveries:
-            raise QueueRestoreBusy("A queue delivery is in progress. Retry restore once it finishes.")
-
+    @contextmanager
+    def _validated_snapshot(self, content: bytes) -> Iterator[str]:
         with TemporaryDirectory() as directory:
             snapshot = Path(directory) / "queue.db"
             snapshot.write_bytes(content)
             uri = snapshot.as_uri() + "?mode=ro"
             with closing(sqlite3.connect(uri, uri=True)) as source:
+                source.execute("PRAGMA trusted_schema=OFF")
                 if source.execute("PRAGMA quick_check").fetchone() != ("ok",):
                     raise ValueError("The offline queue snapshot failed SQLite integrity validation.")
+                version = int(source.execute("PRAGMA user_version").fetchone()[0])
+                if version > QUEUE_SCHEMA_VERSION:
+                    raise ValueError("The offline queue snapshot uses a newer schema.")
+                columns = {row[1] for row in source.execute("PRAGMA table_info(queued_events)")}
+                required = {"id", "event_type", "payload", "created_at", "retry_count", "last_error", "status"}
+                if not required <= columns:
+                    raise ValueError("The offline queue snapshot is missing required columns.")
+                objects = set(source.execute(
+                    "SELECT type, name, tbl_name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'"
+                ))
+                allowed = {
+                    ("table", "queued_events", "queued_events"),
+                    ("index", "idx_queued_events_status", "queued_events"),
+                    ("index", "idx_queued_events_completed_at", "queued_events"),
+                }
+                if ("table", "queued_events", "queued_events") not in objects or objects - allowed:
+                    raise ValueError("The offline queue snapshot contains unsupported schema objects.")
             restored = QueueManager(snapshot)
+            if restored._future_schema_version is not None:
+                raise ValueError("The offline queue snapshot uses a newer schema.")
+            yield uri
+
+    def validate_snapshot(self, content: bytes) -> None:
+        """Validate a backup queue and its migration without touching the live queue."""
+        with self._validated_snapshot(content):
+            pass
+
+    def restore_snapshot(self, content: bytes) -> None:
+        """Replace the queue through SQLite so stale WAL pages cannot overlay the restored rows."""
+        self.require_idle_for_restore()
+        with self._validated_snapshot(content) as uri:
             with closing(sqlite3.connect(uri, uri=True)) as source:
                 self.db_path.parent.mkdir(parents=True, exist_ok=True)
                 with closing(sqlite3.connect(self.db_path, timeout=10.0)) as target:
                     source.backup(target)
-        self._future_schema_version = restored._future_schema_version
+        self._future_schema_version = None
+
+    def require_idle_for_restore(self) -> None:
+        if self._active_deliveries:
+            raise QueueRestoreBusy("A queue delivery is in progress. Retry restore once it finishes.")
+
+    @property
+    def restore_hold_path(self) -> Path:
+        return self.db_path.with_name(f"{self.db_path.name}.restore-pending")
+
+    @property
+    def restore_blocks_claims(self) -> bool:
+        return self._restore_in_progress or self.restore_hold_path.is_symlink() or self.restore_hold_path.exists()
+
+    def require_matching_restore(self, archive_digest: str) -> None:
+        path = self.restore_hold_path
+        try:
+            if path.is_symlink():
+                raise OSError("Queue restore marker is a symbolic link.")
+            if path.exists() and not path.is_file():
+                raise OSError("Queue restore marker is not a regular file.")
+            with path.open(encoding="ascii") as marker:
+                if marker.read(65) != archive_digest:
+                    raise QueueRestoreBusy("Queue delivery is paused after a partial restore. Retry the same backup.")
+        except FileNotFoundError:
+            return
+        except (OSError, UnicodeError) as exc:
+            raise QueueRestoreBusy("Queue restore status is unavailable. Check the restore marker.") from exc
+
+    @contextmanager
+    def pause_claims_for_restore(self) -> Iterator[None]:
+        self._restore_in_progress = True
+        try:
+            yield
+        finally:
+            self._restore_in_progress = False
+
+    def hold_claims_until_restored(self, archive_digest: str) -> None:
+        self.require_matching_restore(archive_digest)
+        atomic_write_text(self.restore_hold_path, archive_digest, encoding="ascii")
+
+    def finish_restore_hold(self) -> None:
+        self.restore_hold_path.unlink(missing_ok=True)
 
     def init_db(self) -> None:
         """Create the queued_events table and indexes if they do not exist."""
@@ -647,6 +719,8 @@ class QueueManager:
         on_expired: Optional[Any] = None,
     ) -> list[dict[str, Any]]:
         """Atomically lease pending work so concurrent workers cannot dispatch it twice."""
+        if self.restore_blocks_claims:
+            return []
         now = int(self._clock())
         cutoff = now - max(1, int(lease_seconds))
         history_types = sorted(DUPLICATE_SENSITIVE_EVENT_TYPES)
