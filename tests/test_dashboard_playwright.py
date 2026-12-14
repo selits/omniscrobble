@@ -2088,3 +2088,101 @@ async def test_ops_webhook_listen_mode_shows_disabled_listener(admin_dashboard_p
         assert response.status_code == 200
     await expect(page.locator("#webhook-listen-result")).to_contain_text("The listener is disabled.")
     await expect(listener).to_be_enabled()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_member_login_clears_prior_admin_unlock_in_browser(
+    browser: Browser, runtime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "pw-phase1a-secret")
+    monkeypatch.setattr(runtime.Config, "ALLOW_OPEN_ADMIN", False)
+    auth = DashboardAuthManager(tmp_path / "pw-accounts.json")
+    auth.create_account("pw-member", "synthetic-password", role="member")
+    monkeypatch.setattr(runtime, "dashboard_auth_mgr", auth)
+    monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: False)
+    monkeypatch.setattr(runtime.reverse_sync_mgr, "get_status", AsyncMock(return_value={}))
+    monkeypatch.setattr(runtime.cloud_sync_mgr, "get_status", lambda: {})
+    monkeypatch.setattr(runtime.arr_bridge, "get_ecosystem_status", AsyncMock(return_value={}))
+    monkeypatch.setattr(runtime.arr_bridge, "get_status", AsyncMock(return_value={}))
+    monkeypatch.setattr(runtime.multi_tracker, "get_status", AsyncMock(return_value={"trackers": {}}))
+    runtime._failed_unlock_attempts.clear()
+
+    client = httpx.AsyncClient(transport=httpx.ASGITransport(app=runtime.app), base_url="http://dashboard.test")
+    context = None
+    page = None
+    closed = False
+    try:
+        context = await browser.new_context(viewport={"width": 1280, "height": 900})
+        page = await context.new_page()
+
+        async def serve_session(route: Route) -> None:
+            if closed:
+                return
+            parsed = urlparse(route.request.url)
+            if parsed.hostname != "dashboard.test":
+                await route.abort()
+                return
+            path_with_query = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+            headers = {"content-type": route.request.headers.get("content-type", "application/json")}
+            if "x-csrf-token" in route.request.headers:
+                headers["x-csrf-token"] = route.request.headers["x-csrf-token"]
+            response = await client.request(
+                route.request.method,
+                path_with_query,
+                content=route.request.post_data,
+                headers=headers,
+            )
+            await route.fulfill(
+                status=response.status_code,
+                content_type=response.headers.get("content-type", "text/plain"),
+                body=response.content,
+            )
+
+        await page.route("**/*", serve_session)
+        await page.goto("http://dashboard.test/", wait_until="networkidle")
+
+        unlock_status = await page.evaluate(
+            """async () => {
+                const res = await fetch('/api/admin/unlock', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({token: 'pw-phase1a-secret'}),
+                });
+                return res.status;
+            }"""
+        )
+        assert unlock_status == 200
+        assert client.cookies.get("admin_token") == "pw-phase1a-secret"
+        assert await page.evaluate("async () => (await fetch('/api/health/recovery')).status") == 200
+
+        login_status = await page.evaluate(
+            """async () => {
+                const res = await fetch('/api/account/login', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({username: 'pw-member', password: 'synthetic-password'}),
+                });
+                return res.status;
+            }"""
+        )
+        assert login_status == 200
+        assert client.cookies.get("admin_token") is None
+        assert client.cookies.get("dashboard_session")
+
+        await page.reload(wait_until="networkidle")
+        me_payload = await page.evaluate("async () => (await fetch('/api/account/me')).json()")
+        assert me_payload == {"username": "pw-member", "role": "member", "source": "local_account"}
+        recovery_status = await page.evaluate("async () => (await fetch('/api/health/recovery')).status")
+        assert recovery_status == 401
+        await expect(page.locator("body")).to_contain_text("My account")
+    finally:
+        closed = True
+        if page is not None:
+            await page.unroute_all(behavior="ignoreErrors")
+        if context is not None:
+            await context.close()
+        await client.aclose()

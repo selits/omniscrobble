@@ -143,7 +143,7 @@ SIMKL_ENABLED=true</pre>
                             body: JSON.stringify({ user_code: userCode, device_code: deviceCode })
                         });
                         const pollData = await pRes.json();
-                        if ((pollData.result === 'OK' || pollData.status === 'success') && pollData.access_token) {
+                        if (pRes.ok && (pollData.result === 'OK' || pollData.status === 'success')) {
                             clearInterval(simklPollInterval);
                             simklPollInterval = null;
                             container.innerHTML = `
@@ -895,7 +895,7 @@ SIMKL_ENABLED=true</pre>
                                 body: JSON.stringify({ user_code: data.user_code, device_code: data.device_code, user: user })
                             });
                             const pollData = await pollRes.json();
-                            if (pollRes.ok && (pollData.result === 'OK' || pollData.status === 'success' || pollData.access_token)) {
+                            if (pollRes.ok && (pollData.result === 'OK' || pollData.status === 'success')) {
                                 alert(`✓ Simkl successfully linked for partner @${user}!`);
                                 window.location.reload();
                             } else {

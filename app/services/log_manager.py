@@ -19,8 +19,23 @@ from app.services.log_context import ApplicationLogFilter, current_log_scope, in
 from app.services.retained_activity import LogTimeFilter, is_excluded_activity_log
 
 _OUTBOUND_REQUEST_URL_RE = re.compile(r'(\bHTTP Request: [A-Z]+ )https?://[^\s"]+')
-_QUERY_TOKEN_RE = re.compile(r"([?&]token=)[^&\s]+")
-_WEBHOOK_HEADER_RE = re.compile(r"(x-webhook-secret:\s*)[^\s,;]+", flags=re.IGNORECASE)
+_CREDENTIAL_URL_PATH_RE = re.compile(
+    r"""(https?://(?:api\.telegram\.org/bot|(?:[a-z0-9-]+\.)?discord(?:app)?\.com/api/"""
+    r"""(?:v\d+/)?webhooks/[^/\s"'?#]+/))[^/\s"'?#]+""",
+    re.IGNORECASE,
+)
+_URL_CREDENTIAL_RE = re.compile(
+    r"([?&](?:token|access_?token|refresh_?token|api[-_]?key|apikey|client_secret|session_id|"
+    r"password|passphrase|x-plex-token|x-emby-token|x-auth-token|device_code|user_code|code)=)[^&#\s\"']+",
+    re.IGNORECASE,
+)
+_STRUCTURED_CREDENTIAL_RE = re.compile(
+    r"""(\b(?:x-webhook-secret|x-backup-passphrase|x-plex-token|x-emby-token|x-mediabrowser-token|"""
+    r"""x-api-key|api[-_]?key|access_token|refresh_token|client_secret|session_id|passphrase|password|"""
+    r"""token|device_code|user_code|admin_token|dashboard_session|csrf_token)["']?\s*[:=]\s*)"""
+    r"""(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,;&}\]]+)""",
+    re.IGNORECASE,
+)
 _BEARER_TOKEN_PATTERN = r"[a-zA-Z0-9._~+/\-]+=*"
 _BEARER_TOKEN_RE = re.compile(r"(Bearer\s+)" + _BEARER_TOKEN_PATTERN, flags=re.IGNORECASE)
 _AUTHORIZATION_BEARER_RE = re.compile(
@@ -37,8 +52,9 @@ def sanitize_credentials(line: str, *, redact_bare_bearer: bool = True) -> str:
     if not line:
         return ""
     sanitized = _OUTBOUND_REQUEST_URL_RE.sub(r"\1[redacted URL]", line)
-    sanitized = _QUERY_TOKEN_RE.sub(r"\1●●●●●●●●", sanitized)
-    sanitized = _WEBHOOK_HEADER_RE.sub(r"\1●●●●●●●●", sanitized)
+    sanitized = _CREDENTIAL_URL_PATH_RE.sub(r"\1●●●●●●●●", sanitized)
+    sanitized = _URL_CREDENTIAL_RE.sub(r"\1●●●●●●●●", sanitized)
+    sanitized = _STRUCTURED_CREDENTIAL_RE.sub(r"\1●●●●●●●●", sanitized)
     bearer_pattern = _BEARER_TOKEN_RE if redact_bare_bearer else _AUTHORIZATION_BEARER_RE
     sanitized = bearer_pattern.sub(r"\1●●●●●●●●", sanitized)
     if Config.WEBHOOK_SECRET and Config.WEBHOOK_SECRET in sanitized:

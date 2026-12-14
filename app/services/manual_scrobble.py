@@ -16,6 +16,7 @@ from app.plex_parser import ParsedMedia
 from app.services.media_events import EventLog
 from app.services.result_normalizer import RetryDisposition, delivery_outcome
 from app.services.tracker_capabilities import capability_skip_reason
+from app.services.user_manager import is_valid_named_profile
 
 if TYPE_CHECKING:
     from app.clients.trakt_client import TraktClient
@@ -148,7 +149,7 @@ class ManualScrobbleWorkflow:
 
             cowatch_synced = False
             partner_user = self.config.CO_WATCH_USER
-            if payload.cowatch and partner_user and _includes_trakt(payload.trackers):
+            if payload.cowatch and is_valid_named_profile(partner_user) and _includes_trakt(payload.trackers):
                 try:
                     cw_client = self.user_mgr.get_client(partner_user)
                     if cw_client.is_authenticated():
@@ -256,7 +257,7 @@ class ManualScrobbleWorkflow:
 
             cowatch_synced = False
             partner_user = self.config.CO_WATCH_USER
-            if payload.cowatch and partner_user and _includes_trakt(payload.trackers):
+            if payload.cowatch and is_valid_named_profile(partner_user) and _includes_trakt(payload.trackers):
                 try:
                     cw_client = self.user_mgr.get_client(partner_user)
                     if cw_client.is_authenticated():
@@ -376,7 +377,7 @@ class ManualScrobbleWorkflow:
 
         cowatch_removed = False
         partner_user = self.config.CO_WATCH_USER
-        if payload.cowatch and partner_user and _includes_trakt(payload.trackers):
+        if payload.cowatch and is_valid_named_profile(partner_user) and _includes_trakt(payload.trackers):
             try:
                 cw_client = self.user_mgr.get_client(partner_user)
                 if cw_client.is_authenticated():

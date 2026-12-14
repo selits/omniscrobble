@@ -14,6 +14,7 @@ def test_route_modules_preserve_representative_paths_and_methods(runtime):
     paths = runtime.app.openapi()["paths"]
     expected = {
         "/health": {"get"},
+        "/api/health/details": {"get"},
         "/api/health/tokens": {"get"},
         "/api/health/recovery": {"get"},
         "/api/health/recovery/test": {"post"},

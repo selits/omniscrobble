@@ -81,7 +81,12 @@ class DashboardHandlers:
                 path="/",
                 max_age=86400 * 30,
             )
-        if view.is_admin and not request.cookies.get("csrf_token") and config.WEBHOOK_SECRET:
+        if (
+            view.is_admin
+            and (principal is None or principal.source != "local_account")
+            and not request.cookies.get("csrf_token")
+            and config.WEBHOOK_SECRET
+        ):
             result.set_cookie(
                 key="csrf_token",
                 value=secrets.token_hex(16),

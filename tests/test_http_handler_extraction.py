@@ -460,6 +460,10 @@ async def test_webhook_demo_dry_run_never_dispatches_and_real_dispatch_keeps_gat
         monkeypatch.setattr(module, name, Mock(return_value=media()))
     for name in ["parse_sonarr_webhook", "parse_radarr_webhook"]:
         monkeypatch.setattr(module, name, Mock(return_value=("download", {}, media())))
+    fixture_source = "standalone" if source == "player" else source
+    h.webhooks.demo_mgr.get_demo_webhook_debug_history.return_value = [
+        {"source": fixture_source, "payload": {"title": "Demo fixture", "media_type": "movie", "action": "scrobble"}}
+    ]
     body = webhooks.ReplayWebhookRequest(source=source, payload={"title": "Fixture film"})
     assert (await h.webhooks.replay_debug_webhook(request(True), body))["status"] == "simulated"
     body.dispatch = True

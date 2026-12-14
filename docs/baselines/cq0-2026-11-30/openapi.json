@@ -390,6 +390,17 @@
             ],
             "title": "Enabled"
           },
+          "new_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Username"
+          },
           "password": {
             "anyOf": [
               {
@@ -571,6 +582,40 @@
           "session_id"
         ],
         "title": "IncognitoSkipRequest",
+        "type": "object"
+      },
+      "LegacyTokenReassignRequest": {
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "target_user": {
+            "title": "Target User",
+            "type": "string"
+          },
+          "tracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker"
+          }
+        },
+        "required": [
+          "filename",
+          "target_user"
+        ],
+        "title": "LegacyTokenReassignRequest",
         "type": "object"
       },
       "ManualScrobbleRequest": {
@@ -2688,6 +2733,64 @@
         ]
       }
     },
+    "/api/admin/tokens/legacy": {
+      "get": {
+        "operationId": "list_legacy_tokens_api_admin_tokens_legacy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Legacy Tokens",
+        "tags": [
+          "Dashboard Accounts"
+        ]
+      }
+    },
+    "/api/admin/tokens/legacy/reassign": {
+      "post": {
+        "operationId": "reassign_legacy_token_api_admin_tokens_legacy_reassign_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LegacyTokenReassignRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reassign Legacy Token",
+        "tags": [
+          "Dashboard Accounts"
+        ]
+      }
+    },
     "/api/admin/unlock": {
       "post": {
         "operationId": "admin_unlock_api_admin_unlock_post",
@@ -3705,12 +3808,12 @@
     },
     "/api/backup": {
       "get": {
-        "description": "Download a zip archive containing server configuration, tokens, and databases.\n\nIf passphrase, x-backup-passphrase header, or CONFIG_ENCRYPTION_KEY is provided,\nencrypts the archive with AES-256-GCM.",
+        "description": "Download a zip archive containing server configuration, tokens, and databases.\n\nIf the x-backup-passphrase header or CONFIG_ENCRYPTION_KEY is provided,\nencrypts the archive with AES-256-GCM.",
         "operationId": "export_backup_api_backup_get",
         "parameters": [
           {
-            "in": "query",
-            "name": "passphrase",
+            "in": "header",
+            "name": "X-Backup-Passphrase",
             "required": false,
             "schema": {
               "anyOf": [
@@ -3721,7 +3824,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Passphrase"
+              "title": "X-Backup-Passphrase"
             }
           }
         ],
@@ -4555,6 +4658,22 @@
           }
         },
         "summary": "Retry Event Delivery"
+      }
+    },
+    "/api/health/details": {
+      "get": {
+        "operationId": "get_health_details_api_health_details_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Health Details"
       }
     },
     "/api/health/recovery": {

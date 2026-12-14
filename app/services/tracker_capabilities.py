@@ -1,5 +1,6 @@
 """The existing tracker capability registry, independent of clients and execution."""
 
+from collections.abc import Mapping
 from typing import Any, Optional
 
 TRACKER_REGISTRY: dict[str, dict[str, Any]] = {
@@ -109,3 +110,33 @@ def capability_skip_reason(tracker_id: str, capability: str, media_type: Optiona
         }
         return f"This tracker does not support {labels.get(capability, capability)}."
     return None
+
+
+def project_connection_status(status: Mapping[str, Any]) -> dict[str, Any]:
+    summary = {
+        field: status[field]
+        for field in ("enabled", "configured", "authenticated", "connected")
+        if isinstance(status.get(field), bool)
+    }
+    public_states = ("connected", "unchecked", "unconfigured", "not_authenticated", "expired", "invalid_token", "error")
+    if status.get("status") in public_states:
+        summary["status"] = status["status"]
+    return summary
+
+
+def project_tracker_status(status: dict[str, Any]) -> dict[str, Any]:
+    trackers = {
+        tracker: {**metadata, **project_connection_status(info)}
+        for tracker, metadata in TRACKER_REGISTRY.items()
+        if isinstance(info := status.get("trackers", {}).get(tracker), Mapping)
+    }
+    return {
+        "trackers": trackers,
+        "active_trackers": [tracker for tracker in status.get("active_trackers", []) if tracker in trackers],
+        "categories": {
+            category: [tracker for tracker in trackers if tracker in members]
+            for category in ("universal", "anime", "social_diary")
+            if isinstance(members := status.get("categories", {}).get(category), list)
+        },
+        **trackers,
+    }

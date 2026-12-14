@@ -458,7 +458,10 @@ class MediaEventProcessor:
             )
 
         route_queue_username = parsed.username
-        active_client = self.user_mgr.get_client(parsed.username)
+        try:
+            active_client = self.user_mgr.get_client(parsed.username)
+        except ValueError:
+            active_client = self.trakt
         if not active_client.is_authenticated():
             active_client = self.trakt
             route_queue_username = "default"
@@ -1090,7 +1093,10 @@ class MediaEventProcessor:
                 "rule": rule_evaluation.get("matched_rule"),
             }
 
-        active_client = self.user_mgr.get_client(parsed.username)
+        try:
+            active_client = self.user_mgr.get_client(parsed.username)
+        except ValueError:
+            active_client = self.trakt
         if not active_client.is_authenticated():
             active_client = self.trakt
             queue_username = "default"

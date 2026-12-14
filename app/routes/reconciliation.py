@@ -315,9 +315,25 @@ class CrossTrackerSyncHandlers:
         self.sync_mutex = sync_mutex
         self.get_dashboard_principal = get_dashboard_principal
 
+    def _public_progress(self, *, demo: bool) -> dict[str, Any]:
+        progress = {} if demo else self.cross_tracker_sync._sync_progress
+        status = progress.get("status")
+        return {
+            **{
+                key: progress[key] if type(progress.get(key)) is int else 0
+                for key in ("total", "current", "success", "failed", "skipped", "manual_conflicts_skipped")
+            },
+            "in_progress": progress.get("in_progress") is True,
+            "status": status if status in ("idle", "running", "completed", "cancelled", "error") else "idle",
+        }
+
     async def get_status(self, request: Request):
         """Return status for Trakt–Simkl reconciliation and Trakt/TMDb ratings."""
-        return await self.cross_tracker_sync.get_status(demo=request.query_params.get("demo") == "true")
+        demo = request.query_params.get("demo") == "true"
+        status = await self.cross_tracker_sync.get_status(demo=demo)
+        if demo or not self.is_admin_request(request):
+            return {**status, "sync_progress": self._public_progress(demo=demo)}
+        return status
 
     async def get_diff(self, request: Request, force: bool = False):
         """Scan and return cross-tracker discrepancies between Trakt and Simkl."""
@@ -361,6 +377,9 @@ class CrossTrackerSyncHandlers:
 
     async def get_progress(self, request: Request):
         """Return live cross-tracker sync progress."""
+        demo = request.query_params.get("demo") == "true"
+        if demo or not self.is_admin_request(request):
+            return self._public_progress(demo=demo)
         return self.cross_tracker_sync._sync_progress
 
     async def get_provenance(self, request: Request, limit: int = 100):

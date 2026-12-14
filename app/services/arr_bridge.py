@@ -26,7 +26,66 @@ from app.services.notifier import Notifier
 from app.transports import TransportFactory
 
 logger = logging.getLogger("omniscrobble.arr_bridge")
+_STATUS_SNAPSHOT_TTL = 300
 
+
+def project_arr_status(status: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: bool(status.get(key))
+        for key in (
+            "configured",
+            "sonarr_configured",
+            "sonarr_connected",
+            "radarr_configured",
+            "radarr_connected",
+            "overseerr_configured",
+            "overseerr_connected",
+            "overseerr_enabled",
+        )
+    }
+
+
+def project_ecosystem_status(status: dict[str, Any]) -> dict[str, Any]:
+    services = {
+        "plex": ("Plex", "Media Server"),
+        "jellyfin": ("Jellyfin", "Media Server"),
+        "emby": ("Emby", "Media Server"),
+        "sonarr": ("Sonarr", "Acquisition"),
+        "radarr": ("Radarr", "Acquisition"),
+        "overseerr": ("Overseerr", "Requests"),
+    }
+    labels = {
+        "connected": "Online",
+        "available": "Ready",
+        "error": "Offline",
+        "disabled": "Disabled",
+        "unconfigured": "Not configured",
+    }
+    servers = []
+    for entry in status.get("servers", []):
+        service_id = entry.get("id")
+        if service_id not in services:
+            continue
+        name, category = services[service_id]
+        state = entry.get("status")
+        if state not in labels:
+            state = "unconfigured"
+        servers.append(
+            {
+                "id": service_id,
+                "icon": service_id,
+                "name": name,
+                "category": category,
+                "status": state,
+                "badge": labels[state],
+                "enabled": bool(entry.get("enabled")),
+            }
+        )
+    return {
+        "servers": servers,
+        "healthy_count": sum(entry["status"] in {"available", "connected"} for entry in servers),
+        "total_count": len(servers),
+    }
 
 
 class ArrBridgeManager:
@@ -86,6 +145,9 @@ class ArrBridgeManager:
         self._is_syncing: bool = False
         self._last_sync_time: Optional[float] = None
         self._last_sync_result: Optional[dict[str, Any]] = None
+        self._public_arr_snapshot: tuple[float, dict[str, Any]] | None = None
+        self._public_ecosystem_snapshot: tuple[float, dict[str, Any]] | None = None
+        self._status_generation = 0
 
     @property
     def settings(self):
@@ -104,6 +166,7 @@ class ArrBridgeManager:
         overseerr_api_key: Optional[str] = None,
     ) -> None:
         """Update Sonarr, Radarr, and Overseerr connection parameters dynamically in-memory."""
+        self.invalidate_public_status()
         if sonarr_url is not None:
             self.sonarr.base_url = sonarr_url.rstrip("/")
         if sonarr_api_key is not None:
@@ -116,6 +179,11 @@ class ArrBridgeManager:
             self.overseerr.base_url = overseerr_url.rstrip("/")
         if overseerr_api_key is not None:
             self.overseerr.api_key = overseerr_api_key
+
+    def invalidate_public_status(self) -> None:
+        self._status_generation += 1
+        self._public_arr_snapshot = None
+        self._public_ecosystem_snapshot = None
 
     def set_trakt_client(self, client: TraktClient) -> None:
         self.trakt = client
@@ -167,6 +235,36 @@ class ArrBridgeManager:
             self.trakt = trakt
         return self.trakt
 
+    def _fresh_status(self, snapshot: tuple[float, dict[str, Any]] | None) -> dict[str, Any] | None:
+        if snapshot is not None and 0 <= self._clock() - snapshot[0] < _STATUS_SNAPSHOT_TTL:
+            return snapshot[1]
+        return None
+
+    def get_public_arr_status(self) -> dict[str, Any]:
+        """Return a recent projected status without checking live connections."""
+        snapshot = self._fresh_status(self._public_arr_snapshot)
+        if snapshot is not None:
+            return {**snapshot, "status_checked": True}
+        sonarr = self.sonarr.is_configured
+        radarr = self.radarr.is_configured
+        overseerr = self.overseerr.is_configured
+        return {
+            "configured": sonarr or radarr or overseerr,
+            "sonarr_configured": sonarr,
+            "radarr_configured": radarr,
+            "overseerr_configured": overseerr,
+            "overseerr_enabled": self.settings.is_overseerr_enabled(),
+            "sonarr_connected": None,
+            "radarr_connected": None,
+            "overseerr_connected": None,
+            "status_checked": False,
+        }
+
+    def get_public_ecosystem_status(self) -> dict[str, Any]:
+        """Return a recent projected health check without making outbound requests."""
+        snapshot = self._fresh_status(self._public_ecosystem_snapshot)
+        return {**project_ecosystem_status(snapshot or {}), "status_checked": snapshot is not None}
+
     async def get_status(self, demo: bool = False) -> dict[str, Any]:
         """Return status for Sonarr, Radarr, Overseerr, and watchlist automation."""
         if demo:
@@ -201,6 +299,7 @@ class ArrBridgeManager:
                 },
             }
 
+        generation = self._status_generation
         sonarr_cfg = self.sonarr.is_configured
         sonarr_conn = False
         sonarr_ver = "unknown"
@@ -239,7 +338,7 @@ class ArrBridgeManager:
                 counts = await self.overseerr.get_request_counts()
                 overseerr_requests = counts.get("total", 0)
 
-        return {
+        status = {
             "configured": sonarr_cfg or radarr_cfg or overseerr_cfg,
             "sonarr_configured": sonarr_cfg,
             "sonarr_connected": sonarr_conn,
@@ -262,6 +361,9 @@ class ArrBridgeManager:
             "is_syncing": self._is_syncing,
             "last_result": self._last_sync_result,
         }
+        if generation == self._status_generation:
+            self._public_arr_snapshot = (self._clock(), project_arr_status(status))
+        return status
 
     async def get_ecosystem_status(
         self,
@@ -274,6 +376,7 @@ class ArrBridgeManager:
         mal_client: Optional[MyAnimeListClient] = None,
     ) -> dict[str, Any]:
         """Return unified ecosystem health matrix for all media and tracker integrations."""
+        generation = self._status_generation
         if demo:
             servers = [
                 {
@@ -636,11 +739,14 @@ class ArrBridgeManager:
         )
 
         healthy = sum(1 for s in servers if s["status"] in ("connected", "available"))
-        return {
+        status = {
             "servers": servers,
             "healthy_count": healthy,
             "total_count": len(servers),
         }
+        if generation == self._status_generation:
+            self._public_ecosystem_snapshot = (self._clock(), project_ecosystem_status(status))
+        return status
 
     async def sync_watchlist(self, demo: bool = False) -> dict[str, Any]:
         """Poll user's Trakt Watchlist and add missing items to Sonarr and Radarr."""

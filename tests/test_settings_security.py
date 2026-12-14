@@ -156,8 +156,8 @@ async def test_trakt_auth_endpoints_enforce_admin_cookie_csrf(runtime):
         client.cookies.set("admin_token", secret)
         client.cookies.set("csrf_token", csrf_token)
 
-        assert (await client.post("/api/auth/start")).status_code == 401
-        assert (await client.post("/api/auth/poll", json={"device_code": "device-123"})).status_code == 401
+        assert (await client.post("/api/auth/start")).status_code == 403
+        assert (await client.post("/api/auth/poll", json={"device_code": "device-123"})).status_code == 403
 
         headers = {"x-csrf-token": csrf_token}
         start = await client.post("/api/auth/start", headers=headers)
@@ -311,7 +311,7 @@ async def test_dashboard_privacy_masking(runtime):
 @pytest.mark.asyncio
 async def test_health_and_stats(runtime):
     client = make_async_test_client(runtime.app)
-    res = await client.get("/health")
+    res = await client.get("/api/health/details")
     assert res.status_code == 200
     data = res.json()
     assert "uptime" in data
@@ -1583,9 +1583,9 @@ def test_user_manager_multi_tracker_tokens_and_clients(tmp_path, runtime):
     )
     # Check token paths
     assert mgr.get_tokens_file("partner_alice", "trakt") == tmp_path / "partner_alice_tokens.json"
-    assert mgr.get_tokens_file("partner_alice", "simkl") == tmp_path / "partner_alice_simkl_tokens.json"
-    assert mgr.get_tokens_file("partner_alice", "anilist") == tmp_path / "partner_alice_anilist_tokens.json"
-    assert mgr.get_tokens_file("partner_alice", "mal") == tmp_path / "partner_alice_mal_tokens.json"
+    assert mgr.get_tokens_file("partner_alice", "simkl") == tmp_path / "_simkl.partner_alice_tokens.json"
+    assert mgr.get_tokens_file("partner_alice", "anilist") == tmp_path / "_anilist.partner_alice_tokens.json"
+    assert mgr.get_tokens_file("partner_alice", "mal") == tmp_path / "_mal.partner_alice_tokens.json"
 
     # Write dummy tokens for Simkl and AniList
     simkl_file = mgr.get_tokens_file("partner_alice", "simkl")
@@ -1802,8 +1802,8 @@ async def test_encrypted_backup_and_restore_workflow(tmp_path, runtime):
     passphrase = "archive_super_secret_123"
 
     with patch.object(runtime.Config, "WEBHOOK_SECRET", "admin_secret"):
-        # 1. Create encrypted backup via passphrase query param
-        res = await client.get(f"/api/backup?token=admin_secret&passphrase={passphrase}")
+        # 1. Create encrypted backup with the passphrase header
+        res = await client.get("/api/backup?token=admin_secret", headers={"x-backup-passphrase": passphrase})
         assert res.status_code == 200
         assert res.headers.get("content-type") == "application/json"
         assert "omniscrobble-backup-encrypted-" in res.headers.get("content-disposition", "")
@@ -2068,10 +2068,19 @@ async def test_token_alert_links_use_external_url_for_simkl_and_encoded_partner_
     partner.is_authenticated.return_value = True
     partner.load_tokens.return_value = {"access_token": "fixture", "created_at": 1_000, "expires_in": 3_600}
     partner.refresh_token = AsyncMock(return_value=None)
-    user_mgr = SimpleNamespace(get_client=lambda username: partner)
+    user_mgr = SimpleNamespace(get_client=MagicMock(return_value=partner))
     await monitor.run_check_cycle(trakt_client=unauthenticated, user_mgr=user_mgr)
-    assert notifications.send_token_expiry_alert.await_args.args[2] == (
+    user_mgr.get_client.assert_not_called()
+    notifications.send_token_expiry_alert.assert_not_awaited()
+    assert monitor._reauth_url("/auth", user="name &+user") == (
         "https://watch.example.test:8443/omni/auth?user=name+%26%2Buser"
+    )
+
+    config.CO_WATCH_USER = "name.user"
+    await monitor.run_check_cycle(trakt_client=unauthenticated, user_mgr=user_mgr)
+    user_mgr.get_client.assert_called_once_with("name.user")
+    assert notifications.send_token_expiry_alert.await_args.args[2] == (
+        "https://watch.example.test:8443/omni/auth?user=name.user"
     )
 
 
@@ -2185,8 +2194,8 @@ async def test_demo_reconciliation_preview_does_not_retain_memory_entries(runtim
 
 
 @pytest.mark.asyncio
-async def test_read_endpoint_auth_and_tmdb_masking(runtime, monkeypatch):
-    """Verify admin guards on /api/settings/rules, /api/anime/resolve and TMDb masking."""
+async def test_read_endpoint_auth_and_tmdb_public_summary(runtime, monkeypatch):
+    """Verify admin guards on /api/settings/rules, /api/anime/resolve and the TMDb public summary."""
     monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "strict_read_secret")
 
     async def fake_tmdb_check():
@@ -2202,6 +2211,7 @@ async def test_read_endpoint_auth_and_tmdb_masking(runtime, monkeypatch):
         }
 
     monkeypatch.setattr(runtime.tmdb, "check_connection", fake_tmdb_check)
+    monkeypatch.setattr(runtime.tmdb, "is_configured", lambda: True)
     client = make_async_test_client(runtime.app)
 
     assert (await client.get("/api/settings/rules")).status_code == 401
@@ -2214,9 +2224,7 @@ async def test_read_endpoint_auth_and_tmdb_masking(runtime, monkeypatch):
     tmdb_public = await client.get("/api/tmdb/status")
     assert tmdb_public.status_code == 200
     public_body = tmdb_public.json()
-    assert public_body["username"] != "secret_tmdb_user"
-    assert public_body["account_id"] == "******"
-    assert "secret_tmdb_user" not in public_body["message"]
+    assert public_body == {"configured": True, "enabled": True, "status": "unchecked"}
 
     tmdb_admin = await client.get("/api/tmdb/status", headers=auth_headers)
     assert tmdb_admin.status_code == 200
@@ -2296,13 +2304,12 @@ async def test_standalone_auth_pages_escape_usernames_and_send_csrf(runtime, mon
             assert "if (!pollRes.ok)" in res.text
             assert "/^https:\\/\\//i" in res.text
 
-    # Reflected & script-context XSS guard on /auth?user=...
+    # Invalid / script-injection profile names are rejected cleanly on /auth?user=...
     js_breakout = '";</script><script>alert(1)</script>'
     reflected = await client.get("/auth", params={"user": js_breakout}, headers=headers)
-    assert reflected.status_code == 200
+    assert reflected.status_code == 400
     assert js_breakout not in reflected.text
     assert "<script>alert(1)</script>" not in reflected.text
-    assert '\\";\\u003c/script\\u003e\\u003cscript\\u003ealert(1)\\u003c/script\\u003e' in reflected.text
 
 
 def test_crypto_decrypt_rejects_unbounded_pbkdf2_iterations():

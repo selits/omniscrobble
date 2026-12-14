@@ -10,8 +10,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from fastapi import APIRouter, HTTPException, Request
 
 from app.services.automation_review import REVIEW_EVIDENCE_KEY, REVIEW_MEDIA_EXCLUDED_FIELDS
-from app.services.decision_trace import project_member_decision_trace
-from app.services.retained_activity import ACTIVITY_SESSION_KEY
+from app.services.retained_activity import ACTIVITY_SESSION_KEY, project_dashboard_activity
 
 if TYPE_CHECKING:
     from app.services.dashboard_auth_manager import DashboardPrincipal
@@ -53,59 +52,9 @@ class ActivityHandlers:
             ]
         total_count = len(raw_events)
         events: list[dict[str, Any]]
-        if principal and principal.role == "member":
+        if not is_admin:
             events = [
-                {
-                    "event_id": ev.get("event_id"),
-                    "operation_id": ev.get("operation_id"),
-                    "timestamp": ev.get("timestamp"),
-                    "user": ev.get("user"),
-                    "server": ev.get("server"),
-                    "event": ev.get("event"),
-                    "action": ev.get("action"),
-                    "title": ev.get("title"),
-                    "type": ev.get("type"),
-                    "show_title": ev.get("show_title"),
-                    "progress": ev.get("progress"),
-                    "is_anime": bool(ev.get("is_anime", False)),
-                    "tracker_delivery": dict(ev.get("tracker_delivery") or {}),
-                    "tracker_delivery_details": dict(ev.get("tracker_delivery_details") or {}),
-                    "delivery_status": ev.get("delivery_status"),
-                    "result_status": ev.get("result_status"),
-                    "rule_evaluation": {
-                        key: value
-                        for key, value in (ev.get("rule_evaluation") or {}).items()
-                        if key not in {"profiles", "trackers"}
-                    },
-                    "decision_trace": project_member_decision_trace(
-                        ev.get("decision_trace"),
-                        ev.get("tracker_delivery"),
-                    ),
-                }
-                for ev in raw_events
-            ]
-        elif not is_admin:
-            events = [
-                {
-                    "timestamp": ev.get("timestamp"),
-                    "user": self.mask_username(ev.get("user")),
-                    "event": ev.get("event"),
-                    "action": ev.get("action"),
-                    "title": ev.get("title"),
-                    "type": ev.get("type"),
-                    "show_title": None,
-                    "progress": ev.get("progress"),
-                    "is_anime": bool(ev.get("is_anime", False)),
-                    "tracker_delivery": {
-                        str(tracker): state
-                        for tracker, state in (ev.get("tracker_delivery") or {}).items()
-                        if tracker in {"trakt", "simkl", "anilist", "mal", "tmdb", "letterboxd"}
-                        and state in {"success", "queued", "failed", "skipped"}
-                    },
-                    "delivery_status": ev.get("delivery_status"),
-                    "result_status": ev.get("result_status"),
-                    "cowatch_status": None,
-                }
+                project_dashboard_activity(ev, member=bool(principal), mask_username=self.mask_username)
                 for ev in raw_events
             ]
         else:

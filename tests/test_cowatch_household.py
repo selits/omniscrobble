@@ -159,7 +159,7 @@ async def test_cowatch_api_endpoints(runtime):
         pub_data = res_pub.json()
         assert pub_data["status"]["shows"] == []
         assert pub_data["status"]["shows_count"] == 2
-        assert pub_data["status"]["co_watch_user"] == "pa*****"
+        assert pub_data["status"]["co_watch_user"] == "●●●●●●●●"
         assert pub_data["status"]["co_watch_players"] == []
 
         # Admin access reveals shows and actual device names

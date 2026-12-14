@@ -1670,10 +1670,21 @@ __registerModule('./accounts.js', (__exports, __require, __export) => {
                     const enabledLabel = document.createElement('label'); enabledLabel.textContent = 'Enabled'; enabledLabel.className = 'account-field account-enabled-field';
                     const enabled = document.createElement('input'); enabled.type = 'checkbox'; enabled.checked = account.enabled; enabledLabel.appendChild(enabled);
                     form.append(title, role.label, password.label, enabledLabel);
+                    let renameField = null;
+                    if (account.requires_rename) {
+                        const warn = document.createElement('small');
+                        warn.style.cssText = 'display:block;color:#fbbf24;margin:4px 0;';
+                        warn.textContent = 'Reserved username — rename this account so it can use personal trackers.';
+                        renameField = accountInput('text', 'New username');
+                        renameField.input.pattern = '[A-Za-z0-9][A-Za-z0-9._-]{2,31}';
+                        renameField.input.placeholder = 'e.g. alex';
+                        form.append(warn, renameField.label);
+                    }
                     const save = accountButton('Save', async () => {
                         if (!form.reportValidity()) return;
                         const payload = {role: role.input.value, enabled: enabled.checked};
                         if (password.input.value) payload.password = password.input.value;
+                        if (renameField && renameField.input.value.trim()) payload.new_username = renameField.input.value.trim();
                         await accountRequest(`/api/admin/accounts/${encodeURIComponent(account.username)}`, 'PATCH', payload);
                         password.input.value = '';
                         if (me.source === 'local_account' && me.username === account.username) { window.location.href = '/login'; return; }
@@ -6444,7 +6455,7 @@ SIMKL_ENABLED=true</pre>
                             body: JSON.stringify({ user_code: userCode, device_code: deviceCode })
                         });
                         const pollData = await pRes.json();
-                        if ((pollData.result === 'OK' || pollData.status === 'success') && pollData.access_token) {
+                        if (pRes.ok && (pollData.result === 'OK' || pollData.status === 'success')) {
                             clearInterval(simklPollInterval);
                             simklPollInterval = null;
                             container.innerHTML = `
@@ -7196,7 +7207,7 @@ SIMKL_ENABLED=true</pre>
                                 body: JSON.stringify({ user_code: data.user_code, device_code: data.device_code, user: user })
                             });
                             const pollData = await pollRes.json();
-                            if (pollRes.ok && (pollData.result === 'OK' || pollData.status === 'success' || pollData.access_token)) {
+                            if (pollRes.ok && (pollData.result === 'OK' || pollData.status === 'success')) {
                                 alert(`✓ Simkl successfully linked for partner @${user}!`);
                                 window.location.reload();
                             } else {

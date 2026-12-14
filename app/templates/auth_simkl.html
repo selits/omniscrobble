@@ -94,7 +94,7 @@
                             document.getElementById('status-text').innerHTML = '<div style="color:#ef4444;line-height:1.5;">' + escapeHtml(errMsg) + '</div>';
                             return;
                         }
-                        if (pollData.status === 'success' || (pollData.result === 'OK' && pollData.access_token)) {
+                        if (pollData.status === 'success' || pollData.result === 'OK') {
                             clearInterval(pollInterval);
                             document.getElementById('status-text').innerHTML = '<span style="color:#10b981;font-weight:600;">&#10003; Simkl Connected as @' + escapeHtml(pollData.user_name || 'user') + '! Redirecting...</span>';
                             setTimeout(() => { window.location.href = '/'; }, 1500);

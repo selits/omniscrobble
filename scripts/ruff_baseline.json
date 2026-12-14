@@ -164,12 +164,6 @@
       "count": 1
     },
     {
-      "fingerprint": "543e0db7f79ccd41bfe1d9df740ce314639dbab27d584f639974e0305fcb964a",
-      "path": "app/routes/integrations.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "75da16a962f351f9289933ea5cd6c2032baef1732cb624f8cbc27ea6aefe15e3",
       "path": "app/routes/integrations.py",
       "code": "E501",

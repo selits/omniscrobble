@@ -33,6 +33,14 @@ class DashboardAccountUpdateRequest(BaseModel):
     role: Optional[str] = None
     password: Optional[str] = None
     enabled: Optional[bool] = None
+    new_username: Optional[str] = None
+
+
+class LegacyTokenReassignRequest(BaseModel):
+    filename: str
+    target_user: str
+    overwrite: bool = False
+    tracker: Optional[str] = None
 
 
 class MediaBindingRequest(BaseModel):
@@ -54,9 +62,12 @@ class DashboardAccountHandlers:
         require_dashboard_permission: Callable[..., Any],
         get_dashboard_principal: Callable[[Request], Any],
         get_settings_manager: Callable[[], Any] | None = None,
+        get_user_manager: Callable[[], Any] | None = None,
+        get_household_manager: Callable[[], Any] | None = None,
         transport_factory: Any = None,
         clock: Clock | None = None,
         on_account_deleted: Callable[[str], None] | None = None,
+        on_account_renamed: Callable[[str, str], None] | None = None,
         logger: Any,
     ) -> None:
         self.config = config
@@ -66,9 +77,12 @@ class DashboardAccountHandlers:
         self.require_dashboard_permission = require_dashboard_permission
         self.get_dashboard_principal = get_dashboard_principal
         self.get_settings_manager = get_settings_manager
+        self.get_user_manager = get_user_manager
+        self.get_household_manager = get_household_manager
         self.transport_factory = transport_factory
         self._clock = resolve_clock(clock)
         self._on_account_deleted = on_account_deleted
+        self._on_account_renamed = on_account_renamed
         self._media_link_attempts: dict[str, list[float]] = {}
         self._plex_client_id = f"omniscrobble-{secrets.token_hex(16)}"
         self._plex_pending: dict[str, dict[str, Any]] = {}
@@ -98,6 +112,8 @@ class DashboardAccountHandlers:
             "none": "none",
         }
         same_site = same_site_values.get(str(getattr(self.config, "COOKIE_SAMESITE", "lax")).lower(), "lax")
+        auth_manager.revoke_session(request.cookies.get("dashboard_session", ""))
+        response.delete_cookie("admin_token", path="/")
         response.set_cookie(
             "dashboard_session",
             session.session_token,
@@ -126,14 +142,12 @@ class DashboardAccountHandlers:
     def logout(self, request: Request, response: Response) -> dict[str, str]:
         auth_manager = self.get_auth_manager()
         session_token = request.cookies.get("dashboard_session", "")
-        principal = auth_manager.resolve_session(session_token)
-        if not principal and not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Authentication is required.")
-        if principal:
-            self.require_dashboard_permission(request, "view_activity")
+        principal = self.require_dashboard_permission(request, "view_activity")
+        if principal.source == "local_account":
             auth_manager.record_audit(principal.username, "logout", principal.username)
         auth_manager.revoke_session(session_token)
         response.delete_cookie("dashboard_session", path="/")
+        response.delete_cookie("admin_token", path="/")
         response.delete_cookie("csrf_token", path="/")
         return {"status": "ok"}
 
@@ -449,15 +463,31 @@ class DashboardAccountHandlers:
         self._require_local_account_admin(request)
         actor = self.get_dashboard_principal(request)
         auth_manager = self.get_auth_manager()
+        old_normalized = username.strip().lower()
         try:
             account = auth_manager.update_account(
-                username, role=payload.role, password=payload.password, enabled=payload.enabled
+                username,
+                role=payload.role,
+                password=payload.password,
+                enabled=payload.enabled,
+                new_username=payload.new_username,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         if not account:
             raise HTTPException(status_code=404, detail="Dashboard account not found.")
-        auth_manager.record_audit(actor.username if actor else "admin", "account_updated", account["username"])
+        renamed = account["username"] != old_normalized
+        if renamed:
+            self._plex_pending.pop(old_normalized, None)
+            if self._on_account_renamed is not None:
+                self._on_account_renamed(old_normalized, account["username"])
+            auth_manager.record_audit(
+                actor.username if actor else "admin",
+                "account_renamed",
+                f"{old_normalized}->{account['username']}",
+            )
+        else:
+            auth_manager.record_audit(actor.username if actor else "admin", "account_updated", account["username"])
         self.logger.info(
             "Dashboard account updated: %s (role=%s, enabled=%s)",
             account["username"],
@@ -466,16 +496,68 @@ class DashboardAccountHandlers:
         )
         return {"status": "updated", "account": account}
 
+    def _known_usernames(self) -> list[str]:
+        names: list[str] = []
+        if getattr(self.config, "CO_WATCH_USER", ""):
+            names.append(str(self.config.CO_WATCH_USER))
+        auth_manager = self.get_auth_manager()
+        for account in auth_manager.list_accounts():
+            if isinstance(account, dict) and account.get("username"):
+                names.append(str(account["username"]))
+        if self.get_household_manager is not None:
+            for rule in self.get_household_manager().get_rules():
+                if isinstance(rule, dict):
+                    names.extend(str(target) for target in rule.get("targets", []) if target)
+        return names
+
+    def list_legacy_tokens(self, request: Request) -> dict[str, Any]:
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Admin access is required to inspect legacy token files.")
+        if self.get_user_manager is None:
+            raise HTTPException(status_code=503, detail="User token manager is unavailable.")
+        user_mgr = self.get_user_manager()
+        return {
+            "inventory": user_mgr.inventory_legacy_token_files(self._known_usernames()),
+            "last_migration": user_mgr.get_legacy_token_report(),
+        }
+
+    def reassign_legacy_token(self, payload: LegacyTokenReassignRequest, request: Request) -> dict[str, Any]:
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Admin access is required to reassign legacy token files.")
+        if self.get_user_manager is None:
+            raise HTTPException(status_code=503, detail="User token manager is unavailable.")
+        actor = self.get_dashboard_principal(request)
+        user_mgr = self.get_user_manager()
+        try:
+            result: dict[str, Any] = dict(
+                user_mgr.reassign_legacy_token_file(
+                    payload.filename, payload.target_user, overwrite=payload.overwrite, tracker=payload.tracker
+                )
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except FileExistsError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        self.get_auth_manager().record_audit(
+            actor.username if actor else "admin",
+            "legacy_token_reassigned",
+            f"{result['source_filename']}->{result['target_filename']}",
+        )
+        return result
+
     def delete_account(self, username: str, request: Request) -> dict[str, str]:
         self._require_local_account_admin(request)
         actor = self.get_dashboard_principal(request)
         auth_manager = self.get_auth_manager()
         normalized = username.strip().lower()
-        if not auth_manager.delete_account(username):
+        privacy_owner = auth_manager.delete_account_and_get_owner(username)
+        if privacy_owner is None:
             raise HTTPException(status_code=404, detail="Dashboard account not found.")
         self._plex_pending.pop(normalized, None)
         if self._on_account_deleted is not None:
-            self._on_account_deleted(normalized)
+            self._on_account_deleted(privacy_owner)
         auth_manager.record_audit(actor.username if actor else "admin", "account_deleted", normalized)
         self.logger.info("Dashboard account deleted: %s", normalized)
         return {"status": "deleted"}
@@ -498,10 +580,18 @@ _ROUTES: tuple[tuple[str, str, list[str]], ...] = (
     ("/api/admin/lock", "admin_lock", ["POST"]),
 )
 
+_OPTIONAL_ROUTES: tuple[tuple[str, str, list[str]], ...] = (
+    ("/api/admin/tokens/legacy", "list_legacy_tokens", ["GET"]),
+    ("/api/admin/tokens/legacy/reassign", "reassign_legacy_token", ["POST"]),
+)
+
 
 def create_router(handlers: dict[str, Any]) -> APIRouter:
     """Register the existing typed account handlers on a focused router."""
     router = APIRouter(tags=["Dashboard Accounts"])
     for path, handler_name, methods in _ROUTES:
         router.add_api_route(path, handlers[handler_name], methods=methods, name=handler_name, response_model=None)
+    for path, handler_name, methods in _OPTIONAL_ROUTES:
+        if handler_name in handlers:
+            router.add_api_route(path, handlers[handler_name], methods=methods, name=handler_name, response_model=None)
     return router

@@ -222,8 +222,8 @@ async def test_complete_http_apps_isolate_dispatch_credentials_history_metrics_s
             ) as second,
         ):
             for client, label in [(first, "first"), (second, "second")]:
-                assert (await client.get("/health")).json()["trakt_user"] == label
-                assert (await client.get("/health")).json()["trakt_user"] == label
+                assert (await client.get("/api/health/details")).json()["trakt_user"] == label
+                assert (await client.get("/api/health/details")).json()["trakt_user"] == label
                 assert len(requests[label]) == 1  # The cache belongs to this app only.
             result = await first.post(
                 "/api/scrobble",

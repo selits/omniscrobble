@@ -9,6 +9,7 @@ from app.routes.route_binding import RouteSpec, create_bound_router
 
 _ROUTES: tuple[RouteSpec, ...] = (
     ("/health", "health_check", ("GET",), {}),
+    ("/api/health/details", "get_health_details", ("GET",), {}),
     ("/api/health/tokens", "get_token_health", ("GET",), {}),
     ("/manifest.json", "pwa_manifest", ("GET",), {}),
     ("/sw.js", "service_worker", ("GET",), {}),

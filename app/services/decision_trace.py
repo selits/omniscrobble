@@ -250,12 +250,19 @@ def project_member_decision_trace(
         if not isinstance(raw_step, Mapping):
             continue
         gate = str(raw_step.get("gate") or "").strip()
-        if not gate:
+        if gate not in {
+            "auth",
+            "server_enabled",
+            "user_allowed",
+            "media_filter",
+            "incognito",
+            "automation_rule",
+            "threshold",
+            "delivery",
+            "loop_prevention",
+        }:
             continue
         status = str(raw_step.get("status") or "pass").lower()
-        detail = str(raw_step.get("detail") or "").strip()
-        if gate == "progress":
-            continue
         if gate == "media_filter" and status != "pass":
             projected.append(make_trace_step(gate, status, "Excluded by media filter"))
         elif gate == "delivery":
@@ -273,7 +280,7 @@ def project_member_decision_trace(
             else:
                 projected.append(make_trace_step("delivery", status))
         else:
-            projected.append(make_trace_step(gate, status, detail))
+            projected.append(make_trace_step(gate, status))
     return projected
 
 
