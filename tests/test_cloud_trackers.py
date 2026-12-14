@@ -403,16 +403,10 @@ async def test_cloud_tracker_security_and_privacy(monkeypatch, tmp_path, runtime
     diary_file.write_text('[{"title": "Inception", "year": 2010}]', encoding="utf-8")
     monkeypatch.setattr(runtime.letterboxd, "data_file", diary_file)
 
-    backup_data_dir = tmp_path / "backup-data"
-    backup_data_dir.mkdir()
-    rules_file = backup_data_dir / "automation_rules.json"
-    rules_file.write_text('[{"id":"rule-1","name":"Pause anime","action":"suppress"}]', encoding="utf-8")
-    provenance_file = backup_data_dir / "cross_sync_provenance.json"
+    rules_file = runtime.automation_rules_mgr.rules_file
+    rules_file.write_text('{"version":1,"rules":[]}', encoding="utf-8")
+    provenance_file = runtime.cross_tracker_sync.provenance_file
     provenance_file.write_text('{"version":1,"records":[]}', encoding="utf-8")
-    monkeypatch.setattr(runtime.Config, "BASE_DIR", tmp_path)
-    (tmp_path / "data").mkdir(exist_ok=True)
-    rules_file.rename(tmp_path / "data" / "automation_rules.json")
-    provenance_file.rename(tmp_path / "data" / "cross_sync_provenance.json")
 
     res_backup = await client.get("/api/backup?token=super_secret_webhook_key_123")
     assert res_backup.status_code == 200

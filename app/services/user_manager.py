@@ -342,7 +342,9 @@ class UserClientManager:
             raise FileExistsError(f"Target token file '{dst.name}' already exists.") from exc
         src.unlink()
 
-    def inventory_legacy_token_files(self, known_usernames: Iterable[str] = ()) -> dict[str, list[dict[str, Any]]]:
+    def inventory_legacy_token_files(
+        self, known_usernames: Iterable[str] = (), *, filenames: Iterable[str] | None = None
+    ) -> dict[str, list[dict[str, Any]]]:
         """Inventory per-user token files and classify unambiguous legacy filenames vs ambiguous ones."""
         known_owners: set[str] = set()
         for raw_name in known_usernames:
@@ -362,10 +364,8 @@ class UserClientManager:
         ambiguous: list[dict[str, Any]] = []
         canonical: list[dict[str, Any]] = []
 
-        if not self.tokens_dir.exists():
-            return {"migratable": migratable, "ambiguous": ambiguous, "canonical": canonical}
-
-        for path in sorted(self.tokens_dir.glob("*.json")):
+        paths = self.tokens_dir.glob("*.json") if filenames is None else (self.tokens_dir / name for name in filenames)
+        for path in sorted(paths):
             parsed = parse_token_filename(path.name)
             if parsed is None:
                 continue
@@ -430,8 +430,10 @@ class UserClientManager:
 
         return {"migratable": migratable, "ambiguous": ambiguous, "canonical": canonical}
 
-    def migrate_legacy_token_files(self, known_usernames: Iterable[str] = ()) -> dict[str, Any]:
-        """Inventory legacy files at startup and hold those with uncertain ownership."""
+    def migrate_legacy_token_files(
+        self, known_usernames: Iterable[str] = (), *, evict_cached: bool = True
+    ) -> dict[str, Any]:
+        """Inventory legacy files and hold those with uncertain ownership."""
         inventory = self.inventory_legacy_token_files(known_usernames)
         ambiguous = inventory["ambiguous"]
         self._ambiguous_trakt_owners.update(
@@ -439,8 +441,9 @@ class UserClientManager:
             for item in ambiguous
             if item["tracker"] == "trakt" and is_valid_named_profile(item["legacy_owner"])
         )
-        for owner in self._ambiguous_trakt_owners:
-            self._evict_cached_tracker(owner, "trakt")
+        if evict_cached:
+            for owner in self._ambiguous_trakt_owners:
+                self._evict_cached_tracker(owner, "trakt")
         for item in ambiguous:
             logger.warning(
                 "Preserved ambiguous legacy token file '%s' (%s); explicit admin reassignment is required.",
@@ -582,23 +585,38 @@ class UserClientManager:
 
         return users
 
-    async def close_all(self, *, exclude: tuple[object, ...] = ()) -> None:
+    async def close_all(self, *, exclude: tuple[object, ...] = (), invalidate: bool = False) -> None:
         """Close each cached client once, leaving graph-owned clients to its owner."""
         seen = {id(client) for client in exclude}
-        failures = []
-        try:
-            for client in list(self._tracker_clients.values()):
+        clients = list(self._tracker_clients.values())
+        self._tracker_clients.clear()
+        self._clients.clear()
+        if invalidate:
+            for client in clients:
                 if id(client) in seen:
                     continue
-                seen.add(id(client))
-                if hasattr(client, "close") and callable(client.close):
-                    try:
-                        await client.close()
-                    except Exception as error:
-                        failures.append(error)
-        finally:
-            self._tracker_clients.clear()
-            self._clients.clear()
+                if isinstance(client, (TraktClient, SimklClient, AniListClient, MyAnimeListClient)):
+                    client.access_token = None
+                if isinstance(client, (TraktClient, SimklClient)):
+                    client.account_generation += 1
+                if isinstance(client, TraktClient):
+                    client._tokens = None
+                if isinstance(client, (SimklClient, MyAnimeListClient)):
+                    client.refresh_token = None
+            for client in exclude:
+                if isinstance(client, TraktClient):
+                    self.set_default_client(client)
+                    break
+        failures = []
+        for client in clients:
+            if id(client) in seen:
+                continue
+            seen.add(id(client))
+            if hasattr(client, "close") and callable(client.close):
+                try:
+                    await client.close()
+                except Exception as error:
+                    failures.append(error)
         if failures:
             raise failures[0]
 
