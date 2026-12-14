@@ -158,6 +158,7 @@ def build_services(
             state_path=data / "playback_sessions.json",
             visibility_guard=incognito.allows_active_playback,
             finished_visibility_guard=incognito.allows_finished_playback,
+            plex_media_filter=lambda media: settings.is_media_allowed(media)[0],
         )
         trakt = TraktClient(
             config, settings=settings, crypto=crypto, clock=clock, transport_factory=transport_factory, sleep=sleep
@@ -184,7 +185,7 @@ def build_services(
             saved_viewing_guard=incognito.allows_saved_media,
             manual_override_guard=incognito.allows_manual_history_override,
             active_playback_guard=playback.admits_active_observation,
-            realtime_playback_guard=lambda media: not playback.plex_receipt_is_superseded(media),
+            realtime_playback_guard=playback.plex_realtime_is_current,
             anime_progress_guard=incognito.allows_anime_progress,
         )
         notifications = Notifier(

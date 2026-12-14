@@ -79,6 +79,29 @@
             const posterImg = document.getElementById('stream-poster-img');
             const posterFallback = document.getElementById('stream-poster-fallback');
             const backdropEl = document.getElementById('stream-ambient-backdrop');
+            const progressText = document.getElementById('stream-progress-text');
+            const progressTrack = document.getElementById('stream-progress-track');
+            const progressBar = document.getElementById('stream-progress-bar');
+            const thresholdStatus = document.getElementById('stream-threshold-status');
+            if (thresholdStatus) thresholdStatus.textContent = '';
+            const session = sessions[0] || data.recently_finished;
+            const progressAvailable = session && session.progress_available !== false && Number.isFinite(session.progress);
+            if (session) {
+                if (progressTrack) progressTrack.hidden = !progressAvailable;
+                const remainingTime = sessions.length && session.remaining_str ? ` • ${session.remaining_str}` : '';
+                let label = '';
+                if (session.progress_estimated) {
+                    label = session.progress_stale ? 'Stale estimate ' : 'Estimated ';
+                } else if (session.progress_stale) {
+                    label = 'Last measured ';
+                }
+                if (progressText) {
+                    progressText.textContent = progressAvailable
+                        ? `${label}${session.progress.toFixed(1)}%${remainingTime}`
+                        : 'Progress unavailable';
+                }
+                if (progressBar) progressBar.style.width = progressAvailable ? `${session.progress}%` : '0%';
+            }
 
             if (sessions.length > 0) {
                 const s = sessions[0];
@@ -92,9 +115,24 @@
                 document.getElementById('stream-title').textContent = s.title;
                 document.getElementById('stream-trakt-link').href = s.trakt_url || 'https://trakt.tv';
                 updateMovieCowatchButton(s);
-                const progText = s.remaining_str ? `${s.progress.toFixed(1)}% • ${s.remaining_str}` : `${s.progress.toFixed(1)}%`;
-                document.getElementById('stream-progress-text').textContent = progText;
-                document.getElementById('stream-progress-bar').style.width = `${s.progress}%`;
+                const threshold = Number(s.media_type === 'movie' ? card.dataset.movieThreshold : card.dataset.episodeThreshold);
+                if (progressAvailable && thresholdStatus && Number.isFinite(threshold)) {
+                    const remaining = Math.round(Math.max(0, threshold - s.progress) * 10) / 10;
+                    const measurementBelowThreshold = s.observed_offset_ms * 100 < threshold * s.duration_ms;
+                    let detail;
+                    if (s.progress_stale) {
+                        detail = 'awaiting a fresh measurement';
+                    } else if (s.progress_estimated && remaining === 0 && measurementBelowThreshold) {
+                        detail = 'reached by estimate';
+                    } else {
+                        detail = `${remaining} percentage points remaining`;
+                        if (s.state === 'playing' && s.duration_ms > 0 && remaining > 0) {
+                            const minutes = Math.floor(Math.round(s.duration_ms / 1000 * remaining / 100) / 60);
+                            detail += ` · about ${minutes}m to threshold`;
+                        }
+                    }
+                    thresholdStatus.textContent = `Threshold: ${threshold}% · ${detail}`;
+                }
 
                 // Poster & Ambient Backdrop Update
                 const pUrl = s.poster_url || (s.ids && s.ids.imdb ? `https://images.metahub.space/poster/medium/${s.ids.imdb}/img` : null);
@@ -122,14 +160,12 @@
                 card.hidden = false;
                 card.classList.remove('playback-state-playing', 'playback-state-paused', 'playback-state-finished');
                 card.classList.add('playback-state-finished');
-                document.getElementById('stream-state-badge').textContent = 'Recently Finished';
+                document.getElementById('stream-state-badge').textContent = 'Playback Ended';
                 const fDevStr = (isAdmin && f.player) ? (` on ${f.player}`) : '';
                 document.getElementById('stream-user-device').textContent = `• ${f.username}${fDevStr}`;
                 document.getElementById('stream-title').textContent = f.title;
                 document.getElementById('stream-trakt-link').href = f.trakt_url || 'https://trakt.tv';
                 updateMovieCowatchButton(null);
-                document.getElementById('stream-progress-text').textContent = '100.0% • Finished';
-                document.getElementById('stream-progress-bar').style.width = '100%';
 
                 // Poster & Ambient Backdrop Update
                 const pUrl = f.poster_url;

@@ -387,8 +387,9 @@ async def test_complete_runtime_uses_its_injected_clock(tmp_path):
         await app.state.runtime.aclose()
 
 
+@pytest.mark.parametrize("measured_start", [False, True], ids=["missing-offset", "explicit-zero"])
 @pytest.mark.asyncio
-async def test_plex_zero_progress_incident_replay_observes_actual_trakt_requests(tmp_path):
+async def test_plex_zero_progress_incident_replay_observes_actual_trakt_requests(tmp_path, measured_start):
     config = make_config(tmp_path, "incident-replay")
     config.SCROBBLE_MODE = "scrobble"
     config.TRAKT_API_URL = "https://trakt.example.test"
@@ -438,7 +439,10 @@ async def test_plex_zero_progress_incident_replay_observes_actual_trakt_requests
         async with make_async_test_client(app) as client:
             for offset, event in ((0, "media.play"), (16, "media.pause"), (50, "media.resume"), (282, "media.pause")):
                 now = initial + offset
-                response = await client.post("/webhook", headers=headers, json={**payload, "event": event})
+                incoming = {**payload, "event": event}
+                if measured_start and event == "media.play":
+                    incoming["Metadata"] = {**payload["Metadata"], "viewOffset": 0}
+                response = await client.post("/webhook", headers=headers, json=incoming)
                 assert response.status_code == 200
             now = initial + 1245
             response = await client.post("/webhook", headers=headers, json={**payload, "event": "media.scrobble"})
@@ -455,7 +459,8 @@ async def test_plex_zero_progress_incident_replay_observes_actual_trakt_requests
             await drain_runtime_tasks(runtime)
     finally:
         await runtime.aclose()
-    assert writes == [("/scrobble/start", 0), ("/scrobble/start", 0)]
+    expected_writes = [("/scrobble/start", 0), ("/scrobble/start", 0)] if measured_start else []
+    assert writes == expected_writes
     assert watched == []
 
 

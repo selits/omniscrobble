@@ -86,18 +86,21 @@ else
     echo "⚠ WARNING: node_modules/.bin/eslint not installed; run 'npm ci' to enable JS linting."
 fi
 
-echo "==> [Gate 4/7] Running Pytest Unit Test Suite..."
+echo "==> [Gate 4/7] Running unit and browser test suites..."
+# Match CI's separation of unit coverage from Playwright's session-scoped loop.
 if [ -f ".venv/bin/pytest" ]; then
-    .venv/bin/pytest -v --test-order-seed=0 --cov=app --cov-report=term-missing
+    .venv/bin/pytest -v --ignore=tests/test_dashboard_playwright.py --test-order-seed=0 --cov=app --cov-report=term-missing
     .venv/bin/python -m coverage report --include=app/services/result_normalizer.py --fail-under=90
+    .venv/bin/pytest -v tests/test_dashboard_playwright.py --test-order-seed=0
 elif command -v pytest >/dev/null 2>&1; then
-    pytest -v --test-order-seed=0 --cov=app --cov-report=term-missing
+    pytest -v --ignore=tests/test_dashboard_playwright.py --test-order-seed=0 --cov=app --cov-report=term-missing
     python3 -m coverage report --include=app/services/result_normalizer.py --fail-under=90
+    pytest -v tests/test_dashboard_playwright.py --test-order-seed=0
 else
     echo "✗ ERROR: pytest not found in .venv/bin/pytest or system PATH."
     exit 1
 fi
-echo "✓ Unit test suite passed with 0 failures."
+echo "✓ Unit and browser test suites passed with 0 failures."
 
 # Gate 5: Secret Scanning (Gitleaks)
 echo "==> [Gate 5/7] Running Gitleaks Secret Detection..."

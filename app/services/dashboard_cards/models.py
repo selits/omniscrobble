@@ -66,6 +66,10 @@ class PlaybackSessionView:
     progress: float
     media_type: str = "movie"
     duration_ms: int = 0
+    observed_offset_ms: int = 0
+    progress_available: bool = True
+    progress_estimated: bool = False
+    progress_stale: bool = False
     player: str = ""
     device: str = ""
     remaining_str: str = ""
@@ -84,6 +88,10 @@ class PlaybackSessionView:
             progress=_as_float(raw.get("progress"), 0.0),
             media_type=_as_str(raw.get("media_type"), "movie"),
             duration_ms=_as_int(raw.get("duration_ms"), 0),
+            observed_offset_ms=_as_int(raw.get("observed_offset_ms"), 0),
+            progress_available=raw.get("progress_available") is not False,
+            progress_estimated=raw.get("progress_estimated") is True,
+            progress_stale=raw.get("progress_stale") is True,
             player=_as_str(raw.get("player")),
             device=_as_str(raw.get("device")),
             remaining_str=_as_str(raw.get("remaining_str")),

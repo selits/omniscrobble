@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone, tzinfo
@@ -27,7 +27,7 @@ from app.services.decision_trace import (
 from app.services.eligibility import OBSERVATION_EXCLUDED_REASON, blocked_media_send, is_viewing_observation
 from app.services.log_manager import sanitize_credentials
 from app.services.operation_conversion import saved_observation_context, source_facts_from_media
-from app.services.playback_manager import PLEX_ORDERED_EVENTS, measured_progress
+from app.services.playback_manager import PLEX_COMPLETION_OFFSET_MAX_AGE, PLEX_ORDERED_EVENTS, measured_progress
 from app.services.result_normalizer import (
     DeliveryState,
     RetryDisposition,
@@ -50,9 +50,6 @@ if TYPE_CHECKING:
     from app.services.reverse_sync_manager import ReverseSyncManager
     from app.services.settings_manager import SettingsManager
     from app.services.user_manager import UserClientManager
-
-
-PLEX_COMPLETION_OFFSET_MAX_AGE = 120.0
 
 
 @dataclass(frozen=True)
@@ -246,6 +243,63 @@ class MediaEventProcessor:
         decision = self.multi_tracker.eligibility.execution(parsed, "trakt", capability)
         return None if decision.eligible else {"status": "skipped", "reason": decision.reason}
 
+    @staticmethod
+    def _automation_rule_event(media: ParsedMedia, endpoint_name: str) -> dict[str, Any]:
+        return {
+            "server": media.server_type or endpoint_name,
+            "library": media.library_section_title,
+            "media_type": media.media_type,
+            "device": media.device,
+            "player": media.player,
+            "user": media.username,
+        }
+
+    def _defer_plex_tracker_start(
+        self,
+        session: dict[str, Any] | None,
+        media: ParsedMedia,
+        client: TraktClient,
+        event_id: str,
+        trackers: Sequence[str],
+        *,
+        skip_automation_rules: bool = False,
+    ) -> None:
+        if session is None or media.realtime_progress_skip_reason is None:
+            return
+        selected = [
+            tracker
+            for tracker in trackers
+            if tracker in {"trakt", "simkl"} and self.settings_mgr.is_tracker_enabled(tracker)
+        ]
+        if not selected:
+            return
+
+        async def send(measured: ParsedMedia) -> None:
+            if not skip_automation_rules:
+
+                def permits_destination(tracker: str) -> bool:
+                    evidence = self.playback_mgr.plex_automation_evidence(measured)
+                    rule_event = self._automation_rule_event(evidence, "webhook")
+                    evaluation = self.automation_rules_mgr.evaluate(rule_event)
+                    decision = evaluation.get("decision", "allow")
+                    return decision == "allow" or (decision == "route" and tracker in evaluation.get("trackers", ()))
+
+                measured._plex_recovered_start_destination_guard = permits_destination
+            result = await self.multi_tracker.dispatch_scrobble(
+                "start", measured, client, measured.progress, selected_trackers=selected
+            )
+            delivery = self._tracker_delivery_from_result(result, "scrobble_start")
+            raw_skipped = result.get("skipped")
+            skipped = raw_skipped if isinstance(raw_skipped, dict) else {}
+            reported = set(result.get("trackers") or ()) | set(skipped.keys())
+            updates = {
+                tracker: state for tracker, state in delivery.items() if tracker in selected and tracker in reported
+            }
+            if updates:
+                self.update_event_tracker_delivery(event_id, updates, result | skipped)
+
+        self.playback_mgr.defer_plex_start(session, send)
+
     def _publish_trace(self, trace: list[dict[str, Any]]) -> None:
         record_decision_trace(trace)
         if self.logger.isEnabledFor(logging.DEBUG):
@@ -344,7 +398,7 @@ class MediaEventProcessor:
             threshold_step = build_threshold_step(
                 event=event,
                 media_type=parsed.media_type,
-                progress=parsed.progress,
+                progress=None if parsed.realtime_progress_skip_reason else parsed.progress,
                 threshold=threshold,
                 already_scrobbled=False,
             )
@@ -375,6 +429,8 @@ class MediaEventProcessor:
             }
         )
         action_taken = "automation_route"
+        playback_media = parsed
+        started_session = None
         queued_item_ids: list[int] = []
         simkl_retry = None
         prepared_simkl = None
@@ -418,7 +474,9 @@ class MediaEventProcessor:
             playback_media = self._resume_delivery_media(parsed)
             if event == "media.play":
                 self.playback_mgr.clear_completion_claim(parsed)
-            if self._update_traced_playback(parsed, "playing", progress_step)["scrobbled"]:
+            started_session = self._update_traced_playback(parsed, "playing", progress_step)
+            playback_media._plex_viewing_generation = parsed._plex_viewing_generation
+            if started_session["scrobbled"]:
                 return self._already_recorded(trace, endpoint_name)
             if selected:
                 result = await self.multi_tracker.dispatch_scrobble(
@@ -672,7 +730,7 @@ class MediaEventProcessor:
         threshold_step = build_threshold_step(
             event=event,
             media_type=parsed.media_type,
-            progress=parsed.progress,
+            progress=None if playback_media.realtime_progress_skip_reason else playback_media.progress,
             threshold=threshold,
             scrobble_mode="scrobble",
             sync_collection=self.config.SYNC_COLLECTION,
@@ -705,6 +763,7 @@ class MediaEventProcessor:
         )
         if action_taken != "pending_review":
             self.update_event_tracker_delivery(event_id, delivery, result)
+        self._defer_plex_tracker_start(started_session, playback_media, active_client, event_id, selected)
         self._attach_retries(queued_item_ids, event_id)
         simkl_linked = True
         if prepared_simkl is not None:
@@ -894,6 +953,8 @@ class MediaEventProcessor:
                     reason, source = "cached_duration", "webhook"
             elif incoming._playback_offset_rejected:
                 reason = "invalid_offset"
+            elif previous is not None and incoming.duration_ms and incoming.duration_ms != previous.duration_ms:
+                reason = "runtime_mismatch"
             elif cache_freshness == "stale":
                 reason = "stale_cache"
             else:
@@ -926,29 +987,27 @@ class MediaEventProcessor:
             self._publish_trace(trace)
             self._record_request(endpoint_name, 200)
             return {"status": "ignored", "reason": "playback_already_closed"}
-        rule_event = {
-            "server": parsed.server_type or endpoint_name,
-            "library": parsed.library_section_title,
-            "media_type": parsed.media_type,
-            "device": parsed.device,
-            "player": parsed.player,
-            "user": parsed.username,
-        }
+        rule_event = self._automation_rule_event(parsed, endpoint_name)
         rule_evaluation = (
             {"decision": "allow", "reason": "Approved by an administrator.", "matched_rule": None, "conflicts": []}
             if skip_automation_rules
             else self.automation_rules_mgr.evaluate(rule_event)
         )
-        if rule_evaluation.get("decision", "allow") in {
-            "allow",
-            "route",
-        } and self.playback_mgr.plex_receipt_is_superseded(parsed):
+        allowed = rule_evaluation.get("decision", "allow") in {"allow", "route"}
+        if allowed and self.playback_mgr.plex_receipt_is_superseded(parsed):
             if progress_step := plex_progress_step(withheld="playback_superseded"):
                 trace.append(progress_step)
             trace.append(make_trace_step("session", "skip", "A newer Plex transition was already accepted"))
             self._publish_trace(trace)
             self._record_request(endpoint_name, 200)
             return {"status": "ignored", "reason": "playback_event_superseded"}
+        if (
+            allowed
+            and trace_plex_progress
+            and parsed.event in {"media.stop", "media.scrobble"}
+            and parsed.view_offset_ms is None
+        ):
+            self.playback_mgr.observe_deferred_completion(parsed)
         refreshed_from_plex = False
         if (
             self.refresh_plex_terminal_progress is not None
@@ -957,7 +1016,7 @@ class MediaEventProcessor:
             and parsed.event in {"media.stop", "media.scrobble"}
             and (parsed.view_offset_ms is None or not parsed.duration_ms)
             and not parsed._playback_offset_rejected
-            and rule_evaluation.get("decision", "allow") in {"allow", "route"}
+            and allowed
         ):
             lookup = await self.refresh_plex_terminal_progress(parsed)
             refreshed = lookup.media
@@ -1063,13 +1122,18 @@ class MediaEventProcessor:
         rejected_completion: int | None = None
         completed_writes: set[str] = set()
 
-        async def send_trakt_write(event_type: str, capability: str, payload: dict[str, Any]) -> dict[str, Any]:
-            skipped = self._trakt_skip(parsed, capability)
+        async def send_trakt_write(
+            event_type: str, capability: str, payload: dict[str, Any], *, delivery_media: ParsedMedia = parsed
+        ) -> dict[str, Any]:
+            skipped = self._trakt_skip(delivery_media, capability)
             if skipped is not None:
                 completed_writes.add(event_type)
                 return skipped
+            if capability == "realtime_playback" and (reason := delivery_media.realtime_progress_skip_reason):
+                completed_writes.add(event_type)
+                return {"status": "skipped", "reason": reason}
             response: dict[str, Any] = await self.multi_tracker.eligibility.send(
-                parsed, "trakt", capability, getattr(active_client, event_type)(payload)
+                delivery_media, "trakt", capability, getattr(active_client, event_type)(payload)
             )
             completed_writes.add(event_type)
             return response
@@ -1131,6 +1195,7 @@ class MediaEventProcessor:
         try:
             session_cowatch_override: str | None = None
             playback_media = parsed
+            started_session = None
             if event == "library.new":
                 if not self.config.SYNC_COLLECTION:
                     threshold_step = build_threshold_step(
@@ -1206,7 +1271,7 @@ class MediaEventProcessor:
                     threshold_step = build_threshold_step(
                         event=event,
                         media_type=parsed.media_type,
-                        progress=parsed.progress,
+                        progress=None if parsed.realtime_progress_skip_reason else parsed.progress,
                         threshold=threshold,
                         already_scrobbled=False,
                     )
@@ -1273,11 +1338,17 @@ class MediaEventProcessor:
                     playback_media = self._resume_delivery_media(parsed)
                     if event == "media.play":
                         self.playback_mgr.clear_completion_claim(parsed)
-                    if self._update_traced_playback(parsed, "playing", progress_step)["scrobbled"]:
+                    started_session = self._update_traced_playback(parsed, "playing", progress_step)
+                    playback_media._plex_viewing_generation = parsed._plex_viewing_generation
+                    if started_session["scrobbled"]:
                         return self._already_recorded(trace, endpoint_name)
-                    self.logger.info(f"Scrobble start: {parsed.title} ({playback_media.progress:.1f}%)")
+                    if playback_media.realtime_progress_skip_reason is None:
+                        self.logger.info(f"Scrobble start: {parsed.title} ({playback_media.progress:.1f}%)")
                     result = await send_trakt_write(
-                        "scrobble_start", "realtime_playback", playback_media.to_trakt_scrobble_payload()
+                        "scrobble_start",
+                        "realtime_playback",
+                        playback_media.to_trakt_scrobble_payload(),
+                        delivery_media=playback_media,
                     )
                 elif event == "media.pause":
                     if self.playback_mgr.suppress_duplicate_transition(parsed, "paused") and (
@@ -1308,7 +1379,8 @@ class MediaEventProcessor:
                             self.record_watch_stat(parsed)
                     else:
                         action_taken = "scrobble_pause"
-                        self.logger.info(f"Scrobble pause: {parsed.title} ({parsed.progress:.1f}%)")
+                        if parsed.realtime_progress_skip_reason is None:
+                            self.logger.info(f"Scrobble pause: {parsed.title} ({parsed.progress:.1f}%)")
                         result = await send_trakt_write("scrobble_pause", "realtime_playback", scrobble_payload)
                 elif event == "media.stop":
                     session_cowatch_override = self.playback_mgr.get_cowatch_override(parsed)
@@ -1338,9 +1410,13 @@ class MediaEventProcessor:
                             self.record_watch_stat(parsed)
                     else:
                         action_taken = "playback_stopped"
-                        self.logger.info(
-                            f"Playback stopped below threshold {threshold}%: {parsed.title} ({parsed.progress:.1f}%)"
-                        )
+                        if parsed.realtime_progress_skip_reason is None:
+                            self.logger.info(
+                                "Playback stopped below threshold %s%%: %s (%.1f%%)",
+                                threshold,
+                                parsed.title,
+                                parsed.progress,
+                            )
                         if completion.native_stop_would_complete_early(scrobble_payload["progress"]):
                             result = {
                                 "status": "skipped",
@@ -1444,7 +1520,7 @@ class MediaEventProcessor:
             threshold_step = build_threshold_step(
                 event=event,
                 media_type=parsed.media_type,
-                progress=parsed.progress,
+                progress=None if playback_media.realtime_progress_skip_reason else playback_media.progress,
                 threshold=threshold,
                 scrobble_mode=self.config.SCROBBLE_MODE,
                 sync_collection=self.config.SYNC_COLLECTION,
@@ -1465,6 +1541,14 @@ class MediaEventProcessor:
                 decision_trace=trace,
             )
             self._attach_retries(queued_item_ids, event_id)
+            self._defer_plex_tracker_start(
+                started_session,
+                playback_media,
+                active_client,
+                event_id,
+                ("trakt", "simkl"),
+                skip_automation_rules=skip_automation_rules,
+            )
             if prepared_simkl is not None:
                 self.queue_mgr.attach_prepared_simkl_completion(prepared_simkl, event_id)
 

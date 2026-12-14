@@ -129,9 +129,7 @@ async def test_coordinator_playback_preserves_provider_calls_and_completion_boun
 @pytest.mark.parametrize("tracker", ["trakt", "simkl"])
 async def test_below_threshold_stop_keeps_native_provider_watch_rules_safe(dispatch, media_type, tracker):
     h = dispatch
-    result = await h.manager.dispatch_scrobble(
-        "stop", media(media_type), h.clients["trakt"], 89, [tracker]
-    )
+    result = await h.manager.dispatch_scrobble("stop", media(media_type), h.clients["trakt"], 89, [tracker])
     if tracker == "trakt":
         h.clients[tracker].scrobble_stop.assert_not_awaited()
         assert result["skipped"][tracker]["status"] == "skipped"

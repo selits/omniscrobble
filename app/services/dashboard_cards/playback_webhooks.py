@@ -51,22 +51,16 @@ def render_active_playback_card(
         )
         stream_title = s.title
         stream_url = s.trakt_url
-        stream_prog_text = f"{s.progress:.1f}%"
-        if s.remaining_str:
-            stream_prog_text += f" • {s.remaining_str}"
-        stream_prog_width = f"{s.progress}%"
         poster_url = s.poster_url
         backdrop_url = s.backdrop_url or poster_url
     elif view.recently_finished is not None:
         f = view.recently_finished
         card_hidden = ""
         playback_state = "finished"
-        badge_text = "Recently Finished"
+        badge_text = "Playback Ended"
         user_dev = f"• {f.username}" + (f" on {f.player}" if (view.is_admin and f.player) else "")
         stream_title = f.title
         stream_url = f.trakt_url
-        stream_prog_text = "100.0% • Finished"
-        stream_prog_width = "100%"
         poster_url = f.poster_url
         backdrop_url = f.backdrop_url or poster_url
     else:
@@ -76,8 +70,22 @@ def render_active_playback_card(
         user_dev = ""
         stream_title = ""
         stream_url = "https://trakt.tv"
-        stream_prog_text = "0.0%"
-        stream_prog_width = "0%"
+
+    session = view.active_session or view.recently_finished
+    stream_prog_text = "Progress unavailable"
+    stream_prog_width = "0%"
+    progress_track_hidden = "hidden"
+    if session is not None and session.progress_available:
+        stream_prog_text = f"{session.progress:.1f}%"
+        if session.progress_estimated:
+            label = "Stale estimate" if session.progress_stale else "Estimated"
+            stream_prog_text = f"{label} {stream_prog_text}"
+        elif session.progress_stale:
+            stream_prog_text = f"Last measured {stream_prog_text}"
+        if view.active_session is not None and session.remaining_str:
+            stream_prog_text += f" • {session.remaining_str}"
+        stream_prog_width = f"{session.progress}%"
+        progress_track_hidden = ""
 
     if backdrop_url:
         backdrop_style = f"background-image: url('{esc(backdrop_url)}');"
@@ -88,14 +96,21 @@ def render_active_playback_card(
         )
 
     threshold_status = ""
-    if view.active_session is not None:
-        threshold = movie_threshold if view.active_session.media_type == "movie" else episode_threshold
-        remaining = max(0.0, threshold - view.active_session.progress)
-        until_eligible = ""
-        if view.active_session.duration_ms > 0 and remaining > 0:
-            seconds = round(view.active_session.duration_ms / 1000 * remaining / 100)
-            until_eligible = f" · about {seconds // 60}m until eligible"
-        threshold_status = f"Threshold: {threshold:g}% · {remaining:g}% remaining{until_eligible}"
+    active = view.active_session
+    if active is not None and active.progress_available:
+        threshold = movie_threshold if active.media_type == "movie" else episode_threshold
+        remaining = round(max(0.0, threshold - active.progress), 1)
+        measurement_below_threshold = active.observed_offset_ms * 100 < threshold * active.duration_ms
+        threshold_status = f"Threshold: {threshold:g}%"
+        if active.progress_stale:
+            threshold_status += " · awaiting a fresh measurement"
+        elif active.progress_estimated and remaining == 0 and measurement_below_threshold:
+            threshold_status += " · reached by estimate"
+        else:
+            threshold_status += f" · {remaining:g} percentage points remaining"
+            if active.state == "playing" and active.duration_ms > 0 and remaining > 0:
+                seconds = round(active.duration_ms / 1000 * remaining / 100)
+                threshold_status += f" · about {seconds // 60}m to threshold"
     return render_card_template(
         "active_playback.html",
         {
@@ -111,6 +126,9 @@ def render_active_playback_card(
             "{{STREAM_URL}}": safe_http_url(stream_url, default="https://trakt.tv"),
             "{{STREAM_PROG_TEXT}}": esc(stream_prog_text),
             "{{STREAM_PROG_WIDTH}}": stream_prog_width,
+            "{{PROGRESS_TRACK_HIDDEN}}": progress_track_hidden,
+            "{{MOVIE_THRESHOLD}}": str(movie_threshold),
+            "{{EPISODE_THRESHOLD}}": str(episode_threshold),
             "{{THRESHOLD_STATUS}}": esc(threshold_status),
         },
     )

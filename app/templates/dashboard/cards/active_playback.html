@@ -1,4 +1,4 @@
-<div id="active-playback-card" class="card playback-card playback-state-{{PLAYBACK_STATE}}" {{CARD_HIDDEN}}>
+<div id="active-playback-card" class="card playback-card playback-state-{{PLAYBACK_STATE}}" data-movie-threshold="{{MOVIE_THRESHOLD}}" data-episode-threshold="{{EPISODE_THRESHOLD}}" {{CARD_HIDDEN}}>
     <!-- Frosted Ambient Backdrop -->
     <div id="stream-ambient-backdrop" class="playback-ambient-backdrop" style="{{BACKDROP_STYLE}}"></div>
 
@@ -33,11 +33,11 @@
                     <span>Playback Progress</span>
                     <span id="stream-progress-text" class="playback-progress-value">{{STREAM_PROG_TEXT}}</span>
                 </div>
-                <div class="playback-progress-track">
+                <div id="stream-progress-track" class="playback-progress-track" {{PROGRESS_TRACK_HIDDEN}}>
                     <div id="stream-progress-bar" class="playback-progress-bar" style="width:{{STREAM_PROG_WIDTH}};"></div>
                 </div>
             </div>
-            <div class="playback-threshold-status">{{THRESHOLD_STATUS}}</div>
+            <div id="stream-threshold-status" class="playback-threshold-status">{{THRESHOLD_STATUS}}</div>
         </div>
     </div>
 </div>

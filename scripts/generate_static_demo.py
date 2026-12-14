@@ -109,7 +109,8 @@ def generate_static_demo(output_dir: Path = None) -> Path:
     user_dev = f"• {demo_playback['username']} on {demo_playback['player']} ({demo_playback['device']})"
 
     active_playback_card_html = f"""
-        <div id="active-playback-card" class="card" style="border-left: 4px solid {badge_color}; margin-bottom: 24px; display: block;">
+        <div id="active-playback-card" class="card" data-movie-threshold="90" data-episode-threshold="80"
+            style="border-left: 4px solid {badge_color}; margin-bottom: 24px; display: block;">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
                 <div>
                     <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
@@ -128,9 +129,13 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                     <span>Playback Progress</span>
                     <span id="stream-progress-text" style="font-weight:600; color:#f8fafc;">{stream_prog_text}</span>
                 </div>
-                <div style="background:#0f172a; border-radius:9999px; height:8px; overflow:hidden; border:1px solid #334155;">
+                <div id="stream-progress-track"
+                    style="background:#0f172a; border-radius:9999px; height:8px; overflow:hidden;
+                        border:1px solid #334155;">
                     <div id="stream-progress-bar" style="background:{badge_color}; height:100%; width:{demo_playback['progress']}%; border-radius:9999px; transition: width 0.4s ease;"></div>
                 </div>
+                <div id="stream-threshold-status" class="playback-threshold-status"
+                    style="margin-top:8px; font-size:12px; color:#94a3b8;"></div>
             </div>
         </div>
     """

@@ -328,6 +328,11 @@ class EligibilityPolicy:
             return EligibilityDecision(
                 False, "A newer Plex transition was already accepted.", "playback_event_superseded"
             )
+        destination_guard = parsed._plex_recovered_start_destination_guard
+        if capability == "realtime_playback" and destination_guard is not None and not destination_guard(tracker):
+            return EligibilityDecision(
+                False, "Current automation rules withhold this deferred playback start.", "automation_rule_changed"
+            )
         return self.destination(tracker, capability, parsed.media_type)
 
     def viewing_triggered(self, parsed: ParsedMedia, tracker: str, capability: str) -> EligibilityDecision:
