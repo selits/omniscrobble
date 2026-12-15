@@ -501,6 +501,8 @@
 
                 // 5. Notifications
                 const notifs = data.notifications || {};
+                const expiryWindow = document.getElementById('settings-token-expiry-warning-hours');
+                if (expiryWindow) expiryWindow.value = String(notifs.token_expiry_warning_hours || 24);
                 const scrobbleCheck = document.getElementById('settings-notif-scrobble-check');
                 const rateCheck = document.getElementById('settings-notif-rate-check');
                 const colCheck = document.getElementById('settings-notif-collection-check');
@@ -737,6 +739,7 @@
                         weekly_digest_enabled: Boolean(document.getElementById('settings-digest-enabled')?.checked),
                         weekly_digest_day: document.getElementById('settings-digest-day')?.value || 'sunday',
                         weekly_digest_hour: parseInt(document.getElementById('settings-digest-hour')?.value, 10) || 20,
+                        token_expiry_warning_hours: parseInt(document.getElementById('settings-token-expiry-warning-hours')?.value, 10) || 24,
                         notify_on_scrobble: Boolean(document.getElementById('settings-notif-scrobble-check')?.checked),
                         notify_on_rate: Boolean(document.getElementById('settings-notif-rate-check')?.checked),
                         notify_on_collection: Boolean(document.getElementById('settings-notif-collection-check')?.checked),

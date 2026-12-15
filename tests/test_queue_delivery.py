@@ -35,6 +35,28 @@ async def test_queue_collection_retry(tmp_path, runtime):
 
 
 @pytest.mark.asyncio
+async def test_disabled_collection_holds_queued_retry_until_reenabled(tmp_path, runtime):
+    queue = QueueManager(tmp_path / "disabled_collection_retry.db")
+    payload = {"movies": [{"title": "Fixture Movie", "year": 2025}]}
+    item_id = queue.enqueue("sync_collection", payload, username="default")
+    sync_collection = AsyncMock(return_value={"added": {"movies": 1}})
+    with (
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "sync_collection", sync_collection),
+    ):
+        held = await process_queue(runtime.trakt, queue, collection_enabled=False)
+        assert held == {"processed": 0, "succeeded": 0, "failed": 0}
+        assert queue.get_item(item_id)["status"] == "pending"
+        sync_collection.assert_not_awaited()
+
+        resumed = await process_queue(runtime.trakt, queue, collection_enabled=True)
+
+    assert resumed["succeeded"] == 1
+    assert queue.get_item(item_id)["status"] == "completed"
+    sync_collection.assert_awaited_once_with(payload)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("event", ["media.scrobble", "media.stop"])
 async def test_live_completion_retry_rechecks_current_threshold(runtime, tmp_path, event):
     queue = QueueManager(tmp_path / "threshold_retry.db")

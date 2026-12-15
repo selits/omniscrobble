@@ -109,6 +109,45 @@ async def test_trakt_client_401_retry(tmp_path, runtime):
 
 
 @pytest.mark.asyncio
+async def test_trakt_collection_limit_response_is_redacted_and_classified(runtime, monkeypatch):
+    async def handler(_request: httpx.Request):
+        return httpx.Response(420, json={"error": "collection_limit_reached", "private_detail": "ignored"})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(runtime.trakt, "get_client", lambda: http)
+    monkeypatch.setattr(runtime.trakt, "_get_headers", AsyncMock(return_value={}))
+
+    result = await runtime.trakt.sync_collection({"movies": [{"title": "Fixture"}]})
+
+    assert result == {
+        "status": 420,
+        "code": "collection_limit_reached",
+        "error": "collection_limit_reached",
+    }
+    await http.aclose()
+
+
+@pytest.mark.asyncio
+async def test_trakt_http_400_log_names_operation_without_url_or_response_body(runtime, monkeypatch, caplog):
+    private_body = "private-provider-error-body"
+
+    async def handler(_request: httpx.Request):
+        return httpx.Response(400, text=private_body)
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(runtime.trakt, "get_client", lambda: http)
+    monkeypatch.setattr(runtime.trakt, "_get_headers", AsyncMock(return_value={}))
+
+    with caplog.at_level("WARNING", logger="trakt_client"):
+        result = await runtime.trakt.scrobble_stop({"movie": {"title": "Fixture"}}, progress=50.0)
+
+    assert result["status"] == 400
+    assert "HTTP 400" in caplog.text and "scrobble_stop" in caplog.text
+    assert "api.trakt.tv" not in caplog.text and private_body not in caplog.text
+    await http.aclose()
+
+
+@pytest.mark.asyncio
 async def test_trakt_client_429_backoff(tmp_path, runtime):
     class FakeConfig:
         TRAKT_CLIENT_ID = "cid"

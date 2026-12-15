@@ -1,4 +1,5 @@
 import logging
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -519,7 +520,9 @@ class PlexSessionObservation:
     file_path: str | None
 
 
-def parse_plex_session(item: object) -> PlexSessionObservation | None:
+def parse_plex_session(
+    item: object, *, rejected_rows: Counter[str] | None = None
+) -> PlexSessionObservation | None:
     row = mapping(item)
     player = mapping(row.get("Player"))
     account_id = identifier(mapping(row.get("User")).get("id"))
@@ -527,9 +530,21 @@ def parse_plex_session(item: object) -> PlexSessionObservation | None:
     rating_key = identifier(row.get("ratingKey"))
     session_id = identifier(mapping(row.get("Session")).get("id"))
     media_type, state = row.get("type"), player.get("state")
-    if not account_id or not player_id or not rating_key:
+    if not account_id:
+        if rejected_rows is not None:
+            rejected_rows["missing_account_id"] += 1
+        return None
+    if not player_id:
+        if rejected_rows is not None:
+            rejected_rows["missing_player_id"] += 1
+        return None
+    if not rating_key:
+        if rejected_rows is not None:
+            rejected_rows["missing_rating_key"] += 1
         return None
     if media_type not in ("movie", "episode"):
+        if rejected_rows is not None:
+            rejected_rows["unsupported_media_type"] += 1
         return None
     state = str(state) if state in ("playing", "paused", "buffering") else None
     duration = _playback_milliseconds(row.get("duration")) or None

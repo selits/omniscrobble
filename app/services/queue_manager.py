@@ -149,9 +149,9 @@ class QueueManager:
                 required = {"id", "event_type", "payload", "created_at", "retry_count", "last_error", "status"}
                 if not required <= columns:
                     raise ValueError("The offline queue snapshot is missing required columns.")
-                objects = set(source.execute(
-                    "SELECT type, name, tbl_name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'"
-                ))
+                objects = set(
+                    source.execute("SELECT type, name, tbl_name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'")
+                )
                 allowed = {
                     ("table", "queued_events", "queued_events"),
                     ("index", "idx_queued_events_status", "queued_events"),
@@ -1175,6 +1175,7 @@ async def process_queue(
     simkl_client: Optional[Any] = None,
     eligibility_policy: Optional[Any] = None,
     settings_manager: Optional[Any] = None,
+    collection_enabled: bool = True,
 ) -> dict[str, int]:
     """Drain pending items from the offline queue and dispatch to their tracker."""
     succeeded = 0
@@ -1197,6 +1198,10 @@ async def process_queue(
         payload_is_valid = isinstance(raw_payload, dict)
         payload = cast(dict[str, Any], raw_payload) if payload_is_valid else {}
         eligibility_data = item.get(ELIGIBILITY_MEDIA_KEY)
+
+        if event_type == "sync_collection" and not collection_enabled:
+            queue_mgr.release_claim(item_id)
+            continue
 
         def report(state: str, reason: str = "") -> None:
             if on_result is None:

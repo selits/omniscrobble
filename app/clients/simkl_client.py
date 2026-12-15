@@ -6,6 +6,7 @@ and real-time scrobble (start, pause, stop) and history/ratings sync.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -31,6 +32,8 @@ _DELIVERY_OPERATIONS = {
     "/scrobble/pause": "scrobble_pause",
     "/scrobble/stop": "scrobble_stop",
     "/sync/history": "history_add",
+    "/sync/history/remove": "history_remove",
+    "/sync/ratings": "ratings_sync",
 }
 _PLAYBACK_ID_REJECTION_TTL_SECONDS = 300.0
 _MAX_PLAYBACK_ID_REJECTIONS = 128
@@ -72,6 +75,9 @@ class SimklClient:
         self._client: Optional[httpx.AsyncClient] = client
         self._delivery_observations: deque[dict[str, Any]] = deque(maxlen=24)
         self._playback_id_rejections: dict[bytes, float] = {}
+        self._refresh_lock = asyncio.Lock()
+        self._refresh_attempt = 0
+        self._refresh_succeeded = False
 
         self.access_token: Optional[str] = None
         self.refresh_token: Optional[str] = None
@@ -86,6 +92,7 @@ class SimklClient:
         if self._settings is not None:
             return self._settings
         from app.services.settings_manager import settings_mgr
+
         return settings_mgr
 
     @property
@@ -93,6 +100,7 @@ class SimklClient:
         if self._crypto is not None:
             return self._crypto
         from app.services.crypto_manager import crypto_mgr
+
         return crypto_mgr
 
     def update_credentials(self, client_id: Optional[str] = None, client_secret: Optional[str] = None) -> None:
@@ -207,7 +215,7 @@ class SimklClient:
 
     async def get_device_pin(self) -> dict[str, Any]:
         """Initiate OAuth Device PIN flow.
-        
+
         Attempts modern OAuth 2.0 Device Flow (AUTH V2) first; falls back to
         legacy PIN flow (AUTH V1) if the client ID was registered on V1.
 
@@ -233,9 +241,8 @@ class SimklClient:
             if resp.status_code == 200:
                 data = resp.json()
                 user_code = data.get("user_code", "")
-                verification_url = (
-                    data.get("verification_uri_complete")
-                    or data.get("verification_uri", "https://simkl.com/pin")
+                verification_url = data.get("verification_uri_complete") or data.get(
+                    "verification_uri", "https://simkl.com/pin"
                 )
                 if verification_url == "https://simkl.com/pin" and user_code:
                     verification_url = f"https://simkl.com/pin?user_code={user_code}"
@@ -276,7 +283,9 @@ class SimklClient:
             detail = ""
             try:
                 err_json = resp.json()
-                detail = err_json.get("message") or err_json.get("error_description") or err_json.get("error") or resp.text
+                detail = (
+                    err_json.get("message") or err_json.get("error_description") or err_json.get("error") or resp.text
+                )
             except Exception:
                 detail = resp.text
             return {"error": f"Simkl API error: {resp.status_code}", "detail": detail}
@@ -286,13 +295,14 @@ class SimklClient:
 
     async def poll_device_pin(self, user_code: str, device_code: Optional[str] = None) -> dict[str, Any]:
         """Poll the status of an issued device PIN (supports AUTH V2 and legacy V1).
-        
+
         Returns:
             dict with 'status': 'success' | 'pending' | 'error'
         """
         cid = self.effective_client_id
         if not cid:
             return {"status": "error", "error": "SIMKL_CLIENT_ID not configured"}
+        generation = self.account_generation
 
         # AUTH V2 flow when real device_code is provided
         if device_code and device_code != "DEVICE_CODE":
@@ -313,29 +323,15 @@ class SimklClient:
                 )
                 if resp.status_code == 200:
                     token_data = resp.json()
-                    self.access_token = token_data.get("access_token")
-                    self.refresh_token = token_data.get("refresh_token")
-                    self.created_at = int(self._clock())
-                    self.expires_in = token_data.get("expires_in", 604800)
-
-                    profile = await self.get_user_profile()
-                    user_name = profile.get("user", {}).get("name") if isinstance(profile.get("user"), dict) else None
-                    if user_name:
-                        self.user_name = user_name
-
-                    self.save_tokens({
-                        "access_token": self.access_token,
-                        "refresh_token": self.refresh_token,
-                        "created_at": self.created_at,
-                        "expires_in": self.expires_in,
-                        "user_name": self.user_name,
-                    })
-                    return {
-                        "status": "success",
-                        "result": "OK",
-                        "access_token": self.access_token,
-                        "user_name": self.user_name,
-                    }
+                    return await self._finish_device_login(
+                        {
+                            "access_token": token_data.get("access_token"),
+                            "refresh_token": token_data.get("refresh_token"),
+                            "created_at": int(self._clock()),
+                            "expires_in": token_data.get("expires_in", 604800),
+                        },
+                        generation,
+                    )
                 elif resp.status_code == 400:
                     try:
                         err_json = resp.json()
@@ -345,8 +341,16 @@ class SimklClient:
                     if err in ("authorization_pending", "slow_down"):
                         return {"status": "pending", "message": err}
                     elif err == "expired_token":
-                        return {"status": "error", "error": "Activation code expired", "message": "The PIN has expired. Please generate a new code."}
-                    return {"status": "error", "error": err or "Bad Request", "detail": err_json.get("error_description", resp.text)}
+                        return {
+                            "status": "error",
+                            "error": "Activation code expired",
+                            "message": "The PIN has expired. Please generate a new code.",
+                        }
+                    return {
+                        "status": "error",
+                        "error": err or "Bad Request",
+                        "detail": err_json.get("error_description", resp.text),
+                    }
                 elif resp.status_code == 401:
                     try:
                         err_json = resp.json()
@@ -375,23 +379,15 @@ class SimklClient:
                 data = resp.json()
                 result = data.get("result")
                 if result == "OK" and "access_token" in data:
-                    self.access_token = data["access_token"]
-                    # Fetch user settings to capture username
-                    profile = await self.get_user_profile()
-                    user_name = profile.get("user", {}).get("name") if isinstance(profile.get("user"), dict) else None
-                    if user_name:
-                        self.user_name = user_name
-
-                    self.save_tokens({
-                        "access_token": self.access_token,
-                        "user_name": self.user_name,
-                    })
-                    return {
-                        "status": "success",
-                        "result": "OK",
-                        "access_token": self.access_token,
-                        "user_name": self.user_name,
-                    }
+                    return await self._finish_device_login(
+                        {
+                            "access_token": data["access_token"],
+                            "refresh_token": None,
+                            "created_at": None,
+                            "expires_in": None,
+                        },
+                        generation,
+                    )
                 elif result == "KO" or data.get("message") == "authorization_pending":
                     return {"status": "pending", "message": "authorization_pending"}
                 else:
@@ -409,9 +405,46 @@ class SimklClient:
         except httpx.RequestError as e:
             return {"status": "error", "error": "Network error", "detail": str(e)}
 
+    async def _finish_device_login(self, tokens: dict[str, Any], generation: int) -> dict[str, Any]:
+        access_token = tokens["access_token"]
+        if not isinstance(access_token, str) or not access_token:
+            return {"status": "error", "error": "Simkl did not return an access token"}
+        if generation != self.account_generation:
+            return {"status": "error", "error": "Simkl credentials changed during authorization"}
+        headers = self._get_headers(auth=False)
+        headers["Authorization"] = f"Bearer {access_token}"
+        profile = await self._fetch_user_profile(headers)
+        if generation != self.account_generation:
+            return {"status": "error", "error": "Simkl credentials changed during authorization"}
+        user = profile.get("user")
+        tokens["user_name"] = user.get("name") if isinstance(user, dict) else None
+        self.save_tokens(tokens)
+        return {"status": "success", "result": "OK", "access_token": access_token, "user_name": self.user_name}
+
     async def refresh_access_token(self) -> bool:
-        """Refresh expired AUTH V2 access token if refresh_token is present."""
-        if not getattr(self, "refresh_token", None):
+        """Refresh AUTH V2 credentials once for overlapping callers."""
+        generation, attempt = self.account_generation, self._refresh_attempt
+        async with self._refresh_lock:
+            if generation != self.account_generation:
+                return False
+            if attempt == self._refresh_attempt:
+                succeeded = await self._exchange_refresh_token(generation)
+                if generation != self.account_generation:
+                    return False
+                self._refresh_succeeded = succeeded
+                self._refresh_attempt += 1
+            return self._refresh_succeeded
+
+    async def _refresh_after_rejection(self, generation: int, attempt: int) -> bool:
+        """Reuse a refresh that completed while the rejected request was in flight."""
+        if generation != self.account_generation:
+            return False
+        if attempt != self._refresh_attempt:
+            return self._refresh_succeeded
+        return bool(self.refresh_token and await self.refresh_access_token() and generation == self.account_generation)
+
+    async def _exchange_refresh_token(self, generation: int) -> bool:
+        if not self.refresh_token:
             return False
         cid = self.effective_client_id
         if not cid:
@@ -426,7 +459,6 @@ class SimklClient:
         c_secret = self.effective_client_secret
         if c_secret:
             data["client_secret"] = c_secret
-        generation = self.account_generation
         try:
             resp = await self.get_client().post(
                 token_url,
@@ -437,34 +469,38 @@ class SimklClient:
                 if generation != self.account_generation:
                     return False
                 token_data = resp.json()
-                self.access_token = token_data.get("access_token")
-                if token_data.get("refresh_token"):
-                    self.refresh_token = token_data.get("refresh_token")
-                self.created_at = int(self._clock())
-                self.expires_in = token_data.get("expires_in", 604800)
-                self.save_tokens({
-                    "access_token": self.access_token,
-                    "refresh_token": self.refresh_token,
-                    "created_at": self.created_at,
-                    "expires_in": self.expires_in,
-                    "user_name": self.user_name,
-                }, refreshed=True)
+                access_token = token_data.get("access_token") if isinstance(token_data, dict) else None
+                if not isinstance(access_token, str) or not access_token:
+                    logger.warning("Simkl token refresh response did not include an access token")
+                    return False
+                self.save_tokens(
+                    {
+                        "access_token": access_token,
+                        "refresh_token": token_data.get("refresh_token") or self.refresh_token,
+                        "created_at": int(self._clock()),
+                        "expires_in": token_data.get("expires_in", 604800),
+                        "user_name": self.user_name,
+                    },
+                    refreshed=True,
+                )
                 logger.info("Successfully refreshed Simkl access token")
                 return True
-            logger.warning("Simkl token refresh failed (%s): %s", resp.status_code, resp.text)
+            logger.warning("Simkl token refresh failed (%s)", resp.status_code)
             return False
-        except Exception as e:
-            logger.error("Error refreshing Simkl access token: %s", e)
+        except (httpx.RequestError, ValueError) as e:
+            logger.error("Error refreshing Simkl access token (%s)", type(e).__name__)
             return False
 
     async def get_user_profile(self) -> dict[str, Any]:
         """Fetch authenticated user profile settings."""
         if not self.is_authenticated():
             raise RuntimeError("Simkl authentication is required to read library snapshots.")
+        return await self._fetch_user_profile(self._get_headers(auth=True))
 
+    async def _fetch_user_profile(self, headers: dict[str, str]) -> dict[str, Any]:
         url = f"{self.base_url}/users/settings"
         try:
-            resp = await self.get_client().get(url, headers=self._get_headers(auth=True))
+            resp = await self.get_client().get(url, headers=headers)
             if resp.status_code == 200:
                 return resp.json()
             return {"error": f"HTTP {resp.status_code}", "detail": resp.text}
@@ -592,6 +628,7 @@ class SimklClient:
             return await self._post(endpoint, payload)
         if denied := blocked_media_send():
             return denied
+
         def fingerprint(authorization: str) -> bytes:
             data = json.dumps((generation, authorization, endpoint, payload), sort_keys=True).encode()
             return hashlib.sha256(data).digest()
@@ -705,9 +742,7 @@ class SimklClient:
 
         return await self._post("/sync/ratings", payload)
 
-    async def get_all_items(
-        self, media_type: str = "movies", date_from: Optional[str] = None
-    ) -> dict[str, Any]:
+    async def get_all_items(self, media_type: str = "movies", date_from: Optional[str] = None) -> dict[str, Any]:
         """Fetch user's library items (completed, watching, plan_to_watch).
 
         Args:
@@ -764,6 +799,7 @@ class SimklClient:
         """Internal helper to execute authorized GET requests."""
         url = f"{self.base_url}{endpoint}"
         headers = self._get_headers(auth=True)
+        generation, attempt = self.account_generation, self._refresh_attempt
         try:
             resp = await self.get_client().get(url, params=params, headers=headers)
             if resp.status_code == 200:
@@ -773,22 +809,27 @@ class SimklClient:
                     return {}
             elif resp.status_code == 401:
                 logger.warning("Simkl authentication rejected (401 Unauthorized)")
-                if getattr(self, "refresh_token", None):
-                    refreshed = await self.refresh_access_token()
-                    if refreshed:
-                        retry_headers = self._get_headers(auth=True)
-                        retry_resp = await self.get_client().get(url, params=params, headers=retry_headers)
-                        if retry_resp.status_code == 200:
-                            try:
-                                return retry_resp.json()
-                            except Exception:
-                                return {}
+                if await self._refresh_after_rejection(generation, attempt):
+                    retry_headers = self._get_headers(auth=True)
+                    retry_resp = await self.get_client().get(url, params=params, headers=retry_headers)
+                    if retry_resp.status_code == 200:
+                        try:
+                            return retry_resp.json()
+                        except Exception:
+                            return {}
                 return {"error": "unauthorized", "code": 401}
             elif resp.status_code == 429:
                 logger.warning("Simkl rate limit reached (429 Too Many Requests)")
                 return {"error": "rate_limited", "code": 429}
             else:
-                logger.warning("Simkl API error (%s) on %s: %s", resp.status_code, endpoint, resp.text)
+                operation = (
+                    "library_snapshot_read"
+                    if endpoint.startswith("/sync/all-items/")
+                    else "activities_read"
+                    if endpoint == "/sync/activities"
+                    else "api_read"
+                )
+                logger.warning("Simkl API error (%s) for %s: http_rejection", resp.status_code, operation)
                 return {"error": f"HTTP {resp.status_code}", "code": resp.status_code, "detail": resp.text}
         except httpx.RequestError as e:
             logger.error("Network error communicating with Simkl on %s: %s", endpoint, e)
@@ -831,6 +872,7 @@ class SimklClient:
         """Internal helper to execute authorized POST requests."""
         url = f"{self.base_url}{endpoint}"
         headers = self._get_headers(auth=True)
+        generation, attempt = self.account_generation, self._refresh_attempt
         denied = blocked_media_send()
         if denied:
             return denied
@@ -840,12 +882,16 @@ class SimklClient:
             resp = await self.get_client().post(url, json=payload, headers=headers)
             if resp.status_code == 401:
                 logger.warning("Simkl authentication rejected (401 Unauthorized)")
-                if self.refresh_token and await self.refresh_access_token():
+                if await self._refresh_after_rejection(generation, attempt):
                     headers = self._get_headers(auth=True)
                     denied = blocked_media_send()
                     if denied:
-                        return {"status": "error", "error": "unauthorized", "code": 401,
-                                "retry_blocked": denied["reason"]}
+                        return {
+                            "status": "error",
+                            "error": "unauthorized",
+                            "code": 401,
+                            "retry_blocked": denied["reason"],
+                        }
                     resp = await self.get_client().post(url, json=payload, headers=headers)
             reason = self._observe_delivery(operation, started_at, resp) if operation and started_at else None
             if resp.status_code in (200, 201):
@@ -861,7 +907,7 @@ class SimklClient:
             if operation:
                 logger.warning("Simkl API error (%s) for %s: %s", resp.status_code, operation, reason)
             else:
-                logger.warning("Simkl API error (%s) on %s: %s", resp.status_code, endpoint, resp.text)
+                logger.warning("Simkl API error (%s) for api_post: http_rejection", resp.status_code)
             error = {"status": "error", "code": resp.status_code, "detail": resp.text}
             if reason == "id_err":
                 error["reason"] = reason

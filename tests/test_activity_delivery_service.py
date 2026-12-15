@@ -12,7 +12,7 @@ from tests.helpers import make_async_test_client
 
 
 def test_activity_delivery_manager_updates_injected_event_store():
-    event = {"event_id": "event-1"}
+    event = {"event_id": "event-1", "action": "mark_watched"}
     saved = []
 
     class LogManager:
@@ -31,13 +31,28 @@ def test_activity_delivery_manager_updates_injected_event_store():
     delivery.update_event_tracker_delivery(
         "event-1",
         {"trakt": "success", "simkl": "failed"},
-        {"simkl": {"error": "temporary upstream failure"}},
+        {"simkl": {"status": 503, "error": "temporary upstream failure"}},
     )
 
     assert event["tracker_delivery"] == {"trakt": "success", "simkl": "failed"}
     assert event["delivery_status"] == "partial"
     assert event["tracker_delivery_details"]["simkl"]["reason"] == "safe:temporary upstream failure"
+    assert event["tracker_delivery_details"]["simkl"]["http_status"] == 503
+    assert event["tracker_delivery_details"]["simkl"]["retryable"] is True
+    assert event["tracker_delivery_details"]["simkl"]["retry_disposition"] == "confirm_history"
+    assert event["tracker_delivery_details"]["simkl"]["history"][-1]["http_status"] == 503
     assert saved == [True]
+
+
+def test_initial_delivery_details_apply_history_retry_policy(runtime):
+    details = runtime._initial_delivery_details(
+        {"trakt": {"status": 503}},
+        {"trakt": "failed"},
+        action="mark_watched",
+    )
+    assert details["trakt"]["http_status"] == 503
+    assert details["trakt"]["retryable"] is True
+    assert details["trakt"]["retry_disposition"] == "confirm_history"
 
 
 @pytest.mark.asyncio
@@ -84,18 +99,33 @@ def test_household_queue_mapping_survives_reload_and_keeps_owner_outcome_separat
     log.sanitize_line.side_effect = lambda text: text
     notifier = MagicMock()
     notifier._profile_subscribed.return_value = False
-    manager = ActivityDeliveryManager(events=[event], save_events=MagicMock(), queue=queue,
-                                      log_manager=log, notifier=notifier)
+    manager = ActivityDeliveryManager(
+        events=[event], save_events=MagicMock(), queue=queue, log_manager=log, notifier=notifier
+    )
     owner_id = queue.enqueue("sync_history", {}, event_id="shared-event")
     partner_id = queue.enqueue("sync_history", {}, event_id="shared-event", username="partner")
     manager.register_cowatch_queue("shared-event", partner_id, "partner:trakt")
     manager.record_queue_delivery("shared-event", "sync_history", partner_id, "queued", "HTTP 429", 1)
+    partner_detail = next(
+        detail
+        for destination, detail in event["tracker_delivery_details"].items()
+        if destination.startswith("Household · Trakt")
+    )
+    assert partner_detail["http_status"] == 429 and partner_detail["retryable"] is True
+    assert partner_detail["retry_disposition"] == "automatic"
 
     # Reconstruct persisted activity state as it would be loaded after restart.
     event = json.loads(json.dumps(event))
     manager.events = [event]
+    partner_detail = next(
+        detail
+        for destination, detail in event["tracker_delivery_details"].items()
+        if destination.startswith("Household · Trakt")
+    )
     queue.mark_failure(partner_id, "Outcome uncertain", max_retries=1)
     manager.record_queue_delivery("shared-event", "sync_history", partner_id, "failed", "Outcome uncertain", 2)
+    assert partner_detail["http_status"] is None and partner_detail["retryable"] is False
+    assert partner_detail["retry_disposition"] == "confirm_history"
     queue.mark_success(owner_id)
     manager.record_queue_delivery("shared-event", "sync_history", owner_id, "success", "", 2)
     assert event["tracker_delivery"]["trakt"] == "success"

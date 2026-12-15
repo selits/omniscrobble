@@ -33,6 +33,7 @@ def default_notifications(config: type[Config]) -> NotificationSettings:
         "weekly_digest_enabled": bool(getattr(config, "WEEKLY_DIGEST_ENABLED", False)),
         "weekly_digest_day": getattr(config, "WEEKLY_DIGEST_DAY", "sunday") or "sunday",
         "weekly_digest_hour": int(getattr(config, "WEEKLY_DIGEST_HOUR", 20)),
+        "token_expiry_warning_hours": 24,
         "notify_on_scrobble": bool(getattr(config, "NOTIFY_ON_SCROBBLE", True)),
         "notify_on_rate": bool(getattr(config, "NOTIFY_ON_RATE", True)),
         "notify_on_collection": bool(getattr(config, "NOTIFY_ON_COLLECTION", True)),

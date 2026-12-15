@@ -487,6 +487,31 @@ async def test_collection_toggle_and_transient_queue_contract(events, enabled):
         p.log_event.assert_not_called()
 
 
+@pytest.mark.asyncio
+async def test_collection_limit_is_actionable_and_never_queued(events):
+    p = events.processor
+    p.config.NOTIFY_ON_COLLECTION = True
+    p.trakt.sync_collection.return_value = {
+        "status": 420,
+        "code": "collection_limit_reached",
+        "error": "collection_limit_reached",
+    }
+    p.notifier.send_failure_alert = AsyncMock(return_value=True)
+
+    result = await p.process_media_event(media("library.new"))
+    await events.drain()
+
+    assert result["status"] == "failed"
+    assert result["result"]["status"] == "failed"
+    assert not result["result"].get("queued")
+    assert p.queue_mgr.get_pending() == []
+    assert p.notifier.send_failure_alert.await_args.args[1:3] == (
+        "Trakt collection",
+        "collection_limit_reached",
+    )
+    p.notifier.dispatch.assert_not_awaited()
+
+
 @pytest.mark.parametrize("endpoint", ["webhook", "webhook_jellyfin", "webhook_emby", "api_scrobble"])
 @pytest.mark.asyncio
 async def test_mirroring_keeps_current_source_labels_and_owned_background_delivery(events, monkeypatch, endpoint):

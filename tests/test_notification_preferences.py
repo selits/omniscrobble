@@ -35,6 +35,16 @@ def test_notification_routes_are_validated_and_persisted(tmp_path, monkeypatch):
     assert "unknown-event" not in routes
 
 
+def test_token_expiry_warning_window_accepts_only_supported_hours(tmp_path):
+    manager = SettingsManager(Config, settings_file=tmp_path / "settings.json", data_dir=tmp_path)
+
+    saved = manager.update_notifications({"token_expiry_warning_hours": 72})
+    assert saved["token_expiry_warning_hours"] == 72
+
+    saved = manager.update_notifications({"token_expiry_warning_hours": 36})
+    assert saved["token_expiry_warning_hours"] == 72
+
+
 @pytest.mark.asyncio
 async def test_notifier_skips_profiles_not_subscribed_to_event(monkeypatch):
     fake_settings = SimpleNamespace(

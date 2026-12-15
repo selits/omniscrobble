@@ -60,6 +60,29 @@ def plex_session_row(offset_ms=5_130_000, state="playing", session_id="fixture-p
     }
 
 
+@pytest.mark.parametrize(
+    ("updates", "reason"),
+    [
+        ({"User": {}}, "missing_account_id"),
+        ({"Player": {}}, "missing_player_id"),
+        ({"ratingKey": None}, "missing_rating_key"),
+        ({"type": "track"}, "unsupported_media_type"),
+    ],
+)
+def test_plex_session_parser_counts_rejection_reasons_without_values(updates, reason):
+    from collections import Counter
+
+    rejected = Counter()
+    row = {**plex_session_row(), **updates}
+    if "Player" in updates:
+        row["Player"] = updates["Player"]
+    if "User" in updates:
+        row["User"] = updates["User"]
+
+    assert parse_plex_session(row, rejected_rows=rejected) is None
+    assert rejected == {reason: 1}
+
+
 @pytest.mark.asyncio
 async def test_plex_heartbeat_measures_progress_and_recovers_after_failure(
     runtime, monkeypatch, plex_movie_event, caplog

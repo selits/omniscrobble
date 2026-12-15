@@ -1,5 +1,12 @@
                 <!-- Tab 4: Notifications -->
                 <div id="settings-panel-notifications" class="settings-content-panel u-display-none u-flex-direction-column u-gap-14px">
+                    <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
+                        <label for="settings-token-expiry-warning-hours" class="u-font-size-13px u-font-weight-600 u-color-text-heading">Reauthorization warning window</label>
+                        <p class="u-color-text-muted u-font-size-11px">Try automatic token refresh and alert when reauthorization is needed within this window.</p>
+                        <select id="settings-token-expiry-warning-hours" class="u-background-bg-surface u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main">
+                            <option value="24">24 hours</option><option value="48">48 hours</option><option value="72">72 hours</option>
+                        </select>
+                    </div>
                     <!-- Event Notification Triggers -->
                     <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
                         <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-margin-bottom-10px u-display-flex u-align-items-center u-gap-6px">

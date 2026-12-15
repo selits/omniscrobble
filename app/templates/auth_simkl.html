@@ -65,7 +65,9 @@
         }
         async function initAuth() {
             try {
-                const res = await fetch('/api/simkl/pin', { method: 'POST', headers: csrfHeaders() });
+                const targetUser = new URLSearchParams(window.location.search).get('user');
+                const userQuery = targetUser ? `?user=${encodeURIComponent(targetUser)}` : '';
+                const res = await fetch(`/api/simkl/pin${userQuery}`, { method: 'POST', headers: csrfHeaders() });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok || data.error || !data.user_code) {
                     throw new Error(data.detail || data.error || 'Failed to generate PIN from Simkl. Check SIMKL_CLIENT_ID in .env or Settings Hub.');
@@ -85,7 +87,7 @@
                         const pollRes = await fetch('/api/simkl/poll', {
                             method: 'POST',
                             headers: csrfHeaders({ 'Content-Type': 'application/json' }),
-                            body: JSON.stringify({ user_code: data.user_code, device_code: deviceCode })
+                            body: JSON.stringify({ user_code: data.user_code, device_code: deviceCode, user: targetUser || null })
                         });
                         const pollData = await pollRes.json().catch(() => ({}));
                         if (!pollRes.ok) {

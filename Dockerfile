@@ -1,8 +1,11 @@
 FROM python:3.13-slim
 
+ARG OMNISCROBBLE_GIT_SHA=
+
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    TRAKT_TOKENS_FILE=/app/data/trakt_tokens.json
+    TRAKT_TOKENS_FILE=/app/data/trakt_tokens.json \
+    OMNISCROBBLE_GIT_SHA=${OMNISCROBBLE_GIT_SHA}
 
 WORKDIR /app
 

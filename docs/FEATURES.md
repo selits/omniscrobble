@@ -53,7 +53,7 @@ flowchart LR
 - **Hardware Player Filtering (`CO_WATCH_PLAYERS`)**: Restrict dual-scrobbling to specific devices (such as living room Apple TVs or Nvidia Shields) so playback on bedroom phones or tablets remains solo.
 - **Movie Co-Watching:** Toggle global movie dual-sync with 1 click on the dashboard (`POST /api/cowatch/settings`, persisted in `data/cowatch_settings.json` across restarts and included in backups), automatically co-watch movies listed on any shared household Watch List, or toggle **Co-Watch Movie / Solo Only** per active movie session directly on the Now Playing card (`POST /api/cowatch/session-override`). Incognito Mode always takes precedence over Co-Watch overrides.
 - **Partner Token Isolation**: Partner credentials are stored securely in dedicated token files (`data/tokens/{username}_tokens.json`) with independent OAuth refresh cycles.
-- **Partner Multi-Tracker Cloud Destinations**: Partners can link their own Simkl, AniList, and MAL accounts alongside Trakt for automatic household routing. Manual playback, watched, and removal actions use the partner's Trakt profile when the request includes Trakt or uses the default selection. Proactive token refresh runs automatically every 12 hours.
+- **Partner Multi-Tracker Cloud Destinations**: Partners can link their own Simkl, AniList, and MAL accounts alongside Trakt for automatic household routing. Manual playback, watched, and removal actions use the partner's Trakt profile when the request includes Trakt or uses the default selection.
 
 ### Configuration
 
@@ -412,7 +412,7 @@ flowchart TD
     subgraph Healing ["🔄 Self-Healing Token Lifecycle"]
         Worker["Token Health Background Worker<br/>(Periodic 6-Hour Cycle)"]
         Evaluate{"Window <= 24h Expiry?"}
-        Proactive["Proactive Token Refresh<br/>(Trakt / Simkl / MAL API)"]
+        Proactive["Proactive Token Refresh<br/>(Trakt / Simkl)"]
         Alert["Push Re-Auth Alert<br/>(Discord / Telegram / Ntfy / Pushover)"]
     end
 
@@ -445,8 +445,8 @@ When `CONFIG_ENCRYPTION_KEY` is provided in `.env` or system environment:
 
 ### 4. Proactive Token Expiration & Push Health Alerts
 
-- **Proactive Renewal Engine (`TokenHealthMonitor`)**: Rather than waiting for a media scrobble to fail with HTTP 401, a dedicated background worker continuously tracks token lifetimes (`created_at + expires_in`).
-- **24-Hour Renewal Window**: Any OAuth token within 24 hours of expiration is automatically refreshed in the background.
+- **Proactive Renewal Engine (`TokenHealthMonitor`)**: The background worker checks token lifetimes every six hours using `created_at + expires_in`.
+- **24-Hour Renewal Window**: The worker attempts renewal for the primary Trakt and Simkl accounts and the configured Co-Watch Trakt account when their tokens are within 24 hours of expiry and expiry metadata is available.
 - **Actionable Re-Authorization Alerts**: If an upstream service revokes access or automatic refresh fails, Omniscrobble sends a high-priority alert across your configured notification channels (Discord, Telegram, Ntfy, Pushover) with an instant 1-click re-authorization link. Alerts are throttled to 1 per 24 hours per service to eliminate spam.
 - **REST Telemetry**: Detailed token expiration statuses and remaining lifespans are queryable via `GET /api/health/tokens`.
 
@@ -599,7 +599,7 @@ Admin users can open **Details** on an activity row to inspect its stable operat
 
 Admin users can open the **System** workspace to review a read-only snapshot of tracker authentication, enabled media server listeners, webhook secret configuration, recent captured webhook processing errors, queue counts, notification channel configuration, and required worker state. The snapshot includes the multi-tracker capability registry and explicitly notes that provider OAuth scopes are not introspected.
 
-The checklist does not contact external services when it loads. Admins can also click **Download Diagnostic Bundle** (`GET /api/diagnostics/bundle`) to export a read-only, secret-free JSON support bundle containing app/Python/OS runtime metadata, local database and file schema versions (`queue.db`, `incognito.db`, `watch_lists.json`, `settings.json`, `automation_rules.json`, `dashboard_accounts.json`), feature flags, recovery checks, webhook auth rejection counts, local tracker token health (without usernames or URLs), offline queue counts and redacted recent errors, and the last 200 sanitized and Incognito-filtered application log lines — strictly excluding tokens, secrets, URLs, hostnames, IPs, usernames, queue payloads, and Incognito-protected viewings.
+The checklist does not contact external services when it loads. Admins can also click **Download Diagnostic Bundle** (`GET /api/diagnostics/bundle`) to export a read-only, secret-free JSON support bundle containing app/Python/OS runtime metadata, the validated deployed Git SHA when provided by the release build, local database and file schema versions (`queue.db`, `incognito.db`, `watch_lists.json`, `settings.json`, `automation_rules.json`, `dashboard_accounts.json`), feature flags, recovery checks, aggregate visible delivery outcome counts by tracker and account scope, up to 50 recent visible outcome records with opaque correlation IDs, operation, category, HTTP status, normalized retryability, and operation-aware retry disposition, webhook auth rejection counts, local tracker token health (without usernames or URLs), offline queue counts and redacted recent errors, and the last 200 sanitized and Incognito-filtered application log lines — strictly excluding tokens, secrets, URLs, hostnames, IPs, usernames, queue payloads, and Incognito-protected viewings. Retry dispositions follow the shared delivery policy; they do not grant a queue retry by themselves.
 
 Admins can explicitly test tracker connectivity, a media server, or an *Arr integration, or send a test notification to a configured channel. After a test, the checklist refreshes its recorded reachability and version details while keeping the test result visible. Configuration findings link to the relevant Settings Hub tab, with tracker and acquisition findings opening their specific section. Findings that require an environment change explain the variable and restart step. When `WEBHOOK_SECRET` is missing, the webhook check gives setup instructions without opening the inspector; when configured, it opens Webhook Inspector to review captured payload processing outcomes. Other recovery buttons name their destination, such as the offline queue or logs; compatibility details are shown directly without a nonfunctional action button. Worker health lists each required and optional worker by name and status, and unsupported data or queue formats are marked as errors. Results include a status and check time but omit hostnames, account identifiers, and credentials. The webhook check reports bounded authentication-rejection counts by endpoint for the last 24 hours without retaining request payloads, tokens, or client IPs.
 

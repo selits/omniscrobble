@@ -1,5 +1,104 @@
 # Playback Session Integrity Investigation
 
+## Trakt ratings snapshot identity, 2026-12-15
+
+Reverse sync previously rejected the entire Trakt ratings snapshot when any
+single rating row had an invalid media type, unusable media identity, or invalid
+rating. That prevented otherwise independent watched-history discrepancies from
+being reviewed. Trakt now offers a reconciliation-specific reader that returns
+valid rows and an aggregate rejected-row count only after the full paginated
+snapshot has been retrieved. If any rating row is rejected, reverse sync retains
+history findings, suppresses all rating discrepancies for that scan, and exposes
+the aggregate warning in reconciliation status. Other consumers keep strict
+snapshot validation. Pagination, transport, and watched-history failures still
+abort the scan and invalidate cached actions.
+
+Synthetic coverage confirms that malformed rating rows do not erase an unrelated
+watched-history action or authorize a potentially incorrect rating write. The
+production Trakt record and the origin of its invalid identity remain unknown.
+
+## Fire TV `no_exact_match` follow-up, 2026-12-15
+
+The production observation `{"state":"awaiting_measurement","outcomes":{"no_exact_match":1}}`
+cannot identify a root cause. `PlexApiClient.get_playback_sessions()` filters each
+`/status/sessions` row through `parse_plex_session()` before returning observations.
+That parser silently rejects rows missing Plex user ID, player machine identifier,
+or rating key, as well as rows whose media type is not `movie` or `episode`.
+`PlaybackManager.apply_plex_poll()` increments `no_exact_match` when no returned
+observation matches a candidate's account ID, player ID, rating key, and media type.
+It also increments it when the successful poll returns no rows. Therefore the
+current aggregate combines an empty session response, parser rejection, and a
+mismatch in any join field. It deliberately contains no raw identifiers.
+
+The candidate additionally requires a configured Plex server instance, account,
+player and rating key, an allowed Plex username, a recent slot, and visibility
+eligibility. Missing identity is reported separately only when the slot is native
+Plex and otherwise eligible. Server mismatch, ambiguity, absent session ID/state,
+session ID change, policy denial and missing measurement have separate counters.
+
+The Fire TV cause remains unverified because the production session rows and
+deployed runtime could not be inspected. Do not relax account/player/item matching
+or add title matching based on this aggregate. A useful next production capture
+must correlate one webhook and one `/status/sessions` response at the same time,
+recording only whether each required field is present or matches rather than its
+private value. This will distinguish filtering from a genuine join mismatch without
+putting Plex identifiers in logs or support exports.
+
+The targeted playback and diagnostics tests passed on the current local branch:
+163 passed. The Plex session parser now counts rejected rows by missing account ID,
+player ID, rating key, or unsupported media type. These aggregate counts join the
+existing poll outcomes without exposing field values. An empty successful response
+continues to report only `no_exact_match`; a non-empty response rejected for a
+missing player now also reports `row_missing_player_id`. Tests cover all four parse
+reasons and confirm that identifiers are absent from the support export. Existing
+fixtures also verify missing candidate identity, exact measurement, server
+mismatch, duplicate ambiguity, and missing session ID/state. They do not reproduce
+the production Fire TV field values.
+
+## Collection retry behavior, 2026-12-15
+
+Automatic collection ingestion already checks `SYNC_COLLECTION` for `library.new`,
+Sonarr, and Radarr. Before this follow-up, the offline queue worker could still
+send a previously enqueued `sync_collection` operation after collection was
+disabled. Queue processing now leaves those rows pending while the setting is
+false. Both the background queue worker and the administrator-triggered queue
+drain pass the current setting. Re-enabling collection resumes normal queue
+processing without deleting or rewriting queued data. A regression test verifies
+that a held collection row remains pending, makes no Trakt request, then completes
+after the setting is re-enabled.
+
+Trakt's HTTP 420 `collection_limit_reached` response is now classified as a
+permanent collection rejection. It is returned without provider response text,
+is not placed on the retry queue, updates collection outcomes as failed, and
+produces a failure alert with guidance to disable collection adds or retry after
+Trakt permits them. Direct library ingestion and Sonarr/Radarr responses report
+failure and do not send the success-style collection notification. Tests confirm
+these behaviors. There is no automatic collection retry after this provider
+limit rejection.
+
+## Retained tracker delivery summary, 2026-12-15
+
+The redacted diagnostic bundle now aggregates recorded delivery badges from the
+latest visible retained activity events by tracker, primary versus household
+scope, and outcome. It applies the Incognito visibility projection before
+counting and excludes media details, account/profile names, response text, and
+provider payloads. Up to 50 recent outcome records include the opaque operation
+correlation ID, allowlisted operation, category, HTTP status, and the normalizer's
+retryability classification plus the shared policy's retry disposition. Retry
+disposition distinguishes automatic retry from history confirmation when that
+operation and response are known, but is not itself permission to enqueue. The
+bundle does not include free-text reasons or attribute household outcomes to
+named partners, to avoid exposing media or profile identity.
+
+Generic HTTP failures are now logged with fixed integration operation labels
+and response status codes. Trakt POST labels cover playback, history, ratings,
+collection, and watchlist writes; GET requests use safe account, search, library,
+or generic read labels. Simkl delivery observations include rating and history
+removal writes as well as playback/history adds. The changed error logs omit
+provider URLs and response bodies. An HTTP 400 can now be attributed to a
+tracker and broad operation class, but the original production 400 destination
+is still unknown because no live diagnostic capture is available.
+
 ## 4.0.1 follow-up, Phase 0
 
 Phase 0 started from `60dbe531dffebd2da35c8c1ebf3f51351383c13a`, the PR #108

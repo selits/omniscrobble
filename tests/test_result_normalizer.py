@@ -35,6 +35,17 @@ def test_normalizes_permanent_and_authorization_errors():
     assert normalize_result({"status": 404, "error": "Not found"}).category == "permanent"
 
 
+def test_collection_limit_is_permanent_and_not_automatically_retryable():
+    normalized = normalize_result(
+        {"status": 420, "code": "collection_limit_reached", "error": "collection_limit_reached"}
+    )
+    assert (normalized.state, normalized.category, normalized.retryable) == (
+        "failed",
+        "collection_limit_reached",
+        False,
+    )
+
+
 def test_nested_delivery_aggregates_errors_before_successes():
     result = normalize_result({"trakt": {"status": "success"}, "simkl": {"status": "error", "code": 503}})
     assert (result.state, result.category, result.retryable) == ("failed", "transient", True)

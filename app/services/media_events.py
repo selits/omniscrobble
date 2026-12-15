@@ -658,8 +658,21 @@ class MediaEventProcessor:
                 if self.is_temporary_error(collection_result):
                     enqueue_route("sync_collection", collection_payload, str(collection_result.get("error", "")))
                     result["queued"] = True
+                    result["status"] = "queued"
                 elif collection_result.get("status") != "skipped":
-                    self.metrics_registry.record_collection(parsed.media_type, "success")
+                    outcome = delivery_outcome(collection_result)
+                    self.metrics_registry.record_collection(parsed.media_type, outcome.legacy_state)
+                    result["status"] = outcome.legacy_state
+                    if outcome.category == "collection_limit_reached":
+                        self.create_task(
+                            self.notifier.send_failure_alert(
+                                parsed,
+                                "Trakt collection",
+                                "collection_limit_reached",
+                                user=parsed.username,
+                                is_retryable=False,
+                            )
+                        )
                 if collection_result.get("status") != "skipped":
                     self.scrobble_stats["collections"] = self.scrobble_stats.get("collections", 0) + 1
             elif selected:
@@ -1226,7 +1239,19 @@ class MediaEventProcessor:
                     result["queued"] = True
                     self.metrics_registry.record_collection(parsed.media_type, "queued")
                 elif result.get("status") != "skipped":
-                    self.metrics_registry.record_collection(parsed.media_type, "success")
+                    outcome = delivery_outcome(result)
+                    self.metrics_registry.record_collection(parsed.media_type, outcome.legacy_state)
+                    result["status"] = outcome.legacy_state
+                    if outcome.category == "collection_limit_reached":
+                        self.create_task(
+                            self.notifier.send_failure_alert(
+                                parsed,
+                                "Trakt collection",
+                                "collection_limit_reached",
+                                user=parsed.username,
+                                is_retryable=False,
+                            )
+                        )
 
                 collection_skipped = result.get("status") == "skipped"
                 if not collection_skipped:
@@ -1247,10 +1272,15 @@ class MediaEventProcessor:
                     parsed, action_taken, result, rule_evaluation=rule_evaluation, decision_trace=trace
                 )
                 self._attach_retries(queued_item_ids, event_id)
-                if self.config.NOTIFY_ON_COLLECTION and not collection_skipped:
+                if (
+                    self.config.NOTIFY_ON_COLLECTION
+                    and not collection_skipped
+                    and delivery_outcome(result).state in (DeliveryState.SUCCESS, DeliveryState.RETRY_PENDING)
+                ):
                     self.create_task(self.notifier.dispatch(parsed, "collection"))
                 self._record_request(endpoint_name, 200)
-                return {"status": "success", "event": "library.new", "action": "collection", "result": result}
+                root_status = "queued" if result.get("queued") else delivery_outcome(result).legacy_state
+                return {"status": root_status, "event": "library.new", "action": "collection", "result": result}
 
             elif event == "media.scrobble":
                 ends_playback = self._completion_ends_playback(parsed)
@@ -1613,7 +1643,10 @@ class MediaEventProcessor:
                 )
 
             self._record_request(endpoint_name, 200)
-            return {"status": "success", "event": event, "action": action_taken, "result": result}
+            root_status = "success"
+            if event == "library.new" and not result.get("queued"):
+                root_status = delivery_outcome(result).legacy_state
+            return {"status": root_status, "event": event, "action": action_taken, "result": result}
 
         except Exception as e:
             self.logger.error(f"Error executing Trakt action for {parsed.title}: {e}", exc_info=True)
