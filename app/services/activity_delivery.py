@@ -147,11 +147,31 @@ class ActivityDeliveryManager:
                 detail = details.setdefault(tracker, {"attempts": 0, "history": []})
                 reason = self._delivery_reason(state, (results or {}).get(tracker))
                 category = self._delivery_category(state, (results or {}).get(tracker))
+                result = (results or {}).get(tracker)
+                normalized = normalize_result(result)
+                retry_outcome = delivery_outcome(
+                    result,
+                    duplicate_sensitive=event_entry.get("action")
+                    in {"mark_watched", "scrobble_stop", "manual_scrobble"},
+                )
                 detail.update({"state": state, "reason": reason, "updated_at": now})
                 detail["category"] = category
+                detail["http_status"] = normalized.status_code
+                detail["retryable"] = normalized.retryable
+                detail["retry_disposition"] = retry_outcome.retry.value
                 detail["attempts"] = int(detail.get("attempts", 0)) + 1
                 history = detail.setdefault("history", [])
-                history.append({"state": state, "category": category, "reason": reason, "timestamp": now})
+                history.append(
+                    {
+                        "state": state,
+                        "category": category,
+                        "reason": reason,
+                        "http_status": normalized.status_code,
+                        "retryable": normalized.retryable,
+                        "retry_disposition": retry_outcome.retry.value,
+                        "timestamp": now,
+                    }
+                )
                 del history[:-10]
             event_entry["delivery_status"] = self._aggregate_delivery_status(current)
             if isinstance(event_entry.get("decision_trace"), list) and event_entry["decision_trace"]:
@@ -210,7 +230,9 @@ class ActivityDeliveryManager:
 
         return normalize_result(result).category
 
-    def _initial_delivery_details(self, result: dict[str, Any], delivery: dict[str, str]) -> dict[str, dict[str, Any]]:
+    def _initial_delivery_details(
+        self, result: dict[str, Any], delivery: dict[str, str], *, action: str | None = None
+    ) -> dict[str, dict[str, Any]]:
         """Build compact, redacted destination details for a newly recorded event."""
         now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc).isoformat()
         details: dict[str, dict[str, Any]] = {}
@@ -226,13 +248,31 @@ class ActivityDeliveryManager:
                 tracker_result = {"error": errors[tracker]}
             reason = self._delivery_reason(state, tracker_result)
             category = self._delivery_category(state, tracker_result)
+            normalized = normalize_result(tracker_result)
+            retry_outcome = delivery_outcome(
+                tracker_result,
+                duplicate_sensitive=action in {"mark_watched", "scrobble_stop", "manual_scrobble"},
+            )
             details[tracker] = {
                 "state": state,
                 "category": category,
                 "reason": reason,
+                "http_status": normalized.status_code,
+                "retryable": normalized.retryable,
+                "retry_disposition": retry_outcome.retry.value,
                 "attempts": 1,
                 "updated_at": now,
-                "history": [{"state": state, "category": category, "reason": reason, "timestamp": now}],
+                "history": [
+                    {
+                        "state": state,
+                        "category": category,
+                        "reason": reason,
+                        "http_status": normalized.status_code,
+                        "retryable": normalized.retryable,
+                        "retry_disposition": retry_outcome.retry.value,
+                        "timestamp": now,
+                    }
+                ],
             }
         return details
 
@@ -252,6 +292,11 @@ class ActivityDeliveryManager:
         )
         safe_reason = self.log_manager.sanitize_line(reason.strip())[:240] if reason else self._delivery_reason(state)
         category = self._delivery_category(state, {"error": safe_reason} if reason else None)
+        normalized = normalize_result({"error": safe_reason} if reason else None)
+        retry_outcome = delivery_outcome(
+            {"status": "error", "error": safe_reason} if reason else None,
+            duplicate_sensitive=event_type == "sync_history",
+        )
         now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc).isoformat()
         item = self.queue.get_item(queue_item_id, include_eligibility=True)
         eligibility = item.get(ELIGIBILITY_MEDIA_KEY) if item and item["event_id"] == event_id else None
@@ -273,7 +318,17 @@ class ActivityDeliveryManager:
             )
             previous_state = detail.get("state")
             history = detail.setdefault("history", [])
-            history.append({"state": state, "category": category, "reason": safe_reason, "timestamp": now})
+            history.append(
+                {
+                    "state": state,
+                    "category": category,
+                    "reason": safe_reason,
+                    "http_status": normalized.status_code,
+                    "retryable": normalized.retryable,
+                    "retry_disposition": retry_outcome.retry.value,
+                    "timestamp": now,
+                }
+            )
             del history[:-10]
             scheduled_retry = state == "queued" and safe_reason == "Manually queued for retry."
             updated_attempts = (
@@ -284,6 +339,9 @@ class ActivityDeliveryManager:
                     "state": state,
                     "category": category,
                     "reason": safe_reason,
+                    "http_status": normalized.status_code,
+                    "retryable": normalized.retryable,
+                    "retry_disposition": retry_outcome.retry.value,
                     "attempts": updated_attempts,
                     "updated_at": now,
                     "history": history,

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections import Counter
 from typing import Any, Optional
 
 import httpx
@@ -60,6 +61,7 @@ class PlexApiClient:
         self._playback_server_id: str | None = None
         self._playback_connection: tuple[str, str] | None = None
         self._playback_read_lock = asyncio.Lock()
+        self.playback_parse_rejections: dict[str, int] = {}
 
     def is_configured(self) -> bool:
         """Returns True if the Plex server URL and token are configured."""
@@ -146,7 +148,14 @@ class PlexApiClient:
             if (self.base_url, self.token) != connection:
                 raise ValueError("Plex connection changed during session polling")
             self._playback_connection, self._playback_server_id = connection, server_id
-        return server_id, [session for row in rows if (session := parse_plex_session(row)) is not None]
+        rejected_rows: Counter[str] = Counter()
+        observations = [
+            session
+            for row in rows
+            if (session := parse_plex_session(row, rejected_rows=rejected_rows)) is not None
+        ]
+        self.playback_parse_rejections = dict(rejected_rows)
+        return server_id, observations
 
     async def get_library_sections(self) -> list[dict[str, Any]]:
         """Return all movie and show library sections on the Plex server."""

@@ -109,6 +109,7 @@ class UserClientManager:
         default_client: Optional[TraktClient] = None,
         tokens_dir: Optional[Path] = None,
         *,
+        primary_trackers: dict[str, SimklClient | AniListClient | MyAnimeListClient] | None = None,
         settings=None,
         crypto=None,
         clock: Clock | None = None,
@@ -124,13 +125,14 @@ class UserClientManager:
         self.tokens_dir = tokens_dir if tokens_dir is not None else (config.BASE_DIR / "data" / "tokens")
         self.tokens_dir.mkdir(parents=True, exist_ok=True)
         self._clients: dict[str, TraktClient] = {}
-        self._tracker_clients: dict[tuple[str, str], Any] = {}
+        self._tracker_clients: dict[tuple[str, str], Any] = {
+            (PRIMARY_PROFILE_KEY, tracker): client for tracker, client in (primary_trackers or {}).items()
+        }
         self._legacy_token_report: dict[str, Any] = {"migrated": [], "ambiguous": [], "canonical": []}
         self._ambiguous_trakt_owners: set[str] = set()
 
         if default_client:
-            self._clients[PRIMARY_PROFILE_KEY] = default_client
-            self._tracker_clients[(PRIMARY_PROFILE_KEY, "trakt")] = default_client
+            self.set_default_client(default_client)
 
     def set_default_client(self, client: TraktClient) -> None:
         """Register the primary default TraktClient instance."""
@@ -138,12 +140,9 @@ class UserClientManager:
         self._tracker_clients[(PRIMARY_PROFILE_KEY, "trakt")] = client
 
     def update_credentials(self, client_id: Optional[str] = None, client_secret: Optional[str] = None) -> None:
-        """Update client credentials across all registered user clients."""
+        """Update the Trakt app credentials across registered Trakt clients."""
         for client in self._clients.values():
             client.update_credentials(client_id=client_id, client_secret=client_secret)
-        for (_u, _tracker), client in self._tracker_clients.items():
-            if hasattr(client, "update_credentials"):
-                client.update_credentials(client_id=client_id, client_secret=client_secret)
 
     def _resolve_namespace(self, username: Optional[str], *, allow_primary: bool = True) -> str:
         raw = str(username or "").strip().lower()
@@ -293,6 +292,8 @@ class UserClientManager:
             client = self._tracker_clients.pop(cache_key, None)
             if t_id == "trakt":
                 self._clients.pop(ns, None)
+            if isinstance(client, SimklClient):
+                client.account_generation += 1
             for attr in ("access_token", "refresh_token", "user_name", "_tokens"):
                 if client and hasattr(client, attr):
                     setattr(client, attr, None)
@@ -589,8 +590,10 @@ class UserClientManager:
         """Close each cached client once, leaving graph-owned clients to its owner."""
         seen = {id(client) for client in exclude}
         clients = list(self._tracker_clients.values())
-        self._tracker_clients.clear()
-        self._clients.clear()
+        self._tracker_clients = {
+            key: client for key, client in self._tracker_clients.items() if invalidate and id(client) in seen
+        }
+        self._clients = {key: client for key, client in self._clients.items() if invalidate and id(client) in seen}
         if invalidate:
             for client in clients:
                 if id(client) in seen:
@@ -603,10 +606,6 @@ class UserClientManager:
                     client._tokens = None
                 if isinstance(client, (SimklClient, MyAnimeListClient)):
                     client.refresh_token = None
-            for client in exclude:
-                if isinstance(client, TraktClient):
-                    self.set_default_client(client)
-                    break
         failures = []
         for client in clients:
             if id(client) in seen:

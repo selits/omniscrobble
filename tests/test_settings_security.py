@@ -414,7 +414,11 @@ async def test_backup_restores_queue_provenance_from_wal_and_protects_active_del
     monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "backup-fixture-secret")
     monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
     media = ParsedMedia(
-        event="media.scrobble", username="viewer", media_type="movie", title="Example Film", server_type="jellyfin",
+        event="media.scrobble",
+        username="viewer",
+        media_type="movie",
+        title="Example Film",
+        server_type="jellyfin",
         raw_payload={"ServerId": "server-id", "UserId": "source-id", "PlaySessionId": "session-id"},
     )
     payload = {"movies": [{"ids": {"tmdb": 42}}]}
@@ -460,7 +464,7 @@ async def test_dashboard_privacy_shield_and_script_syntax(runtime):
 
     with (
         patch.object(runtime.Config, "WEBHOOK_SECRET", "testsecret"),
-            patch.object(runtime.Config, "EXTERNAL_URL", "https://omniscrobble.example.test"),
+        patch.object(runtime.Config, "EXTERNAL_URL", "https://omniscrobble.example.test"),
         patch.object(runtime.Config, "CO_WATCH_USER", "bon.vivant"),
         patch.object(runtime.Config, "CO_WATCH_PLAYERS", ["selits's Fire TV", "Google TV"]),
     ):
@@ -963,9 +967,7 @@ async def test_connection_probe_requires_credentials_for_a_changed_base_url(
             {f"{provider}_url": base, f"{provider}_token": "fixture-saved-key"}
         )
     else:
-        runtime.settings_mgr.update_arr_settings(
-            {f"{provider}_url": base, f"{provider}_api_key": "fixture-saved-key"}
-        )
+        runtime.settings_mgr.update_arr_settings({f"{provider}_url": base, f"{provider}_api_key": "fixture-saved-key"})
 
     async with make_async_test_client(runtime.app, headers={"x-webhook-secret": "fixture-admin"}) as client:
         runtime.Config.WEBHOOK_SECRET = "fixture-admin"
@@ -1006,9 +1008,7 @@ async def test_settings_save_cannot_move_saved_credentials(runtime, domain, url_
     stored = runtime.settings_mgr.settings_file.read_bytes()
 
     async with make_async_test_client(runtime.app, headers={"x-webhook-secret": "fixture-admin"}) as client:
-        rejected = await client.post(
-            "/api/settings", json={domain: {url_key: new_url, credential_key: "••••-key"}}
-        )
+        rejected = await client.post("/api/settings", json={domain: {url_key: new_url, credential_key: "••••-key"}})
         assert rejected.status_code == 400
         assert runtime.settings_mgr.settings_file.read_bytes() == stored
         settings = runtime.settings_mgr.get_all_settings(mask_token=False)[domain]
@@ -2056,9 +2056,10 @@ async def test_token_alert_links_use_external_url_for_simkl_and_encoded_partner_
         effective_client_id="simkl-client",
         created_at=1_000,
         expires_in=3_600,
-        refresh_token=AsyncMock(return_value=False),
+        refresh_access_token=AsyncMock(return_value=False),
     )
     await monitor.run_check_cycle(trakt_client=unauthenticated, simkl_client=simkl)
+    simkl.refresh_access_token.assert_awaited_once()
     assert notifications.send_token_expiry_alert.await_args.args[2] == (
         "https://watch.example.test:8443/omni/auth/simkl"
     )
@@ -2082,6 +2083,59 @@ async def test_token_alert_links_use_external_url_for_simkl_and_encoded_partner_
     assert notifications.send_token_expiry_alert.await_args.args[2] == (
         "https://watch.example.test:8443/omni/auth?user=name.user"
     )
+
+
+@pytest.mark.asyncio
+async def test_token_expiry_window_and_named_household_profiles():
+    from types import SimpleNamespace
+
+    from app.services.token_health_monitor import TokenHealthMonitor
+
+    now = 10_000
+    notifications = MagicMock()
+    notifications.send_token_expiry_alert = AsyncMock(return_value=True)
+    settings = SimpleNamespace(
+        get_notifications=lambda mask=False: {"token_expiry_warning_hours": 72},
+        get_external_url_override=lambda: "",
+    )
+    config = SimpleNamespace(EXTERNAL_URL="https://watch.example.test", CO_WATCH_USER="partner")
+    monitor = TokenHealthMonitor(config, notifications=notifications, clock=lambda: now, settings=settings)
+
+    trakt = MagicMock()
+    trakt.is_authenticated.return_value = True
+    trakt.load_tokens.return_value = {"created_at": now, "expires_in": 60 * 3600}
+    trakt.refresh_token = AsyncMock(return_value=None)
+    health = await monitor.evaluate_trakt(trakt)
+    assert health["status"] == "near_expiry"
+    trakt.refresh_token.assert_awaited_once()
+
+    partner_trakt = MagicMock()
+    partner_trakt.is_authenticated.return_value = True
+    partner_trakt.load_tokens.return_value = {"created_at": now, "expires_in": 60 * 3600}
+    partner_trakt.refresh_token = AsyncMock(return_value=None)
+    partner_simkl = SimpleNamespace(
+        is_authenticated=lambda: True,
+        effective_client_id="simkl-client",
+        created_at=now,
+        expires_in=60 * 3600,
+        refresh_access_token=AsyncMock(return_value=False),
+    )
+    user_mgr = SimpleNamespace(
+        list_configured_users=lambda: [{"username": "partner", "is_default": False}],
+        get_tracker_client=lambda username, tracker, allow_primary=False: {
+            "trakt": partner_trakt,
+            "simkl": partner_simkl,
+        }[tracker],
+    )
+    await monitor.run_check_cycle(
+        trakt_client=MagicMock(is_authenticated=MagicMock(return_value=False), client_id=""), user_mgr=user_mgr
+    )
+    alert_services = [call.args[0] for call in notifications.send_token_expiry_alert.await_args_list]
+    assert "Trakt (@partner)" in alert_services
+    assert "Simkl (@partner)" in alert_services
+    links = [call.args[2] for call in notifications.send_token_expiry_alert.await_args_list]
+    assert "https://watch.example.test/auth?user=partner" in links
+    assert "https://watch.example.test/auth/simkl?user=partner" in links
 
 
 @pytest.mark.asyncio

@@ -98,6 +98,8 @@ def normalize_result(result: Any) -> NormalizedResult:
         return NormalizedResult("queued", "queued")
     code = next((c for c in codes if c >= 400), next(iter(codes), None))
     text = " ".join(messages + statuses)
+    if code == 420 and "collection_limit_reached" in text:
+        return NormalizedResult("failed", "collection_limit_reached", False, code)
     if code == 429 or (code is not None and code >= 500) or any(word in text for word in _TRANSIENT_WORDS):
         return NormalizedResult("failed", "transient", True, code)
     if code in {401, 403} or any(

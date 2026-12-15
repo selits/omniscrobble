@@ -44,25 +44,7 @@
       "count": 1
     },
     {
-      "fingerprint": "087dc4d94ed032f2bcbb30af99476ebf6ab3ea2206d39c33f9d4b4e408a3550d",
-      "path": "app/clients/simkl_client.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "651082011d169898526f73b2992ee0b381db07b7240e2b68ef0072449b249cdc",
-      "path": "app/clients/simkl_client.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "6ee30f4a41584bc9457254af3c338b766832678958991a40d2f1d015bdd39ad8",
-      "path": "app/clients/simkl_client.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "b100cd81089fd9a16f77c941004f022722a27b151a4d298e8a6bf873317daeda",
       "path": "app/clients/simkl_client.py",
       "code": "E501",
       "count": 1
@@ -76,24 +58,6 @@
     {
       "fingerprint": "512f1c26bacd2b602f0e50323b356f581c95a4b251547f3031e19efd4b6b39b3",
       "path": "app/clients/tmdb_client.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "152f5b5bc7ac1bc91308976e0bed157b2e5c1ed79f11575f9671f23f1b32e930",
-      "path": "app/clients/trakt_client.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "a49fd424dbb69c80e6419f6904c7a2cd8a339ccad8b3a4b63c69caf9958e031f",
-      "path": "app/clients/trakt_client.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "ee3472adcedb9a3f325d2ad3d2d8c34cba00426e0b934658936042e5d2c4621c",
-      "path": "app/clients/trakt_client.py",
       "code": "E501",
       "count": 1
     },

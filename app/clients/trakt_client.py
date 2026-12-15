@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -24,6 +25,34 @@ except ImportError:
 
 logger = logging.getLogger("trakt_client")
 
+_TRAKT_POST_OPERATIONS = {
+    "/scrobble/start": "scrobble_start",
+    "/scrobble/pause": "scrobble_pause",
+    "/scrobble/stop": "scrobble_stop",
+    "/sync/history": "history_add",
+    "/sync/history/remove": "history_remove",
+    "/sync/ratings": "ratings_sync",
+    "/sync/collection": "collection_add",
+    "/sync/watchlist": "watchlist_add",
+}
+
+
+def _safe_request_operation(url: str, method: str) -> str:
+    """Map Trakt URLs to fixed operation names without logging paths or query values."""
+    path = urlsplit(url).path.rstrip("/") or "/"
+    if method == "POST":
+        for suffix, operation in _TRAKT_POST_OPERATIONS.items():
+            if path.endswith(suffix):
+                return operation
+        return "api_post"
+    if path.startswith("/search/"):
+        return "catalog_search"
+    if path.startswith("/users/me"):
+        return "account_profile_read"
+    if path.startswith("/sync/"):
+        return "library_sync_read"
+    return "api_get"
+
 
 def _retry_delay(retry_after: Optional[str], attempt: int, *, clock: Clock | None = None) -> float:
     """Honor Trakt's Retry-After value; otherwise use bounded exponential backoff."""
@@ -40,8 +69,7 @@ def _retry_delay(retry_after: Optional[str], attempt: int, *, clock: Clock | Non
                 )
             except (TypeError, ValueError, OverflowError):
                 pass
-    return float(min(30, 2 ** attempt))
-
+    return float(min(30, 2**attempt))
 
 
 class TraktClient:
@@ -70,7 +98,9 @@ class TraktClient:
         except Exception:
             stored_creds = {}
         self.client_id = client_id or stored_creds.get("client_id") or getattr(config, "TRAKT_CLIENT_ID", "")
-        self.client_secret = client_secret or stored_creds.get("client_secret") or getattr(config, "TRAKT_CLIENT_SECRET", "")
+        self.client_secret = (
+            client_secret or stored_creds.get("client_secret") or getattr(config, "TRAKT_CLIENT_SECRET", "")
+        )
         self.api_url = getattr(config, "TRAKT_API_URL", "https://api.trakt.tv")
         self.tokens_file = tokens_file if tokens_file is not None else config.TRAKT_TOKENS_FILE
         self._tokens: Optional[dict[str, Any]] = None
@@ -84,6 +114,7 @@ class TraktClient:
         if self._settings is not None:
             return self._settings
         from app.services.settings_manager import settings_mgr
+
         return settings_mgr
 
     @property
@@ -91,6 +122,7 @@ class TraktClient:
         if self._crypto is not None:
             return self._crypto
         from app.services.crypto_manager import crypto_mgr
+
         return crypto_mgr
 
     def update_credentials(self, client_id: Optional[str] = None, client_secret: Optional[str] = None) -> None:
@@ -271,7 +303,10 @@ class TraktClient:
         cid = self.effective_client_id
         csec = self.effective_client_secret
         if not cid or not csec:
-            raise ValueError("TRAKT_CLIENT_ID and TRAKT_CLIENT_SECRET are required for authentication. Please configure them in Settings Hub or .env.")
+            raise ValueError(
+                "TRAKT_CLIENT_ID and TRAKT_CLIENT_SECRET are required for authentication. "
+                "Please configure them in Settings Hub or .env."
+            )
 
         url = f"{self.api_url}/oauth/device/token"
         payload = {
@@ -291,7 +326,10 @@ class TraktClient:
         elif res.status_code == 400:
             return {"status": "pending"}
         elif res.status_code == 401:
-            raise PermissionError(f"Invalid client credentials ({res.status_code}). Please verify your Trakt Client ID and Client Secret in Settings Hub.")
+            raise PermissionError(
+                f"Invalid client credentials ({res.status_code}). "
+                "Please verify your Trakt Client ID and Client Secret in Settings Hub."
+            )
         elif res.status_code == 404:
             raise RuntimeError("Invalid device code.")
         elif res.status_code == 409:
@@ -451,9 +489,7 @@ class TraktClient:
         expected_items: int | None = None
         while page <= page_count:
             pagination: dict[str, str] = {}
-            response = await self._get_authenticated(
-                url, params={**params, "page": page}, pagination=pagination
-            )
+            response = await self._get_authenticated(url, params={**params, "page": page}, pagination=pagination)
             if not isinstance(response, list) or any(not isinstance(row, dict) for row in response):
                 raise RuntimeError(f"Could not read the complete {label} from Trakt.")
             rows.extend(response)
@@ -485,15 +521,33 @@ class TraktClient:
 
     async def get_ratings(self, media_type: Optional[str] = None) -> list[dict[str, Any]]:
         """GET /sync/ratings/{type} - Fetch user's star ratings from Trakt."""
+        rows, rejected = await self.get_ratings_for_reconciliation(media_type)
+        if rejected:
+            raise RuntimeError("Trakt ratings snapshot contains entries with invalid media identity or rating.")
+        return rows
+
+    async def get_ratings_for_reconciliation(
+        self, media_type: Optional[str] = None
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Return usable ratings and a count of unusable rows from a complete snapshot."""
         subpath = f"/{media_type}" if media_type in ("movies", "shows", "seasons", "episodes") else ""
         rows = await self._get_sync_snapshot(f"/sync/ratings{subpath}", "ratings snapshot", {})
+        valid_rows = []
+        rejected = 0
         for row in rows:
-            kind = subpath[1:].removesuffix("s") if subpath else row.get("type")
-            if kind not in ("movie", "show", "season", "episode"):
-                raise RuntimeError("Trakt ratings snapshot contains an invalid media type.")
-            validate_tracker_media(row.get(kind), kind, "Trakt ratings snapshot")
-            validate_account_rating(row.get("rating"), "Trakt ratings snapshot")
-        return rows
+            try:
+                if not isinstance(row, dict):
+                    raise RuntimeError("Invalid rating row.")
+                kind = subpath[1:].removesuffix("s") if subpath else row.get("type")
+                if kind not in ("movie", "show", "season", "episode"):
+                    raise RuntimeError("Invalid media type.")
+                validate_tracker_media(row.get(kind), kind, "Trakt ratings snapshot")
+                validate_account_rating(row.get("rating"), "Trakt ratings snapshot")
+            except RuntimeError:
+                rejected += 1
+                continue
+            valid_rows.append(row)
+        return valid_rows, rejected
 
     async def get_watchlist(self, media_type: str = "movies") -> list[dict[str, Any]]:
         """GET /sync/watchlist/{type} - Fetch user's Trakt watchlist items (movies or shows)."""
@@ -501,7 +555,6 @@ class TraktClient:
         url = f"{self.api_url}/sync/watchlist{subpath}"
         res = await self._get_authenticated(url)
         return res if isinstance(res, list) else []
-
 
     async def get_user_settings(self) -> Optional[dict[str, Any]]:
         """GET /users/settings - Retrieve authenticated user profile information."""
@@ -555,6 +608,7 @@ class TraktClient:
                 return res.json()
         except Exception as e:
             logger.warning(f"Error searching movie '{title}': {e}")
+
     async def search_media(self, query: str, media_type: Optional[str] = None) -> list[dict[str, Any]]:
         """Search Trakt catalog for movies and/or shows."""
         type_path = media_type if media_type in ("movie", "show", "episode") else "movie,show"
@@ -571,7 +625,12 @@ class TraktClient:
         return []
 
     async def _post_authenticated(
-        self, url: str, data: dict[str, Any], retry_auth: bool = True, *, last_rejection: int | None = None,
+        self,
+        url: str,
+        data: dict[str, Any],
+        retry_auth: bool = True,
+        *,
+        last_rejection: int | None = None,
     ) -> dict[str, Any]:
         client = self.get_client()
 
@@ -606,13 +665,27 @@ class TraktClient:
             elif res.status_code == 429:
                 last_rejection = 429
                 wait_time = _retry_delay(res.headers.get("Retry-After"), attempt, clock=self._clock)
-                logger.warning(
-                    f"Trakt rate limit (429) on {url}. Waiting {wait_time}s (attempt {attempt + 1}/3)..."
-                )
+                logger.warning(f"Trakt rate limit (429) on {url}. Waiting {wait_time}s (attempt {attempt + 1}/3)...")
                 await self._sleep(wait_time)
                 continue
+            elif res.status_code == 420 and url.endswith("/sync/collection"):
+                try:
+                    body = res.json()
+                except (ValueError, TypeError):
+                    body = {}
+                error_code = body.get("error") or body.get("error_code") if isinstance(body, dict) else None
+                if error_code == "collection_limit_reached":
+                    logger.warning("Trakt collection limit reached; collection add was rejected.")
+                    return {
+                        "status": 420,
+                        "code": "collection_limit_reached",
+                        "error": "collection_limit_reached",
+                    }
+                logger.error("Trakt collection request failed with HTTP 420.")
+                return {"status": 420, "error": "Trakt collection request failed (HTTP 420)."}
             else:
-                logger.error(f"Trakt API error ({res.status_code}) on {url}: {res.text}")
+                operation = _safe_request_operation(url, "POST")
+                logger.warning("Trakt request failed (HTTP %s) during %s.", res.status_code, operation)
                 return {"error": res.text, "status": res.status_code}
 
         return {"error": "Trakt rate limit exceeded after retries", "status": 429}
@@ -650,13 +723,12 @@ class TraktClient:
                     return {"error": "Authentication failed (token refresh failed)", "status": 401}
             elif res.status_code == 429:
                 wait_time = _retry_delay(res.headers.get("Retry-After"), attempt, clock=self._clock)
-                logger.warning(
-                    f"Trakt rate limit (429) on {url}. Waiting {wait_time}s (attempt {attempt + 1}/3)..."
-                )
+                logger.warning(f"Trakt rate limit (429) on {url}. Waiting {wait_time}s (attempt {attempt + 1}/3)...")
                 await self._sleep(wait_time)
                 continue
             else:
-                logger.error(f"Trakt API GET error ({res.status_code}) on {url}: {res.text}")
+                operation = _safe_request_operation(url, "GET")
+                logger.warning("Trakt request failed (HTTP %s) during %s.", res.status_code, operation)
                 return {"error": res.text, "status": res.status_code}
 
         return {"error": "Trakt rate limit exceeded after retries", "status": 429}

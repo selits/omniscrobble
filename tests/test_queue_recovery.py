@@ -64,8 +64,14 @@ async def test_queue_redacts_errors_before_storage_and_when_reading_legacy_rows(
 @pytest.mark.parametrize(
     "event_type",
     [
-        "scrobble_start", "scrobble_pause", "scrobble_stop", "sync_history", "sync_ratings",
-        "sync_collection", "sync_watchlist", "simkl_sync_history",
+        "scrobble_start",
+        "scrobble_pause",
+        "scrobble_stop",
+        "sync_history",
+        "sync_ratings",
+        "sync_collection",
+        "sync_watchlist",
+        "simkl_sync_history",
     ],
 )
 @pytest.mark.asyncio
@@ -93,7 +99,12 @@ async def test_replay_uses_current_policy_then_sends_original_payload_to_selecte
 
     async def drain():
         return await process_queue(
-            primary, queue, user_mgr=users, simkl_client=simkl, eligibility_policy=policy, on_result=report,
+            primary,
+            queue,
+            user_mgr=users,
+            simkl_client=simkl,
+            eligibility_policy=policy,
+            on_result=report,
         )
 
     assert await drain() == {"processed": 0, "succeeded": 0, "failed": 0}

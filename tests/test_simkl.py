@@ -1,13 +1,16 @@
 """Focused tests migrated from the former test_scrobbler monolith."""
 
+import asyncio
 import json
 from unittest.mock import AsyncMock, patch
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
 
 from app.plex_parser import ParsedMedia
 from app.services.queue_manager import QUEUE_CLAIM_LEASE_SECONDS, QueueManager, QueueRestoreBusy, process_queue
+from app.services.token_health_monitor import TokenHealthMonitor
 from tests.helpers import (
     _ensure_servers_enabled_for_tests,  # noqa: F401
     dashboard_asset_text,
@@ -16,6 +19,103 @@ from tests.helpers import (
 )
 
 pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
+
+
+@pytest.mark.asyncio
+async def test_simkl_proactive_refresh_and_overlapping_unauthorized_requests(runtime, monkeypatch):
+    now = 1_700_000_000
+    simkl = runtime.simkl
+    monkeypatch.setattr(simkl, "_clock", lambda: now)
+    monkeypatch.setattr(simkl, "client_id", "fixture-client")
+    simkl.save_tokens(
+        {
+            "access_token": "fixture-old",
+            "refresh_token": "fixture-refresh",
+            "created_at": now - 3600,
+            "expires_in": 7200,
+        }
+    )
+    monitor = TokenHealthMonitor(runtime.Config, notifications=runtime.notifier, clock=lambda: now)
+    read_started = asyncio.Event()
+    release_read = asyncio.Event()
+    release_refresh = asyncio.Event()
+    write_rejected = asyncio.Event()
+    refresh_started = asyncio.Event()
+    exchanges = []
+    authorized = []
+
+    async def respond(request):
+        path = request.url.path
+        if path == "/oauth2/token":
+            exchanges.append(parse_qs(request.content.decode())["refresh_token"])
+            refresh_started.set()
+            await release_refresh.wait()
+            return httpx.Response(
+                200,
+                json={
+                    "access_token": "fixture-new",
+                    "refresh_token": "fixture-rotated",
+                    "expires_in": 172800,
+                },
+            )
+        if request.headers["Authorization"] == "Bearer fixture-old":
+            if path == "/sync/activities":
+                read_started.set()
+                await release_read.wait()
+            else:
+                write_rejected.set()
+            return httpx.Response(401)
+        authorized.append((path, request.headers["Authorization"]))
+        return httpx.Response(200, json={"ok": True})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(simkl, "get_client", lambda: client)
+        async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+            read = tasks.create_task(simkl.get_activities())
+            await read_started.wait()
+            health = tasks.create_task(monitor.evaluate_simkl(simkl))
+            await refresh_started.wait()
+            write = tasks.create_task(simkl.bulk_sync_history({"movies": []}))
+            await write_rejected.wait()
+            release_refresh.set()
+            assert (await health)["days_remaining"] == 2
+            release_read.set()
+            assert await read == {"ok": True}
+            assert (await write)["status"] == "success"
+        assert await simkl.get_activities() == {"ok": True}
+
+    assert exchanges == [["fixture-refresh"]]
+    assert sorted(authorized) == [
+        ("/sync/activities", "Bearer fixture-new"),
+        ("/sync/activities", "Bearer fixture-new"),
+        ("/sync/history", "Bearer fixture-new"),
+    ]
+    saved = simkl.crypto.read_secure_json(simkl.tokens_file)
+    assert saved["access_token"] == "fixture-new"
+    assert saved["refresh_token"] == "fixture-rotated"
+
+
+@pytest.mark.asyncio
+async def test_simkl_does_not_retry_rejected_write_after_account_changes(runtime, monkeypatch):
+    simkl = runtime.simkl
+    monkeypatch.setattr(simkl, "client_id", "fixture-client")
+    simkl.save_tokens({"access_token": "fixture-old", "refresh_token": "fixture-refresh"})
+    requests = []
+
+    def respond(request):
+        requests.append(request.url.path)
+        if request.url.path == "/oauth2/token":
+            simkl.save_tokens({"access_token": "fixture-relinked", "refresh_token": "fixture-relinked-refresh"})
+            return httpx.Response(200, json={"access_token": "fixture-stale"})
+        return httpx.Response(401)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(simkl, "get_client", lambda: client)
+        assert (await simkl.bulk_sync_history({"movies": []}))["code"] == 401
+
+    assert requests == ["/sync/history", "/oauth2/token"]
+    assert simkl.get_access_token() == "fixture-relinked"
+    assert simkl.crypto.read_secure_json(simkl.tokens_file)["access_token"] == "fixture-relinked"
 
 
 @pytest.mark.asyncio
@@ -544,6 +644,35 @@ async def test_simkl_client_scrobble_actions(tmp_path, runtime):
 
 
 @pytest.mark.asyncio
+async def test_simkl_http_400_rating_failure_is_classified_without_body_or_endpoint(runtime, monkeypatch, caplog):
+    from app.plex_parser import ParsedMedia
+
+    private_body = "private-provider-error-body"
+
+    async def handler(_request: httpx.Request):
+        return httpx.Response(400, text=private_body)
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    client = runtime.simkl
+    monkeypatch.setattr(client, "is_authenticated", lambda: True)
+    monkeypatch.setattr(client, "get_client", lambda: http)
+    monkeypatch.setattr(client, "_get_headers", lambda auth=True: {})
+    media = ParsedMedia(event="media.scrobble", media_type="movie", title="Fixture", username="viewer")
+
+    with caplog.at_level("WARNING", logger="omniscrobble.simkl"):
+        result = await client.sync_ratings(media, 8)
+
+    assert result["code"] == 400
+    observations = client.get_delivery_observations()
+    assert observations[-1]["operation"] == "ratings_sync"
+    assert observations[-1]["reason"] == "http_rejection"
+    assert observations[-1]["http_status"] == 400
+    assert "(400)" in caplog.text and "ratings_sync" in caplog.text
+    assert "private-provider-error-body" not in caplog.text and "/sync/ratings" not in caplog.text
+    await http.aclose()
+
+
+@pytest.mark.asyncio
 async def test_simkl_client_sync_history_and_ratings(tmp_path, runtime):
     """Verify Simkl sync_history and sync_ratings with ParsedMedia objects."""
     import httpx
@@ -779,8 +908,11 @@ async def test_simkl_api_endpoints_and_views(runtime):
             runtime.simkl,
             "poll_device_pin",
             return_value={
-                "status": "success", "result": "OK", "access_token": "fixture-access",
-                "refresh_token": "fixture-refresh", "user_name": "fixture-simkl-user",
+                "status": "success",
+                "result": "OK",
+                "access_token": "fixture-access",
+                "refresh_token": "fixture-refresh",
+                "user_name": "fixture-simkl-user",
             },
         ) as mock_poll:
             poll_resp = await client.post(
@@ -788,7 +920,9 @@ async def test_simkl_api_endpoints_and_views(runtime):
             )
             assert poll_resp.status_code == 200
             assert poll_resp.json() == {
-                "status": "success", "result": "OK", "user_name": "fixture-simkl-user",
+                "status": "success",
+                "result": "OK",
+                "user_name": "fixture-simkl-user",
             }
             mock_poll.assert_called_once_with("ABCD-1234", device_code="dev_123")
 

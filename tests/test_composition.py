@@ -26,6 +26,28 @@ def owned_config(directory):
 
 
 @pytest.mark.asyncio
+async def test_user_manager_reuses_primary_tracker_clients_after_restore(tmp_path):
+    services = build_services(owned_config(tmp_path))
+    try:
+        primary = (services.trackers.trakt, services.trackers.simkl, services.trackers.anilist, services.trackers.mal)
+        trackers = ("trakt", "simkl", "anilist", "mal")
+        assert tuple(services.users.get_tracker_client(None, tracker) for tracker in trackers) == primary
+        partner = services.users.get_tracker_client("partner", "simkl")
+        assert partner is not services.trackers.simkl
+        assert services.multi_tracker.simkl_client is services.trackers.simkl
+        services.users.update_credentials(client_id="fixture-trakt-client")
+        assert services.trackers.simkl.client_id != "fixture-trakt-client"
+        assert partner.client_id != "fixture-trakt-client"
+
+        await services.users.close_all(exclude=primary, invalidate=True)
+
+        assert tuple(services.users.get_tracker_client(None, tracker) for tracker in trackers) == primary
+        assert services.users.get_tracker_client("partner", "simkl") is not partner
+    finally:
+        await services.aclose()
+
+
+@pytest.mark.asyncio
 async def test_production_graphs_keep_settings_accounts_tokens_queues_and_households_separate(tmp_path, runtime):
 
     original_users = runtime.user_mgr

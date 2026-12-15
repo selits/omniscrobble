@@ -581,7 +581,7 @@ Co-watch partners can also link and synchronize their own secondary cloud tracke
 - **AniList**: Authorize via `http://<your-server-ip-or-domain>:8080/auth/anilist?user=partner_username` (credentials saved to `data/tokens/{username}_anilist_tokens.json`).
 - **MyAnimeList**: Authorize via `http://<your-server-ip-or-domain>:8080/auth/mal?user=partner_username` (credentials saved to `data/tokens/{username}_mal_tokens.json`).
 
-All partner credentials are fully isolated in `data/tokens/`. During co-watched events, Omniscrobble dispatches to all partner-authenticated platforms concurrently with isolated error catching, ensuring partner network issues or token expirations never interfere with your primary scrobbles. Proactive token refresh runs automatically in the background every 12 hours.
+All partner credentials are fully isolated in `data/tokens/`. During co-watched events, Omniscrobble dispatches to all partner-authenticated platforms concurrently with isolated error catching, ensuring partner network issues or token expirations never interfere with your primary scrobbles. The token health worker checks configured named Trakt and Simkl profiles every six hours and attempts renewal within the selected warning window. Trakt and Simkl support expiry metadata and refresh attempts; AniList and MAL tokens do not currently expose stored expiry metadata for advance warnings.
 
 ### Household Multi-Tenant Routing Rules (3+ Users)
 
@@ -690,7 +690,7 @@ WEEKLY_DIGEST_HOUR=20
 
 > [!TIP]
 > **Dashboard Configuration & Channel Testing**:
-> All notification channels, event toggles, and digest settings can also be configured dynamically in the **Settings Hub ⚙️ &rarr; 🔔 Notifications** tab on your desktop or mobile browser without modifying `.env` or restarting the server. Each channel includes a 1-click **Test** button to verify delivery immediately, and the **⚡ Send Digest Now** button tests the digest generator instantly.
+> All notification channels, event toggles, digest settings, and the Trakt/Simkl reauthorization warning window can also be configured dynamically in the **Settings Hub ⚙️ &rarr; 🔔 Notifications** tab on your desktop or mobile browser without modifying `.env` or restarting the server. The warning window defaults to 24 hours and can be set to 48 or 72 hours. Each channel includes a 1-click **Test** button to verify delivery immediately, and the **⚡ Send Digest Now** button tests the digest generator instantly.
 
 ---
 

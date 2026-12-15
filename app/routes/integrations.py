@@ -210,6 +210,8 @@ class TrackerAccountHandlers:
     async def auth_simkl_page(self, request: Request):
         if not self.is_admin_request(request):
             return HTMLResponse(content=self.auth_locked_html, status_code=401)
+        user = self._user(request)
+        self._authorize(request, user)
         return HTMLResponse(content=self.auth_simkl_html)
 
     async def get_anilist_status(self, request: Request):

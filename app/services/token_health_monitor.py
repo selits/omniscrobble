@@ -29,6 +29,7 @@ class TokenHealthMonitor:
         self.config = config
         if notifications is None:
             from app.services.notifier import notifier
+
             notifications = notifier
         self.notifications = notifications
         self.clock = clock or (lambda: time.time())
@@ -37,6 +38,16 @@ class TokenHealthMonitor:
     def _reauth_url(self, route: str, *, user: str | None = None) -> str | None:
         """Build a notification action only from a validated external base URL."""
         return self.url_resolver.build(route, query={"user": user} if user is not None else None)
+
+    def _expiration_threshold_seconds(self) -> int:
+        """Return the validated runtime warning window, defaulting to 24 hours."""
+        try:
+            settings = self.url_resolver.settings
+            value = settings.get_notifications(mask=False).get("token_expiry_warning_hours", 24)
+            hours = int(value)
+            return hours * 3600 if hours in (24, 48, 72) else EXPIRATION_ALERT_THRESHOLD_SECONDS
+        except (AttributeError, TypeError, ValueError):
+            return EXPIRATION_ALERT_THRESHOLD_SECONDS
 
     async def evaluate_trakt(self, trakt_client: Any) -> dict[str, Any]:
         """Evaluate primary Trakt account token health."""
@@ -70,9 +81,11 @@ class TokenHealthMonitor:
         seconds_remaining = (created_at + expires_in) - now
         days_remaining = max(0, int(seconds_remaining // 86400))
 
-        if seconds_remaining <= EXPIRATION_ALERT_THRESHOLD_SECONDS:
+        if seconds_remaining <= self._expiration_threshold_seconds():
             # Proactively attempt renewal
-            logger.info("Trakt token within 24h of expiry (seconds: %d); attempting refresh...", seconds_remaining)
+            logger.info(
+                "Trakt token within warning window of expiry (seconds: %d); attempting refresh...", seconds_remaining
+            )
             try:
                 refreshed = await trakt_client.refresh_token()
                 if refreshed and refreshed.get("access_token"):
@@ -144,18 +157,21 @@ class TokenHealthMonitor:
         seconds_remaining = (created_at + expires_in) - now
         days_remaining = max(0, int(seconds_remaining // 86400))
 
-        if seconds_remaining <= EXPIRATION_ALERT_THRESHOLD_SECONDS:
-            logger.info("Simkl token within 24h of expiry (seconds: %d); attempting refresh...", seconds_remaining)
+        if seconds_remaining <= self._expiration_threshold_seconds():
+            logger.info(
+                "Simkl token within warning window of expiry (seconds: %d); attempting refresh...", seconds_remaining
+            )
             try:
-                success = await simkl_client.refresh_token()
+                success = await simkl_client.refresh_access_token()
                 if success:
                     logger.info("Successfully refreshed Simkl access token proactively.")
+                    seconds_remaining = (simkl_client.created_at + simkl_client.expires_in) - self.clock()
                     return {
                         "service": "Simkl",
                         "configured": True,
                         "authenticated": True,
                         "status": "healthy",
-                        "days_remaining": 30,
+                        "days_remaining": max(0, int(seconds_remaining // 86400)),
                         "needs_reauth": False,
                         "reauth_url": self._reauth_url("/auth/simkl"),
                     }
@@ -246,24 +262,50 @@ class TokenHealthMonitor:
             mal_status = await self.evaluate_mal(mal_client)
             results["mal"] = mal_status
 
-        # 4. Partner Trakt accounts
-        partner_username = getattr(self.config, "CO_WATCH_USER", "").strip()
-        if user_mgr and is_valid_named_profile(partner_username):
-            partner_client = user_mgr.get_client(partner_username)
-            if partner_client:
-                partner_status = await self.evaluate_trakt(partner_client)
-                partner_status["service"] = f"Partner Trakt (@{partner_username})"
-                partner_status["reauth_url"] = self._reauth_url("/auth", user=partner_username)
-                results[f"partner_{partner_username}"] = partner_status
-                if partner_status.get("needs_reauth") and partner_status.get("status") in ("near_expiry", "expired"):
-                    hours = max(1, partner_status.get("seconds_remaining", 0) // 3600)
-                    msg = (
-                        f"Partner Trakt (@{partner_username}) token {partner_status['status'].replace('_', ' ')} "
-                        f"(approx {hours}h remaining)."
-                    )
-                    await self.notifications.send_token_expiry_alert(
-                        f"Partner Trakt (@{partner_username})", msg, partner_status["reauth_url"]
-                    )
+        # 4. Named household profiles. Trakt and Simkl expose token expiry metadata
+        # and refresh operations; MAL/AniList access tokens do not currently do so.
+        if user_mgr:
+            profiles = []
+            list_profiles = getattr(user_mgr, "list_configured_users", None)
+            if callable(list_profiles):
+                profiles = [
+                    str(profile.get("username", ""))
+                    for profile in list_profiles()
+                    if isinstance(profile, dict)
+                    and not profile.get("is_default")
+                    and is_valid_named_profile(profile.get("username"))
+                ]
+            else:
+                partner_username = getattr(self.config, "CO_WATCH_USER", "").strip()
+                if is_valid_named_profile(partner_username):
+                    profiles = [partner_username]
+
+            for username in dict.fromkeys(profiles):
+                for tracker, evaluator, route in (
+                    ("trakt", self.evaluate_trakt, "/auth"),
+                    ("simkl", self.evaluate_simkl, "/auth/simkl"),
+                ):
+                    try:
+                        client = user_mgr.get_tracker_client(username, tracker, allow_primary=False)
+                    except (AttributeError, TypeError, ValueError):
+                        if tracker == "trakt":
+                            try:
+                                client = user_mgr.get_client(username)
+                            except (AttributeError, TypeError, ValueError):
+                                continue
+                        else:
+                            continue
+                    if not client.is_authenticated():
+                        continue
+                    status = await evaluator(client)
+                    label = f"{tracker.title()} (@{username})"
+                    status["service"] = label
+                    status["reauth_url"] = self._reauth_url(route, user=username)
+                    results[f"{tracker}_{username}"] = status
+                    if status.get("needs_reauth") and status.get("status") in ("near_expiry", "expired"):
+                        hours = max(1, status.get("seconds_remaining", 0) // 3600)
+                        msg = f"{label} token {status['status'].replace('_', ' ')} (approx {hours}h remaining)."
+                        await self.notifications.send_token_expiry_alert(label, msg, status["reauth_url"])
 
         return results
 

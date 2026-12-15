@@ -9,7 +9,8 @@ import re
 import sqlite3
 import sys
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections import Counter
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone, tzinfo
@@ -119,6 +120,8 @@ class RecoveryDiagnostics:
     APP_VERSION: str
     environment: Mapping[str, str]
     worker_tasks: Mapping[str, asyncio.Task[Any]]
+    activity_events: Callable[[], list[dict[str, Any]]] | None = None
+    visible_activity: Callable[[Iterable[dict[str, Any]]], list[dict[str, Any]]] | None = None
     worker_states: Mapping[str, Mapping[str, Any]] | None = None
     dispatch_state: Mapping[str, Any] | None = None
     plex_poll_status: Mapping[str, Any] | None = None
@@ -1421,6 +1424,113 @@ class RecoveryDiagnostics:
                 if not coverage_complete or not isinstance(failure_at, str) or not permits_time(failure_at):
                     dispatches["last_failure"] = "[redacted-by-privacy-policy]"
 
+    def _deployment_git_sha(self) -> str | None:
+        """Return only a full or abbreviated hexadecimal commit identifier."""
+        value = str(self.environment.get("OMNISCROBBLE_GIT_SHA", "")).strip()
+        return value.lower() if re.fullmatch(r"[0-9a-fA-F]{7,40}", value) else None
+
+    def _recent_delivery_summary(self) -> dict[str, Any]:
+        """Aggregate visible delivery badges without exposing event or profile identity."""
+        if self.activity_events is None or self.visible_activity is None:
+            return {"state": "unavailable", "events_with_outcomes": 0, "destinations": [], "recent_outcomes": []}
+        try:
+            recent = self.activity_events()[:200]
+            visible = self.visible_activity(recent)
+        except Exception:
+            return {"state": "withheld", "events_with_outcomes": 0, "destinations": [], "recent_outcomes": []}
+
+        allowed_trackers = {"trakt", "simkl", "anilist", "mal", "tmdb", "letterboxd"}
+        allowed_states = {"success", "queued", "failed", "skipped", "partial"}
+        allowed_operations = {
+            "media.play",
+            "media.pause",
+            "media.resume",
+            "media.stop",
+            "media.scrobble",
+            "manual_start",
+            "manual_scrobble",
+            "unscrobble",
+            "rate",
+            "scrobble",
+            "sync_history",
+            "sync_ratings",
+        }
+        counts: Counter[tuple[str, str, str]] = Counter()
+        event_ids: set[str] = set()
+        recent_outcomes: list[dict[str, Any]] = []
+        for event in visible:
+            if not isinstance(event, dict):
+                continue
+            details = event.get("tracker_delivery_details")
+            badges = event.get("tracker_delivery")
+            if not isinstance(details, dict):
+                details = {}
+            if not isinstance(badges, dict):
+                badges = {}
+            destinations = sorted(key for key in set(details) | set(badges) if isinstance(key, str))
+            for destination in destinations:
+                scope = "household" if ":" in destination else "primary"
+                tracker = destination.rsplit(":", 1)[-1].lower()
+                if tracker == "myanimelist":
+                    tracker = "mal"
+                if tracker not in allowed_trackers:
+                    continue
+                detail = details.get(destination)
+                state = detail.get("state") if isinstance(detail, dict) else badges.get(destination)
+                if not isinstance(state, str) or state not in allowed_states:
+                    continue
+                counts[(tracker, scope, state)] += 1
+                event_id = event.get("event_id")
+                if isinstance(event_id, str):
+                    event_ids.add(event_id)
+                correlation_id = event.get("operation_id")
+                if not isinstance(correlation_id, str) or not re.fullmatch(r"[a-fA-F0-9]{24}", correlation_id):
+                    continue
+                operation_candidate = event.get("action") or event.get("event")
+                operation = (
+                    operation_candidate
+                    if isinstance(operation_candidate, str) and operation_candidate in allowed_operations
+                    else "other"
+                )
+                outcome: dict[str, Any] = {
+                    "correlation_id": correlation_id.lower(),
+                    "operation": operation,
+                    "tracker": tracker,
+                    "scope": scope,
+                    "outcome": state,
+                }
+                if isinstance(detail, dict):
+                    category = detail.get("category")
+                    if isinstance(category, str) and re.fullmatch(r"[a-z_]{1,48}", category):
+                        outcome["category"] = category
+                    status_code = detail.get("http_status")
+                    if isinstance(status_code, int) and not isinstance(status_code, bool) and 100 <= status_code <= 599:
+                        outcome["http_status"] = status_code
+                    retryable = detail.get("retryable")
+                    if isinstance(retryable, bool):
+                        outcome["classified_retryable"] = retryable
+                    retry_disposition = detail.get("retry_disposition")
+                    if isinstance(retry_disposition, str) and retry_disposition in {
+                        "none",
+                        "automatic",
+                        "confirm_history",
+                    }:
+                        outcome["retry_disposition"] = retry_disposition
+                recent_outcomes.append(outcome)
+
+        grouped: dict[tuple[str, str], Counter[str]] = {}
+        for (tracker, scope, state), count in counts.items():
+            grouped.setdefault((tracker, scope), Counter())[state] = count
+        return {
+            "state": "available",
+            "events_with_outcomes": len(event_ids),
+            "destinations": [
+                {"tracker": tracker, "scope": scope, "outcomes": dict(sorted(outcomes.items()))}
+                for (tracker, scope), outcomes in sorted(grouped.items())
+            ],
+            "recent_outcomes": recent_outcomes[:50],
+        }
+
     def diagnostic_bundle(self) -> dict[str, Any]:
         """Build a read-only, strictly redacted, Incognito-filtered support bundle."""
         redact = self._build_bundle_redactor()
@@ -1484,6 +1594,8 @@ class RecoveryDiagnostics:
                     "Read-only setup and recovery check summary",
                     "Latest Plex playback poll state and aggregate outcomes",
                     "Recent primary Simkl playback and history request outcomes",
+                    "Recent visible tracker delivery outcomes with opaque correlation IDs, status codes, "
+                    "and retry classification",
                     "Webhook auth rejection counts by endpoint",
                     "Local tracker token health summary (without usernames or URLs)",
                     "Offline queue status/event-type counts and redacted recent errors",
@@ -1499,6 +1611,7 @@ class RecoveryDiagnostics:
             "runtime": {
                 "app_name": "Omniscrobble",
                 "app_version": self.APP_VERSION,
+                "git_sha": self._deployment_git_sha(),
                 "python_version": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
                 "os_system": platform.system(),
                 "os_machine": platform.machine(),
@@ -1542,6 +1655,7 @@ class RecoveryDiagnostics:
             },
             "recovery_summary": recovery_snapshot,
             "plex_playback_poll": plex_poll_summary,
+            "delivery_summary": self._recent_delivery_summary(),
             "simkl_delivery": {"destination_scope": "primary", "outcomes": simkl_outcomes},
             "webhook_auth_rejections": self.webhook_debugger.get_auth_rejection_summary(),
             "token_health": self._token_health_summary(),

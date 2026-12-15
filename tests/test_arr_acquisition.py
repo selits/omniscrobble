@@ -7,6 +7,7 @@ import pytest
 
 from tests.helpers import (
     _ensure_servers_enabled_for_tests,  # noqa: F401
+    drain_runtime_tasks,
     make_async_test_client,
 )
 
@@ -280,6 +281,56 @@ async def test_radarr_webhook_collection_sync(runtime):
         assert call_arg["movies"][0]["title"] == "Dune: Part Two"
         assert call_arg["movies"][0]["resolution"] == "uhd_4k"
         assert runtime.scrobble_stats["collections"] == initial_collections + 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "endpoint,payload",
+    [
+        (
+            "sonarr",
+            {
+                "eventType": "Download",
+                "series": {"title": "Severance", "year": 2022, "tvdbId": 371980},
+                "episodes": [{"episodeNumber": 1, "seasonNumber": 1, "title": "Good News About Hell"}],
+                "episodeFile": {"quality": "WEBDL-1080p"},
+            },
+        ),
+        (
+            "radarr",
+            {
+                "eventType": "Download",
+                "movie": {"title": "Dune: Part Two", "year": 2024, "tmdbId": 693134, "imdbId": "tt15239678"},
+                "movieFile": {"quality": "WEBDL-2160p"},
+            },
+        ),
+    ],
+)
+async def test_arr_collection_limit_is_failed_not_queued_or_reported_as_success(runtime, endpoint, payload):
+    client = make_async_test_client(runtime.app)
+    with (
+        patch.object(runtime.Config, "WEBHOOK_SECRET", ""),
+        patch.object(runtime.Config, "SYNC_COLLECTION", True),
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(runtime.trakt, "sync_collection", new_callable=AsyncMock) as sync_collection,
+        patch.object(runtime.notifier, "send_failure_alert", new_callable=AsyncMock) as alert,
+        patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock) as dispatch,
+    ):
+        sync_collection.return_value = {
+            "status": 420,
+            "code": "collection_limit_reached",
+            "error": "collection_limit_reached",
+        }
+        response = await client.post(f"/{endpoint}", json=payload)
+        await drain_runtime_tasks(runtime)
+
+    data = response.json()
+    assert response.status_code == 200
+    assert data["status"] == "failed"
+    assert data["result"]["code"] == "collection_limit_reached"
+    assert runtime.queue_mgr.get_pending() == []
+    alert.assert_awaited_once()
+    dispatch.assert_not_awaited()
 
 
 @pytest.mark.asyncio

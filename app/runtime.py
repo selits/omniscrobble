@@ -1388,6 +1388,7 @@ class ProductionRuntime:
                         simkl_client=self.simkl,
                         eligibility_policy=self.multi_tracker.eligibility,
                         settings_manager=self.settings_mgr,
+                        collection_enabled=self.config.SYNC_COLLECTION,
                     )
             except asyncio.CancelledError:
                 break
@@ -1611,6 +1612,9 @@ class ProductionRuntime:
                         outcomes=outcomes,
                         deferred_starts=deferred_starts,
                     )
+                    rejected_rows = getattr(plex, "playback_parse_rejections", {})
+                    if rejected_rows:
+                        outcomes.update({f"row_{reason}": count for reason, count in rejected_rows.items()})
                     for send, media in deferred_starts:
                         self.create_task(send(media))
                     if not outcomes:
@@ -2214,7 +2218,7 @@ class ProductionRuntime:
             "result_status": event_status,
             "tracker_delivery": tracker_delivery,
             "delivery_status": self._aggregate_delivery_status(tracker_delivery),
-            "tracker_delivery_details": self._initial_delivery_details(result, tracker_delivery),
+            "tracker_delivery_details": self._initial_delivery_details(result, tracker_delivery, action=action_str),
             "raw_result": result,
             "cowatch_status": cowatch_status,
             "rule_evaluation": rule_evaluation,
@@ -2891,6 +2895,8 @@ class ProductionRuntime:
             trackers=self.application_services.trackers,
             environment=os.environ,
             worker_tasks=self.application_services.worker_tasks,
+            activity_events=lambda: list(self.recent_events),
+            visible_activity=self.incognito_mgr.visible_activity,
             worker_states=self.application_services.worker_status,
             dispatch_state=self.application_services.dispatch_status,
             plex_poll_status=self._plex_poll_status,
@@ -5433,6 +5439,7 @@ self.addEventListener('fetch', (event) => {{
             eligibility_policy=self.multi_tracker.eligibility,
             item_allowed=self._recovery_diagnostics().queue_item_allowed,
             settings_manager=self.settings_mgr,
+            collection_enabled=self.config.SYNC_COLLECTION,
         )
 
     def _settings_handlers(self) -> SettingsHandlers:

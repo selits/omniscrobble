@@ -229,6 +229,7 @@ def build_services(
         users = UserClientManager(
             config,
             default_client=trakt,
+            primary_trackers={"simkl": simkl, "anilist": anilist, "mal": mal},
             settings=settings,
             crypto=crypto,
             clock=clock,

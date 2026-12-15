@@ -6,6 +6,7 @@ while suppressing webhook echo loops.
 """
 
 import asyncio
+import inspect
 import logging
 from collections.abc import Callable
 from functools import lru_cache
@@ -99,6 +100,7 @@ class ReverseSyncManager:
         self._last_scan_time: Optional[float] = None
         self._last_sync_time: Optional[float] = None
         self._last_diff: list[dict[str, Any]] = []
+        self._last_scan_warnings: list[str] = []
         self._scan_generation = 0
 
         self._sync_progress: dict[str, Any] = {
@@ -185,6 +187,7 @@ class ReverseSyncManager:
         """Dynamically reconfigure media server credentials in-memory."""
         self._scan_generation += 1
         self._last_diff = []
+        self._last_scan_warnings = []
         if plex_url is not None:
             self.plex.base_url = plex_url.rstrip("/")
         if plex_token is not None:
@@ -358,6 +361,7 @@ class ReverseSyncManager:
             "sync_on_startup": recon.get("sync_on_startup", self.config.REVERSE_SYNC_ON_STARTUP),
             "sync_ratings": recon.get("sync_ratings", self.config.REVERSE_SYNC_RATINGS),
             "direction_default": recon.get("direction_default", "all"),
+            "scan_warnings": list(self._last_scan_warnings),
         }
         if connections is not None:
             summary["sync_progress"] = self._sync_progress
@@ -377,6 +381,8 @@ class ReverseSyncManager:
 
         if self._is_syncing:
             raise RuntimeError("Reconciliation is already in progress.")
+
+        self._last_scan_warnings = []
 
         client = self.get_server_client(server)
         server_name = getattr(client, "server_type", "plex") if hasattr(client, "server_type") else "plex"
@@ -422,7 +428,12 @@ class ReverseSyncManager:
                         for row in rows
                     ]
                     diff.extend(
-                        library.compare(server_name, kind, source_rows, ratings=self.config.REVERSE_SYNC_RATINGS)
+                        library.compare(
+                            server_name,
+                            kind,
+                            source_rows,
+                            ratings=self.config.REVERSE_SYNC_RATINGS and not self._last_scan_warnings,
+                        )
                     )
 
                 if generation != self._scan_generation:
@@ -444,8 +455,29 @@ class ReverseSyncManager:
         library = TraktLibrary()
         library.add_history(await client.get_watched_movies(), await client.get_watched_shows())
         if self.config.REVERSE_SYNC_RATINGS:
-            library.add_movie_ratings(await client.get_ratings("movies"))
-            library.add_episode_ratings(await client.get_ratings("episodes"))
+            ratings_reader = getattr(client, "get_ratings_for_reconciliation", None)
+            legacy_reader_overridden = "get_ratings" in getattr(client, "__dict__", {})
+            for media_type, add_ratings in (
+                ("movies", library.add_movie_ratings),
+                ("episodes", library.add_episode_ratings),
+            ):
+                if inspect.iscoroutinefunction(ratings_reader) and not legacy_reader_overridden:
+                    snapshot = await ratings_reader(media_type)
+                    if (
+                        isinstance(snapshot, tuple)
+                        and len(snapshot) == 2
+                        and isinstance(snapshot[0], list)
+                        and isinstance(snapshot[1], int)
+                    ):
+                        rows, rejected = snapshot
+                    else:
+                        rows = await client.get_ratings(media_type)
+                        rejected = 0
+                    if rejected:
+                        self._last_scan_warnings.append(f"trakt_{media_type}_ratings_unusable_rows:{rejected}")
+                else:
+                    rows = await client.get_ratings(media_type)
+                add_ratings(rows)
         return library
 
     def reconciliation_eligibility(

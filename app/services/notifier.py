@@ -135,12 +135,19 @@ class Notifier(NotificationDelivery):
 
         safe_title = (media.title or "Unknown")[:120]
         retry_note = " Retry is queued." if is_retryable else ""
+        if failed_tracker == "Trakt collection" and "collection_limit_reached" in str(error_msg):
+            message = (
+                f"Trakt has reached its collection limit while adding {safe_title}. No retry was queued. "
+                "Disable automatic collection adds with SYNC_COLLECTION=false or retry after Trakt permits them."
+            )
+        else:
+            message = f"{failed_tracker} sync failed for {safe_title}.{retry_note}"
         return await self._with_viewing_guard(
             media,
             self.send_operational_notification(
                 "failure",
                 f"Sync failed: {safe_title}",
-                f"{failed_tracker} sync failed for {safe_title}.{retry_note}",
+                message,
                 severity="high",
                 client=client,
             ),

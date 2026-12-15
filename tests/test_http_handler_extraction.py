@@ -82,6 +82,7 @@ def handlers(events, tmp_path, monkeypatch):
         save_scrobble_stats=Mock(),
         process_queue=AsyncMock(return_value={"succeeded": 1, "failed": 0, "processed": 1}),
         eligibility_policy=services.multi_tracker.eligibility,
+        collection_enabled=p.config.SYNC_COLLECTION,
         observation_policy=services.multi_tracker.eligibility,
         next_plex_receipt=services.playback.next_plex_receipt,
         record_queue_delivery=Mock(),
@@ -278,6 +279,7 @@ async def test_queue_admin_gate_precedes_all_mutations_and_demo_drain_does_no_wo
         simkl_client=h.queue.simkl,
         eligibility_policy=h.queue.eligibility_policy,
         settings_manager=h.queue.settings_manager,
+        collection_enabled=h.queue.collection_enabled,
     )
 
 

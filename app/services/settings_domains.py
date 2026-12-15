@@ -98,6 +98,7 @@ class NotificationSettings(TypedDict, total=False):
     weekly_digest_enabled: bool
     weekly_digest_day: str
     weekly_digest_hour: int
+    token_expiry_warning_hours: Literal[24, 48, 72]
     notify_on_scrobble: bool
     notify_on_rate: bool
     notify_on_collection: bool

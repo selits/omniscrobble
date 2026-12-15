@@ -81,6 +81,7 @@ async def test_diagnostics_bundle_requires_admin_and_supports_demo_mode(runtime)
         assert "generated_at" in data
         assert "included" in data["redaction_notice"] and "excluded" in data["redaction_notice"]
         assert data["runtime"]["app_version"] == runtime.APP_VERSION
+        assert data["runtime"]["git_sha"] is None
         assert data["plex_playback_poll"] == {"state": "not_sampled"}
         assert data["runtime"]["runtime_mode"] in {"docker", "host"}
         assert {"queue_db", "incognito_db", "watch_lists_json", "settings_json"} <= data["schema_versions"].keys()
@@ -97,6 +98,115 @@ async def test_diagnostics_bundle_requires_admin_and_supports_demo_mode(runtime)
         } <= data["feature_flags"].keys()
         assert data["feature_flags"]["webhook_secret_enabled"] is True
         assert "super_secret_admin_token" not in json.dumps(data)
+
+
+@pytest.mark.asyncio
+async def test_diagnostics_bundle_includes_only_a_valid_deployment_git_sha(runtime, monkeypatch):
+    monkeypatch.setattr(runtime, "is_admin_request", lambda _request: True)
+    monkeypatch.setenv("OMNISCROBBLE_GIT_SHA", "ABCDEF0123456789ABCDEF0123456789ABCDEF01")
+    async with make_async_test_client(runtime.app) as client:
+        valid = await client.get("/api/diagnostics/bundle")
+        assert valid.status_code == 200
+        assert valid.json()["runtime"]["git_sha"] == "abcdef0123456789abcdef0123456789abcdef01"
+
+        monkeypatch.setenv("OMNISCROBBLE_GIT_SHA", "private-hostname-and-token")
+        invalid = await client.get("/api/diagnostics/bundle")
+        assert invalid.status_code == 200
+        assert invalid.json()["runtime"]["git_sha"] is None
+        assert "private-hostname-and-token" not in invalid.text
+
+
+@pytest.mark.asyncio
+async def test_diagnostics_bundle_aggregates_visible_delivery_outcomes_without_identity(runtime, monkeypatch):
+    monkeypatch.setattr(runtime, "is_admin_request", lambda _request: True)
+    runtime.recent_events.clear()
+    runtime.recent_events.extend(
+        [
+            {
+                "event_id": "visible-event",
+                "operation_id": "a" * 24,
+                "action": "media.scrobble",
+                "title": "Private title",
+                "user": "Private owner",
+                "tracker_delivery": {"trakt": "failed", "partner-profile:simkl": "success"},
+                "tracker_delivery_details": {
+                    "trakt": {
+                        "state": "failed",
+                        "category": "transient",
+                        "http_status": 503,
+                        "retryable": True,
+                        "retry_disposition": "confirm_history",
+                    },
+                    "partner-profile:simkl": {
+                        "state": "success",
+                        "category": "delivered",
+                        "http_status": 200,
+                        "retryable": False,
+                        "retry_disposition": "none",
+                    },
+                },
+            },
+            {
+                "event_id": "protected-event",
+                "title": "Incognito title",
+                "user": "Incognito owner",
+                "tracker_delivery": {"trakt": "success"},
+                "tracker_delivery_details": {"trakt": {"state": "success"}},
+            },
+        ]
+    )
+    monkeypatch.setattr(
+        runtime.incognito_mgr,
+        "visible_activity",
+        lambda events: [event for event in events if event.get("event_id") == "visible-event"],
+    )
+    async with make_async_test_client(runtime.app) as client:
+        response = await client.get("/api/diagnostics/bundle")
+
+    summary = response.json()["delivery_summary"]
+    assert response.status_code == 200
+    assert summary == {
+        "state": "available",
+        "events_with_outcomes": 1,
+        "destinations": [
+            {"tracker": "simkl", "scope": "household", "outcomes": {"success": 1}},
+            {"tracker": "trakt", "scope": "primary", "outcomes": {"failed": 1}},
+        ],
+        "recent_outcomes": [
+            {
+                "correlation_id": "a" * 24,
+                "operation": "media.scrobble",
+                "tracker": "simkl",
+                "scope": "household",
+                "outcome": "success",
+                "category": "delivered",
+                "http_status": 200,
+                "classified_retryable": False,
+                "retry_disposition": "none",
+            },
+            {
+                "correlation_id": "a" * 24,
+                "operation": "media.scrobble",
+                "tracker": "trakt",
+                "scope": "primary",
+                "outcome": "failed",
+                "category": "transient",
+                "http_status": 503,
+                "classified_retryable": True,
+                "retry_disposition": "confirm_history",
+            },
+        ],
+    }
+    assert all(
+        value not in response.text
+        for value in (
+            "Private title",
+            "Private owner",
+            "partner-profile",
+            "Incognito title",
+            "Incognito owner",
+        )
+    )
 
 
 @pytest.mark.asyncio
@@ -185,6 +295,17 @@ async def test_diagnostics_bundle_reports_latest_plex_poll_with_no_network_probe
             value in json.dumps(report) for value in ("plex-server-uuid-1", "player-uuid-1", "fixture-private-session")
         )
 
+        runtime.playback_mgr.clear()
+        payload = _plex_movie_payload(event="media.play", title="Fixture with filtered poll row")
+        runtime.playback_mgr.update_playback(parse_plex_webhook(payload))
+        row.pop("Player")
+        response = httpx.Response(200, json={"MediaContainer": {"size": 1, "Metadata": [row]}})
+        assert await runtime._refresh_plex_playback()
+        report = await poll_report()
+        assert report["state"] == "awaiting_measurement"
+        assert report["outcomes"] == {"no_exact_match": 1, "row_missing_player_id": 1}
+        assert "player-uuid-1" not in json.dumps(report)
+
         runtime.incognito_mgr.activate_pause("global", duration_seconds=1800)
         assert await runtime._refresh_plex_playback()
         assert await poll_report() == {"state": "withheld"}
@@ -208,8 +329,13 @@ async def test_diagnostics_bundle_retains_simkl_rejection_after_queue_cleanup(ru
         return httpx.Response(200, json={"added": {"episodes": 1}})
 
     media = ParsedMedia(
-        event="media.pause", username="viewer", media_type="episode",
-        title="Private fixture title", season=1, episode=2, progress=89.0,
+        event="media.pause",
+        username="viewer",
+        media_type="episode",
+        title="Private fixture title",
+        season=1,
+        episode=2,
+        progress=89.0,
     )
     async with (
         httpx.AsyncClient(transport=httpx.MockTransport(respond)) as simkl_http,
@@ -229,8 +355,7 @@ async def test_diagnostics_bundle_retains_simkl_rejection_after_queue_cleanup(ru
         report = bundle.json()["simkl_delivery"]
         assert report["destination_scope"] == "primary"
         assert [
-            (entry["operation"], entry["state"], entry["reason"], entry["http_status"])
-            for entry in report["outcomes"]
+            (entry["operation"], entry["state"], entry["reason"], entry["http_status"]) for entry in report["outcomes"]
         ] == [
             ("scrobble_stop", "rejected", "id_err", 404),
             ("history_add", "http_2xx", None, 200),

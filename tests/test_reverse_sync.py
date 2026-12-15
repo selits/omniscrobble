@@ -33,6 +33,7 @@ async def test_plex_api_client_operations():
     assert not await unconf.mark_as_watched("123")
     assert not await unconf.set_user_rating("123", 8.0)
 
+
     # 2. Mock HTTP transport for configured client
     async def mock_handler(request: httpx.Request):
         url_str = str(request.url)
@@ -215,6 +216,65 @@ async def test_trakt_reverse_sync_fetch_methods(runtime):
     ratings = await t.get_ratings("movies")
     assert len(ratings) == 1
     assert ratings[0]["rating"] == 10
+
+
+@pytest.mark.asyncio
+async def test_trakt_ratings_reader_counts_invalid_media_without_accepting_partial_snapshot(runtime, monkeypatch):
+    client = runtime.trakt
+    rows = [
+        {"rating": 9, "movie": {"title": "Usable Film", "year": 2020, "ids": {"imdb": "tt1234567"}}},
+        {"rating": 8, "movie": {"title": "", "ids": {}}},
+    ]
+    monkeypatch.setattr(client, "_get_sync_snapshot", AsyncMock(return_value=rows))
+
+    usable, rejected = await client.get_ratings_for_reconciliation("movies")
+    assert usable == rows[:1]
+    assert rejected == 1
+    with pytest.raises(RuntimeError, match="invalid media identity or rating"):
+        await client.get_ratings("movies")
+
+
+@pytest.mark.asyncio
+async def test_reverse_scan_keeps_history_findings_but_disables_ratings_for_incomplete_snapshot(
+    runtime, monkeypatch
+):
+    manager = runtime.reverse_sync_mgr
+    server = MagicMock()
+    server.server_type = "plex"
+    server.is_configured.return_value = True
+    server.get_library_sections = AsyncMock(return_value=[{"type": "movie", "key": "1", "title": "Films"}])
+    server.get_movies = AsyncMock(
+        return_value=[
+            {
+                "title": "Usable Film",
+                "year": 2020,
+                "rating_key": "plex-1",
+                "ids": {"imdb": "tt1234567"},
+                "is_watched": True,
+                "user_rating": 2,
+            }
+        ]
+    )
+    server.get_episodes = AsyncMock(return_value=[])
+    trakt = MagicMock()
+    trakt.is_authenticated.return_value = True
+    trakt.get_watched_movies = AsyncMock(return_value=[])
+    trakt.get_watched_shows = AsyncMock(return_value=[])
+
+    async def read_ratings(media_type):
+        if media_type == "movies":
+            return ([{"rating": 9, "movie": {"title": "Usable Film", "year": 2020, "ids": {"imdb": "tt1234567"}}}], 1)
+        return [], 0
+
+    trakt.get_ratings_for_reconciliation = AsyncMock(side_effect=read_ratings)
+    monkeypatch.setattr(runtime.Config, "REVERSE_SYNC_RATINGS", True)
+    monkeypatch.setattr(manager, "get_server_client", lambda _server=None: server)
+    monkeypatch.setattr(manager, "get_trakt", lambda: trakt)
+
+    diff = await manager.scan_discrepancies(require_fresh=True)
+
+    assert [item["action_recommended"] for item in diff] == ["sync_to_trakt"]
+    assert manager.get_public_status()["scan_warnings"] == ["trakt_movies_ratings_unusable_rows:1"]
 
 
 def test_loop_prevention_manager():
@@ -461,6 +521,7 @@ async def test_reverse_scan_failure_clears_cached_actions(runtime, monkeypatch):
     trakt.get_watched_movies = AsyncMock(return_value=[])
     trakt.get_watched_shows = AsyncMock(return_value=[])
     trakt.get_ratings = AsyncMock(return_value=[])
+    trakt.get_ratings_for_reconciliation = None
     monkeypatch.setattr(manager, "get_server_client", lambda _server=None: server)
     monkeypatch.setattr(manager, "get_trakt", lambda: trakt)
     manager._last_diff = [{"id": "stale-action", "server": "plex"}]

@@ -33,6 +33,7 @@ class ProcessQueue(Protocol):
         simkl_client: SimklClient,
         eligibility_policy: Any,
         settings_manager: SettingsManager,
+        collection_enabled: bool,
     ) -> Awaitable[dict[str, int]]: ...
 
 
@@ -58,6 +59,7 @@ class QueueHandlers:
     record_queue_delivery: QueueDelivery
     eligibility_policy: Any
     settings_manager: SettingsManager
+    collection_enabled: bool = True
     item_allowed: Callable[[dict[str, Any]], bool]
 
     def list_queue_items(
@@ -209,6 +211,7 @@ class QueueHandlers:
             simkl_client=self.simkl,
             eligibility_policy=self.eligibility_policy,
             settings_manager=self.settings_manager,
+            collection_enabled=self.collection_enabled,
         )
         return {"status": "ok", "result": res, "pending_count": self.queue_mgr.get_pending_count()}
 
