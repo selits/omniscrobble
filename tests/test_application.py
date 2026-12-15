@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, Mock
 import httpx
 import pytest
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
+from pydantic import BaseModel
 
 from app.application import create_app, is_https_request
 from app.dependencies import ApplicationServices, get_services, services_from_app
@@ -86,6 +87,126 @@ async def test_forwarded_headers_are_accepted_only_from_trusted_proxy():
             "/probe", headers={"x-forwarded-for": "198.51.100.7", "x-forwarded-proto": "https"}
         )
     assert forwarded.json() == {"client": "198.51.100.7", "scheme": "https"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/webhook",
+        "/jellyfin",
+        "/webhook/jellyfin",
+        "/emby",
+        "/webhook/emby",
+        "/sonarr",
+        "/radarr",
+        "/api/scrobble",
+        "/api/test/webhook",
+        "/api/debug/replay",
+    ],
+)
+async def test_webhook_body_limit_rejects_oversized_declared_bodies(path):
+    router = APIRouter()
+
+    @router.post(path)
+    async def echo_body(request: Request):
+        return {"size": len(await request.body())}
+
+    app = create_app(LocalConfig, make_services(), version="test", routers=[router])
+    content = b"x" * (1024 * 1024 + 1)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+        response = await client.post(path, content=content, headers={"content-type": "application/json"})
+
+    assert response.status_code == 413
+    assert "1048576-byte" in response.text
+
+
+@pytest.mark.asyncio
+async def test_webhook_body_limit_counts_chunked_uploads():
+    router = APIRouter()
+
+    @router.post("/webhook")
+    async def echo_body(request: Request):
+        return {"size": len(await request.body())}
+
+    app = create_app(LocalConfig, make_services(), version="test", routers=[router])
+
+    async def chunks():
+        yield b"a" * (1024 * 1024)
+        yield b"b"
+        pytest.fail("Oversized webhook body was fully consumed")
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+        response = await client.post("/webhook", content=chunks(), headers={"content-type": "application/json"})
+
+    assert response.status_code == 413
+
+
+@pytest.mark.asyncio
+async def test_webhook_body_limit_accepts_exact_limit_across_chunks():
+    router = APIRouter()
+
+    @router.post("/webhook")
+    async def echo_body(request: Request):
+        return {"size": len(await request.body())}
+
+    app = create_app(LocalConfig, make_services(), version="test", routers=[router])
+
+    async def chunks():
+        yield b"a" * (1024 * 1024 // 2)
+        yield b"b" * (1024 * 1024 // 2)
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+        response = await client.post("/webhook", content=chunks(), headers={"content-type": "application/json"})
+
+    assert response.status_code == 200
+    assert response.json() == {"size": 1024 * 1024}
+
+
+@pytest.mark.asyncio
+async def test_webhook_body_limit_rejection_keeps_https_security_headers():
+    router = APIRouter()
+
+    @router.post("/webhook")
+    async def echo_body(request: Request):
+        return {"size": len(await request.body())}
+
+    app = create_app(LocalConfig, make_services(), version="test", routers=[router])
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+        response = await client.post(
+            "/webhook",
+            content=b"x" * (1024 * 1024 + 1),
+            headers={"content-type": "application/json", "x-forwarded-proto": "https"},
+        )
+
+    assert response.status_code == 413
+    assert response.headers["strict-transport-security"] == "max-age=31536000; includeSubDomains"
+    assert response.headers["x-frame-options"] == "SAMEORIGIN"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/api/scrobble", "/api/test/webhook", "/api/debug/replay"])
+async def test_webhook_body_limit_returns_400_for_deeply_nested_json(path):
+    router = APIRouter()
+
+    class Payload(BaseModel):
+        payload: dict
+
+    @router.post(path)
+    async def accept_payload(body: Payload):
+        return {"accepted": True}
+
+    app = create_app(LocalConfig, make_services(), version="test", routers=[router])
+    nested = b"[" * 2000 + b"0" + b"]" * 2000
+    content = b'{"payload":' + nested + b"}"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+        response = await client.post(path, content=content, headers={"content-type": "application/json"})
+
+    assert response.status_code == 400
+    assert response.json()["detail"] in {
+        "There was an error parsing the body",
+        "Webhook JSON body is too deeply nested.",
+    }
 
 
 @pytest.mark.asyncio

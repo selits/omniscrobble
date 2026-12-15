@@ -997,6 +997,46 @@ async def test_webhook_inspector_revalidates_a_cached_payload_before_opening(adm
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_webhook_inspector_transfers_retained_payload_to_simulator(admin_dashboard_page: Page) -> None:
+    page = admin_dashboard_page
+
+    async def serve_inspector(route: Route) -> None:
+        await route.fulfill(
+            json={
+                "webhooks": [
+                    {
+                        "id": "wh_large",
+                        "media_title": "Oversized fixture",
+                        "payload": {"_truncated": True, "reason": "Payload exceeded the diagnostic capture limit"},
+                        "payload_truncated": True,
+                    },
+                    {
+                        "id": "wh_retained",
+                        "source": "plex",
+                        "media_title": "Fixture movie",
+                        "payload": {"Metadata": {"title": "Fixture movie", "type": "movie"}},
+                    },
+                ]
+            }
+        )
+
+    await page.route("**/api/debug/webhooks", serve_inspector)
+    await page.evaluate("openWebhookDebuggerModal()")
+    truncated = page.locator(".debug-webhook-card", has_text="Oversized fixture")
+    await truncated.get_by_role("button", name="View Payload").wait_for(state="visible")
+    assert await truncated.get_by_role("button", name="Test Payload").count() == 0
+    await truncated.get_by_role("button", name="View Payload").click()
+    await truncated.get_by_text("Payload exceeded the diagnostic capture limit", exact=False).wait_for(state="visible")
+    retained = page.locator(".debug-webhook-card", has_text="Fixture movie")
+    await retained.get_by_role("button", name="Test Payload").click()
+    modal = page.locator("#test-modal")
+    await modal.wait_for(state="visible")
+    assert await modal.locator("#test-title-input").input_value() == "Fixture movie"
+    assert await modal.locator("#test-type-select").input_value() == "movie"
+    assert await modal.locator("#test-show-row").is_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_settings_modal_traps_and_returns_keyboard_focus(dashboard_page: Page) -> None:
     """Keep keyboard focus in settings while open and restore its opener on close."""
     page = dashboard_page

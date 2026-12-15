@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import collections
 import datetime
+import json
 import logging
 import threading
 import uuid
@@ -25,6 +26,7 @@ from app.services.operation_conversion import saved_observation_context, source_
 from app.services.retained_activity import ACTIVITY_SESSION_KEY, ActivityProjection
 
 logger = logging.getLogger("omniscrobble.webhook_debugger")
+MAX_WEBHOOK_CAPTURE_BYTES = 64 * 1024
 
 
 class TextSanitizer(Protocol):
@@ -49,6 +51,43 @@ def sanitize_headers(
 def sanitize_payload(payload: Any, *, sanitize_text: TextSanitizer = sanitize_credentials) -> Any:
     """Recursively scrub sensitive credential tokens from captured payloads."""
     return sanitize_diagnostic_data(payload, partial(sanitize_text, redact_bare_bearer=False))
+
+
+def _capture_issue(entry: dict[str, Any]) -> str | None:
+    try:
+        encoded = json.dumps(entry, allow_nan=False, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    except (TypeError, ValueError, RecursionError):
+        return "Payload could not be captured safely"
+    if len(encoded) > MAX_WEBHOOK_CAPTURE_BYTES:
+        return "Payload exceeded the diagnostic capture limit"
+    return None
+
+
+def _omit_payload(entry: dict[str, Any], reason: str) -> None:
+    entry["payload"] = {"_truncated": True, "reason": reason}
+    entry["payload_truncated"] = True
+
+
+def _bound_capture(entry: dict[str, Any]) -> None:
+    """Keep the complete public capture within its serialized byte budget."""
+    issue = _capture_issue(entry)
+    if issue is None:
+        return
+    if not entry.get("payload_truncated"):
+        _omit_payload(entry, issue)
+    if _capture_issue(entry) is not None:
+        entry["headers"] = {}
+        if _capture_issue(entry) is not None:
+            entry["decision_trace"] = []
+
+
+def _capture_label(
+    value: Any, sanitize_text: TextSanitizer, *, limit: int = 256, redact_bare_bearer: bool = False
+) -> str:
+    if not isinstance(value, str):
+        return ""
+    clean = sanitize_text(value, redact_bare_bearer=redact_bare_bearer)[:limit]
+    return clean.encode("utf-8", errors="replace").decode("utf-8")
 
 
 @dataclass(frozen=True)
@@ -123,7 +162,8 @@ class WebhookDebugger:
                 return {"cursor": self._listener_cursor, "attempt": None}
             cutoff = max(self._clock() - 60, since or 0)
             candidates = [
-                attempt for attempt in self._listener_attempts
+                attempt
+                for attempt in self._listener_attempts
                 if attempt.timestamp >= cutoff and (after is None or attempt.cursor > after)
             ]
         evidence = [attempt.evidence for attempt in candidates if attempt.evidence is not None]
@@ -178,41 +218,39 @@ class WebhookDebugger:
     ) -> dict[str, Any]:
         """Record an incoming raw webhook event into the ring buffer."""
         now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
-        clean_payload = sanitize_payload(payload, sanitize_text=self._sanitize_text)
+        payload_event = payload.get("event") or payload.get("NotificationType") or payload.get("action")
+        metadata = payload.get("Metadata") or payload.get("Item")
+        metadata_title = metadata.get("title") if isinstance(metadata, dict) else None
+        inferred_event = event or payload_event or (media.event if media is not None else None)
+        inferred_title = (
+            media_title or metadata_title or payload.get("title") or (media.title if media is not None else None)
+        )
+
+        try:
+            clean_payload = sanitize_payload(payload, sanitize_text=self._sanitize_text)
+        except RecursionError:
+            clean_payload = None
         clean_headers = sanitize_headers(headers, sanitize_text=self._sanitize_text)
         clean_trace = sanitize_diagnostic_data(list(decision_trace or []), self._sanitize_text)
         entry_id = f"wh_{uuid.uuid4().hex[:8]}"
-
-        # Infer event type if not explicitly supplied
-        inferred_event = (
-            event
-            or clean_payload.get("event")
-            or clean_payload.get("NotificationType")
-            or clean_payload.get("action")
-            or "unknown"
-        )
-        inferred_title = media_title
-        if not inferred_title and isinstance(clean_payload, dict):
-            metadata = clean_payload.get("Metadata") or clean_payload.get("Item") or {}
-            if isinstance(metadata, dict):
-                inferred_title = metadata.get("title") or clean_payload.get("title")
-            else:
-                inferred_title = clean_payload.get("title")
 
         entry = {
             "id": entry_id,
             "iso_timestamp": now.isoformat(),
             "timestamp": now.isoformat(),
-            "source": self._sanitize_text(source, redact_bare_bearer=False).lower(),
-            "endpoint": self._sanitize_text(endpoint, redact_bare_bearer=False),
+            "source": _capture_label(source, self._sanitize_text).lower(),
+            "endpoint": _capture_label(endpoint, self._sanitize_text),
             "headers": clean_headers,
             "payload": clean_payload,
-            "status": self._sanitize_text(status),
-            "reason": self._sanitize_text(str(reason or "")),
-            "event": self._sanitize_text(str(inferred_event), redact_bare_bearer=False),
-            "media_title": self._sanitize_text(str(inferred_title or ""), redact_bare_bearer=False),
+            "status": _capture_label(status, self._sanitize_text, redact_bare_bearer=True),
+            "reason": _capture_label(reason, self._sanitize_text, limit=1024, redact_bare_bearer=True),
+            "event": _capture_label(inferred_event, self._sanitize_text) or "unknown",
+            "media_title": _capture_label(inferred_title, self._sanitize_text),
             "decision_trace": clean_trace,
         }
+        if clean_payload is None:
+            _omit_payload(entry, "Payload could not be captured safely")
+        _bound_capture(entry)
 
         evidence = None
         if media is not None:
@@ -270,14 +308,18 @@ class WebhookDebugger:
     ) -> bool:
         """Update the processing outcome for a captured webhook."""
         with self._lock:
-            for capture in self._buffer:
-                item = capture.entry
-                if item["id"] == entry_id:
-                    item["status"] = self._sanitize_text(status)
+            for index, capture in enumerate(self._buffer):
+                if capture.entry["id"] == entry_id:
+                    item = dict(capture.entry)
+                    item["status"] = _capture_label(status, self._sanitize_text, redact_bare_bearer=True)
                     if reason:
-                        item["reason"] = self._sanitize_text(str(reason))
+                        item["reason"] = _capture_label(
+                            str(reason), self._sanitize_text, limit=1024, redact_bare_bearer=True
+                        )
                     if decision_trace is not None:
                         item["decision_trace"] = sanitize_diagnostic_data(list(decision_trace), self._sanitize_text)
+                    _bound_capture(item)
+                    self._buffer[index] = _WebhookCapture(item, capture.evidence)
                     return True
         return False
 

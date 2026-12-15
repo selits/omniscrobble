@@ -210,6 +210,15 @@ playing.
 | **`/radarr`** | `POST` | Webhook Secret | **Radarr Download Ingestion**: Instantly adds newly imported movies to your Trakt collection. |
 | **`/sonarr`**, **`/radarr`** | `GET` | Public | **Download Webhook Setup Information**: Returns setup instructions without processing downloads. |
 
+Webhook ingestion, simulator, and replay POST endpoints enforce a 1 MiB limit
+when reading JSON or multipart bodies. Larger bodies receive
+`413 Payload Too Large`, including chunked requests without a declared content
+length. Disabled media server listeners return their ignored response without
+reading the body. Each serialized webhook inspector entry is capped at 64 KiB,
+including headers, payload, and decision trace. When the payload has to be
+omitted, the entry includes `payload_truncated: true` and a truncation marker
+in place of the payload. The dashboard offers simulation for retained payloads.
+
 ---
 
 ## 4. Admin Session & Authorization
@@ -478,7 +487,7 @@ save returns HTTP 400 without applying the submitted settings.
 
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
-| **`/api/debug/listen-status`** | `GET` | Admin | **Webhook Listen Mode** returns `{"cursor": ..., "attempt": ...}`. Start with no filters, then poll with `after=<cursor>` for the first new attempt. `since=<epoch>` optionally limits the search. The bounded 60-second view reports server, endpoint path, HTTP status, UTC time, and `received`, `auth_rejected`, `disabled`, or `error`. Incognito-held viewing attempts are omitted, including retained attempts whose sessions are subsequently skipped. With an `after` cursor, a response without a visible attempt keeps that cursor. Demo mode returns an empty result. |
+| **`/api/debug/listen-status`** | `GET` | Admin | **Webhook Listen Mode** returns `{"cursor": ..., "attempt": ...}`. Start with no filters, then poll with `after=<cursor>` for the first new attempt. `since=<epoch>` optionally limits the search. The bounded 60-second view reports server, endpoint path, HTTP status, UTC time, and `received`, `auth_rejected`, `disabled`, `payload_too_large`, or `error`. Incognito-held viewing attempts are omitted, including retained attempts whose sessions are subsequently skipped. With an `after` cursor, a response without a visible attempt keeps that cursor. Demo mode returns an empty result. |
 | **`/api/debug/webhooks`** | `GET` | Admin | **Webhook Inspector History**: Returns recently captured webhook payloads eligible for disclosure (up to 25 items), endpoint provenance, processing status, structured `decision_trace` gate steps (including `loop_prevention` echoes and parser-level `user_allowed` skips when observation guarding is off), and UTC ISO-8601 timestamps. Incognito applies before the result limit, and Incognito-blocked viewings drop silently before capture. Capture redacts sensitive fields, embedded query tokens, labeled Bearer authorization values, and the configured webhook secret; processing reasons and traces also mask bare Bearer credentials. The dashboard displays times in the browser's local zone. Plex playback traces can include a `progress` step with a stable `reason_code` and `source`, plus incoming, accepted, and previous measured percentages and the previous measurement age when known. The numeric values are decimal strings. A `viewing_ref` is present when the event can be tied to a viewing. The opaque reference correlates with Plex poll debug logs and changes for a new viewing. Supports `?limit=15` and `?demo=true`. |
 | **`/api/debug/webhooks`** | `DELETE` | Admin | **Clear Debugger Buffer**: Purges the in-memory ring buffer of captured raw webhook events and bounded authentication-rejection counters. |
 | **`/api/debug/replay`** | `POST` | Admin (demo dry-run is public) | **Replay & Test Payload**: Live mode normally dry-runs the submitted payload; `dispatch: true` runs the live pipeline and returns its sanitized result and trace. `?demo=true` dry-runs a built-in fixture for the selected source and rejects dispatch. |

@@ -130,9 +130,9 @@ async def test_incognito_withholds_log_windows_from_buffer_and_backup(runtime, m
     log_path = "data/logs/omniscrobble.log.1"
     archive_file = runtime.Config.BASE_DIR / log_path
     archive_file.write_text(
-        "Unattributed archive fragment\n" + "".join(
-            f"{stamp(timestamp)} [INFO] sync: {message}\nfollow-up for {message}\n"
-            for timestamp, message in messages
+        "Unattributed archive fragment\n"
+        + "".join(
+            f"{stamp(timestamp)} [INFO] sync: {message}\nfollow-up for {message}\n" for timestamp, message in messages
         ),
         encoding="utf-8",
     )
@@ -187,12 +187,14 @@ async def test_legacy_viewing_bypasses_are_withheld_on_read_export_and_restore(r
         "server": "plex",
         "media_payload": {"ids": {"imdb": "tt1234567"}},
     }
-    event_file = json.dumps([
-        excluded,
-        {**excluded, "event_id": "excluded-duplicate", "title": ordinary_title},
-        {**excluded, "event_id": "ordinary", "title": ordinary_title, "device": "TV", "action": "mark_watched"},
-        {**excluded, "event_id": "rating", "event": "media.rate", "title": explicit_title, "device": "TV"},
-    ]).encode()
+    event_file = json.dumps(
+        [
+            excluded,
+            {**excluded, "event_id": "excluded-duplicate", "title": ordinary_title},
+            {**excluded, "event_id": "ordinary", "title": ordinary_title, "device": "TV", "action": "mark_watched"},
+            {**excluded, "event_id": "rating", "event": "media.rate", "title": explicit_title, "device": "TV"},
+        ]
+    ).encode()
     timestamp = "2026-12-03T10:00:00Z [INFO] plex_trakt_scrobbler: "
     bypass = f"Rules filter: bypassing event 'media.scrobble' for '{protected_title}' (Duration below threshold)"
     rating = f"Rules filter: bypassing event 'media.rate' for '{explicit_title}' (Duration below threshold)"
@@ -236,9 +238,7 @@ async def test_legacy_viewing_bypasses_are_withheld_on_read_export_and_restore(r
         assert current_backup.status_code == 200
         with zipfile.ZipFile(io.BytesIO(current_backup.content)) as archive:
             assert {row["event_id"] for row in json.loads(archive.read(event_path))} == {"ordinary", "rating"}
-            assert archive.read(log_path) == (
-                f"{timestamp}Recorded {ordinary_title}\n{timestamp}{rating}\n"
-            ).encode()
+            assert archive.read(log_path) == (f"{timestamp}Recorded {ordinary_title}\n{timestamp}{rating}\n").encode()
         assert runtime.EVENTS_FILE.read_bytes() == event_file
         assert log_file.read_bytes() == log_archive
 
@@ -260,9 +260,7 @@ async def test_legacy_viewing_bypasses_are_withheld_on_read_export_and_restore(r
 async def test_filtered_viewings_are_absent_from_live_diagnostics_and_backup(runtime, monkeypatch):
     monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "synthetic-admin")
     monkeypatch.setattr(runtime.Config, "CONFIG_ENCRYPTION_KEY", "")
-    runtime.settings_mgr.update_rules_settings(
-        {"min_duration_seconds": 300, "ignore_path_patterns": ["/restricted/"]}
-    )
+    runtime.settings_mgr.update_rules_settings({"min_duration_seconds": 300, "ignore_path_patterns": ["/restricted/"]})
     notify = AsyncMock()
     monkeypatch.setattr(runtime.notifier, "dispatch", notify)
     monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
@@ -303,9 +301,7 @@ async def test_filtered_viewings_are_absent_from_live_diagnostics_and_backup(run
         stop.assert_not_called()
         history.assert_not_called()
 
-        allowed = await client.post(
-            "/api/scrobble", json={**standalone, "title": ordinary, "duration_ms": 5_400_000}
-        )
+        allowed = await client.post("/api/scrobble", json={**standalone, "title": ordinary, "duration_ms": 5_400_000})
         assert allowed.json()["action"] == "mark_watched"
         stop.assert_awaited_once()
         history.assert_not_awaited()
@@ -460,7 +456,10 @@ def test_webhook_debugger_unit():
         source="plex", endpoint="/webhook", payload={"title": "Movie 1", "token": "p1"}, status="received"
     )
     e2 = debugger.record(
-        source="jellyfin", endpoint="/webhook/jellyfin", payload={"Item": {"title": "Show 1"}}, status="received",
+        source="jellyfin",
+        endpoint="/webhook/jellyfin",
+        payload={"Item": {"title": "Show 1"}},
+        status="received",
         reason="Received with Bearer initial-credential",
     )
     assert e2["reason"] == "Received with Bearer ●●●●●●●●"
@@ -482,7 +481,7 @@ def test_webhook_debugger_unit():
     assert found["reason"] == "Scrobbled successfully"
 
     # Maxlen eviction
-    e4 = debugger.record(source="radarr", endpoint="/radarr", payload={"title": "Movie 2"}, status="received")
+    debugger.record(source="radarr", endpoint="/radarr", payload={"title": "Movie 2"}, status="received")
     history_after = debugger.get_history()
     assert len(history_after) == 3
     assert debugger.get_payload(e1["id"]) is None  # e1 evicted
@@ -490,6 +489,63 @@ def test_webhook_debugger_unit():
     # Clear
     debugger.clear()
     assert len(debugger.get_history()) == 0
+
+
+def test_webhook_debugger_caps_retained_payload_size():
+    from app.services.webhook_debugger import MAX_WEBHOOK_CAPTURE_BYTES, WebhookDebugger
+
+    debugger = WebhookDebugger(maxlen=2)
+    entry = debugger.record(
+        source="plex",
+        endpoint="/webhook",
+        payload={
+            "event": "media.scrobble",
+            "Metadata": {"title": "Fixture title"},
+            "metadata": "sensitive-fixture-value" * 5000,
+        },
+    )
+
+    captured = entry["payload"]
+    assert captured["_truncated"] is True
+    assert entry["payload_truncated"] is True
+    assert entry["event"] == "media.scrobble"
+    assert entry["media_title"] == "Fixture title"
+    assert "sensitive-fixture-value" not in str(captured)
+    assert len(json.dumps(entry, separators=(",", ":")).encode("utf-8")) <= MAX_WEBHOOK_CAPTURE_BYTES
+
+
+def test_webhook_debugger_caps_public_entry_after_status_updates():
+    from app.services.webhook_debugger import MAX_WEBHOOK_CAPTURE_BYTES, WebhookDebugger
+
+    debugger = WebhookDebugger()
+    large = "x" * MAX_WEBHOOK_CAPTURE_BYTES
+    entry = debugger.record(
+        source=large,
+        endpoint="/api/scrobble",
+        payload={"title": "Fixture title", "player": large},
+        headers={"user-agent": large},
+    )
+    assert entry["source"] == "x" * 256
+    assert entry["payload_truncated"] is True
+    assert len(json.dumps(entry, separators=(",", ":")).encode("utf-8")) <= MAX_WEBHOOK_CAPTURE_BYTES
+
+    debugger.update_status(entry["id"], "processed", reason=large, decision_trace=[{"detail": large}])
+    stored = debugger.get_history()[0]
+    assert stored["status"] == "processed"
+    assert stored["media_title"] == "Fixture title"
+    assert len(json.dumps(stored, separators=(",", ":")).encode("utf-8")) <= MAX_WEBHOOK_CAPTURE_BYTES
+
+
+def test_webhook_debugger_handles_deeply_nested_capture_payload():
+    from app.services.webhook_debugger import WebhookDebugger
+
+    nested = []
+    for _ in range(2000):
+        nested = [nested]
+    entry = WebhookDebugger().record(source="plex", endpoint="/webhook", payload={"nested": nested})
+
+    assert entry["payload"]["_truncated"] is True
+    assert entry["payload"]["reason"] == "Payload could not be captured safely"
 
 
 def test_analytics_threshold_stop_uses_played_duration():
@@ -865,7 +921,8 @@ async def test_webhook_error_marks_debugger_entry_with_redacted_metadata(runtime
         ),
     ):
         res = await client.post(
-            "/webhook", data={"payload": json.dumps(payload)},
+            "/webhook",
+            data={"payload": json.dumps(payload)},
             headers={"x-webhook-secret": "app-debugger-credential", "referer": "/dashboard?token=header-credential"},
         )
         assert res.status_code == 500

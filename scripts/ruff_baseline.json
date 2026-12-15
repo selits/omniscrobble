@@ -2108,12 +2108,6 @@
       "count": 1
     },
     {
-      "fingerprint": "bfdb3efda295697d1e09e7e5ea68bf5aa73f3f3de2ca0958cde24fc82616193e",
-      "path": "tests/test_analytics_debugger.py",
-      "code": "F841",
-      "count": 1
-    },
-    {
       "fingerprint": "36daa87debbdb5129511c9bb16320de6ce9f8d095882c602b9e80075d36b8c13",
       "path": "tests/test_compatibility_manager.py",
       "code": "I001",
