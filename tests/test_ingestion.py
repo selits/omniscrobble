@@ -160,6 +160,23 @@ async def test_bad_json_returns_existing_error_before_payload_capture(ingestion,
 
 @pytest.mark.parametrize("server,path", PATHS)
 @pytest.mark.asyncio
+async def test_json_recursion_error_returns_existing_error_before_payload_capture(ingestion, server, path, monkeypatch):
+    h = ingestion
+    h.settings.set_server_enabled(server, True)
+
+    async def fail_json(_request):
+        raise RecursionError("fixture nested JSON")
+
+    monkeypatch.setattr("starlette.requests.Request.json", fail_json)
+    response = await h.client.post(path, json={"event": "media.play"})
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid JSON body"
+    assert not h.debugger.get_history()
+    h.process.assert_not_awaited()
+
+
+@pytest.mark.parametrize("server,path", PATHS)
+@pytest.mark.asyncio
 async def test_nonobject_json_is_ignored_by_native_parser_and_inspector_records_raw_shape(ingestion, server, path):
     h = ingestion
     h.settings.set_server_enabled(server, True)

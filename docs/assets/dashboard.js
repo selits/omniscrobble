@@ -1777,8 +1777,9 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                             received: 'received',
                             auth_rejected: 'rejected. Check the webhook secret.',
                             disabled: 'ignored. The listener is disabled.',
+                            payload_too_large: 'rejected. The payload exceeds the 1 MiB limit.',
                             error: 'could not be processed.',
-                        }[attempt.outcome];
+                        }[attempt.outcome] || 'could not be processed.';
                         result.textContent = `${received} ${outcome}`;
                         return;
                     }
@@ -7277,7 +7278,7 @@ __registerModule('./webhook_inspector.js', (__exports, __require, __export) => {
     const { openUnlockModal } = __require('./core.js');
     const { closeDiagnosticsDrawer, openDiagnosticsDrawer } = __require('./diagnostics.js');
     const { confirmAction, renderDecisionTrace, summarizeDecisionTrace } = __require('./ui.js');
-    const { openTestWebhookModal } = __require('./webhook_tests.js');
+    const { openTestWebhookModal, toggleTestMediaFields } = __require('./webhook_tests.js');
 
         let currentDebugWebhooks = [];
         let debugWebhookRequest = 0;
@@ -7407,9 +7408,9 @@ __registerModule('./webhook_inspector.js', (__exports, __require, __export) => {
                             <button type="button" onclick="togglePayloadViewer(decodeURIComponent('${wid}'))" class="btn-sm u-padding-2px-8px u-font-size-11px u-background-bg-surface u-border-1px-solid-var-border-color u-color-text-heading u-cursor-pointer">
                                 View Payload
                             </button>
-                            <button type="button" onclick="replayPayloadFromDebugger(decodeURIComponent('${wid}'))" class="btn-sm u-padding-2px-8px u-font-size-11px u-background-accent-color u-color-accent-text u-border-none u-cursor-pointer u-font-weight-600">
+                            ${wh.payload_truncated ? '' : `<button type="button" onclick="replayPayloadFromDebugger(decodeURIComponent('${wid}'))" class="btn-sm u-padding-2px-8px u-font-size-11px u-background-accent-color u-color-accent-text u-border-none u-cursor-pointer u-font-weight-600">
                                 Test Payload
-                            </button>
+                            </button>`}
                         </div>
                     </div>
                     ${reason ? `<div class="u-font-size-11px u-color-text-muted u-margin-bottom-6px">${reason}</div>` : ''}
@@ -7465,18 +7466,20 @@ __registerModule('./webhook_inspector.js', (__exports, __require, __export) => {
         async function replayPayloadFromDebugger(wid) {
             if (!await loadDebugWebhooks()) return;
             const wh = currentDebugWebhooks.find(w => w.id === wid);
-            if (!wh) return;
+            if (!wh || wh.payload_truncated) return;
             closeWebhookDebuggerModal();
             openTestWebhookModal();
             const payload = wh.payload || {};
             const metadata = payload.Metadata || payload.Item || payload;
-            const titleInput = document.getElementById('test-media-title');
-            if (titleInput && (metadata.title || payload.title)) {
-                titleInput.value = metadata.title || payload.title;
+            const titleInput = document.getElementById('test-title-input');
+            if (titleInput) {
+                titleInput.value = metadata.title || metadata.Name || payload.title || wh.media_title || '';
             }
-            const typeInput = document.getElementById('test-media-type');
-            if (typeInput && (metadata.type || payload.media_type)) {
-                typeInput.value = (metadata.type || payload.media_type).toLowerCase() === 'movie' ? 'movie' : 'episode';
+            const typeInput = document.getElementById('test-type-select');
+            if (typeInput) {
+                const mediaType = String(metadata.type || metadata.Type || payload.media_type || '').toLowerCase();
+                typeInput.value = mediaType === 'movie' ? 'movie' : 'episode';
+                toggleTestMediaFields(typeInput.value);
             }
         }
 });

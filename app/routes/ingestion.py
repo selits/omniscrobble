@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Optional, Protocol
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
 
+from app.application import WebhookBodyTooLarge
 from app.emby_parser import parse_emby_webhook
 from app.jellyfin_parser import parse_jellyfin_webhook
 from app.plex_parser import ParsedMedia, parse_plex_webhook
@@ -137,24 +138,26 @@ class IngestionHandlers:
         if "application/json" in content_type:
             try:
                 return await request.json()
-            except ValueError:
+            except (ValueError, RecursionError):
                 self.logger.error("Failed to parse raw JSON body.")
                 self.metrics_registry.record_request(endpoint_name, 400)
                 raise HTTPException(status_code=400, detail="Invalid JSON body")
 
         try:
-            form = await request.form()
-            payload_field = form.get("payload") or form.get("data")
-            if payload_field is not None:
-                if hasattr(payload_field, "read"):
-                    content = await payload_field.read()
-                    if isinstance(content, bytes):
-                        content = content.decode("utf-8")
-                    return json.loads(content)
-                elif isinstance(payload_field, str):
-                    return json.loads(payload_field)
-                else:
-                    return json.loads(str(payload_field))
+            async with request.form() as form:
+                payload_field = form.get("payload") or form.get("data")
+                if payload_field is not None:
+                    if hasattr(payload_field, "read"):
+                        content = await payload_field.read()
+                        if isinstance(content, bytes):
+                            content = content.decode("utf-8")
+                        return json.loads(content)
+                    elif isinstance(payload_field, str):
+                        return json.loads(payload_field)
+                    else:
+                        return json.loads(str(payload_field))
+        except WebhookBodyTooLarge:
+            raise
         except Exception:
             self.logger.error("Failed to parse multipart form data.")
             self.metrics_registry.record_request(endpoint_name, 400)
@@ -164,6 +167,8 @@ class IngestionHandlers:
             body = await request.body()
             if body:
                 return json.loads(body.decode("utf-8"))
+        except WebhookBodyTooLarge:
+            raise
         except Exception:
             pass
 
@@ -267,6 +272,8 @@ class IngestionHandlers:
 
         try:
             result = await self._handle_enabled_webhook(request, server, endpoint_name, debug_path, parser)
+        except WebhookBodyTooLarge:
+            raise
         except HTTPException as exc:
             record_listener_outcome(exc.status_code, "error")
             raise

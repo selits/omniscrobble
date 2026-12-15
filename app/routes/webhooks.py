@@ -189,6 +189,8 @@ class WebhookHandlers:
 
         try:
             payload = await request.json()
+        except HTTPException:
+            raise
         except Exception as e:
             self.logger.error(f"Failed to parse Sonarr JSON payload: {e}")
             self.metrics_registry.record_request("sonarr", 400)
@@ -326,6 +328,8 @@ class WebhookHandlers:
 
         try:
             payload = await request.json()
+        except HTTPException:
+            raise
         except Exception as e:
             self.logger.error(f"Failed to parse Radarr JSON payload: {e}")
             self.metrics_registry.record_request("radarr", 400)

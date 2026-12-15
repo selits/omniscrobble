@@ -41,8 +41,9 @@
                             received: 'received',
                             auth_rejected: 'rejected. Check the webhook secret.',
                             disabled: 'ignored. The listener is disabled.',
+                            payload_too_large: 'rejected. The payload exceeds the 1 MiB limit.',
                             error: 'could not be processed.',
-                        }[attempt.outcome];
+                        }[attempt.outcome] || 'could not be processed.';
                         result.textContent = `${received} ${outcome}`;
                         return;
                     }

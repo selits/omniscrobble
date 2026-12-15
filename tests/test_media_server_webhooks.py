@@ -279,6 +279,62 @@ async def test_listen_mode_reports_new_transport_outcomes_without_payload(runtim
 
 
 @pytest.mark.asyncio
+async def test_disabled_plex_webhook_does_not_read_body(runtime, monkeypatch):
+    secret = "fixture-body-limit-secret"
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", secret)
+    runtime.settings_mgr.set_server_enabled("plex", False)
+
+    async def unread_body():
+        pytest.fail("A disabled listener read the body")
+        yield b""
+
+    async with make_async_test_client(runtime.app) as client:
+        response = await client.post("/webhook", content=unread_body(), headers={"x-webhook-secret": secret})
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ignored"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("multipart", [False, True], ids=["json", "chunked-multipart"])
+async def test_oversized_plex_webhook_records_metrics_and_listener_outcome(runtime, monkeypatch, multipart):
+    secret = "fixture-body-limit-secret"
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", secret)
+    runtime.settings_mgr.set_server_enabled("plex", True)
+    before = runtime.metrics_registry.requests_total.get(("webhook", 413), 0)
+
+    async def multipart_body():
+        yield b'--fixture\r\nContent-Disposition: form-data; name="payload"; filename="event.json"\r\n\r\n'
+        yield b'{"title":"'
+        for _ in range(16):
+            yield b"x" * (64 * 1024)
+        yield b'"}\r\n--fixture--\r\n'
+
+    if multipart:
+        body = multipart_body()
+        content_type = "multipart/form-data; boundary=fixture"
+    else:
+        body = b"x" * (1024 * 1024 + 1)
+        content_type = "application/json"
+
+    async with make_async_test_client(runtime.app) as client:
+        admin = {"x-webhook-secret": secret}
+        opened = await client.get("/api/debug/listen-status", headers=admin)
+        cursor = opened.json()["cursor"]
+        response = await client.post(
+            "/webhook",
+            content=body,
+            headers={**admin, "content-type": content_type},
+        )
+        attempt = (await client.get(f"/api/debug/listen-status?after={cursor}", headers=admin)).json()["attempt"]
+
+    assert response.status_code == 413
+    assert runtime.metrics_registry.requests_total[("webhook", 413)] == before + 1
+    assert attempt["http_status"] == 413
+    assert attempt["outcome"] == "payload_too_large"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("server", ["jellyfin", "emby"])
 @pytest.mark.parametrize("evidence", ["missing_position", "missing_duration", "explicit_zero"])
 async def test_webhook_stop_recovers_only_missing_playback_evidence(runtime, monkeypatch, server, evidence):
