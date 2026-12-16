@@ -169,11 +169,13 @@ On Linux servers and VPS instances, running Omniscrobble as a **systemd user ser
    mkdir -p ~/.config/systemd/user
    ```
 
-2. **Copy the service definition:**
+2. **Copy the canonical service definition:**
 
    ```bash
-   cp plex-trakt.service ~/.config/systemd/user/omniscrobble.service
+   cp omniscrobble.service ~/.config/systemd/user/omniscrobble.service
    ```
+
+   *(Legacy hosts previously installed under `plex-trakt.service` are migrated automatically to `omniscrobble.service` when running `./upgrade.sh`.)*
 
 3. **Verify the unit file paths:**
    Inspect `~/.config/systemd/user/omniscrobble.service`. It uses `%h` (expands automatically to your home directory):

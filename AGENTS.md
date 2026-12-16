@@ -134,11 +134,11 @@ This is the canonical instruction file for all autonomous and pair-programming a
 ## 5. Deployment & Operations
 
 - **Auto-Start on Reboot:**
-  - Systemd user service defined in `plex-trakt.service` (or `omniscrobble.service`).
+  - Canonical systemd user service defined in `omniscrobble.service` (with `plex-trakt.service` kept as a deprecated compatibility alias).
   - Shell startup wrapper in `start.sh` (must maintain executable permissions `+x`).
   - Uses `%h/omniscrobble` (or `%h/plex-trakt-webhook`) for portable user-home expansion.
 - **Automated Upgrades:**
-  - Upgrade wrapper in `upgrade.sh` pulls latest `main`, updates dependencies, enables lingering, and reloads systemd user service.
+  - Upgrade wrapper in `upgrade.sh` pulls latest `main`, updates dependencies, enables lingering, migrates any legacy `plex-trakt.service` unit, and reloads `omniscrobble.service`.
 - **Docker & Containerization:**
   - Multi-stage / hardened `Dockerfile` running as non-root user `appuser`.
   - Persistent data mounted at `./data:/app/data`.

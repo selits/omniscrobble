@@ -52,13 +52,27 @@ async def test_prometheus_metrics_endpoint(runtime):
 
 
 def test_systemd_service_file_consistency():
-    """Verify that the systemd user unit file contains the updated service description and path."""
-    service_path = Path(__file__).resolve().parent.parent / "plex-trakt.service"
-    assert service_path.exists(), "plex-trakt.service missing"
-    content = service_path.read_text(encoding="utf-8")
+    """Verify canonical omniscrobble.service, legacy compatibility unit, and upgrade migration."""
+    root = Path(__file__).resolve().parent.parent
+    canonical_path = root / "omniscrobble.service"
+    alias_path = root / "plex-trakt.service"
+    upgrade_path = root / "upgrade.sh"
+
+    assert canonical_path.exists(), "omniscrobble.service missing"
+    assert alias_path.exists(), "plex-trakt.service compatibility alias missing"
+    content = canonical_path.read_text(encoding="utf-8")
     assert "Omniscrobble" in content
     assert "WorkingDirectory=%h/omniscrobble" in content
     assert "ExecStart=%h/omniscrobble/.venv/bin/python main.py" in content
+    assert "Deprecated compatibility alias" in alias_path.read_text(encoding="utf-8")
+    upgrade_text = upgrade_path.read_text(encoding="utf-8")
+    assert 'SERVICE_SOURCE="omniscrobble.service"' in upgrade_text
+    assert "LEGACY_INSTALL=1" in upgrade_text
+    assert '[ ! -L "$HOME/.config/systemd/user/plex-trakt.service" ]' in upgrade_text
+    assert (
+        'ln -sf "$HOME/.config/systemd/user/omniscrobble.service" "$HOME/.config/systemd/user/plex-trakt.service"'
+        in upgrade_text
+    )
 
 
 @pytest.mark.asyncio

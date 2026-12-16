@@ -161,7 +161,7 @@ Recovery handlers are registered on `app.state`; the other focused routers recei
 - **`app/services/automation_rules.py`**: Stores ordered event rules with server, library, media type, device/player, user, and timezone-aware time-window conditions. Evaluates safe default-allow policies, explains precedence conflicts, and supports non-mutating sample previews. Suppress and review decisions are applied before tracker dispatch; route rules use the existing multi-tracker and household dispatch paths.
 - **`app/services/automation_review.py`**: Captures versioned, private filter and playback evidence for held events. Approval reconstructs the path and upstream identifiers used by policy and playback routing. Older rows stay pending if current filters need missing facts. Review evidence stays out of dashboard responses and is removed from the held row after approval or rejection.
 - **`app/services/cowatch_manager.py`**: Evaluates watch-together eligibility. Checks whether an episode or movie matches configured show whitelists, persisted movie toggle (`data/cowatch_settings.json`), shared Watch List movie membership, live per-session movie overrides, allowed players, and user profiles. Returns structured `(eligible, reason)` tuples for transparent telemetry.
-- **`app/services/household_manager.py`**: Extends Co-Watch into arbitrary multi-tenant household routing beyond 2 users (`HouseholdManager(CowatchManager)`). Evaluates granular routing rules matching player client devices, media types, and show titles to resolve concurrent scrobble targets across family and roommate profiles while preserving full backward compatibility with legacy 2-user `CO_WATCH_*` environments.
+- **`app/services/household_manager.py`**: Unifies legacy 2-user `CO_WATCH_*` configuration and custom multi-tenant routing rules (`HouseholdManager(CowatchManager)`) under one shared `evaluate_routing()` engine (`check_cowatch_eligibility()`, `resolve_targets()`, `get_legacy_cowatch_rule()`, `get_effective_rules()`), matching devices, media types, and show titles while keeping `.env` and `data/household_rules.json` backward compatibility.
 - **`app/services/loop_prevention.py`**: Thread-safe in-memory cache tracking recently synced rating keys and GUIDs with automated TTL cleanup to prevent infinite ping-pong loops between media servers and trackers.
 - **`app/services/anime_resolver.py`**: Intelligent anime detection using title heuristic scoring, regex normalization, and cached AniList/MAL mappings (`data/anime_cache.json`).
 - **`app/services/watch_list_manager.py`**: Validates and atomically persists local movie/TV/anime watch lists (`data/watch_lists.json`), including per-list owner/editor/viewer access and automatic action choice, per-item tags, notes, availability and acquisition snapshots, ordering, and duplicate-safe JSON/TXT import and export. Imports discard local account grants and reset automatic actions to manual.
@@ -500,7 +500,8 @@ omniscrobble/
 ├── package-lock.json                # Reproducible JavaScript test dependency lockfile
 ├── main.py                          # Backward-compatible service entrypoint (Uvicorn launcher)
 ├── auth.py                          # Standalone CLI device code authentication tool
-├── plex-trakt.service               # systemd user service definition
+├── omniscrobble.service             # Canonical systemd user service definition
+├── plex-trakt.service               # Deprecated compatibility alias for systemd user service
 ├── start.sh                         # Portable startup wrapper script
 ├── upgrade.sh                       # 1-click automated upgrade script
 ├── Dockerfile                       # Non-root runtime image and container healthcheck

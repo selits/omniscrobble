@@ -4468,7 +4468,7 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
 
 // ---- cowatch.js ----
 __registerModule('./cowatch.js', (__exports, __require, __export) => {
-    __export(__exports, { addCowatchDevice: () => addCowatchDevice, addCowatchShow: () => addCowatchShow, closeHouseholdRuleModal: () => closeHouseholdRuleModal, createBackupSnapshot: () => createBackupSnapshot, deleteHouseholdRule: () => deleteHouseholdRule, downloadBackup: () => downloadBackup, filterCowatchChips: () => filterCowatchChips, loadBackupSnapshotStatus: () => loadBackupSnapshotStatus, onCowatchShowInput: () => onCowatchShowInput, openHouseholdRuleModal: () => openHouseholdRuleModal, promptLinkAccount: () => promptLinkAccount, quickAddShow: () => quickAddShow, quickSyncPartner: () => quickSyncPartner, removeCowatchDevice: () => removeCowatchDevice, removeCowatchShow: () => removeCowatchShow, selectSonarrShow: () => selectSonarrShow, submitHouseholdRule: () => submitHouseholdRule, toggleHouseholdRule: () => toggleHouseholdRule, uploadBackup: () => uploadBackup });
+    __export(__exports, { addCowatchDevice: () => addCowatchDevice, addCowatchShow: () => addCowatchShow, closeHouseholdRuleModal: () => closeHouseholdRuleModal, createBackupSnapshot: () => createBackupSnapshot, deleteHouseholdRule: () => deleteHouseholdRule, downloadBackup: () => downloadBackup, filterCowatchChips: () => filterCowatchChips, loadBackupSnapshotStatus: () => loadBackupSnapshotStatus, loadHouseholdRules: () => loadHouseholdRules, onCowatchShowInput: () => onCowatchShowInput, openHouseholdRuleModal: () => openHouseholdRuleModal, promptLinkAccount: () => promptLinkAccount, quickAddShow: () => quickAddShow, quickSyncPartner: () => quickSyncPartner, removeCowatchDevice: () => removeCowatchDevice, removeCowatchShow: () => removeCowatchShow, selectSonarrShow: () => selectSonarrShow, submitHouseholdRule: () => submitHouseholdRule, toggleHouseholdRule: () => toggleHouseholdRule, uploadBackup: () => uploadBackup });
     const { apiFetch, encodeURIComponentForInlineJs, escapeHtml, isAdmin, isDemo } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
     const { closeModal, confirmAction, filterElementsByQuery, openModal, registerModal } = __require('./ui.js');
@@ -4574,6 +4574,7 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
                     const data = await res.json();
                     if (input) input.value = '';
                     renderCowatchChips(data.shows);
+                    loadHouseholdRules();
                 } else {
                     const err = await res.json();
                     alert('Failed to add show: ' + (err.detail || 'Error'));
@@ -4594,6 +4595,7 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
                 if (res.ok) {
                     const data = await res.json();
                     renderCowatchChips(data.shows);
+                    loadHouseholdRules();
                 } else {
                     const err = await res.json();
                     alert('Failed to remove show: ' + (err.detail || 'Error'));
@@ -4643,6 +4645,7 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
                     const data = await res.json();
                     if (input && devName === undefined) input.value = '';
                     renderCowatchDeviceChips(data.devices);
+                    loadHouseholdRules();
                 } else {
                     const err = await res.json();
                     alert('Failed to add device: ' + (err.detail || 'Error'));
@@ -4663,6 +4666,7 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
                 if (res.ok) {
                     const data = await res.json();
                     renderCowatchDeviceChips(data.devices);
+                    loadHouseholdRules();
                 } else {
                     const err = await res.json();
                     alert('Failed to remove device: ' + (err.detail || 'Error'));
@@ -4688,6 +4692,7 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
                     btn.textContent = '✓ Added';
                     btn.style.background = 'var(--status-playing)';
                     renderCowatchChips(data.shows);
+                    loadHouseholdRules();
                 } else {
                     btn.textContent = 'Error';
                     btn.disabled = false;
@@ -4836,7 +4841,7 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
                 const res = await apiFetch(url);
                 if (res.ok) {
                     const data = await res.json();
-                    renderHouseholdRulesList(data.rules || []);
+                    renderHouseholdRulesList(data.effective_rules || data.rules || []);
                 }
             } catch (e) {
                 console.error('Failed to load household rules:', e);
@@ -4850,22 +4855,25 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
             if (!container) return;
 
             if (!rules.length) {
-                container.innerHTML = '<div class="household-rules-empty">No custom household routing rules configured. Secondary scrobbles follow the default partner settings above.</div>';
+                container.innerHTML = '<div class="household-rules-empty">No household routing rules configured. Configure CO_WATCH_USER or create a custom routing rule below.</div>';
                 return;
             }
 
             container.innerHTML = rules.map(r => {
                 const rname = escapeHtml(r.name || 'Rule');
                 const renabled = r.enabled !== false;
+                const isProjected = Boolean(r.read_only || r.source === 'legacy_cowatch');
                 const targetsStr = escapeHtml((r.targets || []).map(t => '@' + t).join(', ') || 'None');
                 const devicesStr = escapeHtml((r.devices && r.devices.length) ? r.devices.join(', ') : 'All Devices');
-                const showsStr = escapeHtml((r.shows && r.shows.length) ? r.shows.join(', ') : 'All Shows');
+                const showsDefault = isProjected ? 'No shows configured' : 'All Shows';
+                const showsStr = escapeHtml((r.shows && r.shows.length) ? r.shows.join(', ') : showsDefault);
                 const mediaStr = escapeHtml((r.media_types && r.media_types.length) ? r.media_types.map(m => m.charAt(0).toUpperCase() + m.slice(1)).join(', ') : 'All Media');
 
                 const statusTxt = renabled ? 'Active' : 'Paused';
+                const sourceBadge = isProjected ? '<span class="household-rule-source-badge">Default</span>' : '';
 
                 let actions = '';
-                if (isAdmin) {
+                if (isAdmin && !isProjected) {
                     const encId = encodeURIComponentForInlineJs(r.id || '');
                     actions = `
                     <div class="household-rule-actions">
@@ -4879,10 +4887,11 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
                 }
 
                 return `
-                <div class="household-rule-card">
+                <div class="household-rule-card${isProjected ? ' is-projected' : ''}">
                     <div class="household-rule-heading">
                         <div class="household-rule-title-group">
                             <strong>${rname}</strong>
+                            ${sourceBadge}
                             <span class="household-rule-status is-${renabled ? 'active' : 'paused'}">${statusTxt}</span>
                         </div>
                         ${actions}
@@ -5361,6 +5370,7 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
     const { fetchEvents } = __require('./activity.js');
     const { apiFetch, escapeHtml, isAdmin, isDemo } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
+    const { loadHouseholdRules } = __require('./cowatch.js');
     const { openLogsModal } = __require('./diagnostics.js');
     const { openSettingsModal } = __require('./settings.js');
     const { closeAllModals, closeModal, confirmAction, openModal, registerModal, syncSelectionState } = __require('./ui.js');
@@ -5477,6 +5487,7 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
                         btn.textContent = `Toggle Movies (${isNowEnabled ? 'Disable' : 'Enable'})`;
                         btn.disabled = false;
                     }
+                    loadHouseholdRules();
                 } else {
                     alert('Failed to update co-watch movie settings');
                     if (btn) btn.disabled = false;

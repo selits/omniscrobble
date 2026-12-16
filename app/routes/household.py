@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from app.plex_parser import ParsedMedia
 from app.routes.route_binding import RouteSpec, create_bound_router
+from app.services.household_manager import LEGACY_COWATCH_RULE_ID
 from app.services.result_normalizer import RetryDisposition, delivery_outcome
 from app.services.user_manager import is_valid_named_profile, named_profile_key
 
@@ -324,12 +325,29 @@ class HouseholdHandlers:
         """Return configured household multi-tenant routing rules."""
         is_demo = request.query_params.get("demo") == "true"
         if is_demo:
-            return {"status": "ok", "rules": self.demo_mgr.get_demo_household_rules()}
+            demo_rules = self.demo_mgr.get_demo_household_rules()
+            demo_partner_rule = {
+                "id": LEGACY_COWATCH_RULE_ID,
+                "name": "Default Co-Watch Partner",
+                "targets": ["demo_partner"],
+                "devices": list(self.demo_mgr.get_demo_cowatch_devices()),
+                "shows": list(self.demo_mgr.get_demo_cowatch_shows()),
+                "media_types": ["episode"],
+                "enabled": True,
+                "source": "legacy_cowatch",
+                "read_only": True,
+            }
+            demo_effective = [
+                demo_partner_rule,
+                *[{**rule, "source": "household_rule", "read_only": False} for rule in demo_rules],
+            ]
+            return {"status": "ok", "rules": demo_rules, "effective_rules": demo_effective}
         is_admin = self.is_admin_request(request)
         rules = self.household_mgr.get_rules()
         if not is_admin:
             rules = [{"enabled": bool(rule.get("enabled")), "targets": []} for rule in rules]
-        return {"status": "ok", "rules": rules}
+            return {"status": "ok", "rules": rules}
+        return {"status": "ok", "rules": rules, "effective_rules": self.household_mgr.get_effective_rules()}
 
     def save_household_rule(self, payload: HouseholdRuleRequest, request: Request) -> dict[str, Any]:
         """Create or update a household multi-tenant routing rule."""
@@ -338,6 +356,9 @@ class HouseholdHandlers:
             return {"status": "ok", "rule": demo_rule}
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        cleaned_rule_id = payload.id.strip() if payload.id else None
+        if cleaned_rule_id == LEGACY_COWATCH_RULE_ID:
+            raise HTTPException(status_code=400, detail="Default Co-Watch rule cannot be modified as a custom rule.")
 
         clean_targets = [t.strip() for t in payload.targets if t and t.strip()]
         if not clean_targets:
@@ -346,8 +367,8 @@ class HouseholdHandlers:
             raise HTTPException(status_code=400, detail="Rule targets must be valid named profiles.")
         clean_targets = [named_profile_key(t) for t in clean_targets]
 
-        if payload.id:
-            existing = self.household_mgr.update_rule(payload.id, payload.model_dump(exclude_unset=True))
+        if cleaned_rule_id:
+            existing = self.household_mgr.update_rule(cleaned_rule_id, payload.model_dump(exclude_unset=True))
             if existing:
                 return {"status": "ok", "rule": existing}
 
@@ -358,7 +379,7 @@ class HouseholdHandlers:
             shows=payload.shows,
             media_types=payload.media_types,
             enabled=True if payload.enabled is None else payload.enabled,
-            rule_id=payload.id,
+            rule_id=cleaned_rule_id,
         )
         return {"status": "ok", "rule": rule}
 

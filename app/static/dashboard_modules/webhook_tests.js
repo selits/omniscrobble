@@ -1,6 +1,7 @@
         import { fetchEvents } from './activity.js';
         import { apiFetch, escapeHtml, isAdmin, isDemo } from './api.js';
         import { openUnlockModal } from './core.js';
+        import { loadHouseholdRules } from './cowatch.js';
         import { openLogsModal } from './diagnostics.js';
         import { openSettingsModal } from './settings.js';
         import { closeAllModals, closeModal, confirmAction, openModal, registerModal, syncSelectionState } from './ui.js';
@@ -117,6 +118,7 @@
                         btn.textContent = `Toggle Movies (${isNowEnabled ? 'Disable' : 'Enable'})`;
                         btn.disabled = false;
                     }
+                    loadHouseholdRules();
                 } else {
                     alert('Failed to update co-watch movie settings');
                     if (btn) btn.disabled = false;

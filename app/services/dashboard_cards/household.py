@@ -217,55 +217,79 @@ def render_cowatch_card(
         )
 
     rules = view.household_rules
-    if not rules:
-        rules_html = (
-            '<div class="household-rules-empty">No custom household routing rules configured. '
-            "Secondary scrobbles follow the default partner settings above.</div>"
+    rule_items: list[str] = []
+    projected_count = 1 if view.cw_user else 0
+    if view.cw_user:
+        if not is_admin:
+            default_devices = f"{len(view.cw_devices)} device(s)" if view.cw_devices else "All Devices"
+            default_shows = f"{len(view.cw_shows)} show(s)" if view.cw_shows else "No shows configured"
+        else:
+            default_devices = ", ".join(view.cw_devices) if view.cw_devices else "All Devices"
+            default_shows = ", ".join(view.cw_shows) if view.cw_shows else "No shows configured"
+        default_media = "Episode, Movie" if view.cowatch_movies else "Episode"
+        rule_items.append(
+            '<div class="household-rule-card is-projected" data-rule-source="legacy_cowatch">'
+            '<div class="household-rule-heading">'
+            '<div class="household-rule-title-group">'
+            "<strong>Default Co-Watch Partner</strong>"
+            '<span class="household-rule-source-badge">Default</span>'
+            '<span class="household-rule-status is-active">Active</span>'
+            "</div></div>"
+            '<div class="household-rule-details">'
+            f"<div><span>Targets:</span> <strong>@{cw_user_display_esc}</strong></div>"
+            f"<div><span>Players:</span> <strong>📺 {esc(default_devices)}</strong></div>"
+            f"<div><span>Media:</span> <strong>🎬 {esc(default_media)}</strong></div>"
+            f"<div><span>Shows:</span> <strong>📺 {esc(default_shows)}</strong></div>"
+            "</div></div>"
         )
-    else:
-        rule_items: list[str] = []
-        for r in rules:
-            if not is_admin:
-                targets_str = ", ".join(f"@{mask_username_fn(t)}" for t in r.targets)
-            else:
-                targets_str = ", ".join(f"@{t}" for t in r.targets)
-            if not targets_str:
-                targets_str = "None"
+    for r in rules:
+        if not is_admin:
+            targets_str = ", ".join(f"@{mask_username_fn(t)}" for t in r.targets)
+        else:
+            targets_str = ", ".join(f"@{t}" for t in r.targets)
+        if not targets_str:
+            targets_str = "None"
 
-            devices_str = ", ".join(r.devices) if r.devices else "All Devices"
-            shows_str = ", ".join(r.shows) if r.shows else "All Shows"
-            media_str = ", ".join(m.capitalize() for m in r.media_types) if r.media_types else "All Media"
-            status_txt = "Active" if r.enabled else "Paused"
-            status_class = "active" if r.enabled else "paused"
+        devices_str = ", ".join(r.devices) if r.devices else "All Devices"
+        shows_str = ", ".join(r.shows) if r.shows else "All Shows"
+        media_str = ", ".join(m.capitalize() for m in r.media_types) if r.media_types else "All Media"
+        status_txt = "Active" if r.enabled else "Paused"
+        status_class = "active" if r.enabled else "paused"
 
-            actions_html = ""
-            if is_admin:
-                rid_esc = url_quote(r.id)
-                toggle_label = "Pause" if r.enabled else "Activate"
-                actions_html = (
-                    '<div class="household-rule-actions">'
-                    f"<button onclick=\"toggleHouseholdRule(decodeURIComponent('{rid_esc}'))\" "
-                    f'class="btn-sm household-rule-toggle">{toggle_label}</button>'
-                    f"<button onclick=\"deleteHouseholdRule(decodeURIComponent('{rid_esc}'))\" "
-                    'class="btn-sm household-rule-delete">&times; Delete</button>'
-                    "</div>"
-                )
-
-            rule_items.append(
-                '<div class="household-rule-card">'
-                '<div class="household-rule-heading">'
-                '<div class="household-rule-title-group">'
-                f"<strong>{esc(r.name)}</strong>"
-                f'<span class="household-rule-status is-{status_class}">{status_txt}</span>'
-                f"</div>{actions_html}</div>"
-                '<div class="household-rule-details">'
-                f"<div><span>Targets:</span> <strong>{esc(targets_str)}</strong></div>"
-                f"<div><span>Players:</span> <strong>📺 {esc(devices_str)}</strong></div>"
-                f"<div><span>Media:</span> <strong>🎬 {esc(media_str)}</strong></div>"
-                f"<div><span>Shows:</span> <strong>📺 {esc(shows_str)}</strong></div>"
-                "</div></div>"
+        actions_html = ""
+        if is_admin:
+            rid_esc = url_quote(r.id)
+            toggle_label = "Pause" if r.enabled else "Activate"
+            actions_html = (
+                '<div class="household-rule-actions">'
+                f"<button onclick=\"toggleHouseholdRule(decodeURIComponent('{rid_esc}'))\" "
+                f'class="btn-sm household-rule-toggle">{toggle_label}</button>'
+                f"<button onclick=\"deleteHouseholdRule(decodeURIComponent('{rid_esc}'))\" "
+                'class="btn-sm household-rule-delete">&times; Delete</button>'
+                "</div>"
             )
+
+        rule_items.append(
+            '<div class="household-rule-card">'
+            '<div class="household-rule-heading">'
+            '<div class="household-rule-title-group">'
+            f"<strong>{esc(r.name)}</strong>"
+            f'<span class="household-rule-status is-{status_class}">{status_txt}</span>'
+            f"</div>{actions_html}</div>"
+            '<div class="household-rule-details">'
+            f"<div><span>Targets:</span> <strong>{esc(targets_str)}</strong></div>"
+            f"<div><span>Players:</span> <strong>📺 {esc(devices_str)}</strong></div>"
+            f"<div><span>Media:</span> <strong>🎬 {esc(media_str)}</strong></div>"
+            f"<div><span>Shows:</span> <strong>📺 {esc(shows_str)}</strong></div>"
+            "</div></div>"
+        )
+    if rule_items:
         rules_html = "".join(rule_items)
+    else:
+        rules_html = (
+            '<div class="household-rules-empty">No household routing rules configured. '
+            "Configure CO_WATCH_USER or create a custom routing rule below.</div>"
+        )
 
     if is_admin:
         show_form_html = (
@@ -323,7 +347,7 @@ def render_cowatch_card(
                 if is_admin
                 else ""
             ),
-            "{{RULES_BADGE}}": str(len(rules)),
+            "{{RULES_BADGE}}": str(len(rules) + projected_count),
             "{{NEW_RULE_BTN}}": (
                 '<button onclick="openHouseholdRuleModal()" class="btn-sm cowatch-add-button">'
                 "+ New Routing Rule</button>"

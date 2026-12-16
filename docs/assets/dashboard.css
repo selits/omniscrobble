@@ -116,6 +116,8 @@
         .cowatch-tracker-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
         .cowatch-count-badge { padding: 1px 6px; border: 1px solid var(--border-color); border-radius: 9999px; background: var(--bg-surface); color: var(--accent-color); font-size: calc(11px * var(--dashboard-text-scale, 1)); font-weight: 700; }
         .household-rule-card { background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+        .household-rule-card.is-projected { border-style: dashed; }
+        .household-rule-source-badge { padding: 1px 6px; border-radius: 4px; font-size: calc(10px * var(--dashboard-text-scale, 1)); font-weight: 600; background: rgba(56, 189, 248, .15); color: var(--accent-color); }
         .household-rule-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
         .household-rule-title-group, .household-rule-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .household-rule-title-group strong { color: var(--text-main); font-size: calc(13px * var(--dashboard-text-scale, 1)); }

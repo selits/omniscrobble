@@ -1171,6 +1171,29 @@ def generate_static_demo(output_dir: Path = None) -> Path:
             }}
 
             // 5b. Co-Watch Partner Trackers
+            if (path.endsWith('/api/household/rules')) {{
+                const demoRules = {json.dumps(demo_mgr.get_demo_household_rules())};
+                const partnerRule = {{
+                    id: 'legacy_cowatch',
+                    name: 'Default Co-Watch Partner',
+                    targets: ['demo_partner'],
+                    devices: clientState.devices || [],
+                    shows: clientState.shows || [],
+                    media_types: clientState.movies_enabled ? ['episode', 'movie'] : ['episode'],
+                    enabled: true,
+                    source: 'legacy_cowatch',
+                    read_only: true
+                }};
+                return jsonResp({{
+                    status: 'ok',
+                    rules: demoRules,
+                    effective_rules: [
+                        partnerRule,
+                        ...demoRules.map(r => ({{ ...r, source: 'household_rule', read_only: false }}))
+                    ]
+                }});
+            }}
+
             if (path.endsWith('/api/cowatch/trackers')) {{
                 return jsonResp({{
                     configured: true,
