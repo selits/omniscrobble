@@ -6,7 +6,15 @@ import httpx
 import pytest
 
 from app.clients.plex_api_client import PlexApiClient
-from app.media_identity import IdentityIndex, echo_keys, episode_numbers, match_identity
+from app.media_identity import (
+    IdentityIndex,
+    echo_keys,
+    episode_numbers,
+    match_identity,
+    normalize_plex_account_id,
+    normalize_plex_rating_key,
+    normalize_plex_uuid,
+)
 from app.plex_parser import ParsedMedia
 from app.services.anime_resolver import AnimeResolver
 from app.services.operation_conversion import observation_from_media
@@ -185,3 +193,19 @@ async def test_anime_cache_is_scoped_to_explicit_ids_and_checks_catalog_release_
     for known_id in (42, 43):
         explicit = media.model_copy(update={"ids": {"anilist": known_id}})
         assert (await resolver.resolve(explicit))["anilist_id"] == known_id
+
+
+def test_plex_identifier_normalization_helpers():
+    assert normalize_plex_uuid("  FIRETV-UUID-1A2B  ") == "firetv-uuid-1a2b"
+    assert normalize_plex_uuid(None) is None
+    assert normalize_plex_uuid("   ") is None
+
+    assert normalize_plex_rating_key("/library/metadata/12345/") == "12345"
+    assert normalize_plex_rating_key("/LIBRARY/METADATA/98765") == "98765"
+    assert normalize_plex_rating_key(12345) == "12345"
+    assert normalize_plex_rating_key("/library/metadata/") is None
+    assert normalize_plex_rating_key(None) is None
+
+    assert normalize_plex_account_id(1) == "1"
+    assert normalize_plex_account_id(" 123456 ") == "123456"
+    assert normalize_plex_account_id(True) is None

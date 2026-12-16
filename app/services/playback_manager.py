@@ -19,6 +19,9 @@ from app.media_identity import (
     PlaybackSource,
     conflicting_ids,
     identifier,
+    normalize_plex_account_id,
+    normalize_plex_rating_key,
+    normalize_plex_uuid,
     playback_source,
     projected_media_identity,
 )
@@ -108,6 +111,7 @@ class PlaybackManager:
         self._completion_claims: dict[str, tuple[ParsedMedia, float]] = {}
         self._inflight_completions: dict[object, tuple[str, ParsedMedia]] = {}
         self._pending_plex_terminals: set[tuple[str, str]] = set()
+        self._pending_plex_terminal_records: dict[tuple[str, str], dict[str, Any]] = {}
         self._closed_plex_viewings: dict[str, float] = {}
         self._closed_plex_policy_denials: set[str] = set()
         self._plex_receipts = count(1)
@@ -129,11 +133,15 @@ class PlaybackManager:
         source = playback.reference.source
         # Keep only the source identity needed to recheck Incognito on restore.
         if media.server_type == "plex":
-            values["raw_payload"] = {
+            raw = media.raw_payload if isinstance(media.raw_payload, dict) else {}
+            plex_payload: dict[str, Any] = {
                 "Server": {"uuid": source.instance},
                 "Account": {"id": source.account},
                 "Player": {"uuid": playback.device_id},
             }
+            if isinstance(raw.get("owner"), bool):
+                plex_payload["owner"] = raw["owner"]
+            values["raw_payload"] = plex_payload
         elif media.server_type in {"jellyfin", "emby"}:
             values["raw_payload"] = {
                 "ServerId": source.instance,
@@ -196,6 +204,39 @@ class PlaybackManager:
                 self._closed_plex_policy_denials = {
                     key for key in denied if isinstance(key, str) and key in self._closed_plex_viewings
                 }
+            session_generations = {
+                session.get("_generation")
+                for session in self.sessions.values()
+                if isinstance(session.get("_generation"), str) and session.get("_generation")
+            }
+            for item in data.get("pending_plex_terminals", []):
+                if not isinstance(item, dict) or len(self._pending_plex_terminals) >= MAX_PENDING_PLEX_TERMINALS:
+                    continue
+                generation = item.get("generation")
+                event = item.get("event")
+                deadline_epoch = item.get("deadline_epoch")
+                media_data = item.get("media")
+                if (
+                    not isinstance(generation, str)
+                    or generation not in session_generations
+                    or event not in {"media.stop", "media.scrobble"}
+                    or not isinstance(deadline_epoch, (int, float))
+                    or isinstance(deadline_epoch, bool)
+                    or not (0 < float(deadline_epoch) - now <= 120.0)
+                    or not isinstance(media_data, dict)
+                ):
+                    continue
+                restored_media = ParsedMedia(**media_data)
+                restored_media._live_webhook = True
+                restored_media._plex_viewing_generation = generation
+                key = (generation, event)
+                self._pending_plex_terminals.add(key)
+                self._pending_plex_terminal_records[key] = {
+                    "generation": generation,
+                    "event": event,
+                    "deadline_epoch": float(deadline_epoch),
+                    "media": self._stored_media(restored_media),
+                }
         except FileNotFoundError:
             return
         except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
@@ -227,6 +268,7 @@ class PlaybackManager:
                 ],
                 "closed_plex_viewings": self._closed_plex_viewings,
                 "closed_plex_policy_denials": sorted(self._closed_plex_policy_denials),
+                "pending_plex_terminals": list(self._pending_plex_terminal_records.values()),
             }
             atomic_write_json(self._state_path, data)
         except (OSError, TypeError, ValueError) as exc:
@@ -427,7 +469,8 @@ class PlaybackManager:
             return False
         if first.coordinates and second.coordinates and first.coordinates != second.coordinates:
             return False
-        left_native, right_native = identifier(media.rating_key), identifier(current.rating_key)
+        left_native = normalize_plex_rating_key(media.rating_key)
+        right_native = normalize_plex_rating_key(current.rating_key)
         if left_native and right_native:
             return left_native == right_native
         index: IdentityIndex[bool] = IdentityIndex()
@@ -661,6 +704,8 @@ class PlaybackManager:
         for name in ("_plex_poll_filter_evidence", "_plex_poll_policy_denied", "_plex_restored"):
             if name in previous:
                 session[name] = previous[name]
+        if "_deferred_plex_start" in previous and state == "playing" and observed_offset_ms is None:
+            session["_deferred_plex_start"] = previous["_deferred_plex_start"]
         if media._live_webhook and media.server_type == "plex":
             media._plex_viewing_generation = session["_generation"]
         self.sessions[key] = session
@@ -886,6 +931,11 @@ class PlaybackManager:
             "media_type": media.media_type,
             "progress": round(stop_progress, 1) if stop_progress is not None else 0.0,
             "progress_available": stop_progress is not None,
+            "progress_state": (
+                "completed"
+                if (existing and existing.get("scrobbled"))
+                else ("measured" if stop_progress is not None else "unknown")
+            ),
             "duration_ms": media.duration_ms or (existing.get("duration_ms") if existing else None),
             "view_offset_ms": media.view_offset_ms,
             "finished_at": self._clock(),
@@ -971,8 +1021,27 @@ class PlaybackManager:
                 item["progress_estimated"] = item["progress"] != round(measurement.progress, 1)
                 age = measurement.age_seconds
                 item["progress_stale"] = age is None or age > PLEX_COMPLETION_OFFSET_MAX_AGE
+                item["progress_source"] = measurement.source or "none"
+                item["measurement_age_seconds"] = round(age, 1) if age is not None else None
                 if item["progress_stale"]:
                     item.pop("remaining_str", None)
+            else:
+                item["progress_source"] = "none"
+                item["measurement_age_seconds"] = None
+
+            if s.get("scrobbled"):
+                item["progress_state"] = "completed"
+            elif s.get("_native_plex") and pos is None:
+                item["progress_state"] = "unknown"
+            elif measurement is not None:
+                if item.get("progress_stale"):
+                    item["progress_state"] = "stale"
+                elif item.get("progress_estimated"):
+                    item["progress_state"] = "estimated"
+                else:
+                    item["progress_state"] = "measured"
+            else:
+                item["progress_state"] = "measured"
 
             if not is_admin:
                 item["username"] = mask_username_simple(item["username"])
@@ -1120,7 +1189,8 @@ class PlaybackManager:
         if (
             session is None or session.get("scrobbled") or self.is_completion_in_flight(media)
             or not self._can_poll_plex(session, allowed_users, self._clock())
-            or identifier(media.rating_key) != identifier(session["parsed_media"].rating_key)
+            or normalize_plex_rating_key(media.rating_key)
+            != normalize_plex_rating_key(session["parsed_media"].rating_key)
             or not self._matches_session(media, session)
         ):
             return None
@@ -1134,17 +1204,105 @@ class PlaybackManager:
             and self._allows_active_snapshot(session)
         )
 
-    def reserve_plex_terminal(self, generation: str, event: str) -> Literal["reserved", "pending", "full"]:
+    def reserve_plex_terminal(
+        self,
+        generation: str,
+        event: str,
+        *,
+        media: ParsedMedia | None = None,
+        deadline_epoch: float | None = None,
+    ) -> Literal["reserved", "pending", "full"]:
         key = (generation, event)
         if key in self._pending_plex_terminals:
             return "pending"
         if len(self._pending_plex_terminals) >= MAX_PENDING_PLEX_TERMINALS:
             return "full"
         self._pending_plex_terminals.add(key)
+        if media is not None and deadline_epoch is not None:
+            self._pending_plex_terminal_records[key] = {
+                "generation": generation,
+                "event": event,
+                "deadline_epoch": float(deadline_epoch),
+                "media": self._stored_media(media),
+            }
+            self._save_state()
         return "reserved"
 
-    def release_plex_terminal(self, generation: str, event: str) -> None:
-        self._pending_plex_terminals.discard((generation, event))
+    def release_plex_terminal(self, generation: str, event: str, *, preserve_persisted: bool = False) -> None:
+        key = (generation, event)
+        self._pending_plex_terminals.discard(key)
+        if not preserve_persisted and self._pending_plex_terminal_records.pop(key, None) is not None:
+            self._save_state()
+
+    def get_pending_plex_terminals(self) -> list[tuple[str, str, float, ParsedMedia]]:
+        """Return unexpired persisted pending Plex terminal checks and prune expired entries."""
+        now = self._clock()
+        ready: list[tuple[str, str, float, ParsedMedia]] = []
+        expired: list[tuple[str, str]] = []
+        session_generations = {
+            session.get("_generation")
+            for session in self.sessions.values()
+            if isinstance(session.get("_generation"), str) and session.get("_generation")
+        }
+        for key, record in list(self._pending_plex_terminal_records.items()):
+            generation, event = key
+            deadline_epoch = record.get("deadline_epoch")
+            media_data = record.get("media")
+            if (
+                generation not in session_generations
+                or not isinstance(deadline_epoch, (int, float))
+                or float(deadline_epoch) <= now
+                or not isinstance(media_data, dict)
+            ):
+                expired.append(key)
+                continue
+            media = ParsedMedia(**media_data)
+            media._live_webhook = True
+            media._plex_viewing_generation = generation
+            ready.append((generation, event, float(deadline_epoch), media))
+        if expired:
+            for key in expired:
+                self._pending_plex_terminals.discard(key)
+                self._pending_plex_terminal_records.pop(key, None)
+            self._save_state()
+        return ready
+
+    def mark_plex_poll_policy_denied(self, session: dict[str, Any]) -> None:
+        """Record media-rule denial on an active Plex slot and clear any cached position."""
+        if self.sessions.get(session.get("key", "")) is not session:
+            return
+        changed = not session.get("_plex_poll_policy_denied")
+        session["_plex_poll_policy_denied"] = True
+        if session.get("duration_ms") is not None or session.get("observed_offset_ms") is not None:
+            self._clear_position_for_runtime(session, None)
+            changed = True
+        if changed:
+            self._save_state()
+
+    def apply_plex_item_measurement(
+        self, session: dict[str, Any], duration_ms: int, offset_ms: int, evidence: ParsedMedia
+    ) -> bool:
+        """Apply a fresh Plex metadata offset/duration pair to a matching active slot."""
+        if (
+            self.sessions.get(session.get("key", "")) is not session
+            or duration_ms <= 0
+            or not 0 <= offset_ms <= duration_ms
+        ):
+            return False
+        now = self._clock()
+        session["_plex_poll_filter_evidence"] = evidence
+        session.pop("_plex_poll_policy_denied", None)
+        session.update(
+            duration_ms=duration_ms,
+            view_offset_ms=offset_ms,
+            observed_offset_ms=offset_ms,
+            progress=round(offset_ms / duration_ms * 100, 1),
+            _progress_source="plex_poll",
+            _progress_observed_at=now,
+            updated_at=now,
+        )
+        self._save_state()
+        return True
 
     def plex_terminal_generation_is_current(self, media: ParsedMedia, generation: str) -> bool:
         session = self.sessions.get(self._get_key(media))
@@ -1165,49 +1323,120 @@ class PlaybackManager:
         terminal: bool = False,
         outcomes: Counter[str] | None = None,
         deferred_starts: list[tuple[PlexStartDelivery, ParsedMedia]] | None = None,
+        diagnostics: dict[str, Any] | None = None,
     ) -> int:
         """Apply only unique observations to the same admitted slots that started the poll."""
         indexed: dict[tuple[str, str, str, str], list[PlexSessionObservation]] = {}
+        by_player_item: dict[tuple[str, str, str], list[PlexSessionObservation]] = {}
+        normalized_observations: list[tuple[str, str, str, str, PlexSessionObservation]] = []
         for observation in observations:
-            key = (observation.account_id, observation.player_id, observation.rating_key, observation.media_type)
+            norm_account = normalize_plex_account_id(observation.account_id) or ""
+            norm_player = normalize_plex_uuid(observation.player_id) or ""
+            norm_rating = normalize_plex_rating_key(observation.rating_key) or ""
+            norm_type = observation.media_type.strip().lower()
+            key = (norm_account, norm_player, norm_rating, norm_type)
             indexed.setdefault(key, []).append(observation)
+            by_player_item.setdefault((norm_player, norm_rating, norm_type), []).append(observation)
+            normalized_observations.append((norm_account, norm_player, norm_rating, norm_type, observation))
 
         now = self._clock()
         changed = False
         matched = 0
+        evaluated_candidates = 0
         reasons: Counter[str] = Counter()
+        strategies: Counter[str] = Counter()
+        mismatch_reasons: Counter[str] = Counter()
+        norm_server_id = normalize_plex_uuid(server_id)
         for candidate in candidates:
             if not self.plex_poll_candidate_is_current(candidate):
                 continue
+            evaluated_candidates += 1
             session, _ = candidate
             media = session["parsed_media"]
             source = self._source(media)
-            if source.reference.source.instance != server_id:
+            raw_server_id = source.reference.source.instance
+            if normalize_plex_uuid(raw_server_id) != norm_server_id:
                 reasons["server_mismatch"] += 1
                 continue
-            matches = indexed.get(
-                (
-                    source.reference.source.account or "",
-                    source.device_id or "",
-                    identifier(media.rating_key) or "",
-                    media.media_type,
-                ),
-                [],
-            )
+            raw_account = identifier(source.reference.source.account) or ""
+            raw_player = identifier(source.device_id) or ""
+            raw_rating = identifier(media.rating_key) or ""
+            cand_account = normalize_plex_account_id(raw_account) or ""
+            cand_player = normalize_plex_uuid(raw_player) or ""
+            cand_rating = normalize_plex_rating_key(raw_rating) or ""
+            cand_type = media.media_type.strip().lower()
+
+            matches = indexed.get((cand_account, cand_player, cand_rating, cand_type), [])
+            match_strategy: str | None = None
             if len(matches) > 1:
                 reasons["ambiguous_match"] += 1
                 continue
+            observation: PlexSessionObservation | None = None
+            if len(matches) == 1:
+                observation = matches[0]
+                raw_exact = (
+                    raw_server_id == server_id
+                    and raw_account == observation.account_id
+                    and raw_player == observation.player_id
+                    and raw_rating == observation.rating_key
+                    and media.media_type == observation.media_type
+                )
+                match_strategy = "exact_id" if raw_exact else "normalized_id"
+            elif media.username.strip():
+                expected_user = media.username.strip().casefold()
+                alias_candidates = [
+                    obs
+                    for obs in by_player_item.get((cand_player, cand_rating, cand_type), [])
+                    if obs.account_title
+                    and obs.account_title.casefold() == expected_user
+                    and (cand_account == "1" or normalize_plex_account_id(obs.account_id) == "1")
+                ]
+                if len(alias_candidates) > 1:
+                    reasons["ambiguous_match"] += 1
+                    continue
+                if len(alias_candidates) == 1:
+                    observation = alias_candidates[0]
+                    match_strategy = "owner_account_alias"
+
             known_id = session.get("_plex_session_id")
-            observation = matches[0] if matches else None
             if observation is not None and (not observation.session_id or not observation.state):
                 reasons["missing_session_id_or_state"] += 1
                 continue
             if observation is None or (known_id and known_id != observation.session_id):
-                reasons["no_exact_match" if observation is None else "session_id_changed"] += 1
+                if observation is None:
+                    reasons["no_exact_match"] += 1
+                    if not observations:
+                        mismatch_reasons["empty_sessions_response"] += 1
+                    elif any(
+                        (obs_p, obs_r, obs_t) == (cand_player, cand_rating, cand_type)
+                        for _, obs_p, obs_r, obs_t, _ in normalized_observations
+                    ):
+                        mismatch_reasons["account_id_mismatch"] += 1
+                    elif any(
+                        (obs_a, obs_r, obs_t) == (cand_account, cand_rating, cand_type)
+                        for obs_a, _, obs_r, obs_t, _ in normalized_observations
+                    ):
+                        mismatch_reasons["player_id_mismatch"] += 1
+                    elif any(
+                        (obs_a, obs_p, obs_t) == (cand_account, cand_player, cand_type)
+                        for obs_a, obs_p, _, obs_t, _ in normalized_observations
+                    ):
+                        mismatch_reasons["rating_key_mismatch"] += 1
+                    elif any(
+                        (obs_a, obs_p, obs_r) == (cand_account, cand_player, cand_rating)
+                        for obs_a, obs_p, obs_r, _, _ in normalized_observations
+                    ):
+                        mismatch_reasons["media_type_mismatch"] += 1
+                    else:
+                        mismatch_reasons["multiple_field_mismatch"] += 1
+                else:
+                    reasons["session_id_changed"] += 1
                 if known_id and not terminal:
                     self._observe_plex_disappearance(session, now)
                     changed = True
                 continue
+            if match_strategy is not None:
+                strategies[match_strategy] += 1
             previous_evidence = session.get("_plex_poll_filter_evidence", media)
             evidence = media.model_copy(update={
                 "duration_ms": observation.duration_ms or session.get("duration_ms") or media.duration_ms,
@@ -1253,6 +1482,13 @@ class PlaybackManager:
                 deferred_starts.append(start)
             matched += 1
             changed = True
+        if diagnostics is not None:
+            diagnostics.update(
+                candidate_count=evaluated_candidates,
+                matched_count=matched,
+                strategies=dict(strategies),
+                mismatch_reasons=dict(mismatch_reasons),
+            )
         if reasons:
             logger.debug("Plex poll outcomes kind=%s counts=%s", "terminal" if terminal else "periodic", dict(reasons))
             if outcomes is not None:
@@ -1351,6 +1587,19 @@ class PlaybackManager:
                 self.sessions[key]["progress"] = round(progress, 1)
             self._save_state()
 
+    def record_heartbeat_for_generation(
+        self, key: str, generation: str, progress: Optional[float] = None
+    ) -> bool:
+        """Reset heartbeat timing only if the exact viewing generation is still active."""
+        session = self.sessions.get(key)
+        if session is None or session.get("_generation") != generation:
+            return False
+        session["last_heartbeat_at"] = self._clock()
+        if progress is not None:
+            session["progress"] = round(progress, 1)
+        self._save_state()
+        return True
+
     def get_active_count(self) -> int:
         """Return the number of currently active playback sessions."""
         return len(self.get_active_sessions(is_admin=True))
@@ -1399,6 +1648,7 @@ class PlaybackManager:
         self.recently_finished = None
         self._completion_claims.clear()
         self._pending_plex_terminals.clear()
+        self._pending_plex_terminal_records.clear()
         self._closed_plex_viewings.clear()
         self._closed_plex_policy_denials.clear()
         self._latest_plex_receipt.clear()

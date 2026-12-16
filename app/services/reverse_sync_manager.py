@@ -23,7 +23,13 @@ from app.plex_parser import ParsedMedia
 from app.services.demo_manager import DemoManager
 from app.services.eligibility import EligibilityDecision, EligibilityPolicy, MediaSendHeld, send_with_eligibility
 from app.services.loop_prevention import LoopPreventionManager
-from app.services.result_normalizer import RetryDisposition, delivery_outcome, normalize_result, trakt_history_result
+from app.services.result_normalizer import (
+    RetryDisposition,
+    delivery_outcome,
+    normalize_result,
+    trakt_history_result,
+    trakt_rating_result,
+)
 from app.services.server_reconciliation import TraktLibrary, trakt_history_payload, trakt_rating_payload
 from app.transports import TransportFactory
 
@@ -661,9 +667,11 @@ class ReverseSyncManager:
                     elif action == "sync_rating_to_trakt" and trakt_client is not None:
                         rating = item.get("server_rating") or item.get("plex_rating")
                         if rating is not None:
-                            tracker_result = await send_with_eligibility(
-                                check,
-                                trakt_client.sync_ratings(trakt_rating_payload(item, rating)),
+                            tracker_result = trakt_rating_result(
+                                await send_with_eligibility(
+                                    check,
+                                    trakt_client.sync_ratings(trakt_rating_payload(item, rating)),
+                                )
                             )
                     if tracker_result is not None:
                         outcome = normalize_result(tracker_result)
@@ -717,6 +725,9 @@ class ReverseSyncManager:
                     failed_item = {"id": item["id"], "action": action, "status": "failed"}
                     if item_key(item) in uncertain_history:
                         failed_item["reason"] = "Trakt history write was unconfirmed. Scan again before retrying."
+                    elif action == "sync_rating_to_trakt" and tracker_result is not None:
+                        if tracker_result.get("error") == "Trakt did not match the rated item.":
+                            failed_item["reason"] = "Trakt did not match the rated item."
                     item_results.append(failed_item)
 
             status = "completed"

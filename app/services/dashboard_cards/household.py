@@ -92,14 +92,23 @@ def render_cowatch_card(
 
     user_rows: list[str] = []
     for u in view.configured_users:
-        status_class = "connected" if u.authenticated else "disconnected"
-        status_text = "Connected" if u.authenticated else "Not Linked"
+        if not u.authenticated:
+            status_class = "disconnected"
+            status_text = "Not Linked"
+        elif u.needs_reauth or u.auth_state in ("expired", "reauth_required"):
+            status_class = "disconnected"
+            status_text = "Reauth Required" if u.auth_state == "reauth_required" else "Expired"
+        else:
+            status_class = "connected"
+            status_text = "Connected"
         link_url = f"/auth?user={url_quote(u.username)}" if not u.is_default else "/auth"
 
         link_btn = ""
         if is_admin:
             if not u.authenticated:
                 link_btn = f'<a href="{link_url}" class="btn-sm cowatch-link-button">Link &rarr;</a>'
+            elif u.needs_reauth or u.auth_state in ("expired", "reauth_required"):
+                link_btn = f'<a href="{link_url}" class="btn-sm cowatch-link-button">Reauthorize &rarr;</a>'
             else:
                 link_btn = f'<a href="{link_url}" class="btn-sm cowatch-reconnect-button">Reconnect</a>'
 
@@ -150,8 +159,16 @@ def render_cowatch_card(
         for trk_key, trk_name in tracker_labels if is_admin else ():
             info = view.cw_trackers.get(trk_key, {})
             auth = bool(info.get("authenticated", False))
-            badge_class = "connected" if auth else "disconnected"
-            status_txt = "Connected" if auth else "Not Linked"
+            reauth_needed = bool(info.get("needs_reauth")) or info.get("auth_state") in ("expired", "reauth_required")
+            if not auth:
+                badge_class = "disconnected"
+                status_txt = "Not Linked"
+            elif reauth_needed:
+                badge_class = "disconnected"
+                status_txt = "Reauth Required" if info.get("auth_state") == "reauth_required" else "Expired"
+            else:
+                badge_class = "connected"
+                status_txt = "Connected"
 
             act_btn = ""
             if is_admin:

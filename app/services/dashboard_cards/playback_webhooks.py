@@ -111,6 +111,16 @@ def render_active_playback_card(
             if active.state == "playing" and active.duration_ms > 0 and remaining > 0:
                 seconds = round(active.duration_ms / 1000 * remaining / 100)
                 threshold_status += f" · about {seconds // 60}m to threshold"
+    delivery_status = ""
+    delivery_status_hidden = "hidden"
+    if active is not None:
+        if active.state == "ending":
+            delivery_status = "Completion deferred · waiting for Plex verification"
+            delivery_status_hidden = ""
+        elif not active.progress_available and active.progress_state == "unknown":
+            delivery_status = "Playback detected · awaiting Plex progress measurement"
+            delivery_status_hidden = ""
+
     return render_card_template(
         "active_playback.html",
         {
@@ -130,5 +140,7 @@ def render_active_playback_card(
             "{{MOVIE_THRESHOLD}}": str(movie_threshold),
             "{{EPISODE_THRESHOLD}}": str(episode_threshold),
             "{{THRESHOLD_STATUS}}": esc(threshold_status),
+            "{{DELIVERY_STATUS}}": esc(delivery_status),
+            "{{DELIVERY_STATUS_HIDDEN}}": delivery_status_hidden,
         },
     )

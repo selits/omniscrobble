@@ -37,6 +37,27 @@ _TRAKT_POST_OPERATIONS = {
 }
 
 
+COLLECTION_LIMIT_COOLDOWN_SECONDS = 3600.0
+_PERMANENT_OAUTH_ERROR_CODES = frozenset({"invalid_grant", "invalid_client", "unauthorized_client", "access_denied"})
+_SAFE_OAUTH_ERROR_CODES = _PERMANENT_OAUTH_ERROR_CODES | frozenset(
+    {"authorization_pending", "slow_down", "expired_token"}
+)
+
+
+def _safe_oauth_error_code(res: httpx.Response) -> str | None:
+    """Extract only known safe OAuth error codes without exposing raw provider text."""
+    try:
+        body = res.json()
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(body, dict):
+        return None
+    raw = body.get("error")
+    if isinstance(raw, str) and raw in _SAFE_OAUTH_ERROR_CODES:
+        return raw
+    return None
+
+
 def _safe_request_operation(url: str, method: str) -> str:
     """Map Trakt URLs to fixed operation names without logging paths or query values."""
     path = urlsplit(url).path.rstrip("/") or "/"
@@ -108,6 +129,11 @@ class TraktClient:
         self._external_client = client is not None
         self._http_client: Optional[httpx.AsyncClient] = client
         self.access_token: Optional[str] = None
+        self._reauth_required: bool = False
+        self._refresh_failure_reason: str | None = None
+        self._refresh_failure_status: int | None = None
+        self._refresh_blocked_for_token: str | None = None
+        self._collection_limit_until: float | None = None
 
     @property
     def settings(self):
@@ -163,11 +189,19 @@ class TraktClient:
         except Exception:
             return getattr(self.config, "TRAKT_ENABLED", True)
 
+    def _clear_reauth_state(self) -> None:
+        self._reauth_required = False
+        self._refresh_failure_reason = None
+        self._refresh_failure_status = None
+        self._refresh_blocked_for_token = None
+
     def delete_tokens(self) -> None:
         """Clear tokens from memory and delete tokens file from disk."""
         self.account_generation += 1
         self._tokens = None
         self.access_token = None
+        self._clear_reauth_state()
+        self._collection_limit_until = None
         if self.tokens_file.exists():
             try:
                 self.tokens_file.unlink()
@@ -213,6 +247,8 @@ class TraktClient:
     def save_tokens(self, tokens: dict[str, Any], *, refreshed: bool = False) -> None:
         if not refreshed:
             self.account_generation += 1
+            self._collection_limit_until = None
+        self._clear_reauth_state()
         self._tokens = tokens
         self.crypto.write_secure_json(self.tokens_file, tokens)
         logger.info(f"Successfully saved Trakt tokens to {self.tokens_file}")
@@ -226,21 +262,67 @@ class TraktClient:
     def get_token_info(self) -> dict[str, Any]:
         """Return token status, health, and remaining days until auto-renewal."""
         if self.access_token:
-            return {"status": "healthy", "healthy": True, "days_remaining": 90}
+            return {
+                "status": "healthy",
+                "healthy": True,
+                "days_remaining": 90,
+                "linked": True,
+                "authenticated": True,
+                "refreshable": False,
+                "reauth_required": False,
+                "auth_state": "authenticated",
+            }
         tokens = self.load_tokens()
         if not tokens or not tokens.get("access_token"):
-            return {"status": "none", "healthy": False, "days_remaining": 0}
+            return {
+                "status": "none",
+                "healthy": False,
+                "days_remaining": 0,
+                "linked": False,
+                "authenticated": False,
+                "refreshable": False,
+                "reauth_required": False,
+                "auth_state": "unlinked",
+            }
 
+        has_refresh = bool(tokens.get("refresh_token"))
         created_at = tokens.get("created_at", 0)
         expires_in = tokens.get("expires_in", 0)
-        if not created_at or not expires_in:
-            return {"status": "healthy", "healthy": True, "days_remaining": 90}
+        has_expiry = bool(created_at and expires_in)
+        seconds_remaining = ((created_at + expires_in) - self._clock()) if has_expiry else None
+        days_remaining = max(0, int(seconds_remaining // 86400)) if seconds_remaining is not None else 0
 
-        now = self._clock()
-        expires_at = created_at + expires_in
-        seconds_remaining = expires_at - now
-        days_remaining = max(0, int(seconds_remaining // 86400))
+        if self._reauth_required:
+            is_expired = seconds_remaining is not None and seconds_remaining <= 0
+            info: dict[str, Any] = {
+                "status": "expired" if is_expired else "reauth_required",
+                "healthy": False,
+                "days_remaining": days_remaining,
+                "linked": True,
+                "authenticated": True,
+                "refreshable": False,
+                "reauth_required": True,
+                "auth_state": "reauth_required",
+                "reason": self._refresh_failure_reason,
+            }
+            if has_expiry:
+                info["created_at"] = created_at
+                info["expires_in"] = expires_in
+            return info
 
+        if not has_expiry:
+            return {
+                "status": "healthy",
+                "healthy": True,
+                "days_remaining": 90,
+                "linked": True,
+                "authenticated": True,
+                "refreshable": has_refresh,
+                "reauth_required": False,
+                "auth_state": "authenticated",
+            }
+
+        assert seconds_remaining is not None
         if seconds_remaining <= 0:
             return {
                 "status": "expired",
@@ -248,6 +330,11 @@ class TraktClient:
                 "days_remaining": 0,
                 "created_at": created_at,
                 "expires_in": expires_in,
+                "linked": True,
+                "authenticated": True,
+                "refreshable": has_refresh,
+                "reauth_required": not has_refresh,
+                "auth_state": "expired" if has_refresh else "reauth_required",
             }
 
         return {
@@ -256,6 +343,11 @@ class TraktClient:
             "days_remaining": days_remaining,
             "created_at": created_at,
             "expires_in": expires_in,
+            "linked": True,
+            "authenticated": True,
+            "refreshable": has_refresh,
+            "reauth_required": False,
+            "auth_state": "refreshable" if (seconds_remaining <= 86400 and has_refresh) else "authenticated",
         }
 
     async def get_valid_token(self) -> Optional[str]:
@@ -324,6 +416,7 @@ class TraktClient:
             self.save_tokens(tokens)
             return tokens
         elif res.status_code == 400:
+            logger.debug("Trakt OAuth device poll pending (operation=oauth_device_poll, HTTP 400).")
             return {"status": "pending"}
         elif res.status_code == 401:
             raise PermissionError(
@@ -339,16 +432,25 @@ class TraktClient:
         elif res.status_code == 418:
             raise PermissionError("User denied the authorization request on Trakt.")
         elif res.status_code == 429:
-            logger.warning("Trakt rate limit encountered during polling.")
+            logger.warning("Trakt rate limit encountered during oauth_device_poll (HTTP 429).")
             return {"status": "slow_down"}
         else:
-            raise RuntimeError(f"Unexpected status from Trakt ({res.status_code}): {res.text}")
+            logger.warning("Trakt OAuth device poll failed (operation=oauth_device_poll, HTTP %s).", res.status_code)
+            raise RuntimeError(f"Unexpected status from Trakt ({res.status_code}).")
 
     async def refresh_token(self) -> Optional[dict[str, Any]]:
         """Refresh single-use OAuth access/refresh tokens."""
         tokens = self.load_tokens()
-        if not tokens or not tokens.get("refresh_token"):
+        refresh_tok = tokens.get("refresh_token") if isinstance(tokens, dict) else None
+        if not tokens or not refresh_tok:
             logger.error("No refresh token available.")
+            return None
+
+        if self._reauth_required and self._refresh_blocked_for_token == refresh_tok:
+            logger.info(
+                "Skipping Trakt token refresh (operation=oauth_token_refresh); "
+                "credentials were permanently rejected and require reauthorization."
+            )
             return None
 
         cid = self.effective_client_id
@@ -359,7 +461,7 @@ class TraktClient:
 
         url = f"{self.api_url}/oauth/token"
         payload = {
-            "refresh_token": tokens["refresh_token"],
+            "refresh_token": refresh_tok,
             "client_id": cid,
             "client_secret": csec,
             "redirect_uri": "urn:ietf:wg:oauth:2.0:oob",
@@ -375,13 +477,29 @@ class TraktClient:
                 new_tokens = res.json()
                 if "created_at" not in new_tokens:
                     new_tokens["created_at"] = int(self._clock())
+                self._clear_reauth_state()
                 self.save_tokens(new_tokens, refreshed=True)
                 return new_tokens
-            else:
-                logger.error(f"Failed to refresh Trakt token ({res.status_code}): {res.text}")
+            if res.status_code in (400, 401):
+                err_code = _safe_oauth_error_code(res)
+                self._reauth_required = True
+                self._refresh_failure_status = res.status_code
+                self._refresh_failure_reason = err_code or f"http_{res.status_code}"
+                self._refresh_blocked_for_token = str(refresh_tok)
+                logger.warning(
+                    "Trakt OAuth token refresh permanently rejected "
+                    "(operation=oauth_token_refresh, HTTP %s, error=%s); reauthorization required.",
+                    res.status_code,
+                    self._refresh_failure_reason,
+                )
                 return None
+            logger.warning(
+                "Trakt OAuth token refresh failed transiently (operation=oauth_token_refresh, HTTP %s).",
+                res.status_code,
+            )
+            return None
         except Exception as e:
-            logger.error(f"Network error refreshing Trakt token: {e}")
+            logger.error("Network error during Trakt oauth_token_refresh (%s).", type(e).__name__)
             return None
 
     # ------------------ Scrobbling & History Endpoints ------------------
@@ -453,8 +571,21 @@ class TraktClient:
 
     async def sync_collection(self, collection_payload: dict[str, Any]) -> dict[str, Any]:
         """POST /sync/collection - Add movies, shows, or episodes to user's Trakt collection."""
+        if self._collection_limit_until is not None:
+            if self._clock() < self._collection_limit_until:
+                logger.info("Skipping Trakt collection add; collection_limit_reached cooldown active.")
+                return {
+                    "status": 420,
+                    "code": "collection_limit_reached",
+                    "error": "collection_limit_reached",
+                    "suppressed": True,
+                }
+            self._collection_limit_until = None
         url = f"{self.api_url}/sync/collection"
-        return await self._post_authenticated(url, collection_payload)
+        result = await self._post_authenticated(url, collection_payload)
+        if isinstance(result, dict) and result.get("code") == "collection_limit_reached":
+            self._collection_limit_until = self._clock() + COLLECTION_LIMIT_COOLDOWN_SECONDS
+        return result
 
     async def sync_watchlist(self, watchlist_payload: dict[str, Any]) -> dict[str, Any]:
         """POST /sync/watchlist - Add movies, shows, or seasons/episodes to user's Trakt watchlist."""

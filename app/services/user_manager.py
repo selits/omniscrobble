@@ -320,11 +320,27 @@ class UserClientManager:
                 uname = getattr(client, "user_name", None)
                 if not uname and auth and t_id == "trakt":
                     uname = getattr(client, "username", None)
+                token_info_fn = getattr(client, "get_token_info", None)
+                token_info = token_info_fn() if callable(token_info_fn) else {}
+                if not isinstance(token_info, dict):
+                    token_info = {}
+                reauth_flag = getattr(client, "_reauth_required", False) is True
+                auth_state = token_info.get("auth_state") or (
+                    "reauth_required" if reauth_flag else ("authenticated" if auth else "unlinked")
+                )
+                needs_reauth = bool(
+                    reauth_flag
+                    or token_info.get("reauth_required")
+                    or token_info.get("status") in {"expired", "reauth_required"}
+                )
                 res[t_id] = {
                     "authenticated": auth,
                     "username": uname or ("Connected" if auth else "Not Connected"),
                     "user": uname,
                     "tokens_file": str(self.get_tokens_file(target_arg, t_id, allow_primary=allow_primary).name),
+                    "auth_state": auth_state,
+                    "needs_reauth": needs_reauth,
+                    "refreshable": bool(token_info.get("refreshable", False)),
                 }
             except Exception as e:
                 res[t_id] = {"authenticated": False, "username": None, "user": None, "error": str(e)}
@@ -521,13 +537,17 @@ class UserClientManager:
         # 1. Primary (default) profile
         default_client = self.get_client("default")
         default_auth = default_client.is_authenticated()
+        default_trackers = self.get_user_trackers_status("default")
+        default_trakt = default_trackers.get("trakt", {})
         users.append(
             {
                 "username": "default",
                 "is_default": True,
                 "authenticated": default_auth,
                 "tokens_file": str(default_client.tokens_file.name),
-                "trackers": self.get_user_trackers_status("default"),
+                "auth_state": default_trakt.get("auth_state"),
+                "needs_reauth": bool(default_trakt.get("needs_reauth", False)),
+                "trackers": default_trackers,
             }
         )
 
@@ -558,6 +578,8 @@ class UserClientManager:
                 display_uname = cowatch_user if is_cw else clean_u
 
                 client = self.get_client(clean_u, allow_primary=False)
+                user_trackers = self.get_user_trackers_status(clean_u, allow_primary=False)
+                user_trakt = user_trackers.get("trakt", {})
                 users.append(
                     {
                         "username": display_uname,
@@ -565,7 +587,9 @@ class UserClientManager:
                         "is_cowatch_target": is_cw,
                         "authenticated": client.is_authenticated(),
                         "tokens_file": str(path.name),
-                        "trackers": self.get_user_trackers_status(clean_u, allow_primary=False),
+                        "auth_state": user_trakt.get("auth_state"),
+                        "needs_reauth": bool(user_trakt.get("needs_reauth", False)),
+                        "trackers": user_trackers,
                     }
                 )
                 seen_cleans.add(clean_u)
@@ -573,6 +597,8 @@ class UserClientManager:
         # 3. Include configured CO_WATCH_USER if set and not already matched above
         if cowatch_user and clean_cw and clean_cw not in seen_cleans:
             cw_client = self.get_client(clean_cw, allow_primary=False)
+            cw_trackers = self.get_user_trackers_status(clean_cw, allow_primary=False)
+            cw_trakt = cw_trackers.get("trakt", {})
             users.append(
                 {
                     "username": cowatch_user,
@@ -580,7 +606,9 @@ class UserClientManager:
                     "is_cowatch_target": True,
                     "authenticated": cw_client.is_authenticated(),
                     "tokens_file": str(cw_client.tokens_file.name),
-                    "trackers": self.get_user_trackers_status(clean_cw, allow_primary=False),
+                    "auth_state": cw_trakt.get("auth_state"),
+                    "needs_reauth": bool(cw_trakt.get("needs_reauth", False)),
+                    "trackers": cw_trackers,
                 }
             )
 

@@ -8,8 +8,14 @@ from typing import Any, Optional
 import httpx
 
 from app.config import Config
-from app.media_identity import find_unique_media, identifier, mapping
-from app.plex_parser import PlexSessionObservation, parse_plex_ids, parse_plex_session
+from app.media_identity import find_unique_media, identifier, mapping, normalize_plex_rating_key
+from app.plex_parser import (
+    PlexItemState,
+    PlexSessionObservation,
+    parse_plex_ids,
+    parse_plex_item_state,
+    parse_plex_session,
+)
 from app.services.eligibility import require_media_send
 from app.transports import TransportFactory, create_http_client
 
@@ -62,6 +68,7 @@ class PlexApiClient:
         self._playback_connection: tuple[str, str] | None = None
         self._playback_read_lock = asyncio.Lock()
         self.playback_parse_rejections: dict[str, int] = {}
+        self.playback_raw_session_count: int = 0
 
     def is_configured(self) -> bool:
         """Returns True if the Plex server URL and token are configured."""
@@ -155,7 +162,40 @@ class PlexApiClient:
             if (session := parse_plex_session(row, rejected_rows=rejected_rows)) is not None
         ]
         self.playback_parse_rejections = dict(rejected_rows)
+        self.playback_raw_session_count = len(rows)
         return server_id, observations
+
+    async def get_item_playback_state(self, rating_key: str) -> tuple[str, PlexItemState | None]:
+        """Read one Plex library item's current playback offset and watched metadata."""
+        normalized_key = normalize_plex_rating_key(rating_key)
+        if not normalized_key:
+            raise ValueError("Plex item ratingKey is missing")
+        async with asyncio.timeout(PLEX_PLAYBACK_READ_TIMEOUT), self._playback_read_lock:
+            if not self.is_configured():
+                raise ValueError("Plex playback connection is unconfigured")
+            base_url = self.base_url
+            connection = (base_url, self.token)
+            headers = self._get_headers()
+            client = self.get_client()
+            server_id = self.playback_server_id
+            if server_id is None:
+                response = await client.get(f"{base_url}/identity", headers=headers)
+                response.raise_for_status()
+                container = mapping(mapping(response.json()).get("MediaContainer"))
+                server_id = identifier(container.get("machineIdentifier"))
+                if not server_id:
+                    raise ValueError("Plex identity is missing")
+            response = await client.get(f"{base_url}/library/metadata/{normalized_key}", headers=headers)
+            response.raise_for_status()
+            container = mapping(mapping(response.json()).get("MediaContainer"))
+            rows = container.get("Metadata", [] if container.get("size") in (0, "0") else None)
+            if not isinstance(rows, list):
+                raise ValueError("Invalid Plex metadata response")
+            if (self.base_url, self.token) != connection:
+                raise ValueError("Plex connection changed during item lookup")
+            self._playback_connection, self._playback_server_id = connection, server_id
+        state = parse_plex_item_state(rows[0]) if rows else None
+        return server_id, state
 
     async def get_library_sections(self) -> list[dict[str, Any]]:
         """Return all movie and show library sections on the Plex server."""

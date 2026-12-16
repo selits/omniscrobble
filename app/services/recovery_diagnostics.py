@@ -1154,37 +1154,66 @@ class RecoveryDiagnostics:
                     "configured": bool(configured),
                     "authenticated": False,
                     "status": "not_authenticated" if configured else "unconfigured",
+                    "auth_state": "unlinked",
+                    "refreshable": False,
                     "days_remaining": 0,
                     "needs_reauth": bool(enabled and configured),
                 }
+            has_refresh = False
             if token_loader is not None:
                 try:
                     tokens = token_loader() or {}
                     created_at = tokens.get("created_at")
                     expires_in = tokens.get("expires_in")
+                    has_refresh = bool(isinstance(tokens, dict) and tokens.get("refresh_token"))
                 except Exception:
                     created_at, expires_in = None, None
-            if (
+            else:
+                raw_refresh = getattr(client, "refresh_token", None)
+                has_refresh = isinstance(raw_refresh, str) and bool(raw_refresh)
+
+            reauth_required = getattr(client, "_reauth_required", False) is True
+            has_expiry = (
                 isinstance(created_at, (int, float))
                 and isinstance(expires_in, (int, float))
                 and created_at > 0
                 and expires_in > 0
-            ):
-                seconds_remaining = (created_at + expires_in) - now_ts
-                days_remaining = max(0, int(seconds_remaining // 86400))
+            )
+            seconds_remaining = ((created_at + expires_in) - now_ts) if has_expiry else None
+            days_remaining = max(0, int(seconds_remaining // 86400)) if seconds_remaining is not None else None
+
+            if reauth_required:
+                return {
+                    "enabled": enabled,
+                    "configured": True,
+                    "authenticated": True,
+                    "status": "reauth_required",
+                    "auth_state": "reauth_required",
+                    "refreshable": False,
+                    "days_remaining": days_remaining if days_remaining is not None else 0,
+                    "needs_reauth": True,
+                }
+            if seconds_remaining is not None:
+                assert days_remaining is not None
                 if seconds_remaining <= 0:
                     status = "expired"
+                    auth_state = "expired" if has_refresh else "reauth_required"
                 elif seconds_remaining <= 86400:
                     status = "near_expiry"
+                    auth_state = "refreshable" if has_refresh else "authenticated"
                 elif days_remaining < 7:
                     status = "expiring_soon"
+                    auth_state = "authenticated"
                 else:
                     status = "healthy"
+                    auth_state = "authenticated"
                 return {
                     "enabled": enabled,
                     "configured": True,
                     "authenticated": True,
                     "status": status,
+                    "auth_state": auth_state,
+                    "refreshable": has_refresh,
                     "days_remaining": days_remaining,
                     "needs_reauth": status in {"expired", "near_expiry"},
                 }
@@ -1193,6 +1222,8 @@ class RecoveryDiagnostics:
                 "configured": True,
                 "authenticated": True,
                 "status": "healthy",
+                "auth_state": "authenticated",
+                "refreshable": has_refresh,
                 "days_remaining": None,
                 "needs_reauth": False,
             }
@@ -1286,12 +1317,16 @@ class RecoveryDiagnostics:
         partner_authenticated = 0
         partner_healthy = 0
         partner_needs_reauth = 0
+        partner_reauth_required = 0
         user_crypto = getattr(self.user_mgr, "crypto", None) or getattr(self.settings_mgr, "crypto", None)
         for partner_key in sorted(partner_keys):
             p_tokens: dict[str, Any] = {}
             p_authenticated = False
+            p_reauth_required = False
             if isinstance(cached_clients, dict) and partner_key in cached_clients:
                 pclient = cached_clients[partner_key]
+                if getattr(pclient, "_reauth_required", False) is True:
+                    p_reauth_required = True
                 if callable(getattr(pclient, "is_authenticated", None)) and pclient.is_authenticated():
                     p_authenticated = True
                     loader = getattr(pclient, "load_tokens", None)
@@ -1305,6 +1340,8 @@ class RecoveryDiagnostics:
             if not p_authenticated and isinstance(cached_tracker_clients, dict):
                 for tracker_id in ("simkl", "anilist", "mal"):
                     tclient = cached_tracker_clients.get((partner_key, tracker_id))
+                    if tclient is not None and getattr(tclient, "_reauth_required", False) is True:
+                        p_reauth_required = True
                     if tclient is not None and callable(getattr(tclient, "is_authenticated", None)):
                         if tclient.is_authenticated():
                             p_authenticated = True
@@ -1331,6 +1368,10 @@ class RecoveryDiagnostics:
                 continue
 
             partner_authenticated += 1
+            if p_reauth_required:
+                partner_reauth_required += 1
+                partner_needs_reauth += 1
+                continue
             created_at = p_tokens.get("created_at")
             expires_in = p_tokens.get("expires_in")
             if (
@@ -1355,6 +1396,7 @@ class RecoveryDiagnostics:
                 "authenticated_count": partner_authenticated,
                 "healthy_count": partner_healthy,
                 "needs_reauth_count": partner_needs_reauth,
+                "reauth_required_count": partner_reauth_required,
             },
         }
 
@@ -1440,7 +1482,7 @@ class RecoveryDiagnostics:
             return {"state": "withheld", "events_with_outcomes": 0, "destinations": [], "recent_outcomes": []}
 
         allowed_trackers = {"trakt", "simkl", "anilist", "mal", "tmdb", "letterboxd"}
-        allowed_states = {"success", "queued", "failed", "skipped", "partial"}
+        allowed_states = {"success", "queued", "failed", "skipped", "partial", "deferred"}
         allowed_operations = {
             "media.play",
             "media.pause",

@@ -1,5 +1,123 @@
 # Playback Session Integrity Investigation
 
+## Playback recovery plan audit, 2026-12-15
+
+Phase 0 audit compared the playback recovery plan against `origin/main` at
+`69aad70` (PR #115, `fix: harden playback recovery and delivery diagnostics`),
+which already advanced past the plan's `a9c1616` (PR #114) baseline.
+
+### Overlap already landed in PR #115 (`69aad70`)
+
+- `runtime.git_sha` in redacted diagnostic bundles (`OMNISCROBBLE_GIT_SHA`).
+- `PlexApiClient.playback_parse_rejections` aggregate row-rejection counters
+  (`missing_account_id`, `missing_player_id`, `missing_rating_key`,
+  `unsupported_media_type`).
+- Trakt HTTP 420 `collection_limit_reached` classification as a permanent
+  rejection with non-retryable failure alerting and `SYNC_COLLECTION` queue
+  hold.
+- Partial Trakt ratings snapshot isolation in reverse sync (retaining history
+  findings while suppressing rating actions and surfacing aggregate warnings).
+- Redacted `delivery_summary` outcomes in diagnostic exports and safe operation
+  labels on HTTP 4xx/5xx client logs.
+- Partner Simkl token health evaluation and refresh locking.
+
+### Confirmed code-level root causes at `69aad70`
+
+1. `PlaybackManager.apply_plex_poll()` required exact case-sensitive raw-string
+   equality across `server_id`, `account_id`, `player_id`, and `rating_key`.
+   `parse_plex_session()` dropped `/status/sessions` rows lacking `Session.id`
+   even when `sessionKey` was present, and had no verified `owner_account_alias`
+   path when webhook `Account.id` and `/status/sessions` `User.id` differ on
+   the same verified server, player, item, and `User.title`.
+2. `plex_playback_poll` surfaced only an opaque `no_exact_match` outcome count
+   without `session_count`, `candidate_count`, match strategies, or sanitized
+   field-mismatch diagnostics.
+3. Unknown Plex playback progress (`view_offset_ms is None`) was coerced to
+   numeric `0.0` when passed to `CompletionPolicy.decide()` and logged on
+   deferred `media.scrobble` as `progress 0.0%` instead of `progress unavailable`.
+4. Offsetless `media.play`/`media.resume` triggered a single immediate targeted
+   `/status/sessions` read and otherwise waited for the 60-second heartbeat
+   worker; offsetless `media.pause` did not trigger a targeted read.
+
+### Unverified production symptoms separated from code findings
+
+- The exact raw Plex Fire TV webhook and `/status/sessions` identifier values
+  from the December 15 `Only Murders in the Building` S06E03 viewing are not
+  available locally.
+- The exact writer and payload path behind the observed Simkl watched history
+  during that incident remain unverified.
+- The destination of the repeated 6-second HTTP 400 responses in production logs
+  remains unverified (OAuth device-code polling is one candidate hypothesis, not
+  confirmed).
+
+### Work Group 1 & 2 implementation summary (Phases 0–5), 2026-12-15
+
+- **Phase 1 (Identity & match diagnostics):** Normalized Plex server/player
+  UUIDs, `/library/metadata/` rating keys, and account IDs; added `sessionKey`
+  fallback when `Session.id` is absent and verified `owner_account_alias`
+  matching; added sanitized `candidate_count`, `session_count`, `strategies`,
+  and `mismatch_reasons` to `plex_playback_poll`.
+- **Phase 2 (Authoritative progress & adaptive recovery):** Separated `unknown`
+  progress from measured `0%` in `CompletionPolicy`, `PlaybackManager`, and
+  deferred `media.scrobble` logs; preserved deferred starts across duplicate
+  offsetless plays; enabled targeted polls on offsetless `media.pause` and
+  bounded 5-second adaptive retries (`MAX_PLEX_AWAITING_FAST_RETRIES = 6`) in
+  the heartbeat loop.
+- **Phase 3 (Trakt scrobble lifecycle):** Reset the active viewing generation's
+  heartbeat cadence when a deferred Trakt start succeeds without affecting
+  replaced or ended sessions.
+- **Phase 4 (Completion & restart-safe recovery):** Added owner-scoped
+  `/library/metadata/{ratingKey}` lookup in terminal Plex resolution for real
+  `viewOffset` recovery or fresh same-generation `viewCount >= 1` +
+  `lastViewedAt` corroboration (never fabricating 100% progress, using direct
+  `sync_history`, and refusing thresholds above 90%); persisted pending Plex
+  terminal checks across restarts via `resume_pending_plex_terminals()`.
+- **Phase 5 (Tracker consistency):** Unified `CompletionPolicy.decide()` with
+  `corroborated_plex_watched` across `MediaEventProcessor`,
+  `MultiTrackerManager`, Simkl/anime runtime dispatches, and `QueueManager`
+  replay, preserving independent Trakt/Simkl recovery and Incognito checks.
+
+### Work Group 3 & 4 implementation summary (Phases 6–9), 2026-12-15
+
+- **Phase 6 (Co-Watch & OAuth resilience):** Added permanent OAuth rejection
+  tracking (`HTTP 400`/`401` such as `invalid_grant`) in `TraktClient` and
+  `SimklClient` so rejected refresh tokens bound retries to a single attempt
+  per credential until reauthorization, emit sanitized logs (`operation=oauth_token_refresh`
+  / `operation=oauth_device_poll`) without raw provider response text, and expose
+  normalized `auth_state` (`unlinked`, `authenticated`, `refreshable`, `expired`,
+  `reauth_required`) and `reauth_required` across `TokenHealthMonitor`,
+  `UserClientManager`, `RecoveryDiagnostics`, `QueueManager`, and partner
+  refresh loops. Queued household Trakt and Simkl deliveries hold safely
+  without dropping or hammering upstream while reauthorization is pending, and
+  recover without duplicates once reauthorized.
+- **Phase 7 (Reconciliation & collection isolation):** Added a bounded 1-hour
+  cooldown on Trakt HTTP 420 `collection_limit_reached` in `TraktClient.sync_collection()`
+  while leaving playback, scrobbling, and watched-history writes isolated.
+  Verified partial Trakt ratings snapshot handling retains unrelated watched
+  history and surfaces aggregate warnings.
+- **Phase 8 (Diagnostics & Dashboard UI clarity):** Added `deferred` outcome
+  visibility across backend delivery summaries and dashboard SSR/CSR views,
+  surfacing `"Playback detected · awaiting Plex progress measurement"` and
+  `"Completion deferred · waiting for Plex verification"` in `#stream-delivery-status`,
+  `⏳ Deferred` activity badges, and `Reauth Required` / `Reauthorize →` states
+  in Co-Watch account and partner cards. Synced `app/static/dashboard.js` and
+  `docs/index.html`.
+- **Phase 9 (Complete regression matrix):** Added remaining scenarios (`T18`,
+  `T19`, `T22`, `T24`, `T25`, `T26`, `T27`, `T30`, and Phase 8 UI checks) in
+  `tests/test_playback_recovery_plan.py`. The Section 4 live Fire TV production
+  acceptance smoke checklist remains open pending deployment to a target instance.
+
+### Playback Recovery Plan regression coverage (`T01`–`T35`)
+
+| Scenario | Test Coverage in `tests/test_playback_recovery_plan.py` |
+| --- | --- |
+| T01–T05 | `test_t01_normal_firetv_playback_matches_session_and_releases_deferred_start`, `test_t02_missing_webhook_offset_preserves_unknown_progress_without_zero_coercion`, `test_t03_delayed_plex_session_recovers_via_bounded_fast_polling`, `test_t04_identifier_format_differences_and_session_key_fallback_match`, `test_t05_ambiguous_sessions_never_guess_or_pick_arbitrarily` |
+| T06–T10 | `test_t06_episode_transition_clears_previous_progress`, `test_t07_pause_and_resume_lifecycle_with_offsetless_pause_poll`, `test_t08_t09_seek_backward_updates_and_seek_forward_respects_threshold`, `test_t10_t23_disappearing_session_recovers_via_owner_metadata_without_fabricating_progress`, `test_t10_corroborated_plex_watched_triggers_direct_history_not_scrobble_stop_or_high_threshold` |
+| T11–T17 | `test_t11_t12_abandoned_below_threshold_stays_unwatched`, `test_t13_t14_threshold_exceeded_delivers_completion`, `test_t15_t32_duplicate_completion_delivers_once`, `test_t16_t17_trakt_and_simkl_outcomes_remain_independent` |
+| T18–T23 | `test_t18_partner_token_expired_reauth_required_does_not_affect_primary`, `test_t19_partner_reauthorized_recovers_queued_delivery_without_duplicates`, `test_t20_t21_multi_user_and_multi_device_isolation_preserved`, `test_t22_restart_mid_playback_recovers_active_session_safely`, `test_t10_t23_disappearing_session_recovers_via_owner_metadata_without_fabricating_progress` |
+| T24–T30 | `test_t24_collection_limit_is_bounded_and_isolated_from_playback`, `test_t25_invalid_ratings_snapshot_handled_safely_in_reconciliation`, `test_t26_oversized_webhook_rejected_with_413`, `test_t27_valid_multipart_webhook_processed`, `test_t28_t29_incognito_live_and_queued_protection_preserved`, `test_t30_repeated_http_400_classified_sanitized_and_bounded` |
+| T31–T35 | `test_t31_deferred_plex_completion_survives_restart_and_completes_or_drops_on_incognito`, `test_t15_t32_duplicate_completion_delivers_once`, `test_t33_measured_zero_is_distinct_from_unknown`, `test_t34_out_of_order_late_pause_rejected_without_reviving_ended_session`, `test_t35_diagnostic_export_surfaces_match_diagnostics_without_secrets` |
+
 ## Trakt ratings snapshot identity, 2026-12-15
 
 Reverse sync previously rejected the entire Trakt ratings snapshot when any

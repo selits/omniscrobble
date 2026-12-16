@@ -31,6 +31,7 @@ _TRACKER_LABELS: dict[str, str] = {
 _TRACKER_STATES: dict[str, tuple[str, str, str]] = {
     "success": ("✓", "Delivered", "success"),
     "queued": ("⌛", "Queued for retry", "queued"),
+    "deferred": ("⌛", "Deferred pending verification", "queued"),
     "failed": ("×", "Delivery failed", "failed"),
     "skipped": ("—", "Not applicable to this event", "skipped"),
 }
@@ -99,6 +100,12 @@ def render_status_badge(
         return (
             '<span class="activity-status-badge activity-status-queued" '
             'title="Saved to offline retry queue">⏳ Queued</span>'
+        )
+
+    if stat == "deferred":
+        return (
+            '<span class="activity-status-badge activity-status-queued" '
+            'title="Completion deferred pending verified progress">⏳ Deferred</span>'
         )
 
     if stat in ("error", "500", "502", "503", "504"):

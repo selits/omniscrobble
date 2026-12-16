@@ -61,6 +61,23 @@ async def test_queue_redacts_errors_before_storage_and_when_reading_legacy_rows(
         assert conn.execute("SELECT last_error FROM queued_events WHERE id = ?", (item_id,)).fetchone() == (safe_error,)
 
 
+@pytest.mark.asyncio
+async def test_queued_trakt_rating_match_rejection_is_not_marked_success(runtime):
+    queue = runtime.queue_mgr
+    payload = {"movies": [{"ids": {"tmdb": 404}, "rating": 7}]}
+    item_id = queue.enqueue("sync_ratings", payload)
+    tracker = MagicMock(spec=TraktClient)
+    tracker.sync_ratings = AsyncMock(
+        return_value={"added": {"movies": 0}, "not_found": {"movies": [{"ids": {"tmdb": 404}}]}}
+    )
+
+    result = await process_queue(tracker, queue)
+
+    assert result == {"processed": 1, "succeeded": 0, "failed": 1}
+    assert queue.get_item(item_id)["status"] == "failed"
+    assert "did not match" in queue.get_item(item_id)["last_error"]
+
+
 @pytest.mark.parametrize(
     "event_type",
     [
