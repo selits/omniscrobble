@@ -806,6 +806,34 @@ async def test_rating_reconciliation_preview_and_apply_keep_direction_and_rechec
 
 
 @pytest.mark.asyncio
+async def test_unmatched_trakt_rating_reconciliation_remains_failed_and_visible(runtime, monkeypatch):
+    item = {
+        "id": "plex:movie:unmatched",
+        "server": "plex",
+        "type": "movie",
+        "title": "Fixture film",
+        "year": 2030,
+        "ids": {"tmdb": 404},
+        "server_rating": 7,
+        "action_recommended": "sync_rating_to_trakt",
+    }
+    manager = runtime.reverse_sync_mgr
+    manager._last_diff = [item]
+    monkeypatch.setattr(
+        runtime.trakt,
+        "sync_ratings",
+        AsyncMock(return_value={"added": {"movies": 0}, "not_found": {"movies": [{"ids": {"tmdb": 404}}]}}),
+    )
+
+    result = await manager.execute_reconciliation(preview_items=[item], direction="server_to_trakt")
+
+    assert result["failed"] == 1
+    assert result["items"][0]["status"] == "failed"
+    assert result["items"][0]["reason"] == "Trakt did not match the rated item."
+    assert manager._last_diff == [item]
+
+
+@pytest.mark.asyncio
 async def test_sync_api_endpoints_and_admin_security(runtime):
     """Verify /api/sync/* endpoints with admin authentication gating and demo mode simulation."""
     client = make_async_test_client(runtime.app)

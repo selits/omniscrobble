@@ -156,7 +156,12 @@ class MultiTrackerManager:
         if "myanimelist" in targets and "mal" not in targets:
             targets.append("mal")
 
-        completion = self.completion_policy.decide(media.media_type, progress, progress_source="dispatch")
+        completion = self.completion_policy.decide(
+            media.media_type,
+            None if media.realtime_progress_skip_reason is not None else progress,
+            progress_source="dispatch",
+            corroborated_plex_watched=(action == "scrobble" and media._plex_corroborated_watched),
+        )
         threshold = completion.required_threshold
         is_completion = completion.eligible and action in {"scrobble", "stop"}
         direct_history = is_completion and not completion.uses_native_stop

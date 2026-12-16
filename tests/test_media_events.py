@@ -1081,3 +1081,23 @@ async def test_routed_completion_retries_the_exact_request_without_trying_the_ot
     else:
         assert item["status"] == ("pending" if code == 429 else "failed")
     assert processor.queue_mgr.get_item(2) is None
+
+
+@pytest.mark.asyncio
+async def test_direct_rate_unmatched_trakt_response_records_failure_without_queueing(events, monkeypatch):
+    processor = events.processor
+    recorded_ratings: list[str] = []
+    monkeypatch.setattr(processor.metrics_registry, "record_rating", recorded_ratings.append)
+    processor.trakt.sync_ratings.return_value = {
+        "added": {"movies": 0},
+        "not_found": {"movies": [{"ids": {"tmdb": 404}}]},
+    }
+
+    result = await processor.process_media_event(media("media.rate", rating=8))
+
+    assert result["action"] == "rate"
+    assert result["result"]["status"] == 422
+    assert result["result"]["error"] == "Trakt did not match the rated item."
+    assert not result["result"].get("queued")
+    assert processor.queue_mgr.get_pending_count() == 0
+    assert recorded_ratings == ["failed"]

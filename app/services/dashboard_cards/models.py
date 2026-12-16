@@ -70,6 +70,7 @@ class PlaybackSessionView:
     progress_available: bool = True
     progress_estimated: bool = False
     progress_stale: bool = False
+    progress_state: str = ""
     player: str = ""
     device: str = ""
     remaining_str: str = ""
@@ -92,6 +93,7 @@ class PlaybackSessionView:
             progress_available=raw.get("progress_available") is not False,
             progress_estimated=raw.get("progress_estimated") is True,
             progress_stale=raw.get("progress_stale") is True,
+            progress_state=_as_str(raw.get("progress_state")),
             player=_as_str(raw.get("player")),
             device=_as_str(raw.get("device")),
             remaining_str=_as_str(raw.get("remaining_str")),
@@ -127,6 +129,8 @@ class CowatchAccountView:
     is_default: bool = False
     is_cowatch_target: bool = False
     authenticated: bool = False
+    auth_state: str = ""
+    needs_reauth: bool = False
 
     @classmethod
     def from_raw(cls, raw: Mapping[str, Any]) -> CowatchAccountView:
@@ -135,6 +139,8 @@ class CowatchAccountView:
             is_default=_as_bool(raw.get("is_default")),
             is_cowatch_target=_as_bool(raw.get("is_cowatch_target")),
             authenticated=_as_bool(raw.get("authenticated")),
+            auth_state=_as_str(raw.get("auth_state")),
+            needs_reauth=_as_bool(raw.get("needs_reauth")),
         )
 
 

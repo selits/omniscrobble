@@ -128,6 +128,7 @@ def build_progress_step(
         "cached_duration": "Combined webhook offset with cached runtime",
         "terminal_lookup": "Refreshed from Plex",
         "terminal_recheck": "Refreshed from deferred Plex check",
+        "corroborated_watched": "Corroborated Plex watched state",
         "waiting_for_plex": "Waiting for Plex",
         "playback_changed": "Playback changed during the Plex lookup",
         "playback_closed": "Playback already ended",
@@ -170,6 +171,7 @@ def build_threshold_step(
     scrobble_mode: str = "scrobble",
     already_scrobbled: bool = False,
     sync_collection: bool = True,
+    corroborated_plex_watched: bool = False,
 ) -> dict[str, str] | None:
     """Build the threshold/trigger evaluation gate step for a media event."""
     if already_scrobbled:
@@ -183,6 +185,18 @@ def build_threshold_step(
     if event == "media.rate":
         return make_trace_step("threshold", "pass", "Rating event")
     if progress is None:
+        if corroborated_plex_watched and event == "media.scrobble":
+            if threshold <= 90.0:
+                return make_trace_step(
+                    "threshold",
+                    "pass",
+                    f"Corroborated Plex completion (>= 90.0% >= {threshold:.1f}% {kind} threshold)",
+                )
+            return make_trace_step(
+                "threshold",
+                "skip",
+                f"Corroborated Plex completion cannot establish {threshold:.1f}% {kind} threshold",
+            )
         return make_trace_step("threshold", "skip", "Measured playback progress is unavailable")
     if event == "media.scrobble":
         if progress >= threshold:

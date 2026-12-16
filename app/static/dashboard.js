@@ -3587,7 +3587,12 @@ __registerModule('./playback.js', (__exports, __require, __export) => {
             const progressTrack = document.getElementById('stream-progress-track');
             const progressBar = document.getElementById('stream-progress-bar');
             const thresholdStatus = document.getElementById('stream-threshold-status');
+            const deliveryStatus = document.getElementById('stream-delivery-status');
             if (thresholdStatus) thresholdStatus.textContent = '';
+            if (deliveryStatus) {
+                deliveryStatus.textContent = '';
+                deliveryStatus.hidden = true;
+            }
             const session = sessions[0] || data.recently_finished;
             const progressAvailable = session && session.progress_available !== false && Number.isFinite(session.progress);
             if (session) {
@@ -3636,6 +3641,16 @@ __registerModule('./playback.js', (__exports, __require, __export) => {
                         }
                     }
                     thresholdStatus.textContent = `Threshold: ${threshold}% · ${detail}`;
+                }
+                if (deliveryStatus) {
+                    let deliveryNote = '';
+                    if (s.state === 'ending') {
+                        deliveryNote = 'Completion deferred · waiting for Plex verification';
+                    } else if (!progressAvailable && s.progress_state === 'unknown') {
+                        deliveryNote = 'Playback detected · awaiting Plex progress measurement';
+                    }
+                    deliveryStatus.textContent = deliveryNote;
+                    deliveryStatus.hidden = !deliveryNote;
                 }
 
                 // Poster & Ambient Backdrop Update
@@ -3975,6 +3990,10 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                 return '<span class="activity-status-badge activity-status-queued" title="Saved to offline retry queue">⏳ Queued</span>';
             }
 
+            if (stat === 'deferred') {
+                return '<span class="activity-status-badge activity-status-queued" title="Completion deferred pending verified progress">⏳ Deferred</span>';
+            }
+
             if (stat === 'error' || stat === '500' || stat === '502' || stat === '503' || stat === '504') {
                 return '<span class="activity-status-badge activity-status-failed" title="Action failed">✕ Failed</span>';
             }
@@ -3985,15 +4004,16 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
         function renderTrackerDeliveryBadges(delivery) {
             const labels = { trakt: 'TRK', simkl: 'SKL', anilist: 'ANL', mal: 'MAL', myanimelist: 'MAL', tmdb: 'TMDB', letterboxd: 'LBD' };
             const states = {
-                success: ['✓', 'Delivered'], queued: ['⌛', 'Queued for retry'],
-                failed: ['×', 'Delivery failed'], skipped: ['—', 'Not applicable to this event']
+                success: ['✓', 'Delivered', 'success'], queued: ['⌛', 'Queued for retry', 'queued'],
+                deferred: ['⌛', 'Deferred pending verification', 'queued'],
+                failed: ['×', 'Delivery failed', 'failed'], skipped: ['—', 'Not applicable to this event', 'skipped']
             };
             const badges = Object.entries(delivery || {}).map(([tracker, status]) => {
                 const label = labels[String(tracker).toLowerCase()];
                 const state = states[String(status).toLowerCase()];
                 if (!label || !state) return '';
                 const title = `${label}: ${state[1]}`;
-                return `<span class="tracker-delivery-badge tracker-delivery-${String(status).toLowerCase()}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${label} ${state[0]}</span>`;
+                return `<span class="tracker-delivery-badge tracker-delivery-${state[2]}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${label} ${state[0]}</span>`;
             }).join('');
             return badges ? `<span class="tracker-delivery-badges" aria-label="Tracker delivery">${badges}</span>` : '';
         }
@@ -4152,6 +4172,7 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                     const categoryLabels = {
                         delivered: 'Delivered', queued: 'Waiting for retry', transient: 'Temporary failure',
                         authorization_or_configuration: 'Authorization/configuration', permanent: 'Permanent failure',
+                        collection_limit_reached: 'Collection limit reached', deferred: 'Deferred pending verification',
                         unsupported: 'Unsupported or unavailable', intentional_skip: 'Intentionally skipped',
                         partial: 'Partial delivery', unknown_failure: 'Failure',
                     };

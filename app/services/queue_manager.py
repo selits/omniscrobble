@@ -25,11 +25,16 @@ try:
     from app.clients.trakt_client import TraktClient
     from app.config import Config
     from app.plex_parser import ParsedMedia
-    from app.services.result_normalizer import RetryDisposition, delivery_outcome, trakt_history_result
+    from app.services.result_normalizer import (
+        RetryDisposition,
+        delivery_outcome,
+        trakt_history_result,
+        trakt_rating_result,
+    )
 except ImportError:
     from config import Config
     from plex_parser import ParsedMedia
-    from services.result_normalizer import RetryDisposition, delivery_outcome, trakt_history_result
+    from services.result_normalizer import RetryDisposition, delivery_outcome, trakt_history_result, trakt_rating_result
     from trakt_client import TraktClient
 
 logger = logging.getLogger("queue_manager")
@@ -308,6 +313,9 @@ class QueueManager:
                 "library_section_title": eligibility_media.library_section_title,
                 "file_path": media_file_path(eligibility_media) or None,
             }
+            if eligibility_media._plex_corroborated_watched:
+                queue_payload[ELIGIBILITY_MEDIA_KEY]["corroborated_plex_watched"] = True
+                queue_payload[ELIGIBILITY_MEDIA_KEY]["progress"] = None
             if household:
                 queue_payload[ELIGIBILITY_MEDIA_KEY]["household"] = True
             if prepared_completion_id is not None:
@@ -1242,6 +1250,7 @@ async def process_queue(
                 str(eligibility_data.get("media_type") or "movie"),
                 progress,
                 progress_source="queued_live_event",
+                corroborated_plex_watched=eligibility_data.get("corroborated_plex_watched") is True,
             )
             wire_progress = payload.get("progress")
             unsafe_stop = (
@@ -1368,15 +1377,25 @@ async def process_queue(
                 report("queued", media_decision.reason)
                 continue
 
-        # Keep user-specific work pending until that profile is connected.
-        # Otherwise an unauthenticated response can be mistaken for success
-        # and permanently discard Co-Watch history.
-        if is_simkl and (active_simkl is None or not active_simkl.is_enabled() or not active_simkl.is_authenticated()):
-            logger.info("Queued Simkl event %s is waiting for Simkl authentication.", item_id)
+        # Keep user-specific work pending until that profile is connected and
+        # does not require reauthorization. Otherwise rejected credentials
+        # burn retries or trigger repeated OAuth failures.
+        if is_simkl and (
+            active_simkl is None
+            or not active_simkl.is_enabled()
+            or not active_simkl.is_authenticated()
+            or getattr(active_simkl, "_reauth_required", False) is True
+        ):
+            logger.info("Queued Simkl event %s is waiting for Simkl authentication/reauthorization.", item_id)
             queue_mgr.release_claim(item_id)
             continue
-        if not is_simkl and user_mgr and not client.is_authenticated():
-            logger.info(f"Queued event {item_id} ({event_type}) is waiting for Trakt authentication for @{username}.")
+        if not is_simkl and (
+            (user_mgr and not client.is_authenticated()) or getattr(client, "_reauth_required", False) is True
+        ):
+            logger.info(
+                f"Queued event {item_id} ({event_type}) is waiting for Trakt "
+                f"authentication/reauthorization for @{username}."
+            )
             queue_mgr.release_claim(item_id)
             continue
 
@@ -1447,6 +1466,8 @@ async def process_queue(
                 res = await request
             if event_type == "sync_history":
                 res = trakt_history_result(res)
+            elif event_type == "sync_ratings":
+                res = trakt_rating_result(res)
             if res.get("send_blocked") is True:
                 queue_mgr.release_claim(item_id)
                 report("queued", str(res.get("reason") or "Queued delivery is no longer eligible."))

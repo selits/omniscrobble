@@ -19,6 +19,29 @@ def identifier(value: object) -> str | None:
     return None
 
 
+def normalize_plex_uuid(value: object) -> str | None:
+    """Normalize Plex server or player UUIDs for case-insensitive comparison."""
+    token = identifier(value)
+    return token.casefold() if token is not None else None
+
+
+def normalize_plex_rating_key(value: object) -> str | None:
+    """Normalize Plex ratingKey values such as '/library/metadata/12345' to '12345'."""
+    token = identifier(value)
+    if token is None:
+        return None
+    prefix = "/library/metadata/"
+    if token.casefold().startswith(prefix):
+        token = token[len(prefix) :]
+    normalized = token.strip().strip("/")
+    return normalized or None
+
+
+def normalize_plex_account_id(value: object) -> str | None:
+    """Normalize Plex account identifiers to trimmed strings."""
+    return identifier(value)
+
+
 def provider_identifier(provider: str, value: object) -> str | None:
     result = identifier(value)
     return result.lower() if provider == "imdb" and result else result

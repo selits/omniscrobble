@@ -83,7 +83,12 @@
             const progressTrack = document.getElementById('stream-progress-track');
             const progressBar = document.getElementById('stream-progress-bar');
             const thresholdStatus = document.getElementById('stream-threshold-status');
+            const deliveryStatus = document.getElementById('stream-delivery-status');
             if (thresholdStatus) thresholdStatus.textContent = '';
+            if (deliveryStatus) {
+                deliveryStatus.textContent = '';
+                deliveryStatus.hidden = true;
+            }
             const session = sessions[0] || data.recently_finished;
             const progressAvailable = session && session.progress_available !== false && Number.isFinite(session.progress);
             if (session) {
@@ -132,6 +137,16 @@
                         }
                     }
                     thresholdStatus.textContent = `Threshold: ${threshold}% · ${detail}`;
+                }
+                if (deliveryStatus) {
+                    let deliveryNote = '';
+                    if (s.state === 'ending') {
+                        deliveryNote = 'Completion deferred · waiting for Plex verification';
+                    } else if (!progressAvailable && s.progress_state === 'unknown') {
+                        deliveryNote = 'Playback detected · awaiting Plex progress measurement';
+                    }
+                    deliveryStatus.textContent = deliveryNote;
+                    deliveryStatus.hidden = !deliveryNote;
                 }
 
                 // Poster & Ambient Backdrop Update

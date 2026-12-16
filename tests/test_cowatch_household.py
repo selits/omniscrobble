@@ -1353,3 +1353,52 @@ async def test_live_movie_session_override_exclude_suppresses_cowatch_and_reject
         partner_sessions = (await client.get("/api/playback")).json()["active_sessions"]
         partner_mov = next(s for s in partner_sessions if s["media_type"] == "movie")
         assert partner_mov["cowatch_available"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("response", "expected_state", "expected_queued"),
+    [
+        ({"added": {"movies": 0}, "not_found": {"movies": [{"ids": {"tmdb": 404}}]}}, "failed", 0),
+        ({"added": {"movies": 1}, "not_found": {"movies": [{"ids": {"tmdb": 404}}]}}, "success", 0),
+        (
+            {"status": 503, "error": "Service Unavailable", "not_found": {"movies": [{"ids": {"tmdb": 404}}]}},
+            "queued",
+            1,
+        ),
+    ],
+)
+async def test_household_trakt_rating_distinguishes_unmatched_partial_and_transient(
+    runtime, response, expected_state, expected_queued
+):
+    from app.plex_parser import ParsedMedia
+
+    partner = MagicMock()
+    partner.is_authenticated.return_value = True
+    partner.sync_ratings = AsyncMock(return_value=response)
+    media_item = ParsedMedia(
+        event="media.rate",
+        media_type="movie",
+        title="Fixture Rating",
+        year=2025,
+        rating=8,
+        username="owner",
+        ids={"tmdb": 404},
+    )
+    details: list[str] = []
+
+    with patch.object(
+        runtime.user_mgr, "get_client", side_effect=lambda u: partner if u == "partner_user" else runtime.trakt
+    ):
+        status = await runtime.execute_cowatch_sync(
+            media_item,
+            "rate",
+            ["partner_user"],
+            selected_trackers=["trakt"],
+            outcome_details=details,
+        )
+
+    assert status == expected_state
+    assert runtime.queue_mgr.get_pending_count() == expected_queued
+    if expected_state == "failed":
+        assert details == ["Trakt could not match media for this rating."]

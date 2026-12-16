@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
-from app.media_identity import identifier, mapping, split_release_year
+from app.media_identity import identifier, mapping, normalize_plex_rating_key, split_release_year
 
 logger = logging.getLogger("plex_parser")
 
@@ -134,6 +134,7 @@ class ParsedMedia(BaseModel):
     _playback_offset_recovered: bool = PrivateAttr(default=False)
     _playback_offset_rejected: bool = PrivateAttr(default=False)
     _plex_terminal_retry_deadline: float | None = PrivateAttr(default=None)
+    _plex_corroborated_watched: bool = PrivateAttr(default=False)
 
     @property
     def duration_seconds(self) -> float:
@@ -518,6 +519,9 @@ class PlexSessionObservation:
     offset_ms: int | None
     library: str | None
     file_path: str | None
+    account_title: str | None = None
+    player_title: str | None = None
+    session_key: str | None = None
 
 
 def parse_plex_session(
@@ -525,10 +529,16 @@ def parse_plex_session(
 ) -> PlexSessionObservation | None:
     row = mapping(item)
     player = mapping(row.get("Player"))
-    account_id = identifier(mapping(row.get("User")).get("id"))
+    user = mapping(row.get("User"))
+    account_id = identifier(user.get("id"))
     player_id = identifier(player.get("machineIdentifier"))
-    rating_key = identifier(row.get("ratingKey"))
+    rating_key = normalize_plex_rating_key(row.get("ratingKey"))
+    session_key = identifier(row.get("sessionKey"))
     session_id = identifier(mapping(row.get("Session")).get("id"))
+    if session_id is None and session_key is not None:
+        session_id = f"session_key:{session_key}"
+    account_title = identifier(user.get("title"))
+    player_title = identifier(player.get("title"))
     media_type, state = row.get("type"), player.get("state")
     if not account_id:
         if rejected_rows is not None:
@@ -565,6 +575,51 @@ def parse_plex_session(
         offset,
         identifier(row.get("librarySectionTitle")),
         file_path,
+        account_title=account_title,
+        player_title=player_title,
+        session_key=session_key,
+    )
+
+
+@dataclass(frozen=True, repr=False)
+class PlexItemState:
+    """Server-side library item playback and watched metadata from /library/metadata/{ratingKey}."""
+
+    rating_key: str
+    media_type: str
+    duration_ms: int | None
+    view_offset_ms: int | None
+    view_count: int
+    last_viewed_at: int | None
+    library: str | None
+    file_path: str | None
+
+
+def parse_plex_item_state(item: object) -> PlexItemState | None:
+    """Parse one Plex Metadata record for terminal position or watched corroboration."""
+    row = mapping(item)
+    rating_key = normalize_plex_rating_key(row.get("ratingKey"))
+    media_type = row.get("type")
+    if not rating_key or media_type not in ("movie", "episode"):
+        return None
+    duration = _playback_milliseconds(row.get("duration")) or None
+    offset = _playback_milliseconds(row.get("viewOffset"))
+    if duration is None or offset is None or offset > duration:
+        offset = None
+    view_count = _playback_milliseconds(row.get("viewCount")) or 0
+    last_viewed_at = _playback_milliseconds(row.get("lastViewedAt")) or None
+    media = row.get("Media")
+    parts = mapping(media[0]).get("Part") if isinstance(media, list) and media else None
+    file_path = identifier(mapping(parts[0]).get("file")) if isinstance(parts, list) and parts else None
+    return PlexItemState(
+        rating_key=rating_key,
+        media_type=str(media_type),
+        duration_ms=duration,
+        view_offset_ms=offset,
+        view_count=view_count,
+        last_viewed_at=last_viewed_at,
+        library=identifier(row.get("librarySectionTitle")),
+        file_path=file_path,
     )
 
 

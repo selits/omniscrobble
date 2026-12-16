@@ -239,7 +239,10 @@ class DashboardViewBuilder:
             # Token health calculation
             token_info = dashboard_trakt.get_token_info() if dashboard_trakt is not None else {}
             if auth_status:
-                if token_info.get("healthy"):
+                if token_info.get("reauth_required") or token_info.get("auth_state") == "reauth_required":
+                    token_health_str = "Reauthorization Required"
+                    token_health_class = "expired"
+                elif token_info.get("healthy"):
                     days = token_info.get("days_remaining", 0)
                     token_health_str = f"Healthy • Auto-renews in {days}d"
                     token_health_class = "healthy"

@@ -37,6 +37,24 @@ _DELIVERY_OPERATIONS = {
 }
 _PLAYBACK_ID_REJECTION_TTL_SECONDS = 300.0
 _MAX_PLAYBACK_ID_REJECTIONS = 128
+_PERMANENT_OAUTH_ERROR_CODES = frozenset({"invalid_grant", "invalid_client", "unauthorized_client", "access_denied"})
+_SAFE_OAUTH_ERROR_CODES = _PERMANENT_OAUTH_ERROR_CODES | frozenset(
+    {"authorization_pending", "slow_down", "expired_token"}
+)
+
+
+def _safe_oauth_error_code(resp: httpx.Response) -> str | None:
+    """Extract only known safe OAuth error codes without exposing raw provider text."""
+    try:
+        body = resp.json()
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(body, dict):
+        return None
+    raw = body.get("error")
+    if isinstance(raw, str) and raw in _SAFE_OAUTH_ERROR_CODES:
+        return raw
+    return None
 _playback_rejection_auth: ContextVar[Callable[[str], None] | None] = ContextVar(
     "simkl_playback_rejection_auth", default=None
 )
@@ -78,6 +96,10 @@ class SimklClient:
         self._refresh_lock = asyncio.Lock()
         self._refresh_attempt = 0
         self._refresh_succeeded = False
+        self._reauth_required: bool = False
+        self._refresh_failure_reason: str | None = None
+        self._refresh_failure_status: int | None = None
+        self._refresh_blocked_for_token: str | None = None
 
         self.access_token: Optional[str] = None
         self.refresh_token: Optional[str] = None
@@ -144,9 +166,16 @@ class SimklClient:
         except Exception as e:
             logger.error("Failed to load Simkl tokens from %s: %s", self.tokens_file, e)
 
+    def _clear_reauth_state(self) -> None:
+        self._reauth_required = False
+        self._refresh_failure_reason = None
+        self._refresh_failure_status = None
+        self._refresh_blocked_for_token = None
+
     def save_tokens(self, token_data: dict[str, Any], *, refreshed: bool = False) -> None:
         """Atomically persist token data to disk."""
         try:
+            self._clear_reauth_state()
             if not refreshed:
                 self.account_generation += 1
             self.access_token = token_data.get("access_token")
@@ -175,6 +204,7 @@ class SimklClient:
     def delete_tokens(self) -> None:
         """Delete stored tokens from disk and memory."""
         self.account_generation += 1
+        self._clear_reauth_state()
         self.access_token = None
         self.refresh_token = None
         self.created_at = None
@@ -194,6 +224,83 @@ class SimklClient:
     def is_authenticated(self) -> bool:
         """Check if an access token is available."""
         return bool(self.access_token)
+
+    def get_token_info(self) -> dict[str, Any]:
+        """Return token health and normalized auth state for Simkl."""
+        if not self.access_token:
+            return {
+                "status": "none",
+                "healthy": False,
+                "days_remaining": 0,
+                "linked": False,
+                "authenticated": False,
+                "refreshable": False,
+                "reauth_required": False,
+                "auth_state": "unlinked",
+            }
+        has_refresh = bool(self.refresh_token)
+        has_expiry = bool(
+            isinstance(self.created_at, (int, float))
+            and isinstance(self.expires_in, (int, float))
+            and self.created_at > 0
+            and self.expires_in > 0
+        )
+        seconds_remaining = ((self.created_at or 0) + (self.expires_in or 0) - self._clock()) if has_expiry else None
+        days_remaining = max(0, int(seconds_remaining // 86400)) if seconds_remaining is not None else 0
+        if self._reauth_required:
+            is_expired = seconds_remaining is not None and seconds_remaining <= 0
+            info: dict[str, Any] = {
+                "status": "expired" if is_expired else "reauth_required",
+                "healthy": False,
+                "days_remaining": days_remaining,
+                "linked": True,
+                "authenticated": True,
+                "refreshable": False,
+                "reauth_required": True,
+                "auth_state": "reauth_required",
+                "reason": self._refresh_failure_reason,
+            }
+            if has_expiry:
+                info["created_at"] = self.created_at
+                info["expires_in"] = self.expires_in
+            return info
+        if not has_expiry:
+            return {
+                "status": "healthy",
+                "healthy": True,
+                "days_remaining": 30,
+                "linked": True,
+                "authenticated": True,
+                "refreshable": has_refresh,
+                "reauth_required": False,
+                "auth_state": "authenticated",
+            }
+        assert seconds_remaining is not None
+        if seconds_remaining <= 0:
+            return {
+                "status": "expired",
+                "healthy": False,
+                "days_remaining": 0,
+                "created_at": self.created_at,
+                "expires_in": self.expires_in,
+                "linked": True,
+                "authenticated": True,
+                "refreshable": has_refresh,
+                "reauth_required": not has_refresh,
+                "auth_state": "expired" if has_refresh else "reauth_required",
+            }
+        return {
+            "status": "healthy",
+            "healthy": True,
+            "days_remaining": days_remaining,
+            "created_at": self.created_at,
+            "expires_in": self.expires_in,
+            "linked": True,
+            "authenticated": True,
+            "refreshable": has_refresh,
+            "reauth_required": False,
+            "auth_state": "refreshable" if (seconds_remaining <= 86400 and has_refresh) else "authenticated",
+        }
 
     def is_enabled(self) -> bool:
         """Check if Simkl tracking is configured and enabled."""
@@ -338,6 +445,10 @@ class SimklClient:
                     except Exception:
                         err_json = {}
                     err = err_json.get("error", "")
+                    logger.debug(
+                        "Simkl OAuth device poll response (operation=oauth_device_poll, HTTP 400, error=%s).",
+                        err if err in _SAFE_OAUTH_ERROR_CODES else "other",
+                    )
                     if err in ("authorization_pending", "slow_down"):
                         return {"status": "pending", "message": err}
                     elif err == "expired_token":
@@ -394,6 +505,7 @@ class SimklClient:
                     return {"status": "pending", "message": data.get("message", "pending")}
             elif resp.status_code == 400:
                 # 400 with authorization_pending is standard for Simkl PIN polling
+                logger.debug("Simkl OAuth device poll response (operation=oauth_device_poll, HTTP 400, legacy_v1).")
                 try:
                     data = resp.json()
                     if data.get("result") == "KO" or "pending" in data.get("message", "").lower():
@@ -446,6 +558,12 @@ class SimklClient:
     async def _exchange_refresh_token(self, generation: int) -> bool:
         if not self.refresh_token:
             return False
+        if self._reauth_required and self._refresh_blocked_for_token == self.refresh_token:
+            logger.info(
+                "Skipping Simkl token refresh (operation=oauth_token_refresh); "
+                "credentials were permanently rejected and require reauthorization."
+            )
+            return False
         cid = self.effective_client_id
         if not cid:
             return False
@@ -473,6 +591,7 @@ class SimklClient:
                 if not isinstance(access_token, str) or not access_token:
                     logger.warning("Simkl token refresh response did not include an access token")
                     return False
+                self._clear_reauth_state()
                 self.save_tokens(
                     {
                         "access_token": access_token,
@@ -485,10 +604,26 @@ class SimklClient:
                 )
                 logger.info("Successfully refreshed Simkl access token")
                 return True
-            logger.warning("Simkl token refresh failed (%s)", resp.status_code)
+            if resp.status_code in (400, 401):
+                err_code = _safe_oauth_error_code(resp)
+                self._reauth_required = True
+                self._refresh_failure_status = resp.status_code
+                self._refresh_failure_reason = err_code or f"http_{resp.status_code}"
+                self._refresh_blocked_for_token = str(self.refresh_token)
+                logger.warning(
+                    "Simkl OAuth token refresh permanently rejected "
+                    "(operation=oauth_token_refresh, HTTP %s, error=%s); reauthorization required.",
+                    resp.status_code,
+                    self._refresh_failure_reason,
+                )
+                return False
+            logger.warning(
+                "Simkl OAuth token refresh failed transiently (operation=oauth_token_refresh, HTTP %s).",
+                resp.status_code,
+            )
             return False
         except (httpx.RequestError, ValueError) as e:
-            logger.error("Error refreshing Simkl access token (%s)", type(e).__name__)
+            logger.error("Error during Simkl oauth_token_refresh (%s)", type(e).__name__)
             return False
 
     async def get_user_profile(self) -> dict[str, Any]:

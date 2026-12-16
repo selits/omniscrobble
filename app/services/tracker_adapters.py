@@ -11,7 +11,7 @@ from math import isfinite
 from typing import TYPE_CHECKING, Any, Literal
 
 from app.plex_parser import ParsedMedia
-from app.services.result_normalizer import trakt_history_result
+from app.services.result_normalizer import trakt_history_result, trakt_rating_result
 
 if TYPE_CHECKING:
     from app.clients.simkl_client import SimklClient
@@ -63,7 +63,7 @@ class TraktDeliveryAdapter:
         return trakt_history_result(await self.client.sync_history(payload))
 
     async def rate(self, media: ParsedMedia, rating: int) -> dict[str, Any]:
-        return await self.client.sync_ratings(media.to_trakt_rating_payload(rating))
+        return trakt_rating_result(await self.client.sync_ratings(media.to_trakt_rating_payload(rating)))
 
     async def remove_history(self, media: ParsedMedia) -> dict[str, Any]:
         return await self.client.remove_history(media.to_trakt_history_payload())

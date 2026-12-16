@@ -57,29 +57,51 @@ class TokenHealthMonitor:
                 "configured": bool(trakt_client.client_id),
                 "authenticated": False,
                 "status": "not_authenticated",
+                "auth_state": "unlinked",
+                "refreshable": False,
                 "days_remaining": 0,
                 "needs_reauth": True,
                 "reauth_url": self._reauth_url("/auth"),
             }
 
         tokens = trakt_client.load_tokens() or {}
+        if not isinstance(tokens, dict):
+            tokens = {}
+        has_refresh = bool(tokens.get("refresh_token"))
+        reauth_required = getattr(trakt_client, "_reauth_required", False) is True
         created_at = tokens.get("created_at", 0)
         expires_in = tokens.get("expires_in", 0)
         now = self.clock()
+        has_expiry = bool(created_at and expires_in)
+        seconds_remaining = ((created_at + expires_in) - now) if has_expiry else 0
+        days_remaining = max(0, int(seconds_remaining // 86400)) if has_expiry else 0
 
-        if not created_at or not expires_in:
+        if reauth_required:
+            return {
+                "service": "Trakt.tv",
+                "configured": True,
+                "authenticated": True,
+                "status": "reauth_required",
+                "auth_state": "reauth_required",
+                "refreshable": False,
+                "days_remaining": days_remaining,
+                "seconds_remaining": max(0, int(seconds_remaining)) if has_expiry else 0,
+                "needs_reauth": True,
+                "reauth_url": self._reauth_url("/auth"),
+            }
+
+        if not has_expiry:
             return {
                 "service": "Trakt.tv",
                 "configured": True,
                 "authenticated": True,
                 "status": "healthy",
+                "auth_state": "authenticated",
+                "refreshable": has_refresh,
                 "days_remaining": 90,
                 "needs_reauth": False,
                 "reauth_url": self._reauth_url("/auth"),
             }
-
-        seconds_remaining = (created_at + expires_in) - now
-        days_remaining = max(0, int(seconds_remaining // 86400))
 
         if seconds_remaining <= self._expiration_threshold_seconds():
             # Proactively attempt renewal
@@ -95,6 +117,8 @@ class TokenHealthMonitor:
                         "configured": True,
                         "authenticated": True,
                         "status": "healthy",
+                        "auth_state": "authenticated",
+                        "refreshable": bool(refreshed.get("refresh_token") or has_refresh),
                         "days_remaining": 90,
                         "needs_reauth": False,
                         "reauth_url": self._reauth_url("/auth"),
@@ -102,13 +126,30 @@ class TokenHealthMonitor:
             except Exception as e:
                 logger.error("Proactive Trakt refresh failed: %s", e)
 
+            if getattr(trakt_client, "_reauth_required", False) is True:
+                return {
+                    "service": "Trakt.tv",
+                    "configured": True,
+                    "authenticated": True,
+                    "status": "reauth_required",
+                    "auth_state": "reauth_required",
+                    "refreshable": False,
+                    "days_remaining": days_remaining,
+                    "seconds_remaining": max(0, int(seconds_remaining)),
+                    "needs_reauth": True,
+                    "reauth_url": self._reauth_url("/auth"),
+                }
+
             # If still near expiry or expired after refresh attempt
             status = "expired" if seconds_remaining <= 0 else "near_expiry"
+            auth_state = "expired" if seconds_remaining <= 0 else ("refreshable" if has_refresh else "authenticated")
             return {
                 "service": "Trakt.tv",
                 "configured": True,
                 "authenticated": True,
                 "status": status,
+                "auth_state": auth_state,
+                "refreshable": has_refresh,
                 "days_remaining": days_remaining,
                 "seconds_remaining": max(0, int(seconds_remaining)),
                 "needs_reauth": True,
@@ -120,6 +161,8 @@ class TokenHealthMonitor:
             "configured": True,
             "authenticated": True,
             "status": "healthy",
+            "auth_state": "refreshable" if (seconds_remaining <= 86400 and has_refresh) else "authenticated",
+            "refreshable": has_refresh,
             "days_remaining": days_remaining,
             "seconds_remaining": int(seconds_remaining),
             "needs_reauth": False,
@@ -134,28 +177,54 @@ class TokenHealthMonitor:
                 "configured": bool(simkl_client.effective_client_id),
                 "authenticated": False,
                 "status": "not_authenticated",
+                "auth_state": "unlinked",
+                "refreshable": False,
                 "days_remaining": 0,
                 "needs_reauth": True,
                 "reauth_url": self._reauth_url("/auth/simkl"),
             }
 
+        raw_refresh = getattr(simkl_client, "refresh_token", None)
+        has_refresh = isinstance(raw_refresh, str) and bool(raw_refresh)
+        reauth_required = getattr(simkl_client, "_reauth_required", False) is True
         created_at = getattr(simkl_client, "created_at", None)
         expires_in = getattr(simkl_client, "expires_in", None)
         now = self.clock()
+        has_expiry = bool(
+            isinstance(created_at, (int, float))
+            and isinstance(expires_in, (int, float))
+            and created_at > 0
+            and expires_in > 0
+        )
+        seconds_remaining = ((created_at + expires_in) - now) if has_expiry else 0
+        days_remaining = max(0, int(seconds_remaining // 86400)) if has_expiry else 0
 
-        if not created_at or not expires_in:
+        if reauth_required:
+            return {
+                "service": "Simkl",
+                "configured": True,
+                "authenticated": True,
+                "status": "reauth_required",
+                "auth_state": "reauth_required",
+                "refreshable": False,
+                "days_remaining": days_remaining,
+                "seconds_remaining": max(0, int(seconds_remaining)) if has_expiry else 0,
+                "needs_reauth": True,
+                "reauth_url": self._reauth_url("/auth/simkl"),
+            }
+
+        if not has_expiry:
             return {
                 "service": "Simkl",
                 "configured": True,
                 "authenticated": True,
                 "status": "healthy",
+                "auth_state": "authenticated",
+                "refreshable": has_refresh,
                 "days_remaining": 30,
                 "needs_reauth": False,
                 "reauth_url": self._reauth_url("/auth/simkl"),
             }
-
-        seconds_remaining = (created_at + expires_in) - now
-        days_remaining = max(0, int(seconds_remaining // 86400))
 
         if seconds_remaining <= self._expiration_threshold_seconds():
             logger.info(
@@ -171,6 +240,9 @@ class TokenHealthMonitor:
                         "configured": True,
                         "authenticated": True,
                         "status": "healthy",
+                        "auth_state": "authenticated",
+                        "refreshable": isinstance(getattr(simkl_client, "refresh_token", None), str)
+                        and bool(simkl_client.refresh_token),
                         "days_remaining": max(0, int(seconds_remaining // 86400)),
                         "needs_reauth": False,
                         "reauth_url": self._reauth_url("/auth/simkl"),
@@ -178,12 +250,29 @@ class TokenHealthMonitor:
             except Exception as e:
                 logger.error("Proactive Simkl refresh failed: %s", e)
 
+            if getattr(simkl_client, "_reauth_required", False) is True:
+                return {
+                    "service": "Simkl",
+                    "configured": True,
+                    "authenticated": True,
+                    "status": "reauth_required",
+                    "auth_state": "reauth_required",
+                    "refreshable": False,
+                    "days_remaining": days_remaining,
+                    "seconds_remaining": max(0, int(seconds_remaining)),
+                    "needs_reauth": True,
+                    "reauth_url": self._reauth_url("/auth/simkl"),
+                }
+
             status = "expired" if seconds_remaining <= 0 else "near_expiry"
+            auth_state = "expired" if seconds_remaining <= 0 else ("refreshable" if has_refresh else "authenticated")
             return {
                 "service": "Simkl",
                 "configured": True,
                 "authenticated": True,
                 "status": status,
+                "auth_state": auth_state,
+                "refreshable": has_refresh,
                 "days_remaining": days_remaining,
                 "seconds_remaining": max(0, int(seconds_remaining)),
                 "needs_reauth": True,
@@ -195,6 +284,8 @@ class TokenHealthMonitor:
             "configured": True,
             "authenticated": True,
             "status": "healthy",
+            "auth_state": "refreshable" if (seconds_remaining <= 86400 and has_refresh) else "authenticated",
+            "refreshable": has_refresh,
             "days_remaining": days_remaining,
             "seconds_remaining": int(seconds_remaining),
             "needs_reauth": False,
@@ -237,7 +328,11 @@ class TokenHealthMonitor:
         # 1. Primary Trakt
         trakt_status = await self.evaluate_trakt(trakt_client)
         results["trakt"] = trakt_status
-        if trakt_status.get("needs_reauth") and trakt_status.get("status") in ("near_expiry", "expired"):
+        if trakt_status.get("needs_reauth") and trakt_status.get("status") in (
+            "near_expiry",
+            "expired",
+            "reauth_required",
+        ):
             hours = max(1, trakt_status.get("seconds_remaining", 0) // 3600)
             msg = (
                 f"Trakt.tv OAuth access token {trakt_status['status'].replace('_', ' ')} "
@@ -249,7 +344,11 @@ class TokenHealthMonitor:
         if simkl_client:
             simkl_status = await self.evaluate_simkl(simkl_client)
             results["simkl"] = simkl_status
-            if simkl_status.get("needs_reauth") and simkl_status.get("status") in ("near_expiry", "expired"):
+            if simkl_status.get("needs_reauth") and simkl_status.get("status") in (
+                "near_expiry",
+                "expired",
+                "reauth_required",
+            ):
                 hours = max(1, simkl_status.get("seconds_remaining", 0) // 3600)
                 msg = (
                     f"Simkl OAuth access token {simkl_status['status'].replace('_', ' ')} "
@@ -302,7 +401,11 @@ class TokenHealthMonitor:
                     status["service"] = label
                     status["reauth_url"] = self._reauth_url(route, user=username)
                     results[f"{tracker}_{username}"] = status
-                    if status.get("needs_reauth") and status.get("status") in ("near_expiry", "expired"):
+                    if status.get("needs_reauth") and status.get("status") in (
+                        "near_expiry",
+                        "expired",
+                        "reauth_required",
+                    ):
                         hours = max(1, status.get("seconds_remaining", 0) // 3600)
                         msg = f"{label} token {status['status'].replace('_', ' ')} (approx {hours}h remaining)."
                         await self.notifications.send_token_expiry_alert(label, msg, status["reauth_url"])

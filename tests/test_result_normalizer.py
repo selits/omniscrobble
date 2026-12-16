@@ -1,4 +1,4 @@
-from app.services.result_normalizer import normalize_result, trakt_history_result
+from app.services.result_normalizer import normalize_result, trakt_history_result, trakt_rating_result
 
 
 def test_normalizes_success_and_intentional_skip():
@@ -66,3 +66,22 @@ def test_trakt_history_requires_zero_additions_and_an_explicit_unmatched_item():
         {**response, "send_blocked": True},
     ):
         assert trakt_history_result(unchanged) is unchanged
+
+
+def test_trakt_rating_marks_explicit_unmatched_item_as_rejected():
+    missing = {"movies": [{"ids": {"tmdb": 42}}]}
+    response = {"added": {"movies": 0}, "not_found": missing}
+
+    classified = trakt_rating_result(response)
+
+    assert normalize_result(classified).category == "permanent"
+    assert classified["error"] == "Trakt did not match the rated item."
+    assert classified["not_found"] == missing
+    for unchanged in (
+        {"added": {"movies": 1}, "not_found": missing},
+        {"added": {"movies": 0}, "not_found": {}},
+        {**response, "error": "Unauthorized", "status": 401},
+        {**response, "status": 503},
+        {**response, "send_blocked": True},
+    ):
+        assert trakt_rating_result(unchanged) is unchanged

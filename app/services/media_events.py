@@ -34,6 +34,7 @@ from app.services.result_normalizer import (
     delivery_outcome,
     normalize_result,
     trakt_history_result,
+    trakt_rating_result,
 )
 
 if TYPE_CHECKING:
@@ -273,6 +274,8 @@ class MediaEventProcessor:
         ]
         if not selected:
             return
+        session_key = session["key"]
+        generation = session["_generation"]
 
         async def send(measured: ParsedMedia) -> None:
             if not skip_automation_rules:
@@ -297,6 +300,8 @@ class MediaEventProcessor:
             }
             if updates:
                 self.update_event_tracker_delivery(event_id, updates, result | skipped)
+                if updates.get("trakt") == "success":
+                    self.playback_mgr.record_heartbeat_for_generation(session_key, generation)
 
         self.playback_mgr.defer_plex_start(session, send)
 
@@ -338,6 +343,11 @@ class MediaEventProcessor:
         return {"status": "ignored", "reason": reason}
 
     @staticmethod
+    def _completion_progress_value(media: ParsedMedia) -> float | None:
+        """Withhold numeric 0.0 when Plex playback progress is actually unavailable."""
+        return None if media.realtime_progress_skip_reason is not None else media.progress
+
+    @staticmethod
     def _completion_ends_playback(media: ParsedMedia) -> bool:
         """Distinguish a provider stop normalized to scrobble from a watched signal during playback."""
         return (
@@ -373,7 +383,11 @@ class MediaEventProcessor:
             trace.append(progress_step)
         trace.append(build_automation_rule_step(evaluation))
         event = parsed.event
-        completion = self.completion_policy.decide(parsed.media_type, parsed.progress)
+        completion = self.completion_policy.decide(
+            parsed.media_type,
+            self._completion_progress_value(parsed),
+            corroborated_plex_watched=(parsed.event == "media.scrobble" and parsed._plex_corroborated_watched),
+        )
         threshold = completion.required_threshold
         if event == "media.scrobble" and not completion.eligible:
             if self._completion_ends_playback(parsed):
@@ -386,21 +400,32 @@ class MediaEventProcessor:
                     )
             else:
                 self.playback_mgr.observe_deferred_completion(parsed)
-            self.logger.info(
-                "Completion deferred: %s; source %s, event %s, progress %.1f%%, required %.1f%%; "
-                "This operation did not dispatch watched history.",
-                sanitize_credentials(parsed.title),
-                source_label,
-                event,
-                parsed.progress,
-                threshold,
-            )
+            if completion.progress is None:
+                self.logger.info(
+                    "Completion deferred: %s; source %s, event %s, progress unavailable, required %.1f%%; "
+                    "This operation did not dispatch watched history.",
+                    sanitize_credentials(parsed.title),
+                    source_label,
+                    event,
+                    threshold,
+                )
+            else:
+                self.logger.info(
+                    "Completion deferred: %s; source %s, event %s, progress %.1f%%, required %.1f%%; "
+                    "This operation did not dispatch watched history.",
+                    sanitize_credentials(parsed.title),
+                    source_label,
+                    event,
+                    parsed.progress,
+                    threshold,
+                )
             threshold_step = build_threshold_step(
                 event=event,
                 media_type=parsed.media_type,
                 progress=None if parsed.realtime_progress_skip_reason else parsed.progress,
                 threshold=threshold,
                 already_scrobbled=False,
+                corroborated_plex_watched=(parsed.event == "media.scrobble" and parsed._plex_corroborated_watched),
             )
             if threshold_step:
                 trace.append(threshold_step)
@@ -452,7 +477,13 @@ class MediaEventProcessor:
                     source_service=source_service,
                     live_completion=(
                         parsed.event in {"media.scrobble", "media.stop"}
-                        and self.completion_policy.decide(parsed.media_type, parsed.progress).eligible
+                        and self.completion_policy.decide(
+                            parsed.media_type,
+                            self._completion_progress_value(parsed),
+                            corroborated_plex_watched=(
+                                parsed.event == "media.scrobble" and parsed._plex_corroborated_watched
+                            ),
+                        ).eligible
                     ),
                 )
             )
@@ -711,7 +742,11 @@ class MediaEventProcessor:
             )
         if not result.get("automation"):
             result["automation"] = evaluation
-        threshold = self.completion_policy.decide(parsed.media_type, parsed.progress).required_threshold
+        threshold = self.completion_policy.decide(
+            parsed.media_type,
+            self._completion_progress_value(parsed),
+            corroborated_plex_watched=(parsed.event == "media.scrobble" and parsed._plex_corroborated_watched),
+        ).required_threshold
         profile_sync = bool(profiles) and (
             event in {"media.scrobble", "media.rate"} or (event == "media.stop" and parsed.progress >= threshold)
         )
@@ -750,6 +785,7 @@ class MediaEventProcessor:
             threshold=threshold,
             scrobble_mode="scrobble",
             sync_collection=self.config.SYNC_COLLECTION,
+            corroborated_plex_watched=(parsed.event == "media.scrobble" and parsed._plex_corroborated_watched),
         )
         if threshold_step:
             trace.append(threshold_step)
@@ -882,7 +918,9 @@ class MediaEventProcessor:
                     parsed.event == "media.scrobble"
                     or (
                         parsed.event in {"media.pause", "media.stop"}
-                        and self.completion_policy.decide(parsed.media_type, parsed.progress).eligible
+                        and self.completion_policy.decide(
+                            parsed.media_type, self._completion_progress_value(parsed)
+                        ).eligible
                     )
                 ),
             )
@@ -957,6 +995,9 @@ class MediaEventProcessor:
             source = "none"
             if withheld:
                 reason = withheld
+            elif parsed._plex_corroborated_watched:
+                reason = "corroborated_watched"
+                source = "plex_metadata"
             elif refreshed_from_plex:
                 reason = "terminal_recheck" if incoming._plex_terminal_retry_deadline is not None else "terminal_lookup"
                 source = "plex_poll"
@@ -975,7 +1016,13 @@ class MediaEventProcessor:
                 reason = "stale_cache"
             else:
                 reason = "missing_duration" if not parsed.duration_ms else "missing_offset"
-            status = "hold" if reason == "waiting_for_plex" else "pass" if accepted is not None else "skip"
+            status = (
+                "hold"
+                if reason == "waiting_for_plex"
+                else "pass"
+                if accepted is not None or reason == "corroborated_watched"
+                else "skip"
+            )
             step = build_progress_step(
                 status=status,
                 reason=reason,
@@ -1059,7 +1106,10 @@ class MediaEventProcessor:
                     "threshold": self.settings_mgr.get_effective_threshold(parsed.media_type),
                 }
             parsed = refreshed
-            refreshed_from_plex = measured_progress(parsed.view_offset_ms, parsed.duration_ms) is not None
+            refreshed_from_plex = (
+                measured_progress(parsed.view_offset_ms, parsed.duration_ms) is not None
+                or parsed._plex_corroborated_watched
+            )
             if not skip_automation_rules:
                 rule_evaluation = self.automation_rules_mgr.evaluate(rule_event)
         decision = rule_evaluation.get("decision", "allow")
@@ -1134,7 +1184,11 @@ class MediaEventProcessor:
         scrobble_payload = parsed.to_trakt_scrobble_payload()
         result: dict[str, Any] = {}
         action_taken = "none"
-        completion = self.completion_policy.decide(parsed.media_type, parsed.progress)
+        completion = self.completion_policy.decide(
+            parsed.media_type,
+            self._completion_progress_value(parsed),
+            corroborated_plex_watched=(parsed.event == "media.scrobble" and parsed._plex_corroborated_watched),
+        )
         threshold = completion.required_threshold
 
         completion_event_type = "scrobble_stop" if completion.uses_native_stop else "sync_history"
@@ -1295,21 +1349,34 @@ class MediaEventProcessor:
                             )
                     else:
                         self.playback_mgr.observe_deferred_completion(parsed)
-                    self.logger.info(
-                        "Completion deferred: %s; source %s, event %s, progress %.1f%%, required %.1f%%; "
-                        "This operation did not dispatch watched history.",
-                        sanitize_credentials(parsed.title),
-                        source_label,
-                        event,
-                        parsed.progress,
-                        threshold,
-                    )
+                    if completion.progress is None:
+                        self.logger.info(
+                            "Completion deferred: %s; source %s, event %s, progress unavailable, required %.1f%%; "
+                            "This operation did not dispatch watched history.",
+                            sanitize_credentials(parsed.title),
+                            source_label,
+                            event,
+                            threshold,
+                        )
+                    else:
+                        self.logger.info(
+                            "Completion deferred: %s; source %s, event %s, progress %.1f%%, required %.1f%%; "
+                            "This operation did not dispatch watched history.",
+                            sanitize_credentials(parsed.title),
+                            source_label,
+                            event,
+                            parsed.progress,
+                            threshold,
+                        )
                     threshold_step = build_threshold_step(
                         event=event,
                         media_type=parsed.media_type,
                         progress=None if parsed.realtime_progress_skip_reason else parsed.progress,
                         threshold=threshold,
                         already_scrobbled=False,
+                        corroborated_plex_watched=(
+                            parsed.event == "media.scrobble" and parsed._plex_corroborated_watched
+                        ),
                     )
                     if threshold_step:
                         trace.append(threshold_step)
@@ -1355,13 +1422,13 @@ class MediaEventProcessor:
                     f"Syncing rating to Trakt: {parsed.title} -> {rating_val}/10 for user {parsed.username}"
                 )
                 rating_payload = parsed.to_trakt_rating_payload()
-                result = await send_trakt_write("sync_ratings", "ratings", rating_payload)
+                result = trakt_rating_result(await send_trakt_write("sync_ratings", "ratings", rating_payload))
                 if self.is_temporary_error(result):
                     enqueue_for_event("sync_ratings", rating_payload, error=str(result.get("error", "")))
                     result["queued"] = True
                     self.metrics_registry.record_rating("queued")
                 elif result.get("status") != "skipped":
-                    self.metrics_registry.record_rating("success")
+                    self.metrics_registry.record_rating(delivery_outcome(result).legacy_state)
                 self.scrobble_stats["ratings"] += 1
 
             elif self.config.SCROBBLE_MODE == "scrobble":
@@ -1490,9 +1557,7 @@ class MediaEventProcessor:
                 parsed, session_override=session_cowatch_override
             )
             targets = self.cowatch_mgr.resolve_targets(parsed, session_override=session_cowatch_override)
-            is_sync_trigger = event == "media.scrobble" or (
-                action_taken == "scrobble_stop" and parsed.progress >= threshold
-            )
+            is_sync_trigger = event == "media.scrobble" or (action_taken == "scrobble_stop" and completion.eligible)
             cowatch_info = None
             cowatch_targets_to_sync: list[str] = []
 
@@ -1560,6 +1625,7 @@ class MediaEventProcessor:
                 threshold=threshold,
                 scrobble_mode=self.config.SCROBBLE_MODE,
                 sync_collection=self.config.SYNC_COLLECTION,
+                corroborated_plex_watched=(parsed.event == "media.scrobble" and parsed._plex_corroborated_watched),
             )
             if threshold_step:
                 trace.append(threshold_step)
