@@ -1,3 +1,4 @@
+# Deprecated compatibility alias — prefer omniscrobble.service.
 [Unit]
 Description=Omniscrobble - Universal Media Scrobbler for Plex, Jellyfin, and Emby to Trakt
 After=network.target

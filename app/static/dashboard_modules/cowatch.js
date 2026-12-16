@@ -103,6 +103,7 @@
                     const data = await res.json();
                     if (input) input.value = '';
                     renderCowatchChips(data.shows);
+                    loadHouseholdRules();
                 } else {
                     const err = await res.json();
                     alert('Failed to add show: ' + (err.detail || 'Error'));
@@ -123,6 +124,7 @@
                 if (res.ok) {
                     const data = await res.json();
                     renderCowatchChips(data.shows);
+                    loadHouseholdRules();
                 } else {
                     const err = await res.json();
                     alert('Failed to remove show: ' + (err.detail || 'Error'));
@@ -172,6 +174,7 @@
                     const data = await res.json();
                     if (input && devName === undefined) input.value = '';
                     renderCowatchDeviceChips(data.devices);
+                    loadHouseholdRules();
                 } else {
                     const err = await res.json();
                     alert('Failed to add device: ' + (err.detail || 'Error'));
@@ -192,6 +195,7 @@
                 if (res.ok) {
                     const data = await res.json();
                     renderCowatchDeviceChips(data.devices);
+                    loadHouseholdRules();
                 } else {
                     const err = await res.json();
                     alert('Failed to remove device: ' + (err.detail || 'Error'));
@@ -217,6 +221,7 @@
                     btn.textContent = '✓ Added';
                     btn.style.background = 'var(--status-playing)';
                     renderCowatchChips(data.shows);
+                    loadHouseholdRules();
                 } else {
                     btn.textContent = 'Error';
                     btn.disabled = false;
@@ -365,7 +370,7 @@
                 const res = await apiFetch(url);
                 if (res.ok) {
                     const data = await res.json();
-                    renderHouseholdRulesList(data.rules || []);
+                    renderHouseholdRulesList(data.effective_rules || data.rules || []);
                 }
             } catch (e) {
                 console.error('Failed to load household rules:', e);
@@ -379,22 +384,25 @@
             if (!container) return;
 
             if (!rules.length) {
-                container.innerHTML = '<div class="household-rules-empty">No custom household routing rules configured. Secondary scrobbles follow the default partner settings above.</div>';
+                container.innerHTML = '<div class="household-rules-empty">No household routing rules configured. Configure CO_WATCH_USER or create a custom routing rule below.</div>';
                 return;
             }
 
             container.innerHTML = rules.map(r => {
                 const rname = escapeHtml(r.name || 'Rule');
                 const renabled = r.enabled !== false;
+                const isProjected = Boolean(r.read_only || r.source === 'legacy_cowatch');
                 const targetsStr = escapeHtml((r.targets || []).map(t => '@' + t).join(', ') || 'None');
                 const devicesStr = escapeHtml((r.devices && r.devices.length) ? r.devices.join(', ') : 'All Devices');
-                const showsStr = escapeHtml((r.shows && r.shows.length) ? r.shows.join(', ') : 'All Shows');
+                const showsDefault = isProjected ? 'No shows configured' : 'All Shows';
+                const showsStr = escapeHtml((r.shows && r.shows.length) ? r.shows.join(', ') : showsDefault);
                 const mediaStr = escapeHtml((r.media_types && r.media_types.length) ? r.media_types.map(m => m.charAt(0).toUpperCase() + m.slice(1)).join(', ') : 'All Media');
 
                 const statusTxt = renabled ? 'Active' : 'Paused';
+                const sourceBadge = isProjected ? '<span class="household-rule-source-badge">Default</span>' : '';
 
                 let actions = '';
-                if (isAdmin) {
+                if (isAdmin && !isProjected) {
                     const encId = encodeURIComponentForInlineJs(r.id || '');
                     actions = `
                     <div class="household-rule-actions">
@@ -408,10 +416,11 @@
                 }
 
                 return `
-                <div class="household-rule-card">
+                <div class="household-rule-card${isProjected ? ' is-projected' : ''}">
                     <div class="household-rule-heading">
                         <div class="household-rule-title-group">
                             <strong>${rname}</strong>
+                            ${sourceBadge}
                             <span class="household-rule-status is-${renabled ? 'active' : 'paused'}">${statusTxt}</span>
                         </div>
                         ${actions}
@@ -572,6 +581,7 @@
             downloadBackup,
             filterCowatchChips,
             loadBackupSnapshotStatus,
+            loadHouseholdRules,
             onCowatchShowInput,
             openHouseholdRuleModal,
             promptLinkAccount,

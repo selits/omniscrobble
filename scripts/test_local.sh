@@ -53,7 +53,7 @@ if [ -f ".venv/bin/python" ]; then
         tests/test_application.py tests/test_lifecycle.py tests/test_media_events.py tests/test_ingestion.py tests/test_manual_workflows.py tests/test_recovery_diagnostics.py tests/test_dashboard_view.py tests/test_http_handler_extraction.py tests/test_operations.py tests/test_test_isolation.py tests/test_composition.py tests/test_runtime_isolation.py tests/test_import_safety.py tests/test_construction_failures.py tests/test_service_clocks.py tests/test_transport_injection.py
     .venv/bin/python -m ruff format --check \
         app/routes/accounts.py app/routes/incognito.py app/routes/route_binding.py app/routes/system.py app/routes/backups.py app/routes/media.py app/routes/household.py app/routes/analytics.py app/routes/dashboard.py \
-        app/services/auth_templates.py app/services/backup_manager.py tests/test_backup_household_analytics_handlers.py tests/test_proactive_alerts_and_auto_backup.py \
+        app/services/auth_templates.py app/services/backup_manager.py app/services/household_manager.py tests/test_backup_household_analytics_handlers.py tests/test_proactive_alerts_and_auto_backup.py tests/test_core_integrations.py tests/test_cowatch_household.py \
         tests/test_dashboard_auth_manager.py tests/test_route_modules.py \
         app/services/incognito_manager.py app/services/incognito_store.py app/services/eligibility.py app/services/operation_conversion.py app/services/manual_scrobble.py \
         tests/helpers.py tests/test_incognito_api.py tests/test_incognito_manager.py tests/test_viewing_eligibility.py tests/test_operations.py tests/test_manual_scrobble.py tests/test_webhook_media.py \
@@ -75,7 +75,7 @@ else
         tests/test_application.py tests/test_lifecycle.py tests/test_media_events.py tests/test_ingestion.py tests/test_manual_workflows.py tests/test_recovery_diagnostics.py tests/test_dashboard_view.py tests/test_http_handler_extraction.py tests/test_operations.py tests/test_test_isolation.py tests/test_composition.py tests/test_runtime_isolation.py tests/test_import_safety.py tests/test_construction_failures.py tests/test_service_clocks.py tests/test_transport_injection.py
     python3 -m ruff format --check \
         app/routes/accounts.py app/routes/incognito.py app/routes/route_binding.py app/routes/system.py app/routes/backups.py app/routes/media.py app/routes/household.py app/routes/analytics.py app/routes/dashboard.py \
-        app/services/auth_templates.py app/services/backup_manager.py tests/test_backup_household_analytics_handlers.py tests/test_proactive_alerts_and_auto_backup.py \
+        app/services/auth_templates.py app/services/backup_manager.py app/services/household_manager.py tests/test_backup_household_analytics_handlers.py tests/test_proactive_alerts_and_auto_backup.py tests/test_core_integrations.py tests/test_cowatch_household.py \
         tests/test_dashboard_auth_manager.py tests/test_route_modules.py \
         app/services/incognito_manager.py app/services/incognito_store.py app/services/eligibility.py app/services/operation_conversion.py app/services/manual_scrobble.py \
         tests/helpers.py tests/test_incognito_api.py tests/test_incognito_manager.py tests/test_viewing_eligibility.py tests/test_operations.py tests/test_manual_scrobble.py tests/test_webhook_media.py \

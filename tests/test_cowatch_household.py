@@ -1333,9 +1333,7 @@ async def test_live_movie_session_override_exclude_suppresses_cowatch_and_reject
         ).status_code == 404
 
         # Solo-only override suppresses movie Co-Watch even though CO_WATCH_MOVIES=True
-        exc_res = await client.post(
-            "/api/cowatch/session-override", json={"session_key": movie_key, "mode": "exclude"}
-        )
+        exc_res = await client.post("/api/cowatch/session-override", json={"session_key": movie_key, "mode": "exclude"})
         assert exc_res.status_code == 200
         assert exc_res.json()["cowatch_effective"] is False
 
@@ -1402,3 +1400,154 @@ async def test_household_trakt_rating_distinguishes_unmatched_partial_and_transi
     assert runtime.queue_mgr.get_pending_count() == expected_queued
     if expected_state == "failed":
         assert details == ["Trakt could not match media for this rating."]
+
+
+@pytest.mark.asyncio
+async def test_unified_household_routing_engine_and_privacy_boundaries(tmp_path, runtime):
+    """Unified routing evaluates legacy CO_WATCH_* and custom rules without leaking legacy state."""
+    from app.plex_parser import ParsedMedia
+    from app.services.household_manager import LEGACY_COWATCH_RULE_ID, HouseholdManager
+
+    class UnifiedConfig:
+        BASE_DIR = tmp_path
+        CO_WATCH_USER = ""
+        CO_WATCH_SHOWS = ["Severance"]
+        CO_WATCH_PLAYERS = ["Apple TV"]
+        CO_WATCH_MOVIES = False
+        CO_WATCH_DATA_FILE = tmp_path / "cowatch_shows.json"
+        CO_WATCH_DEVICES_DATA_FILE = tmp_path / "cowatch_devices.json"
+        CO_WATCH_SETTINGS_DATA_FILE = tmp_path / "cowatch_settings.json"
+        HOUSEHOLD_RULES_DATA_FILE = tmp_path / "household_rules.json"
+
+    mgr = HouseholdManager(config=UnifiedConfig)
+    assert mgr.get_legacy_cowatch_rule() is None
+    mgr.add_rule(
+        name="Living Room Movies",
+        targets=["alice", "Partner_One"],
+        devices=["Shield TV"],
+        shows=["*"],
+        media_types=["movie", "episode"],
+    )
+
+    # Custom rule alone satisfies both check_cowatch_eligibility() and resolve_targets()
+    ep = ParsedMedia(
+        event="media.scrobble",
+        media_type="episode",
+        title="Episode 1",
+        show_title="Severance",
+        username="owner",
+        device="Shield TV",
+    )
+    decision = mgr.evaluate_routing(ep)
+    assert decision.eligible is True
+    assert decision.source == "household_rule"
+    assert decision.targets == ("alice", "Partner_One")
+    assert mgr.check_cowatch_eligibility(ep) == (True, "Household rule: Living Room Movies")
+    assert mgr.resolve_targets(ep) == ["alice", "Partner_One"]
+
+    # Adding legacy CO_WATCH_USER combines and deduplicates case-insensitively
+    UnifiedConfig.CO_WATCH_USER = "partner_one"
+    legacy_ep = ParsedMedia(
+        event="media.scrobble",
+        media_type="episode",
+        title="Episode 2",
+        show_title="Severance",
+        username="owner",
+        device="Apple TV",
+    )
+    assert mgr.evaluate_routing(legacy_ep).source == "legacy_cowatch"
+    assert mgr.resolve_targets(legacy_ep) == ["partner_one"]
+
+    UnifiedConfig.CO_WATCH_PLAYERS = ["Apple TV", "Shield TV"]
+    combined = mgr.evaluate_routing(ep)
+    assert combined.eligible is True
+    assert combined.source == "combined"
+    assert combined.targets == ("partner_one", "alice")
+
+    # Solo override blocks all targets; include override enables movies regardless of device
+    movie = ParsedMedia(
+        event="media.scrobble",
+        media_type="movie",
+        title="Interstellar",
+        year=2014,
+        username="owner",
+        device="Phone",
+    )
+    assert mgr.check_cowatch_eligibility(movie, session_override="exclude")[0] is False
+    assert mgr.resolve_targets(movie, session_override="exclude") == []
+    assert mgr.resolve_targets(movie, session_override="include") == ["partner_one", "alice"]
+
+    # Projected legacy rule is exposed in effective_rules, never saved to household_rules.json, and cannot be mutated
+    effective = mgr.get_effective_rules()
+    assert effective[0]["id"] == LEGACY_COWATCH_RULE_ID
+    assert effective[0]["read_only"] is True
+    assert len(mgr.get_rules()) == 1
+    assert mgr.toggle_rule(LEGACY_COWATCH_RULE_ID) is None
+    assert mgr.update_rule(LEGACY_COWATCH_RULE_ID, {"name": "Renamed"}) is None
+    assert mgr.delete_rule(LEGACY_COWATCH_RULE_ID) is False
+    saved_rules = json.loads(UnifiedConfig.HOUSEHOLD_RULES_DATA_FILE.read_text(encoding="utf-8"))
+    assert all(r.get("id") != LEGACY_COWATCH_RULE_ID for r in saved_rules)
+
+    # API boundary: public /api/household/rules must withhold effective_rules; admin receives it
+    runtime.household_mgr._rules = mgr.get_rules()
+    client = make_async_test_client(runtime.app)
+    with (
+        patch.object(runtime.Config, "WEBHOOK_SECRET", "admin_secret"),
+        patch.object(runtime.Config, "CO_WATCH_USER", "secret_partner"),
+    ):
+        pub = await client.get("/api/household/rules")
+        assert pub.status_code == 200
+        assert "effective_rules" not in pub.json()
+        assert "secret_partner" not in pub.text
+
+        adm = await client.get("/api/household/rules", headers={"x-webhook-secret": "admin_secret"})
+        assert adm.status_code == 200
+        eff = adm.json()["effective_rules"]
+        assert eff[0]["id"] == LEGACY_COWATCH_RULE_ID
+        assert eff[0]["targets"] == ["secret_partner"]
+
+        reject = await client.post(
+            "/api/household/rules",
+            headers={"x-webhook-secret": "admin_secret"},
+            json={"id": LEGACY_COWATCH_RULE_ID, "name": "Bypass", "targets": ["alice"]},
+        )
+        assert reject.status_code == 400
+
+        reject_padded = await client.post(
+            "/api/household/rules",
+            headers={"x-webhook-secret": "admin_secret"},
+            json={"id": f" {LEGACY_COWATCH_RULE_ID} ", "name": "Bypass", "targets": ["alice"]},
+        )
+        assert reject_padded.status_code == 400
+
+    # Direct add_rule must reject reserved ID; tampered JSON files must remap ID on load
+    with pytest.raises(ValueError, match="reserved"):
+        mgr.add_rule(name="Spoof", targets=["alice"], rule_id=LEGACY_COWATCH_RULE_ID)
+
+    UnifiedConfig.CO_WATCH_USER = ""
+    UnifiedConfig.HOUSEHOLD_RULES_DATA_FILE.write_text(
+        json.dumps(
+            [
+                {
+                    "id": LEGACY_COWATCH_RULE_ID,
+                    "name": "Tampered Backup Rule",
+                    "targets": ["alice"],
+                    "devices": ["Shield TV"],
+                    "shows": ["*"],
+                    "media_types": ["episode"],
+                    "enabled": True,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    reloaded = HouseholdManager(config=UnifiedConfig)
+    reloaded_rules = reloaded.get_rules()
+    assert len(reloaded_rules) == 1
+    remapped_id = reloaded_rules[0]["id"]
+    assert remapped_id != LEGACY_COWATCH_RULE_ID
+    tampered_decision = reloaded.evaluate_routing(ep)
+    assert tampered_decision.eligible is True
+    assert tampered_decision.source == "household_rule"
+    assert reloaded.toggle_rule(remapped_id) is False
+    assert reloaded.delete_rule(remapped_id) is True

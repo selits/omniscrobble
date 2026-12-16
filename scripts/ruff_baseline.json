@@ -524,12 +524,6 @@
       "count": 1
     },
     {
-      "fingerprint": "dc257d69161f1bcf73731d7c4b9987547c4e117f74f9d7849d86d0e49ba061e7",
-      "path": "app/services/household_manager.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "4efc3219477b5a99496bbb16f224ec1a4a0be13ff6e208d603877c2b651e480f",
       "path": "app/services/log_manager.py",
       "code": "E501",
