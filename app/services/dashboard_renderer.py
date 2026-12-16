@@ -210,7 +210,7 @@ class DashboardRenderer:
 
     @staticmethod
     def render_analytics_card(analytics: Mapping[str, Any], is_admin: bool) -> str:
-        """Render the Personal Analytics, Viewing Habits & OmniWrapped card."""
+        """Render the Personal Analytics & Viewing Habits card."""
         view = AnalyticsCardView.from_raw(analytics, is_admin=is_admin)
         return render_analytics_card(view)
 

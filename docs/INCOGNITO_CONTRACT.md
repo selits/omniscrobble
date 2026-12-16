@@ -67,7 +67,7 @@ safe episode bound. Ratings and independently eligible per-episode history
 use their existing checks.
 
 Dashboard activity and pagination, CSV and JSON exports, analytics summaries,
-OmniWrapped, weekly digests, and the activity file in backup downloads project
+weekly digests, and the activity file in backup downloads project
 the same current privacy decisions. Restored activity is checked when read.
 Confirmed session references let a distinct eligible rewatch appear without
 releasing a protected session. Legacy activity timestamps record when a row

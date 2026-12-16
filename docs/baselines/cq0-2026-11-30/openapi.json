@@ -1675,6 +1675,17 @@
             ],
             "title": "Servers"
           },
+          "sync_collection": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sync Collection"
+          },
           "trackers": {
             "anyOf": [
               {
@@ -3150,61 +3161,6 @@
           }
         },
         "summary": "Get Analytics Summary"
-      }
-    },
-    "/api/analytics/wrapped": {
-      "get": {
-        "description": "Retrieve the OmniWrapped annual viewing retrospective and archetype summary.",
-        "operationId": "get_analytics_wrapped_api_analytics_wrapped_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "year",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Year"
-            }
-          },
-          {
-            "in": "query",
-            "name": "demo",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Demo",
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Analytics Wrapped"
       }
     },
     "/api/anilist/disconnect": {

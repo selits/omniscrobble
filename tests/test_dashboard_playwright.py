@@ -1893,7 +1893,7 @@ async def test_es_module_bundle_registers_explicit_exports_and_encapsulates_priv
         };
     }""")
 
-    assert result["moduleCount"] == 20
+    assert result["moduleCount"] == 19
     assert result["hasPriorityModules"] is True
     assert result["apiExportsValid"] is True
     assert result["incognitoExportsValid"] is True
@@ -2226,3 +2226,38 @@ async def test_member_login_clears_prior_admin_unlock_in_browser(
         if context is not None:
             await context.close()
         await client.aclose()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_settings_sync_collection_toggle_and_reset_in_browser(admin_dashboard_page: Page, runtime) -> None:
+    page = admin_dashboard_page
+    await page.evaluate("openSettingsModal('trackers')")
+    checkbox = page.locator("#settings-sync-collection-check")
+    reset_btn = page.locator("#settings-sync-collection-reset-btn")
+    source_el = page.locator("#settings-sync-collection-source")
+    status_el = page.locator("#settings-sync-collection-status")
+
+    await expect(checkbox).to_be_checked()
+    await expect(source_el).to_contain_text("Effective: Enabled (.env SYNC_COLLECTION).")
+    await expect(reset_btn).to_be_hidden()
+
+    async with page.expect_response(lambda r: r.url.endswith("/api/settings") and r.request.method == "POST"):
+        await checkbox.uncheck()
+
+    await expect(checkbox).not_to_be_checked()
+    await expect(source_el).to_contain_text("Effective: Disabled (dashboard override).")
+    await expect(status_el).to_contain_text(
+        "automatic collection adds disabled; queued collection items are held pending."
+    )
+    await expect(reset_btn).to_be_visible()
+    await expect(page.locator("#dashboard-sync-collection-display")).to_have_text("Off")
+    assert runtime.settings_mgr.is_sync_collection_enabled() is False
+
+    async with page.expect_response(lambda r: r.url.endswith("/api/settings") and r.request.method == "POST"):
+        await reset_btn.click()
+
+    await expect(checkbox).to_be_checked()
+    await expect(source_el).to_contain_text("Effective: Enabled (.env SYNC_COLLECTION).")
+    await expect(reset_btn).to_be_hidden()
+    await expect(page.locator("#dashboard-sync-collection-display")).to_have_text("On")
+    assert runtime.settings_mgr.get_sync_collection_override() is None

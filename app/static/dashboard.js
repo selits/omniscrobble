@@ -1734,7 +1734,7 @@ __registerModule('./accounts.js', (__exports, __require, __export) => {
 
 // ---- settings.js ----
 __registerModule('./settings.js', (__exports, __require, __export) => {
-    __export(__exports, { startWebhookListen: () => startWebhookListen, closeReconcileSettingsModal: () => closeReconcileSettingsModal, closeSettingsModal: () => closeSettingsModal, copySettingsField: () => copySettingsField, filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, openReconcileSettingsModal: () => openReconcileSettingsModal, openSettingsModal: () => openSettingsModal, previewNotificationRoute: () => previewNotificationRoute, registerServerWebhook: () => registerServerWebhook, resetExternalUrlOverride: () => resetExternalUrlOverride, saveAllSettingsFromModal: () => saveAllSettingsFromModal, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveReconcileSettings: () => saveReconcileSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, sendNotificationRoutePreview: () => sendNotificationRoutePreview, switchReconSettingsTab: () => switchReconSettingsTab, switchSettingsServerSubTab: () => switchSettingsServerSubTab, switchSettingsTab: () => switchSettingsTab, testNotificationChannel: () => testNotificationChannel, testReconcileConnection: () => testReconcileConnection, testSettingsArrConnection: () => testSettingsArrConnection, testSettingsServerConnection: () => testSettingsServerConnection, toggleReconTokenVisibility: () => toggleReconTokenVisibility, toggleServerFromSettings: () => toggleServerFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings, triggerWeeklyDigestNow: () => triggerWeeklyDigestNow });
+    __export(__exports, { startWebhookListen: () => startWebhookListen, closeReconcileSettingsModal: () => closeReconcileSettingsModal, closeSettingsModal: () => closeSettingsModal, copySettingsField: () => copySettingsField, filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, openReconcileSettingsModal: () => openReconcileSettingsModal, openSettingsModal: () => openSettingsModal, previewNotificationRoute: () => previewNotificationRoute, registerServerWebhook: () => registerServerWebhook, resetExternalUrlOverride: () => resetExternalUrlOverride, resetSyncCollectionOverride: () => resetSyncCollectionOverride, saveAllSettingsFromModal: () => saveAllSettingsFromModal, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveReconcileSettings: () => saveReconcileSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, sendNotificationRoutePreview: () => sendNotificationRoutePreview, switchReconSettingsTab: () => switchReconSettingsTab, switchSettingsServerSubTab: () => switchSettingsServerSubTab, switchSettingsTab: () => switchSettingsTab, testNotificationChannel: () => testNotificationChannel, testReconcileConnection: () => testReconcileConnection, testSettingsArrConnection: () => testSettingsArrConnection, testSettingsServerConnection: () => testSettingsServerConnection, toggleReconTokenVisibility: () => toggleReconTokenVisibility, toggleServerFromSettings: () => toggleServerFromSettings, toggleSyncCollectionFromSettings: () => toggleSyncCollectionFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings, triggerWeeklyDigestNow: () => triggerWeeklyDigestNow });
     const { openAccountModal } = __require('./accounts.js');
     const { apiFetch, apiJson, isAdmin, isDemo, isMember } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
@@ -1803,6 +1803,8 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                 document.getElementById('webhook-listen-result').textContent = '';
                 const statusMsg = document.getElementById('settings-modal-status-msg');
                 if (statusMsg) statusMsg.textContent = '';
+                const syncColStatus = document.getElementById('settings-sync-collection-status');
+                if (syncColStatus) syncColStatus.textContent = '';
             },
         });
         registerModal('reconcile-settings-modal', {
@@ -1854,6 +1856,8 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
         let currentSettingsData = null;
         let externalUrlEnvironmentValue = '';
         let activeSettingsServerSubTab = 'plex';
+        let syncCollectionInfo = { override: null, environment: true, effective: true, source: 'environment' };
+        let syncCollectionRequestSeq = 0;
 
         function previewNotificationRoute(event) {
             const destinations = Array.from(document.getElementById(`settings-notif-route-${event}-destinations`)?.selectedOptions || []).map(option => option.textContent.trim());
@@ -1984,12 +1988,27 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
 
         async function fetchSettingsModalData() {
             const url = isDemo ? '/api/settings?demo=true' : '/api/settings';
+            const loadSeq = syncCollectionRequestSeq;
             try {
                 const res = await apiFetch(url);
                 if (!res.ok) throw new Error('Failed to load settings');
                 const raw = await res.json();
                 const data = raw.settings || raw;
                 currentSettingsData = data;
+
+                if (loadSeq === syncCollectionRequestSeq) {
+                    const fallbackSync = data.sync_collection !== undefined ? Boolean(data.sync_collection) : true;
+                    renderSyncCollectionControl(
+                        data.sync_collection_info || {
+                            override: null,
+                            environment: fallbackSync,
+                            effective: fallbackSync,
+                            source: 'environment',
+                        }
+                    );
+                    const syncCollectionStatus = document.getElementById('settings-sync-collection-status');
+                    if (syncCollectionStatus) syncCollectionStatus.textContent = '';
+                }
 
                 const external = data.external_url_info || {};
                 externalUrlEnvironmentValue = external.environment || '';
@@ -2549,6 +2568,120 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
             const input = document.getElementById('settings-external-url');
             if (input) input.value = '';
             updateExternalUrlPreview();
+        }
+
+        function renderSyncCollectionControl(info) {
+            const normalized = {
+                override: info && typeof info.override === 'boolean' ? info.override : null,
+                environment: info && typeof info.environment === 'boolean' ? info.environment : true,
+                effective: info && typeof info.effective === 'boolean' ? info.effective : true,
+                source: info && info.source === 'dashboard' ? 'dashboard' : 'environment',
+            };
+            syncCollectionInfo = normalized;
+            const check = document.getElementById('settings-sync-collection-check');
+            const sourceEl = document.getElementById('settings-sync-collection-source');
+            const resetBtn = document.getElementById('settings-sync-collection-reset-btn');
+            const cardDisplay = document.getElementById('dashboard-sync-collection-display');
+            if (check) check.checked = normalized.effective;
+            if (sourceEl) {
+                const stateLabel = normalized.effective ? 'Enabled' : 'Disabled';
+                const sourceLabel = normalized.source === 'dashboard' ? 'dashboard override' : '.env SYNC_COLLECTION';
+                sourceEl.textContent = `Effective: ${stateLabel} (${sourceLabel}).`;
+            }
+            if (resetBtn) {
+                resetBtn.disabled = normalized.override === null;
+                resetBtn.hidden = normalized.override === null;
+            }
+            if (cardDisplay) cardDisplay.textContent = normalized.effective ? 'On' : 'Off';
+        }
+
+        async function saveSyncCollectionSetting(value) {
+            const check = document.getElementById('settings-sync-collection-check');
+            const resetBtn = document.getElementById('settings-sync-collection-reset-btn');
+            const statusEl = document.getElementById('settings-sync-collection-status');
+            if (!isAdmin && !isDemo) {
+                renderSyncCollectionControl(syncCollectionInfo);
+                openUnlockModal();
+                return;
+            }
+            if (isDemo) {
+                const nextEffective = value === null ? syncCollectionInfo.environment : Boolean(value);
+                renderSyncCollectionControl({
+                    override: value,
+                    environment: syncCollectionInfo.environment,
+                    effective: nextEffective,
+                    source: value === null ? 'environment' : 'dashboard',
+                });
+                if (statusEl) {
+                    statusEl.style.color = 'var(--text-muted)';
+                    statusEl.textContent = 'Demo Mode: Preview updated locally without saving.';
+                }
+                return;
+            }
+            const requestSeq = ++syncCollectionRequestSeq;
+            const previousInfo = { ...syncCollectionInfo };
+            if (check) check.disabled = true;
+            if (resetBtn) resetBtn.disabled = true;
+            if (statusEl) {
+                statusEl.style.color = 'var(--text-muted)';
+                statusEl.textContent = 'Saving collection sync setting...';
+            }
+            try {
+                const res = await apiFetch('/api/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sync_collection: value }),
+                });
+                if (requestSeq !== syncCollectionRequestSeq) return;
+                if (res.ok) {
+                    const body = await res.json();
+                    const settings = body.settings || body;
+                    currentSettingsData = settings;
+                    const fallback = settings.sync_collection !== undefined ? Boolean(settings.sync_collection) : true;
+                    const nextInfo = settings.sync_collection_info || {
+                        override: value,
+                        environment: previousInfo.environment,
+                        effective: fallback,
+                        source: value === null ? 'environment' : 'dashboard',
+                    };
+                    renderSyncCollectionControl(nextInfo);
+                    if (statusEl) {
+                        statusEl.style.color = 'var(--status-playing)';
+                        statusEl.textContent = nextInfo.effective
+                            ? '✓ Saved — automatic collection adds enabled.'
+                            : '✓ Saved — automatic collection adds disabled; queued collection items are held pending.';
+                    }
+                } else {
+                    const err = await res.json().catch(() => ({}));
+                    renderSyncCollectionControl(previousInfo);
+                    if (statusEl) {
+                        statusEl.style.color = 'var(--status-error)';
+                        const detail = typeof err.detail === 'string' ? err.detail : 'Failed to update collection sync';
+                        statusEl.textContent = `Error: ${detail}`;
+                    }
+                }
+            } catch (err) {
+                if (requestSeq !== syncCollectionRequestSeq) return;
+                renderSyncCollectionControl(previousInfo);
+                if (statusEl) {
+                    statusEl.style.color = 'var(--status-error)';
+                    statusEl.textContent = 'Error: ' + err.message;
+                }
+            } finally {
+                if (requestSeq === syncCollectionRequestSeq) {
+                    if (check) check.disabled = false;
+                    if (resetBtn) resetBtn.disabled = syncCollectionInfo.override === null;
+                }
+            }
+        }
+
+        function toggleSyncCollectionFromSettings() {
+            const check = document.getElementById('settings-sync-collection-check');
+            saveSyncCollectionSetting(Boolean(check?.checked));
+        }
+
+        function resetSyncCollectionOverride() {
+            saveSyncCollectionSetting(null);
         }
 
         function updateExternalUrlPreview() {
@@ -7508,87 +7641,6 @@ __registerModule('./webhook_inspector.js', (__exports, __require, __export) => {
         }
 });
 
-// ---- wrapped.js ----
-__registerModule('./wrapped.js', (__exports, __require, __export) => {
-    __export(__exports, { closeOmniWrappedModal: () => closeOmniWrappedModal, downloadOmniWrappedJson: () => downloadOmniWrappedJson, openOmniWrappedModal: () => openOmniWrappedModal });
-    const { apiFetch, isDemo } = __require('./api.js');
-    const { closeModal, openModal, registerModal } = __require('./ui.js');
-
-        let currentOmniWrappedData = null;
-
-        registerModal('omniwrapped-modal');
-
-        function openOmniWrappedModal() {
-            openModal('omniwrapped-modal');
-            loadOmniWrapped();
-        }
-
-        function closeOmniWrappedModal() {
-            closeModal('omniwrapped-modal');
-        }
-
-        async function loadOmniWrapped(year = 2026) {
-            try {
-                const url = isDemo ? `/api/analytics/wrapped?year=${year}&demo=true` : `/api/analytics/wrapped?year=${year}`;
-                const res = await apiFetch(url);
-                if (res.ok) {
-                    const data = await res.json();
-                    currentOmniWrappedData = data;
-                    renderOmniWrappedModal(data);
-                }
-            } catch (e) {
-                console.error('Failed to load OmniWrapped:', e);
-            }
-        }
-
-        function renderOmniWrappedModal(data) {
-            if (!data) return;
-            const headlineEl = document.getElementById('omniwrapped-headline');
-            if (headlineEl) headlineEl.innerText = data.headline || `Your ${data.year || 2026} OmniWrapped`;
-
-            const archetypeEl = document.getElementById('omniwrapped-archetype');
-            if (archetypeEl) archetypeEl.innerText = data.archetype || 'The Media Connoisseur';
-
-            const descEl = document.getElementById('omniwrapped-description');
-            if (descEl) descEl.innerText = data.description || '';
-
-            const wtEl = document.getElementById('omniwrapped-watchtime');
-            if (wtEl) wtEl.innerText = data.total_watch_time || `${data.total_watch_hours || 0}h`;
-
-            const titlesEl = document.getElementById('omniwrapped-titles');
-            if (titlesEl) titlesEl.innerText = data.total_scrobbles || 0;
-            const titlesSubEl = document.getElementById('omniwrapped-titles-sub');
-            if (titlesSubEl) titlesSubEl.innerText = `${data.unique_titles || 0} unique titles`;
-
-            const topShowEl = document.getElementById('omniwrapped-top-show');
-            const topShowSubEl = document.getElementById('omniwrapped-top-show-sub');
-            if (topShowEl && data.top_binge) {
-                topShowEl.innerText = data.top_binge.show || 'Series';
-                if (topShowSubEl) topShowSubEl.innerText = `${data.top_binge.episodes || 0} episodes logged`;
-            }
-
-            const cwPctEl = document.getElementById('omniwrapped-cowatch-pct');
-            const cwPartnerEl = document.getElementById('omniwrapped-cowatch-partner');
-            if (cwPctEl && data.cowatch_breakdown) {
-                cwPctEl.innerText = `${data.cowatch_breakdown.cowatch_percentage || 0}% Shared`;
-                if (cwPartnerEl) cwPartnerEl.innerText = `with @${data.cowatch_breakdown.partner_user || 'Partner'}`;
-            }
-        }
-
-        function downloadOmniWrappedJson() {
-            if (!currentOmniWrappedData) return;
-            const blob = new Blob([JSON.stringify(currentOmniWrappedData, null, 2)], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `omniwrapped_${currentOmniWrappedData.year || 2026}.json`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-        }
-});
-
 // ---- analytics_export.js ----
 __registerModule('./analytics_export.js', (__exports, __require, __export) => {
     __export(__exports, { downloadAnalyticsExport: () => downloadAnalyticsExport });
@@ -8832,7 +8884,6 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
     __exposeModuleFunctions(__require('./arr.js'));
     __exposeModuleFunctions(__require('./tracker_auth.js'));
     __exposeModuleFunctions(__require('./webhook_inspector.js'));
-    __exposeModuleFunctions(__require('./wrapped.js'));
     __exposeModuleFunctions(__require('./analytics_export.js'));
     __exposeModuleFunctions(__require('./watch_lists.js'));
     __exposeModuleFunctions(__require('./automation_rules.js'));

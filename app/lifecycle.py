@@ -291,7 +291,7 @@ class ApplicationLifecycle:
             self.logger.info(f"Startup Diagnostics: Library whitelist active: {self.config.ALLOWED_LIBRARIES}")
         if self.config.EXCLUDED_LIBRARIES:
             self.logger.info(f"Startup Diagnostics: Library denylist active: {self.config.EXCLUDED_LIBRARIES}")
-        if self.config.SYNC_COLLECTION:
+        if services.settings.is_sync_collection_enabled():
             self.logger.info("Startup Diagnostics: Trakt Collection sync enabled for library.new events.")
         if services.sonarr.is_configured:
             self.logger.info(f"Startup Diagnostics: Sonarr integration enabled ({self.config.SONARR_URL}).")

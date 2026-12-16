@@ -171,6 +171,7 @@ def build_threshold_step(
     scrobble_mode: str = "scrobble",
     already_scrobbled: bool = False,
     sync_collection: bool = True,
+    sync_collection_detail: str | None = None,
     corroborated_plex_watched: bool = False,
 ) -> dict[str, str] | None:
     """Build the threshold/trigger evaluation gate step for a media event."""
@@ -180,7 +181,11 @@ def build_threshold_step(
     kind = "movie" if media_type == "movie" else "episode"
     if event == "library.new":
         if not sync_collection:
-            return make_trace_step("threshold", "skip", "Collection sync disabled (SYNC_COLLECTION=false)")
+            return make_trace_step(
+                "threshold",
+                "skip",
+                sync_collection_detail or "Collection sync disabled (SYNC_COLLECTION=false)",
+            )
         return make_trace_step("threshold", "pass", "Collection sync enabled")
     if event == "media.rate":
         return make_trace_step("threshold", "pass", "Rating event")

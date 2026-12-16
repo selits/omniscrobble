@@ -67,6 +67,8 @@
                 document.getElementById('webhook-listen-result').textContent = '';
                 const statusMsg = document.getElementById('settings-modal-status-msg');
                 if (statusMsg) statusMsg.textContent = '';
+                const syncColStatus = document.getElementById('settings-sync-collection-status');
+                if (syncColStatus) syncColStatus.textContent = '';
             },
         });
         registerModal('reconcile-settings-modal', {
@@ -118,6 +120,8 @@
         let currentSettingsData = null;
         let externalUrlEnvironmentValue = '';
         let activeSettingsServerSubTab = 'plex';
+        let syncCollectionInfo = { override: null, environment: true, effective: true, source: 'environment' };
+        let syncCollectionRequestSeq = 0;
 
         function previewNotificationRoute(event) {
             const destinations = Array.from(document.getElementById(`settings-notif-route-${event}-destinations`)?.selectedOptions || []).map(option => option.textContent.trim());
@@ -248,12 +252,27 @@
 
         async function fetchSettingsModalData() {
             const url = isDemo ? '/api/settings?demo=true' : '/api/settings';
+            const loadSeq = syncCollectionRequestSeq;
             try {
                 const res = await apiFetch(url);
                 if (!res.ok) throw new Error('Failed to load settings');
                 const raw = await res.json();
                 const data = raw.settings || raw;
                 currentSettingsData = data;
+
+                if (loadSeq === syncCollectionRequestSeq) {
+                    const fallbackSync = data.sync_collection !== undefined ? Boolean(data.sync_collection) : true;
+                    renderSyncCollectionControl(
+                        data.sync_collection_info || {
+                            override: null,
+                            environment: fallbackSync,
+                            effective: fallbackSync,
+                            source: 'environment',
+                        }
+                    );
+                    const syncCollectionStatus = document.getElementById('settings-sync-collection-status');
+                    if (syncCollectionStatus) syncCollectionStatus.textContent = '';
+                }
 
                 const external = data.external_url_info || {};
                 externalUrlEnvironmentValue = external.environment || '';
@@ -813,6 +832,120 @@
             const input = document.getElementById('settings-external-url');
             if (input) input.value = '';
             updateExternalUrlPreview();
+        }
+
+        function renderSyncCollectionControl(info) {
+            const normalized = {
+                override: info && typeof info.override === 'boolean' ? info.override : null,
+                environment: info && typeof info.environment === 'boolean' ? info.environment : true,
+                effective: info && typeof info.effective === 'boolean' ? info.effective : true,
+                source: info && info.source === 'dashboard' ? 'dashboard' : 'environment',
+            };
+            syncCollectionInfo = normalized;
+            const check = document.getElementById('settings-sync-collection-check');
+            const sourceEl = document.getElementById('settings-sync-collection-source');
+            const resetBtn = document.getElementById('settings-sync-collection-reset-btn');
+            const cardDisplay = document.getElementById('dashboard-sync-collection-display');
+            if (check) check.checked = normalized.effective;
+            if (sourceEl) {
+                const stateLabel = normalized.effective ? 'Enabled' : 'Disabled';
+                const sourceLabel = normalized.source === 'dashboard' ? 'dashboard override' : '.env SYNC_COLLECTION';
+                sourceEl.textContent = `Effective: ${stateLabel} (${sourceLabel}).`;
+            }
+            if (resetBtn) {
+                resetBtn.disabled = normalized.override === null;
+                resetBtn.hidden = normalized.override === null;
+            }
+            if (cardDisplay) cardDisplay.textContent = normalized.effective ? 'On' : 'Off';
+        }
+
+        async function saveSyncCollectionSetting(value) {
+            const check = document.getElementById('settings-sync-collection-check');
+            const resetBtn = document.getElementById('settings-sync-collection-reset-btn');
+            const statusEl = document.getElementById('settings-sync-collection-status');
+            if (!isAdmin && !isDemo) {
+                renderSyncCollectionControl(syncCollectionInfo);
+                openUnlockModal();
+                return;
+            }
+            if (isDemo) {
+                const nextEffective = value === null ? syncCollectionInfo.environment : Boolean(value);
+                renderSyncCollectionControl({
+                    override: value,
+                    environment: syncCollectionInfo.environment,
+                    effective: nextEffective,
+                    source: value === null ? 'environment' : 'dashboard',
+                });
+                if (statusEl) {
+                    statusEl.style.color = 'var(--text-muted)';
+                    statusEl.textContent = 'Demo Mode: Preview updated locally without saving.';
+                }
+                return;
+            }
+            const requestSeq = ++syncCollectionRequestSeq;
+            const previousInfo = { ...syncCollectionInfo };
+            if (check) check.disabled = true;
+            if (resetBtn) resetBtn.disabled = true;
+            if (statusEl) {
+                statusEl.style.color = 'var(--text-muted)';
+                statusEl.textContent = 'Saving collection sync setting...';
+            }
+            try {
+                const res = await apiFetch('/api/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sync_collection: value }),
+                });
+                if (requestSeq !== syncCollectionRequestSeq) return;
+                if (res.ok) {
+                    const body = await res.json();
+                    const settings = body.settings || body;
+                    currentSettingsData = settings;
+                    const fallback = settings.sync_collection !== undefined ? Boolean(settings.sync_collection) : true;
+                    const nextInfo = settings.sync_collection_info || {
+                        override: value,
+                        environment: previousInfo.environment,
+                        effective: fallback,
+                        source: value === null ? 'environment' : 'dashboard',
+                    };
+                    renderSyncCollectionControl(nextInfo);
+                    if (statusEl) {
+                        statusEl.style.color = 'var(--status-playing)';
+                        statusEl.textContent = nextInfo.effective
+                            ? '✓ Saved — automatic collection adds enabled.'
+                            : '✓ Saved — automatic collection adds disabled; queued collection items are held pending.';
+                    }
+                } else {
+                    const err = await res.json().catch(() => ({}));
+                    renderSyncCollectionControl(previousInfo);
+                    if (statusEl) {
+                        statusEl.style.color = 'var(--status-error)';
+                        const detail = typeof err.detail === 'string' ? err.detail : 'Failed to update collection sync';
+                        statusEl.textContent = `Error: ${detail}`;
+                    }
+                }
+            } catch (err) {
+                if (requestSeq !== syncCollectionRequestSeq) return;
+                renderSyncCollectionControl(previousInfo);
+                if (statusEl) {
+                    statusEl.style.color = 'var(--status-error)';
+                    statusEl.textContent = 'Error: ' + err.message;
+                }
+            } finally {
+                if (requestSeq === syncCollectionRequestSeq) {
+                    if (check) check.disabled = false;
+                    if (resetBtn) resetBtn.disabled = syncCollectionInfo.override === null;
+                }
+            }
+        }
+
+        function toggleSyncCollectionFromSettings() {
+            const check = document.getElementById('settings-sync-collection-check');
+            saveSyncCollectionSetting(Boolean(check?.checked));
+        }
+
+        function resetSyncCollectionOverride() {
+            saveSyncCollectionSetting(null);
         }
 
         function updateExternalUrlPreview() {
@@ -1558,6 +1691,7 @@
             previewNotificationRoute,
             registerServerWebhook,
             resetExternalUrlOverride,
+            resetSyncCollectionOverride,
             saveAllSettingsFromModal,
             saveAniListFromSettings,
             saveMalFromSettings,
@@ -1573,6 +1707,7 @@
             testSettingsServerConnection,
             toggleReconTokenVisibility,
             toggleServerFromSettings,
+            toggleSyncCollectionFromSettings,
             toggleTrackerFromSettings,
             triggerWeeklyDigestNow,
         };

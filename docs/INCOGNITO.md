@@ -100,7 +100,7 @@ Incognito stores minimal non-sensitive protection metadata in a dedicated SQLite
 
 Incognito applies one shared disclosure projection across user-facing surfaces so protected viewings do not leak indirectly:
 
-- **Dashboard Activity, Pagination, CSV/JSON Exports, Analytics, OmniWrapped, and Weekly Digests**: Filtered against current pause windows and saved exclusions; confirmed eligible rewatches appear independently.
+- **Dashboard Activity, Pagination, CSV/JSON Exports, Analytics, and Weekly Digests**: Filtered against current pause windows and saved exclusions; confirmed eligible rewatches appear independently.
 - **Webhook Inspector & Automation Review Queue**: Private events are blocked before capture when active, and retained entries are rechecked before listing, inspecting, copying, testing, or approving. Protected reviews return HTTP `404 Not Found` (indistinguishable from absent entries).
 - **Application Logs & Backup Log Archives**: Log lines (including multiline continuations) whose timestamps fall within a pause or observed private session window are omitted from the log viewer and backup downloads. Unrelated diagnostics sharing the same second can also be withheld; complete coverage failure withholds log disclosures.
 - **Notifications & Failure Alerts**: Viewing notifications and tracker failure alerts recheck Incognito immediately before sending to each destination.

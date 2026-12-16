@@ -72,5 +72,13 @@ def migrate_settings(
         except ValueError:
             # Keep startup resilient; the invalid saved value is surfaced as empty.
             state["external_url"] = ""
+    if "sync_collection" in document:
+        raw_sync_collection = document.get("sync_collection")
+        if raw_sync_collection is None:
+            state["sync_collection"] = None
+        else:
+            sync_col = validate_toggle(raw_sync_collection)
+            if sync_col is not None:
+                state["sync_collection"] = sync_col
     version = document.get("schema_version", 0)
     return state, version if type(version) is int else None

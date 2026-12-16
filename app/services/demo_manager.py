@@ -1248,12 +1248,6 @@ class DemoManager:
         from app.services.analytics_manager import analytics_mgr
         return analytics_mgr.get_summary(period=period, demo=True)
 
-    def get_demo_omniwrapped(self, year: int = 2026) -> dict[str, Any]:
-        if self.analytics is not None:
-            return self.analytics.get_omniwrapped(year=year, demo=True)
-        from app.services.analytics_manager import analytics_mgr
-        return analytics_mgr.get_omniwrapped(year=year, demo=True)
-
 
 @lru_cache(maxsize=1)
 def _legacy_default():

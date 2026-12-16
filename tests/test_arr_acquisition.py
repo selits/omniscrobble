@@ -266,6 +266,12 @@ async def test_radarr_webhook_collection_sync(runtime):
         patch.object(runtime.Config, "WEBHOOK_SECRET", ""),
         patch.object(runtime.Config, "SYNC_COLLECTION", True),
         patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(
+            runtime.trakt,
+            "get_user_settings",
+            new_callable=AsyncMock,
+            return_value={"user": {"username": "selits"}},
+        ),
         patch.object(runtime.trakt, "sync_collection", new_callable=AsyncMock) as mock_sync,
         patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock),
     ):
@@ -1070,3 +1076,146 @@ async def test_arr_test_connection_endpoint_overseerr(runtime):
             assert res_live.status_code == 200
             assert res_live.json()["status"] == "connected"
             assert res_live.json()["version"] == "1.33.2"
+
+
+@pytest.mark.asyncio
+async def test_dashboard_sync_collection_toggle_gates_all_ingestion_and_queue_paths(runtime):
+    import json
+
+    client = make_async_test_client(runtime.app)
+    plex_library_new = {
+        "event": "library.new",
+        "Account": {"title": "selits"},
+        "Server": {"title": "MainServer", "uuid": "srv-col-1"},
+        "Metadata": {
+            "type": "movie",
+            "title": "Dune: Part Two",
+            "year": 2024,
+            "duration": 9960000,
+            "Guid": [{"id": "imdb://tt15239678"}],
+            "librarySectionTitle": "Movies",
+        },
+    }
+    sonarr_dl = {
+        "eventType": "Download",
+        "series": {"title": "Severance", "year": 2022, "tvdbId": 371980},
+        "episodes": [{"episodeNumber": 1, "seasonNumber": 1, "title": "Good News About Hell"}],
+        "episodeFile": {"quality": "WEBDL-1080p"},
+    }
+    radarr_dl = {
+        "eventType": "Download",
+        "movie": {"title": "Dune: Part Two", "year": 2024, "tmdbId": 693134, "imdbId": "tt15239678"},
+        "movieFile": {"quality": "WEBDL-2160p"},
+    }
+    queued_payload = {"movies": [{"title": "Queued Movie", "year": 2024, "ids": {"imdb": "tt9999999"}}]}
+
+    with (
+        patch.object(runtime.Config, "WEBHOOK_SECRET", "col-secret"),
+        patch.object(runtime.Config, "ALLOW_OPEN_ADMIN", False),
+        patch.object(runtime.Config, "SYNC_COLLECTION", True),
+        patch.object(runtime.Config, "PLEX_ALLOWED_USERS", []),
+        patch.object(runtime.trakt, "is_authenticated", return_value=True),
+        patch.object(
+            runtime.trakt,
+            "get_user_settings",
+            new_callable=AsyncMock,
+            return_value={"user": {"username": "selits"}},
+        ),
+        patch.object(runtime.trakt, "sync_collection", new_callable=AsyncMock) as mock_sync,
+        patch.object(runtime.notifier, "dispatch", new_callable=AsyncMock),
+    ):
+        from app.plex_parser import ParsedMedia
+
+        mock_sync.return_value = {"added": {"movies": 1, "episodes": 1}}
+        admin_headers = {"x-webhook-secret": "col-secret"}
+        runtime.settings_mgr.set_server_enabled("plex", True)
+        queued_media = ParsedMedia(
+            event="library.new",
+            username="selits",
+            server_type="plex",
+            media_type="movie",
+            title="Queued Movie",
+            year=2024,
+            duration_ms=7200000,
+            imdb_id="tt9999999",
+            library_section_title="Movies",
+        )
+        queued_id = runtime.queue_mgr.enqueue(
+            "sync_collection", queued_payload, username="default", eligibility_media=queued_media
+        )
+
+        # Disable automatic collection adds via dashboard settings API (with notify_on_collection still True)
+        disable_res = await client.post(
+            "/api/settings",
+            json={"sync_collection": False, "notifications": {"notify_on_collection": True}},
+            headers=admin_headers,
+        )
+        assert disable_res.status_code == 200
+        assert runtime.Config.SYNC_COLLECTION is True
+        assert runtime.settings_mgr.is_collection_notification_enabled() is True
+
+        # Health, diagnostics bundle, and SSR dashboard reflect live off state
+        health = await client.get("/api/health/details", headers=admin_headers)
+        assert health.status_code == 200
+        assert health.json()["sync_collection"] is False
+        bundle = await client.get("/api/diagnostics/bundle", headers=admin_headers)
+        assert bundle.status_code == 200
+        assert bundle.json()["feature_flags"]["sync_collection"] is False
+        home = await client.get("/", headers=admin_headers)
+        assert home.status_code == 200
+        assert '<span id="dashboard-sync-collection-display">Off</span>' in home.text
+
+        # All ingestion paths ignore collection writes while disabled
+        plex_res = await client.post("/webhook", headers=admin_headers, data={"payload": json.dumps(plex_library_new)})
+        assert plex_res.status_code == 200
+        assert plex_res.json()["status"] == "ignored"
+
+        sonarr_res = await client.post("/sonarr", headers=admin_headers, json=sonarr_dl)
+        assert sonarr_res.status_code == 200
+        assert sonarr_res.json()["status"] == "ignored"
+
+        radarr_res = await client.post("/radarr", headers=admin_headers, json=radarr_dl)
+        assert radarr_res.status_code == 200
+        assert radarr_res.json()["status"] == "ignored"
+
+        # Automation-routed library.new also skips collection writes
+        rule_res = await client.put(
+            "/api/automation/rules",
+            headers=admin_headers,
+            json=[
+                {
+                    "name": "Route movies to trakt",
+                    "enabled": True,
+                    "conditions": {"media_types": ["movie"]},
+                    "action": "route",
+                    "trackers": ["trakt"],
+                }
+            ],
+        )
+        assert rule_res.status_code == 200
+        routed_res = await client.post(
+            "/webhook", headers=admin_headers, data={"payload": json.dumps(plex_library_new)}
+        )
+        assert routed_res.status_code == 200
+        assert routed_res.json()["status"] == "skipped"
+        await client.put("/api/automation/rules", headers=admin_headers, json=[])
+
+        # Already-queued sync_collection row remains pending without calling Trakt
+        drain_disabled = await client.post("/api/queue/retry", headers=admin_headers)
+        assert drain_disabled.status_code == 200
+        assert mock_sync.await_count == 0
+        held_item = runtime.queue_mgr.get_item(queued_id)
+        assert held_item is not None and held_item["status"] == "pending"
+
+        # Re-enable via dashboard settings API; ingestion and queued drain resume immediately
+        enable_res = await client.post("/api/settings", json={"sync_collection": True}, headers=admin_headers)
+        assert enable_res.status_code == 200
+        drain_enabled = await client.post("/api/queue/retry", headers=admin_headers)
+        assert drain_enabled.status_code == 200
+        assert mock_sync.await_count == 1
+        assert mock_sync.await_args_list[0].args[0] == queued_payload
+
+        radarr_after = await client.post("/radarr", headers=admin_headers, json=radarr_dl)
+        assert radarr_after.status_code == 200
+        assert radarr_after.json()["status"] == "success"
+        assert mock_sync.await_count == 2

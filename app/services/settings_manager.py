@@ -80,6 +80,7 @@ class SettingsManager:
             "logs": log_archive_defaults,
             "multi_server_mirroring": bool(getattr(self.config, "MULTI_SERVER_MIRRORING", False)),
             "external_url": "",
+            "sync_collection": None,
         }
         self._startup_defaults = deepcopy(self._settings)
         self._loaded_schema_version = self.SCHEMA_VERSION
@@ -137,6 +138,65 @@ class SettingsManager:
     def get_external_url_override(self) -> str:
         """Return the administrator supplied external URL override, if any."""
         return str(self._settings.get("external_url", "") or "")
+
+    def get_sync_collection_override(self) -> bool | None:
+        """Return the administrator supplied collection sync override, if any."""
+        with self._lock:
+            val = self._settings.get("sync_collection")
+            return val if type(val) is bool else None
+
+    def is_sync_collection_enabled(self) -> bool:
+        """Return whether automatic Trakt collection adds are enabled."""
+        return bool(self.get_sync_collection_info()["effective"])
+
+    def get_sync_collection_info(self) -> dict[str, Any]:
+        """Return effective collection sync setting and source metadata."""
+        with self._lock:
+            val = self._settings.get("sync_collection")
+            override = val if type(val) is bool else None
+            env_val = bool(getattr(self.config, "SYNC_COLLECTION", True))
+            return {
+                "override": override,
+                "environment": env_val,
+                "effective": env_val if override is None else override,
+                "source": "dashboard" if override is not None else "environment",
+            }
+
+    def get_collection_disabled_reason(self) -> tuple[str, str]:
+        """Return API/log reason and trace step detail when collection sync is disabled."""
+        if self.get_sync_collection_info().get("source") == "dashboard":
+            return (
+                "Collection sync is disabled in dashboard settings",
+                "Collection sync disabled in dashboard settings",
+            )
+        return (
+            "Collection sync is disabled (SYNC_COLLECTION=false)",
+            "Collection sync disabled (SYNC_COLLECTION=false)",
+        )
+
+    def is_collection_notification_enabled(self) -> bool:
+        """Return whether collection import notifications are enabled."""
+        return bool(
+            self.get_notifications(mask=False).get(
+                "notify_on_collection",
+                getattr(self.config, "NOTIFY_ON_COLLECTION", True),
+            )
+        )
+
+    @persisted_mutation("_settings", RuntimeError)
+    def set_sync_collection(self, enabled: bool | None) -> dict[str, Any]:
+        """Set or clear the dashboard override for automatic collection adds."""
+        if enabled is not None and type(enabled) is not bool:
+            raise ValueError("sync_collection must be a boolean or null.")
+        self._settings["sync_collection"] = enabled
+        self._save_settings()
+        info = self.get_sync_collection_info()
+        logger.info(
+            "Collection sync setting updated: effective=%s (source=%s)",
+            info["effective"],
+            info["source"],
+        )
+        return self.get_all_settings()
 
     @persisted_mutation("_settings", RuntimeError)
     def set_multi_server_mirroring(self, enabled: bool) -> dict[str, Any]:
@@ -645,6 +705,8 @@ class SettingsManager:
                 if str(getattr(self.config, "EXTERNAL_URL", "") or "").strip()
                 else "unset",
             },
+            "sync_collection": self.is_sync_collection_enabled(),
+            "sync_collection_info": self.get_sync_collection_info(),
         }
 
     def get_log_archive_settings(self) -> dict[str, int]:
@@ -704,7 +766,23 @@ class SettingsManager:
         if "external_url" in data:
             self._settings["external_url"] = normalize_external_url(data.get("external_url"))
 
+        sync_collection_updated = False
+        if "sync_collection" in data:
+            raw_sync_collection = data["sync_collection"]
+            if raw_sync_collection is None or type(raw_sync_collection) is bool:
+                self._settings["sync_collection"] = raw_sync_collection
+                sync_collection_updated = True
+            else:
+                raise ValueError("sync_collection must be a boolean or null.")
+
         self._save_settings()
+        if sync_collection_updated:
+            info = self.get_sync_collection_info()
+            logger.info(
+                "Collection sync setting updated: effective=%s (source=%s)",
+                info["effective"],
+                info["source"],
+            )
         return self.get_all_settings(mask_token=True)
 
 

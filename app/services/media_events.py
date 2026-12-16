@@ -244,6 +244,17 @@ class MediaEventProcessor:
         decision = self.multi_tracker.eligibility.execution(parsed, "trakt", capability)
         return None if decision.eligible else {"status": "skipped", "reason": decision.reason}
 
+    def _collection_threshold_snapshot(self) -> tuple[bool, str | None]:
+        info = self.settings_mgr.get_sync_collection_info()
+        if info.get("effective"):
+            return True, None
+        detail = (
+            "Collection sync disabled in dashboard settings"
+            if info.get("source") == "dashboard"
+            else "Collection sync disabled (SYNC_COLLECTION=false)"
+        )
+        return False, detail
+
     @staticmethod
     def _automation_rule_event(media: ParsedMedia, endpoint_name: str) -> dict[str, Any]:
         return {
@@ -673,7 +684,8 @@ class MediaEventProcessor:
                 result["queued"] = True
         elif event == "library.new":
             action_taken = "collection"
-            if "trakt" in selected and self.config.SYNC_COLLECTION:
+            collection_enabled = self.settings_mgr.is_sync_collection_enabled()
+            if "trakt" in selected and collection_enabled:
                 collection_payload = parsed.to_trakt_collection_payload()
                 collection_result = self._trakt_skip(parsed, "collection")
                 if collection_result is None:
@@ -706,6 +718,25 @@ class MediaEventProcessor:
                         )
                 if collection_result.get("status") != "skipped":
                     self.scrobble_stats["collections"] = self.scrobble_stats.get("collections", 0) + 1
+            elif "trakt" in selected and not collection_enabled:
+                disabled_reason, _ = self.settings_mgr.get_collection_disabled_reason()
+                result = {
+                    "status": "skipped",
+                    "reason": disabled_reason,
+                    "automation": evaluation,
+                    "trackers": [],
+                    "skipped": {
+                        tracker: {
+                            "status": "skipped",
+                            "reason": (
+                                disabled_reason
+                                if tracker == "trakt"
+                                else "This tracker does not support collection ingestion."
+                            ),
+                        }
+                        for tracker in selected
+                    },
+                }
             elif selected:
                 result = {
                     "status": "skipped",
@@ -778,13 +809,15 @@ class MediaEventProcessor:
             parsed.model_dump(exclude=REVIEW_MEDIA_EXCLUDED_FIELDS) if action_taken == "pending_review" else None
         )
         self._prepare_retry_status(result, queued_item_ids)
+        sync_collection_enabled, sync_collection_detail = self._collection_threshold_snapshot()
         threshold_step = build_threshold_step(
             event=event,
             media_type=parsed.media_type,
             progress=None if playback_media.realtime_progress_skip_reason else playback_media.progress,
             threshold=threshold,
             scrobble_mode="scrobble",
-            sync_collection=self.config.SYNC_COLLECTION,
+            sync_collection=sync_collection_enabled,
+            sync_collection_detail=sync_collection_detail,
             corroborated_plex_watched=(parsed.event == "media.scrobble" and parsed._plex_corroborated_watched),
         )
         if threshold_step:
@@ -1270,19 +1303,21 @@ class MediaEventProcessor:
             playback_media = parsed
             started_session = None
             if event == "library.new":
-                if not self.config.SYNC_COLLECTION:
+                if not self.settings_mgr.is_sync_collection_enabled():
+                    reason, trace_detail = self.settings_mgr.get_collection_disabled_reason()
                     threshold_step = build_threshold_step(
                         event=event,
                         media_type=parsed.media_type,
                         progress=parsed.progress,
                         threshold=threshold,
                         sync_collection=False,
+                        sync_collection_detail=trace_detail,
                     )
                     if threshold_step:
                         trace.append(threshold_step)
                     self._publish_trace(trace)
                     self._record_request(endpoint_name, 200)
-                    return {"status": "ignored", "reason": "Collection sync is disabled (SYNC_COLLECTION=false)"}
+                    return {"status": "ignored", "reason": reason}
 
                 action_taken = "collection"
                 self.logger.info(f"Adding new media to Trakt collection: {parsed.title}")
@@ -1327,7 +1362,7 @@ class MediaEventProcessor:
                 )
                 self._attach_retries(queued_item_ids, event_id)
                 if (
-                    self.config.NOTIFY_ON_COLLECTION
+                    self.settings_mgr.is_collection_notification_enabled()
                     and not collection_skipped
                     and delivery_outcome(result).state in (DeliveryState.SUCCESS, DeliveryState.RETRY_PENDING)
                 ):
@@ -1618,13 +1653,15 @@ class MediaEventProcessor:
                     released_rejection = True
 
             self._prepare_retry_status(result, queued_item_ids)
+            sync_collection_enabled, sync_collection_detail = self._collection_threshold_snapshot()
             threshold_step = build_threshold_step(
                 event=event,
                 media_type=parsed.media_type,
                 progress=None if playback_media.realtime_progress_skip_reason else playback_media.progress,
                 threshold=threshold,
                 scrobble_mode=self.config.SCROBBLE_MODE,
-                sync_collection=self.config.SYNC_COLLECTION,
+                sync_collection=sync_collection_enabled,
+                sync_collection_detail=sync_collection_detail,
                 corroborated_plex_watched=(parsed.event == "media.scrobble" and parsed._plex_corroborated_watched),
             )
             if threshold_step:
@@ -1716,7 +1753,11 @@ class MediaEventProcessor:
 
         except Exception as e:
             self.logger.error(f"Error executing Trakt action for {parsed.title}: {e}", exc_info=True)
-            if event == "library.new" and "sync_collection" not in completed_writes:
+            if (
+                event == "library.new"
+                and "sync_collection" not in completed_writes
+                and self.settings_mgr.is_sync_collection_enabled()
+            ):
                 if self._trakt_skip(parsed, "collection") is None:
                     enqueue_for_event("sync_collection", parsed.to_trakt_collection_payload(), error=str(e))
                     self.metrics_registry.record_collection(parsed.media_type, "queued")

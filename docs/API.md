@@ -2,7 +2,7 @@
 
 This document provides the complete API reference for **Omniscrobble**, including HTTP methods, paths, authorization requirements, payload structures, and sample responses.
 
-The application registers **182 method/path operations across 158 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
+The application registers **181 method/path operations across 157 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
 
 <p align="center">
   <a href="../README.md"><b>Overview</b></a> •
@@ -31,7 +31,7 @@ The application registers **182 method/path operations across 158 unique paths**
 13. [Runtime Settings Hub](#13-runtime-settings-hub)
 14. [Synthetic Webhook Testing](#14-synthetic-webhook-testing)
 15. [Diagnostics & Webhook Debugger](#15-diagnostics--webhook-debugger)
-16. [Personal Analytics & OmniWrapped](#16-personal-analytics--omniwrapped)
+16. [Personal Analytics](#16-personal-analytics)
 17. [Shared and Personal Watch Lists](#17-shared-and-personal-watch-lists)
 
 ---
@@ -459,8 +459,8 @@ Applied cross-tracker watched-history imports and rating conflict decisions are 
 
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
-| **`/api/settings`** | `GET` | Public / Admin | **Get Runtime Settings**: Public callers receive server/tracker enablement flags only. Admin callers receive the full settings object with credentials masked, including current log archive limits and external URL override/source metadata. |
-| **`/api/settings`** | `POST` / `PUT` | Admin | **Update Runtime Settings**: Updates media server listeners, tracker states, credentials, reconciliation, arr, notifications, rules, log archive limits, and the optional `external_url` dashboard override (empty clears it and falls back to `EXTERNAL_URL`; invalid values return HTTP 422). The override applies to subsequent notification and dashboard webhook links without a restart. Log settings accept `logs.max_bytes` (1–64 MiB) and `logs.backup_count` (1–50), subject to the 128 MiB combined storage cap; changes are persisted and applied immediately. Notification settings accept per-event `notification_routes` with `destinations`, `severity` (`low`, `normal`, `high`, `critical`), and optional `profiles` (configured Plex usernames; empty means all profiles). |
+| **`/api/settings`** | `GET` | Public / Admin | **Get Runtime Settings**: Public callers receive server/tracker enablement flags only. Admin callers receive the full settings object with credentials masked, including current log archive limits, external URL override/source metadata, and `sync_collection` / `sync_collection_info` (`override`, `environment`, `effective`, `source`). |
+| **`/api/settings`** | `POST` / `PUT` | Admin | **Update Runtime Settings**: Updates media server listeners, tracker states, credentials, reconciliation, arr, notifications, rules, log archive limits, the optional `external_url` dashboard override (empty clears it and falls back to `EXTERNAL_URL`; invalid values return HTTP 422), and `sync_collection` (`true`, `false`, or `null` to clear the dashboard override and fall back to `SYNC_COLLECTION`; non-boolean values return HTTP 422). Overrides apply immediately without a restart; disabling `sync_collection` stops new collection writes and leaves queued `sync_collection` items pending until re-enabled. Log settings accept `logs.max_bytes` (1–64 MiB) and `logs.backup_count` (1–50), subject to the 128 MiB combined storage cap; changes are persisted and applied immediately. Notification settings accept per-event `notification_routes` with `destinations`, `severity` (`low`, `normal`, `high`, `critical`), and optional `profiles` (configured Plex usernames; empty means all profiles). |
 | **`/api/settings/rules`** | `GET` | Admin | **Get Scrobble Rules**: Retrieves current scrobble rules (granular episode & movie thresholds, min duration, episode duration toggle, ignored libraries, path regex patterns). Supports `?demo=true`. |
 | **`/api/settings/rules`** | `POST` | Admin | **Update Scrobble Rules**: Updates scrobble thresholds, minimum playback duration, ignored libraries, and regex patterns with automatic clamping and validation. |
 | **`/api/settings/toggle`** | `POST` | Admin | **Toggle Service**: Enables/disables media server listeners or pauses/resumes trackers. |
@@ -497,12 +497,11 @@ for excluded viewings and omit parsed media details.
 
 ---
 
-## 16. Personal Analytics & OmniWrapped
+## 16. Personal Analytics
 
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
 | **`/api/analytics/summary`** | `GET` | Public | **Viewing Analytics Summary**: Returns aggregated watch metrics (cumulative high-precision watch time calculated from exact media runtimes, completed scrobbles, unique titles, completed movies/episodes, star ratings, solo vs shared co-watching ratios, and media server platform distribution). Supports `?period=all\|year\|month\|week`, `?demo=true`, and the same optional filters as `/api/analytics/export`; member accounts remain scoped to their own profile, and profile selection is admin-only. |
-| **`/api/analytics/wrapped`** | `GET` | Public | **OmniWrapped Retrospective**: Computes an annual viewing celebration card including personality archetype heuristics, top binge show, co-watch breakdown, and genre telemetry. Supports `?year=YYYY` (defaults to current year), `?demo=true`, and applies partner/device privacy masking for non-admin callers. |
 | **`/api/analytics/export`** | `GET` | Admin | **Export Activity or Analytics**: Downloads RFC-4180 CSV or schema-versioned JSON for activity or summary data. Optional filters include start and end date (YYYY-MM-DD), profile, media type, server, tracker, and solo/shared viewing. JSON includes schema version, generation time, timezone, timestamp semantics, filters, and records or summary. |
 
 ---

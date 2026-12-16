@@ -37,6 +37,20 @@
                             <button type="button" id="settings-trk-toggle-btn-trakt" onclick="toggleTrackerFromSettings('trakt')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Pause</button>
                             <button type="button" onclick="disconnectTrakt(this)" class="btn-sm u-background-7f1d1d u-border-1px-solid-ef4444 u-color-fee2e2 u-padding-6px-12px">Disconnect</button>
                         </div>
+                        <div class="u-margin-top-12px u-padding-top-12px u-border-top-1px-solid-1e293b">
+                            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-gap-6px u-flex-wrap-wrap">
+                                <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-font-weight-600 u-color-text-heading u-cursor-pointer">
+                                    <input type="checkbox" id="settings-sync-collection-check" onchange="toggleSyncCollectionFromSettings()" class="u-accent-color-0284c7" />
+                                    <span>Automatic collection adds (Trakt)</span>
+                                </label>
+                                <button type="button" id="settings-sync-collection-reset-btn" onclick="resetSyncCollectionOverride()" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px">Use .env value</button>
+                            </div>
+                            <p class="settings-field-help">
+                                Controls automatic Trakt collection writes from Plex (<code>library.new</code>), Sonarr, and Radarr. Disabling stops new collection writes immediately and holds queued collection items pending until re-enabled. Separate from <strong>Collection Import Alerts</strong> under Notifications.
+                            </p>
+                            <p id="settings-sync-collection-source" class="u-margin-4px-0-0 u-font-size-11px u-color-text-muted" aria-live="polite"></p>
+                            <p id="settings-sync-collection-status" class="u-margin-4px-0-0 u-font-size-11px u-color-text-muted" aria-live="polite"></p>
+                        </div>
                     </div>
 
                     <!-- Simkl Card -->

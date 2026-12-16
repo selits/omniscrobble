@@ -109,3 +109,54 @@ def test_bulk_settings_commit_once_and_roll_back_on_atomic_write_failure(config,
     assert reloaded.get_arr_settings()["sonarr_api_key"] == "••••••••-key"
     assert reloaded.is_overseerr_enabled()
     assert reloaded.get_arr_settings()["search_on_add"] is False
+
+
+def test_sync_collection_override_precedence_reload_and_reset(config, monkeypatch):
+    monkeypatch.setattr(config, "SYNC_COLLECTION", True)
+    manager = SettingsManager(config, data_dir=config.BASE_DIR, crypto=CryptoManager(""))
+    assert manager.is_sync_collection_enabled() is True
+    assert manager.get_sync_collection_info() == {
+        "override": None,
+        "environment": True,
+        "effective": True,
+        "source": "environment",
+    }
+
+    monkeypatch.setattr(config, "SYNC_COLLECTION", False)
+    assert manager.is_sync_collection_enabled() is False
+    assert manager.get_sync_collection_info()["source"] == "environment"
+
+    monkeypatch.setattr(config, "SYNC_COLLECTION", True)
+    manager.set_sync_collection(False)
+    assert manager.is_sync_collection_enabled() is False
+    assert manager.get_sync_collection_info() == {
+        "override": False,
+        "environment": True,
+        "effective": False,
+        "source": "dashboard",
+    }
+
+    reloaded = SettingsManager(config, data_dir=config.BASE_DIR, crypto=CryptoManager(""))
+    assert reloaded.is_sync_collection_enabled() is False
+    assert reloaded.get_sync_collection_override() is False
+
+    reloaded.update_all_settings({"sync_collection": None})
+    assert reloaded.get_sync_collection_override() is None
+    assert reloaded.is_sync_collection_enabled() is True
+    assert reloaded.get_sync_collection_info()["source"] == "environment"
+
+
+def test_sync_collection_legacy_snapshot_and_atomic_invalid_reject(config, monkeypatch):
+    monkeypatch.setattr(config, "SYNC_COLLECTION", False)
+    config.SETTINGS_FILE.write_text(json.dumps({"schema_version": 1, "servers": {"plex": True}}))
+    manager = SettingsManager(config, data_dir=config.BASE_DIR, crypto=CryptoManager(""))
+    assert manager.get_sync_collection_override() is None
+    assert manager.is_sync_collection_enabled() is False
+
+    manager.set_sync_collection(True)
+    before = config.SETTINGS_FILE.read_bytes()
+    with pytest.raises(ValueError, match="sync_collection"):
+        manager.update_all_settings({"servers": {"jellyfin": True}, "sync_collection": "invalid"})
+    assert config.SETTINGS_FILE.read_bytes() == before
+    assert manager.is_sync_collection_enabled() is True
+    assert not manager.is_server_enabled("jellyfin")
