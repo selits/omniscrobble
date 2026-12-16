@@ -115,12 +115,14 @@ class WebhookDebugger:
         sanitize_text: TextSanitizer = sanitize_credentials,
         project_activity: ActivityProjection = list,
         activity_session_key: Callable[[OperationContext], str | None] | None = None,
+        on_listener_attempt: Callable[[dict[str, Any]], Any] | None = None,
     ):
         self._clock = resolve_clock(clock)
         self._sanitize_text = sanitize_text
         self._maxlen = maxlen
         self._project_activity = project_activity
         self._activity_session_key = activity_session_key
+        self._on_listener_attempt = on_listener_attempt
         self._buffer: collections.deque[_WebhookCapture] = collections.deque(maxlen=maxlen)
         self._auth_rejections: collections.deque[dict[str, Any]] = collections.deque(maxlen=100)
         self._listener_attempts: collections.deque[_ListenerAttempt] = collections.deque(maxlen=100)
@@ -132,6 +134,13 @@ class WebhookDebugger:
     ) -> None:
         """Keep transport metadata with a private reference for disclosure checks."""
         now = self._clock()
+        metadata = {
+            "source": source,
+            "endpoint": endpoint,
+            "http_status": status,
+            "outcome": outcome,
+            "timestamp": datetime.datetime.fromtimestamp(now, datetime.timezone.utc).isoformat(),
+        }
         with self._lock:
             evidence = None
             if capture_id is not None:
@@ -140,20 +149,19 @@ class WebhookDebugger:
                     return
                 evidence = capture.evidence
             self._listener_cursor += 1
+            cursor = self._listener_cursor
             self._listener_attempts.append(
                 _ListenerAttempt(
-                    self._listener_cursor,
+                    cursor,
                     now,
-                    {
-                        "source": source,
-                        "endpoint": endpoint,
-                        "http_status": status,
-                        "outcome": outcome,
-                        "timestamp": datetime.datetime.fromtimestamp(now, datetime.timezone.utc).isoformat(),
-                    },
+                    metadata,
                     evidence,
                 )
             )
+        if self._on_listener_attempt is not None:
+            visible = evidence is None or bool(self._project_activity([evidence]))
+            if visible:
+                self._on_listener_attempt({"cursor": cursor, "attempt": dict(metadata)})
 
     def get_listener_status(self, since: float | None, after: int | None) -> dict[str, Any]:
         """Start a listener at the current cursor or read the first subsequent attempt."""

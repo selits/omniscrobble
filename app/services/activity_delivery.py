@@ -39,6 +39,7 @@ class ActivityDeliveryManager:
         notifier: Any,
         task_factory=None,
         clock: Clock | None = None,
+        on_event_updated: Callable[[dict[str, Any]], None] | None = None,
     ):
         self._clock = resolve_clock(clock)
         self.task_factory = task_factory or asyncio.create_task
@@ -47,6 +48,11 @@ class ActivityDeliveryManager:
         self.queue = queue
         self.log_manager = log_manager
         self.notifier = notifier
+        self._on_event_updated = on_event_updated
+
+    def _notify_event_updated(self, entry: dict[str, Any]) -> None:
+        if self._on_event_updated is not None:
+            self._on_event_updated(entry)
 
     def get_operation(self, event_id: str, *, namespace: str | None = None) -> LegacyActivityOperation | None:
         """Read typed event facts without rewriting legacy history or delivery outcomes."""
@@ -178,6 +184,7 @@ class ActivityDeliveryManager:
                 update_trace_delivery(event_entry["decision_trace"], current)
                 sanitize_activity_delivery_fields(event_entry, self.log_manager.sanitize_line)
             self.save_events()
+            self._notify_event_updated(event_entry)
             return
 
     def _aggregate_delivery_status(self, delivery: dict[str, str]) -> str:
@@ -362,6 +369,7 @@ class ActivityDeliveryManager:
                     )
                 )
             self.save_events()
+            self._notify_event_updated(event_entry)
             break
 
         if household_destination:
@@ -388,6 +396,7 @@ class ActivityDeliveryManager:
             if event_entry.get("event_id") == event_id:
                 event_entry.setdefault("cowatch_queue_destinations", {})[str(queue_item_id)] = destination
                 self.save_events()
+                self._notify_event_updated(event_entry)
                 return
 
     def update_cowatch_destination(self, event_id: str, destination: str, state: str) -> None:

@@ -31,6 +31,7 @@ MODULES = (
     "watch_lists.js",
     "automation_rules.js",
     "command_palette.js",
+    "stream.js",
 )
 
 _IMPORT_RE = re.compile(

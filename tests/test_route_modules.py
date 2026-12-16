@@ -39,6 +39,7 @@ def test_route_modules_preserve_representative_paths_and_methods(runtime):
         "/api/cross-sync/execute": {"post"},
         "/api/arr/test-connection": {"post"},
         "/api/trackers/status": {"get"},
+        "/api/stream": {"get"},
     }
     for path, methods in expected.items():
         assert {method.lower() for method in paths[path]} == methods

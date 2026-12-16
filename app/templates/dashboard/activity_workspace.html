@@ -7,6 +7,7 @@
                     <label class="u-font-size-12px u-color-text-muted u-cursor-pointer u-display-flex u-align-items-center u-gap-6px">
                         <input type="checkbox" id="auto-refresh-toggle" onchange="toggleAutoRefresh(this)"> Auto-refresh (30s)
                     </label>
+                    <span id="live-stream-badge" class="live-stream-badge" hidden aria-live="polite"></span>
                     <button onclick="fetchEvents()" class="btn-sm">Refresh</button>
                     {{CLEAR_BUTTON}}
                 </div>

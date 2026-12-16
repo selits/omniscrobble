@@ -96,6 +96,7 @@ class PlaybackManager:
         visibility_guard: Callable[[ParsedMedia, float], bool] | None = None,
         finished_visibility_guard: Callable[[ParsedMedia, float], bool] | None = None,
         plex_media_filter: Callable[[ParsedMedia], bool] | None = None,
+        on_change: Callable[[str, str | None], Any] | None = None,
     ):
         self._clock = clock or (lambda: time.time())
         self.stale_timeout_seconds = stale_timeout_seconds
@@ -104,6 +105,7 @@ class PlaybackManager:
         self._finished_visibility_guard = (
             finished_visibility_guard if finished_visibility_guard is not None else visibility_guard
         )
+        self._on_change = on_change
         self.sessions: dict[str, dict[str, Any]] = {}
         self.recently_finished: Optional[dict[str, Any]] = None
         # Private, source-scoped claims prevent a late terminal webhook from
@@ -718,7 +720,13 @@ class PlaybackManager:
             if closed_key is not None:
                 self._forget_plex_close(closed_key)
         self._save_state()
+        if self._allows_active_snapshot(session):
+            self._notify_change("updated", session.get("username"))
         return session
+
+    def _notify_change(self, reason: str, username: str | None) -> None:
+        if self._on_change is not None:
+            self._on_change(reason, username)
 
     def set_cowatch_override(self, session_key: str, mode: Optional[str]) -> Optional[dict[str, Any]]:
         """Set or clear a per-session movie Co-Watch override ('include', 'exclude', or None)."""
@@ -733,6 +741,7 @@ class PlaybackManager:
         if session.get("media_type") != "movie":
             raise ValueError("Per-session Co-Watch override is only supported for active movies.")
         session["cowatch_override"] = mode
+        self._notify_change("updated", session.get("username"))
         return session
 
     def get_cowatch_override(self, media: ParsedMedia) -> Optional[str]:
@@ -953,7 +962,7 @@ class PlaybackManager:
             if existing and isinstance(existing.get("parsed_media"), ParsedMedia)
             else media
         )
-        self.recently_finished = {
+        finished_snapshot = {
             **finished_entry,
             "_parsed_media": visibility_media,
             "_first_observed_at": (
@@ -962,7 +971,14 @@ class PlaybackManager:
                 else finished_entry["finished_at"]
             ),
         }
+        was_visible = (
+            (existing is not None and self._allows_active_snapshot(existing))
+            or self._allows_finished_snapshot(finished_snapshot)
+        )
+        self.recently_finished = finished_snapshot
         self._save_state()
+        if was_visible:
+            self._notify_change("ended", media.username)
         return finished_entry
 
     def expire_stale_sessions(self, *, now: float | None = None) -> None:
@@ -973,10 +989,13 @@ class PlaybackManager:
             for key, session in self.sessions.items()
             if now - session.get("updated_at", 0) > self.stale_timeout_seconds
         ]
+        visible_expired = any(self._allows_active_snapshot(self.sessions[key]) for key in expired)
         for key in expired:
             self.sessions.pop(key, None)
         if expired:
             self._save_state()
+            if visible_expired:
+                self._notify_change("expired", None)
 
     def get_active_sessions(
         self, is_admin: bool = True, profile_username: Optional[str] = None
@@ -1495,6 +1514,8 @@ class PlaybackManager:
                 outcomes.update(reasons)
         if changed:
             self._save_state()
+            if matched:
+                self._notify_change("updated", None)
         return matched
 
     def _freeze_display_position(self, session: dict[str, Any], now: float) -> None:

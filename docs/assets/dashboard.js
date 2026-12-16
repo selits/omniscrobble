@@ -597,10 +597,11 @@ __registerModule('./ui.js', (__exports, __require, __export) => {
 
 // ---- incognito.js ----
 __registerModule('./incognito.js', (__exports, __require, __export) => {
-    __export(__exports, { closeIncognitoControls: () => closeIncognitoControls, enableIncognitoPause: () => enableIncognitoPause, openIncognitoControls: () => openIncognitoControls, resumeIncognitoTracking: () => resumeIncognitoTracking, skipIncognitoSession: () => skipIncognitoSession, updateIncognitoSkipButton: () => updateIncognitoSkipButton });
+    __export(__exports, { closeIncognitoControls: () => closeIncognitoControls, enableIncognitoPause: () => enableIncognitoPause, openIncognitoControls: () => openIncognitoControls, refreshIncognitoSessions: () => refreshIncognitoSessions, refreshIncognitoStatus: () => refreshIncognitoStatus, resumeIncognitoTracking: () => resumeIncognitoTracking, skipIncognitoSession: () => skipIncognitoSession, updateIncognitoSkipButton: () => updateIncognitoSkipButton });
     const { apiFetch, apiJson, cancelApiRequest, isAbortError } = __require('./api.js');
     const fetchPlayback = (...__args) => __omniExports['./playback.js'].fetchPlayback(...__args);
     const renderPlayback = (...__args) => __omniExports['./playback.js'].renderPlayback(...__args);
+    const isLiveStreamConnected = (...__args) => __omniExports['./stream.js'].isLiveStreamConnected(...__args);
     const { closeModal, isModalOpen, openModal, registerModal, setStatusText } = __require('./ui.js');
 
         let incognitoPauseState = null;
@@ -845,6 +846,7 @@ __registerModule('./incognito.js', (__exports, __require, __export) => {
         if ((window.dashboardConfig?.isAdmin || window.dashboardConfig?.isMember) && !window.dashboardConfig?.isDemo) {
             refreshIncognitoStatus();
             setInterval(async () => {
+                if (isLiveStreamConnected()) return;
                 await refreshIncognitoStatus();
                 if (isModalOpen('incognito-modal')) {
                     await refreshIncognitoSessions();
@@ -1749,6 +1751,19 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
         let activeReconSettingsTab = 'plex';
         let listenController;
 
+        function formatWebhookListenAttempt(attempt) {
+            const name = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby' }[attempt.source];
+            const received = `${name} webhook at ${attempt.endpoint} (HTTP ${attempt.http_status})`;
+            const outcome = {
+                received: 'received',
+                auth_rejected: 'rejected. Check the webhook secret.',
+                disabled: 'ignored. The listener is disabled.',
+                payload_too_large: 'rejected. The payload exceeds the 1 MiB limit.',
+                error: 'could not be processed.',
+            }[attempt.outcome] || 'could not be processed.';
+            return `${received} ${outcome}`;
+        }
+
         async function startWebhookListen() {
             const button = document.getElementById('webhook-listen-button');
             const result = document.getElementById('webhook-listen-result');
@@ -1766,28 +1781,36 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
             button.disabled = true;
             result.textContent = 'Waiting for an incoming webhook (60 seconds)…';
             const timer = setTimeout(() => controller.abort('timeout'), 60000);
+            let baselineCursor = null;
+            const onStreamAttempt = (event) => {
+                const detail = event?.detail;
+                if (!detail || !detail.attempt || baselineCursor === null) return;
+                if (typeof detail.cursor === 'number' && detail.cursor <= baselineCursor) return;
+                result.textContent = formatWebhookListenAttempt(detail.attempt);
+                controller.abort('stream_hit');
+            };
+            window.addEventListener('omniscrobble:webhook-listen', onStreamAttempt);
             try {
                 const { cursor } = await apiJson('/api/debug/listen-status', options);
+                baselineCursor = cursor;
                 while (!controller.signal.aborted) {
                     const { attempt } = await apiJson(`/api/debug/listen-status?after=${cursor}`, options);
                     if (attempt) {
-                        const name = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby' }[attempt.source];
-                        const received = `${name} webhook at ${attempt.endpoint} (HTTP ${attempt.http_status})`;
-                        const outcome = {
-                            received: 'received',
-                            auth_rejected: 'rejected. Check the webhook secret.',
-                            disabled: 'ignored. The listener is disabled.',
-                            payload_too_large: 'rejected. The payload exceeds the 1 MiB limit.',
-                            error: 'could not be processed.',
-                        }[attempt.outcome] || 'could not be processed.';
-                        result.textContent = `${received} ${outcome}`;
+                        result.textContent = formatWebhookListenAttempt(attempt);
                         return;
                     }
-                    await new Promise(resolve => setTimeout(resolve, 1000));
+                    await new Promise((resolve) => {
+                        const waitTimer = setTimeout(resolve, 1000);
+                        controller.signal.addEventListener('abort', () => {
+                            clearTimeout(waitTimer);
+                            resolve();
+                        }, { once: true });
+                    });
                 }
             } catch (error) {
                 if (!controller.signal.aborted) result.textContent = error.message;
             } finally {
+                window.removeEventListener('omniscrobble:webhook-listen', onStreamAttempt);
                 clearTimeout(timer);
                 if (listenController === controller) {
                     if (controller.signal.reason === 'timeout') result.textContent = 'No webhook arrived in 60 seconds.';
@@ -3899,12 +3922,12 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
     const updateSetupChecklist = (...__args) => __omniExports['./command_palette.js'].updateSetupChecklist(...__args);
     const { openUnlockModal } = __require('./core.js');
     const { fetchPlayback } = __require('./playback.js');
+    const setLiveStreamEnabled = (...__args) => __omniExports['./stream.js'].setLiveStreamEnabled(...__args);
     const { confirmAction, paginateList, renderDecisionTrace } = __require('./ui.js');
 
         let allEvents = null;
         let eventsCurrentPage = 1;
         let eventsPageSize = 10;
-        let refreshTimer = null;
         const activityFilters = { type: 'all', status: 'all', search: '', user: '' };
         let activityBaselineReady = false;
         const activityFreshKeys = new Set();
@@ -4450,19 +4473,14 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
             const val = cb.checked ? 'true' : 'false';
             localStorage.setItem('omniscrobble_auto_refresh', val);
             localStorage.setItem('plex_trakt_auto_refresh', val);
-            if (cb.checked) {
-                refreshTimer = setInterval(fetchEvents, 30000);
-            } else {
-                if (refreshTimer) clearInterval(refreshTimer);
-                refreshTimer = null;
-            }
+            setLiveStreamEnabled(Boolean(cb.checked));
         }
 
         const savedAutoRefresh = localStorage.getItem('omniscrobble_auto_refresh') || localStorage.getItem('plex_trakt_auto_refresh');
         if (savedAutoRefresh === 'true') {
             const toggle = document.getElementById('auto-refresh-toggle');
             if (toggle) toggle.checked = true;
-            refreshTimer = setInterval(fetchEvents, 30000);
+            setLiveStreamEnabled(true);
         }
 });
 
@@ -8988,6 +9006,225 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
         }
 });
 
+// ---- stream.js ----
+__registerModule('./stream.js', (__exports, __require, __export) => {
+    __export(__exports, { setLiveStreamEnabled: () => setLiveStreamEnabled, isLiveStreamConnected: () => isLiveStreamConnected, getLiveStreamState: () => getLiveStreamState });
+    const { fetchEvents, loadQueueInspector } = __require('./activity.js');
+    const { isDemo } = __require('./api.js');
+    const { refreshIncognitoSessions, refreshIncognitoStatus } = __require('./incognito.js');
+    const { fetchPlayback } = __require('./playback.js');
+    const { isModalOpen } = __require('./ui.js');
+
+        let streamEnabled = false;
+        let eventSource = null;
+        let streamConnected = false;
+        let fallbackTimer = null;
+        let reconnectTimer = null;
+        let consecutiveErrors = 0;
+        const debounceTimers = new Map();
+
+        function clearDebounceTimers() {
+            for (const timer of debounceTimers.values()) {
+                clearTimeout(timer);
+            }
+            debounceTimers.clear();
+        }
+
+        function scheduleChannel(key, fn, delayMs = 150) {
+            const existing = debounceTimers.get(key);
+            if (existing) clearTimeout(existing);
+            const timer = setTimeout(() => {
+                debounceTimers.delete(key);
+                void fn();
+            }, delayMs);
+            debounceTimers.set(key, timer);
+        }
+
+        function updateLiveStreamBadge(mode) {
+            const badge = document.getElementById('live-stream-badge');
+            if (!badge) return;
+            badge.classList.remove('is-live', 'is-polling');
+            if (mode === 'live') {
+                badge.hidden = false;
+                badge.textContent = '● Live';
+                badge.classList.add('is-live');
+                badge.title = 'Real-time Server-Sent Events connected';
+            } else if (mode === 'polling') {
+                badge.hidden = false;
+                badge.textContent = 'Polling (30s)';
+                badge.classList.add('is-polling');
+                badge.title = 'Using 30-second polling fallback';
+            } else {
+                badge.hidden = true;
+                badge.textContent = '';
+                badge.removeAttribute('title');
+            }
+        }
+
+        function startFallbackPolling() {
+            if (fallbackTimer) return;
+            fallbackTimer = setInterval(() => {
+                void fetchEvents();
+                void fetchPlayback();
+            }, 30000);
+        }
+
+        function stopFallbackPolling() {
+            if (!fallbackTimer) return;
+            clearInterval(fallbackTimer);
+            fallbackTimer = null;
+        }
+
+        function closeEventSource() {
+            if (eventSource) {
+                eventSource.close();
+                eventSource = null;
+            }
+            streamConnected = false;
+        }
+
+        function parseEventData(event) {
+            if (!event || typeof event.data !== 'string' || !event.data) return {};
+            try {
+                const parsed = JSON.parse(event.data);
+                return parsed && typeof parsed === 'object' ? parsed : {};
+            } catch (_e) {
+                return {};
+            }
+        }
+
+        function scheduleReconnect() {
+            if (!streamEnabled || isDemo || document.visibilityState === 'hidden' || reconnectTimer) {
+                return;
+            }
+            const delayMs = Math.min(60000, 1000 * (2 ** Math.min(Math.max(0, consecutiveErrors - 1), 6)));
+            reconnectTimer = setTimeout(() => {
+                reconnectTimer = null;
+                connectStream();
+            }, delayMs);
+        }
+
+        function connectStream() {
+            if (!streamEnabled || isDemo || typeof EventSource !== 'function') {
+                return;
+            }
+            if (reconnectTimer) {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+            }
+            closeEventSource();
+            const source = new EventSource('/api/stream');
+            eventSource = source;
+
+            const markConnected = () => {
+                if (eventSource !== source || !streamEnabled) return;
+                streamConnected = true;
+                consecutiveErrors = 0;
+                stopFallbackPolling();
+                updateLiveStreamBadge('live');
+            };
+
+            source.onopen = markConnected;
+            source.addEventListener('connected', markConnected);
+            source.addEventListener('playback', () => {
+                scheduleChannel('playback', () => fetchPlayback());
+            });
+            source.addEventListener('activity', () => {
+                scheduleChannel('activity', () => fetchEvents());
+            });
+            source.addEventListener('incognito', () => {
+                scheduleChannel('incognito', async () => {
+                    await refreshIncognitoStatus();
+                    if (isModalOpen('incognito-modal')) {
+                        await refreshIncognitoSessions();
+                    }
+                });
+            });
+            source.addEventListener('queue', () => {
+                scheduleChannel('queue', () => {
+                    if (document.getElementById('queue-inspector')?.open) {
+                        return loadQueueInspector();
+                    }
+                    return Promise.resolve();
+                });
+            });
+            source.addEventListener('webhook_listen', (event) => {
+                window.dispatchEvent(new CustomEvent('omniscrobble:webhook-listen', {
+                    detail: parseEventData(event),
+                }));
+            });
+            source.addEventListener('reconciliation', (event) => {
+                window.dispatchEvent(new CustomEvent('omniscrobble:reconciliation-progress', {
+                    detail: parseEventData(event),
+                }));
+            });
+            source.onerror = () => {
+                if (eventSource !== source) return;
+                closeEventSource();
+                if (!streamEnabled) {
+                    updateLiveStreamBadge('off');
+                    return;
+                }
+                consecutiveErrors += 1;
+                startFallbackPolling();
+                updateLiveStreamBadge('polling');
+                scheduleReconnect();
+            };
+        }
+
+        function setLiveStreamEnabled(enabled) {
+            streamEnabled = Boolean(enabled);
+            if (reconnectTimer) {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+            }
+            clearDebounceTimers();
+            if (!streamEnabled) {
+                closeEventSource();
+                stopFallbackPolling();
+                updateLiveStreamBadge('off');
+                return;
+            }
+            if (isDemo || typeof EventSource !== 'function') {
+                closeEventSource();
+                startFallbackPolling();
+                updateLiveStreamBadge(isDemo ? 'off' : 'polling');
+                return;
+            }
+            connectStream();
+        }
+
+        function isLiveStreamConnected() {
+            return Boolean(streamEnabled && streamConnected);
+        }
+
+        function getLiveStreamState() {
+            return {
+                enabled: streamEnabled,
+                connected: streamConnected,
+                polling: Boolean(fallbackTimer),
+                consecutiveErrors,
+            };
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && streamEnabled && !isDemo && !eventSource) {
+                consecutiveErrors = 0;
+                connectStream();
+            }
+        });
+
+        window.addEventListener('pagehide', () => {
+            if (reconnectTimer) {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+            }
+            clearDebounceTimers();
+            closeEventSource();
+            stopFallbackPolling();
+        });
+});
+
     // Initialize ES modules in declared order and publish explicit DOM/public function exports.
     __exposeModuleFunctions(__require('./api.js'));
     __exposeModuleFunctions(__require('./ui.js'));
@@ -9008,5 +9245,6 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
     __exposeModuleFunctions(__require('./watch_lists.js'));
     __exposeModuleFunctions(__require('./automation_rules.js'));
     __exposeModuleFunctions(__require('./command_palette.js'));
+    __exposeModuleFunctions(__require('./stream.js'));
     window.OmniscrobbleModules = Object.freeze(__omniExports);
 })();

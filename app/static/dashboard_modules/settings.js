@@ -13,6 +13,19 @@
         let activeReconSettingsTab = 'plex';
         let listenController;
 
+        function formatWebhookListenAttempt(attempt) {
+            const name = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby' }[attempt.source];
+            const received = `${name} webhook at ${attempt.endpoint} (HTTP ${attempt.http_status})`;
+            const outcome = {
+                received: 'received',
+                auth_rejected: 'rejected. Check the webhook secret.',
+                disabled: 'ignored. The listener is disabled.',
+                payload_too_large: 'rejected. The payload exceeds the 1 MiB limit.',
+                error: 'could not be processed.',
+            }[attempt.outcome] || 'could not be processed.';
+            return `${received} ${outcome}`;
+        }
+
         export async function startWebhookListen() {
             const button = document.getElementById('webhook-listen-button');
             const result = document.getElementById('webhook-listen-result');
@@ -30,28 +43,36 @@
             button.disabled = true;
             result.textContent = 'Waiting for an incoming webhook (60 seconds)…';
             const timer = setTimeout(() => controller.abort('timeout'), 60000);
+            let baselineCursor = null;
+            const onStreamAttempt = (event) => {
+                const detail = event?.detail;
+                if (!detail || !detail.attempt || baselineCursor === null) return;
+                if (typeof detail.cursor === 'number' && detail.cursor <= baselineCursor) return;
+                result.textContent = formatWebhookListenAttempt(detail.attempt);
+                controller.abort('stream_hit');
+            };
+            window.addEventListener('omniscrobble:webhook-listen', onStreamAttempt);
             try {
                 const { cursor } = await apiJson('/api/debug/listen-status', options);
+                baselineCursor = cursor;
                 while (!controller.signal.aborted) {
                     const { attempt } = await apiJson(`/api/debug/listen-status?after=${cursor}`, options);
                     if (attempt) {
-                        const name = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby' }[attempt.source];
-                        const received = `${name} webhook at ${attempt.endpoint} (HTTP ${attempt.http_status})`;
-                        const outcome = {
-                            received: 'received',
-                            auth_rejected: 'rejected. Check the webhook secret.',
-                            disabled: 'ignored. The listener is disabled.',
-                            payload_too_large: 'rejected. The payload exceeds the 1 MiB limit.',
-                            error: 'could not be processed.',
-                        }[attempt.outcome] || 'could not be processed.';
-                        result.textContent = `${received} ${outcome}`;
+                        result.textContent = formatWebhookListenAttempt(attempt);
                         return;
                     }
-                    await new Promise(resolve => setTimeout(resolve, 1000));
+                    await new Promise((resolve) => {
+                        const waitTimer = setTimeout(resolve, 1000);
+                        controller.signal.addEventListener('abort', () => {
+                            clearTimeout(waitTimer);
+                            resolve();
+                        }, { once: true });
+                    });
                 }
             } catch (error) {
                 if (!controller.signal.aborted) result.textContent = error.message;
             } finally {
+                window.removeEventListener('omniscrobble:webhook-listen', onStreamAttempt);
                 clearTimeout(timer);
                 if (listenController === controller) {
                     if (controller.signal.reason === 'timeout') result.textContent = 'No webhook arrived in 60 seconds.';

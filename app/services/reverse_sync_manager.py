@@ -65,6 +65,7 @@ class ReverseSyncManager:
         sleep: Sleep | None = None,
         eligibility_policy: EligibilityPolicy | None = None,
         active_viewing: Callable[[ParsedMedia, str | None], bool] | None = None,
+        on_progress: Callable[[dict[str, Any]], Any] | None = None,
     ):
         self._transport_factory = transport_factory
         self._sleep = resolve_sleep(sleep)
@@ -72,6 +73,7 @@ class ReverseSyncManager:
         self.config = config
         self._settings = settings
         self._active_viewing = active_viewing
+        self._on_progress = on_progress
         self.eligibility = eligibility_policy or EligibilityPolicy(
             media_filter=self.settings.is_media_allowed,
             tracker_enabled=lambda tracker: self.settings.is_tracker_enabled(tracker),
@@ -122,6 +124,17 @@ class ReverseSyncManager:
             "status": "idle",
             "message": "",
         }
+
+    def _notify_progress(self) -> None:
+        if self._on_progress is None:
+            return
+        self._on_progress({
+            "mode": "reconcile",
+            "status": str(self._sync_progress.get("status") or "idle"),
+            "in_progress": bool(self._sync_progress.get("in_progress")),
+            "processed": int(self._sync_progress.get("current") or 0),
+            "total": int(self._sync_progress.get("total") or 0),
+        })
 
     @property
     def settings(self):
@@ -599,6 +612,7 @@ class ReverseSyncManager:
             "status": "syncing",
             "message": f"Reconciling {len(target_items)} items...",
         }
+        self._notify_progress()
 
         reconciled_items: dict[tuple[str, str], dict[str, Any]] = {}
         uncertain_history: set[tuple[str, str]] = set()
@@ -729,6 +743,7 @@ class ReverseSyncManager:
                         if tracker_result.get("error") == "Trakt did not match the rated item.":
                             failed_item["reason"] = "Trakt did not match the rated item."
                     item_results.append(failed_item)
+                self._notify_progress()
 
             status = "completed"
         except asyncio.CancelledError:
@@ -755,6 +770,7 @@ class ReverseSyncManager:
             )
             if status == "completed":
                 self._last_sync_time = finished_at
+            self._notify_progress()
             direction_label = (
                 "trakt_to_server" if direction in {"trakt_to_server", "trakt_to_plex"}
                 else "server_to_trakt" if direction in {"server_to_trakt", "plex_to_trakt"}

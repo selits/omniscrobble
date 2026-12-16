@@ -34,6 +34,7 @@ class ActivityHandlers:
     save_recent_events: Callable[[], None]
     save_scrobble_stats: Callable[[], None]
     project_activity: Callable[[list[dict[str, Any]]], list[dict[str, Any]]]
+    on_events_cleared: Callable[[], Any] | None = None
 
     def get_events(self, request: Request, limit: Optional[int] = None, offset: int = 0) -> dict[str, Any]:
         if request.query_params.get("demo") == "true":
@@ -83,6 +84,8 @@ class ActivityHandlers:
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         self.recent_events.clear()
         self.save_recent_events()
+        if self.on_events_cleared is not None:
+            self.on_events_cleared()
         return {"status": "cleared"}
 
     def reset_stats_endpoint(self, request: Request) -> dict[str, Any]:

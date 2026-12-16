@@ -6237,6 +6237,22 @@
         "summary": "Reset Stats Endpoint"
       }
     },
+    "/api/stream": {
+      "get": {
+        "operationId": "stream_events_api_stream_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Stream Events"
+      }
+    },
     "/api/sync/background/run": {
       "post": {
         "description": "Manually trigger an automated background cloud reconciliation cycle.",

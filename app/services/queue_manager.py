@@ -100,6 +100,7 @@ class QueueManager:
         *,
         clock: Clock | None = None,
         sanitize_error: Callable[[str], str] = sanitize_credentials,
+        on_change: Callable[[], Any] | None = None,
     ):
         self._clock = resolve_clock(clock)
         self.sanitize_error = sanitize_error
@@ -108,7 +109,12 @@ class QueueManager:
         self._active_deliveries = 0
         self._restore_in_progress = False
         self.next_worker_check_at: float | None = None
+        self._on_change = on_change
         self.init_db()
+
+    def _notify_change(self) -> None:
+        if self._on_change is not None:
+            self._on_change()
 
     def _get_connection(self) -> sqlite3.Connection:
         if self._future_schema_version is not None:
@@ -350,6 +356,7 @@ class QueueManager:
             conn.commit()
             item_id = cursor.lastrowid or 0
         logger.info("%s %s queue operation (id: %s)", "Reserved" if in_flight else "Enqueued", event_type, item_id)
+        self._notify_change()
         return item_id
 
     @staticmethod
@@ -707,6 +714,7 @@ class QueueManager:
                 (item_id,),
             )
             conn.commit()
+        self._notify_change()
         return "queued"
 
     def discard_item(self, item_id: int) -> bool:
@@ -717,7 +725,10 @@ class QueueManager:
                 (item_id,),
             )
             conn.commit()
-            return cursor.rowcount == 1
+            removed = cursor.rowcount == 1
+        if removed:
+            self._notify_change()
+        return removed
 
     def claim_pending(
         self,
@@ -849,6 +860,7 @@ class QueueManager:
                 (now, item_id),
             )
             conn.commit()
+        self._notify_change()
 
     def paired_trakt_completion_state(self, item: dict[str, Any]) -> str | None:
         """Find a legacy stop/history companion for the same activity and destination."""
@@ -905,7 +917,8 @@ class QueueManager:
                 (new_count, self.sanitize_error(error), new_status, item_id),
             )
             conn.commit()
-            return new_status
+        self._notify_change()
+        return new_status
 
     def get_pending_count(self) -> int:
         """Return pending and currently leased queue item count."""
@@ -1169,6 +1182,7 @@ class QueueManager:
             deleted = cursor.rowcount
         if deleted > 0:
             logger.info(f"Pruned {deleted} offline queue records older than {days} days")
+            self._notify_change()
         return deleted
 
     prune_completed = prune_queue
@@ -1178,6 +1192,7 @@ class QueueManager:
         with self._get_connection() as conn:
             conn.execute("DELETE FROM queued_events")
             conn.commit()
+        self._notify_change()
 
     def retry_all_failed(self) -> int:
         """Requeue safe idempotent failures; history writes need item-level confirmation."""
@@ -1192,7 +1207,10 @@ class QueueManager:
                 protected_types,
             )
             conn.commit()
-            return cursor.rowcount
+            updated = cursor.rowcount
+        if updated > 0:
+            self._notify_change()
+        return updated
 
 
 async def process_queue(

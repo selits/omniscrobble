@@ -1,5 +1,6 @@
         import { apiFetch, apiJson, cancelApiRequest, isAbortError } from './api.js';
         import { fetchPlayback, renderPlayback } from './playback.js';
+        import { isLiveStreamConnected } from './stream.js';
         import { closeModal, isModalOpen, openModal, registerModal, setStatusText } from './ui.js';
 
         let incognitoPauseState = null;
@@ -244,6 +245,7 @@
         if ((window.dashboardConfig?.isAdmin || window.dashboardConfig?.isMember) && !window.dashboardConfig?.isDemo) {
             refreshIncognitoStatus();
             setInterval(async () => {
+                if (isLiveStreamConnected()) return;
                 await refreshIncognitoStatus();
                 if (isModalOpen('incognito-modal')) {
                     await refreshIncognitoSessions();
@@ -256,6 +258,8 @@
             closeIncognitoControls,
             enableIncognitoPause,
             openIncognitoControls,
+            refreshIncognitoSessions,
+            refreshIncognitoStatus,
             resumeIncognitoTracking,
             skipIncognitoSession,
             updateIncognitoSkipButton,

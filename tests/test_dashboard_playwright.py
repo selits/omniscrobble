@@ -3,20 +3,25 @@
 import asyncio
 import json
 import os
+import socket
 from pathlib import Path
 from urllib.parse import urlparse
 
 import pytest
 import pytest_asyncio
+import uvicorn
 from playwright.async_api import Browser, Page, Route, async_playwright, expect
 from playwright.async_api import Error as PlaywrightError
 
+from app.application import create_production_app
+from app.main import APP_VERSION
 from app.plex_parser import ParsedMedia
 from app.services.automation_rules import AutomationRulesManager
 from app.services.dashboard_auth_manager import DashboardAuthManager
 from app.services.operation_conversion import saved_observation_context, source_facts_from_media
 from app.services.watch_list_manager import WatchListManager
 from tests.helpers import make_async_test_client
+from tests.test_composition import owned_config
 
 _ALL_ENGINES = ("chromium", "firefox", "webkit")
 
@@ -1893,7 +1898,7 @@ async def test_es_module_bundle_registers_explicit_exports_and_encapsulates_priv
         };
     }""")
 
-    assert result["moduleCount"] == 19
+    assert result["moduleCount"] == 20
     assert result["hasPriorityModules"] is True
     assert result["apiExportsValid"] is True
     assert result["incognitoExportsValid"] is True
@@ -2333,3 +2338,123 @@ async def test_settings_hub_backup_schedule_and_alert_toggles_in_browser(admin_d
     await page.locator("#tab-diagnostics").click()
     await expect(page.locator("#backup-schedule-summary")).to_contain_text("Automated backups:")
     await expect(page.locator("#backup-schedule-summary")).to_contain_text("12h")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_sse_live_activity_refresh_in_browser(browser: Browser, tmp_path: Path) -> None:
+    """Enabling Auto-refresh connects to /api/stream and updates Activity live on SSE push."""
+    config = owned_config(tmp_path)
+    config.WEBHOOK_SECRET = "pw-sse-secret"
+    app = create_production_app(config, version=APP_VERSION)
+    runtime = app.state.runtime
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    server = uvicorn.Server(
+        uvicorn.Config(app, host="127.0.0.1", port=port, log_config=None, log_level=None, lifespan="off")
+    )
+    server_task = asyncio.create_task(server.serve(sockets=[sock]))
+    while not server.started:
+        await asyncio.sleep(0.01)
+
+    context = None
+    page = None
+    page_errors: list[str] = []
+    try:
+        context = await browser.new_context(
+            viewport={"width": 1280, "height": 900},
+            extra_http_headers={"x-webhook-secret": config.WEBHOOK_SECRET},
+        )
+        page = await context.new_page()
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+        await page.goto(f"http://127.0.0.1:{port}/", wait_until="domcontentloaded")
+        await page.locator("#workspace-nav").wait_for(state="visible")
+        await page.wait_for_function("document.documentElement.dataset.workspacesReady === 'true'")
+
+        await page.locator("#auto-refresh-toggle").check()
+        badge = page.locator("#live-stream-badge")
+        await expect(badge).to_be_visible()
+        await expect(badge).to_have_text("● Live")
+
+        media = ParsedMedia(
+            event="media.scrobble",
+            username="selits",
+            title="Live SSE Premiere",
+            year=2026,
+            media_type="movie",
+            progress=98.0,
+            server_type="plex",
+        )
+        runtime.log_event(media, "scrobble", {"status": "ok", "synced_trackers": ["trakt"]})
+
+        await expect(page.locator("#events-tbody")).to_contain_text("Live SSE Premiere")
+        assert page_errors == []
+
+        await page.locator("#auto-refresh-toggle").uncheck()
+        await expect(badge).to_be_hidden()
+    finally:
+        if page is not None:
+            await page.close()
+        if context is not None:
+            await context.close()
+        server.should_exit = True
+        await runtime.aclose()
+        await asyncio.wait_for(server_task, timeout=5.0)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_sse_fallback_to_polling_on_stream_error_in_browser(admin_dashboard_page: Page) -> None:
+    """When /api/stream fails, the dashboard falls back to 30s polling without page errors."""
+    page = admin_dashboard_page
+    page_errors: list[str] = []
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+    async def fail_stream(route: Route) -> None:
+        await route.fulfill(status=502, content_type="text/plain", body="bad gateway")
+
+    await page.route("**/api/stream*", fail_stream)
+    try:
+        await page.locator("#tab-operations").click()
+        toggle = page.locator("#auto-refresh-toggle")
+        badge = page.locator("#live-stream-badge")
+        await toggle.check()
+        await expect(badge).to_be_visible()
+        await expect(badge).to_have_text("Polling (30s)")
+        assert page_errors == []
+    finally:
+        await page.evaluate("""() => {
+            const toggle = document.getElementById('auto-refresh-toggle');
+            if (toggle && toggle.checked) toggle.click();
+            localStorage.removeItem('omniscrobble_auto_refresh');
+            localStorage.removeItem('plex_trakt_auto_refresh');
+        }""")
+        await page.unroute("**/api/stream*", fail_stream)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_sse_disabled_in_demo_mode_in_browser(dashboard_page: Page) -> None:
+    """Demo mode keeps auto-refresh local and never opens /api/stream."""
+    page = dashboard_page
+    stream_requests: list[str] = []
+
+    def on_req(req) -> None:
+        if "/api/stream" in req.url:
+            stream_requests.append(req.url)
+
+    page.on("request", on_req)
+    try:
+        toggle = page.locator("#auto-refresh-toggle")
+        await toggle.check()
+        state = await page.evaluate("window.OmniscrobbleModules['./stream.js'].getLiveStreamState()")
+        assert state["enabled"] is True
+        assert state["connected"] is False
+        assert state["polling"] is True
+        assert stream_requests == []
+    finally:
+        page.remove_listener("request", on_req)
+        await page.evaluate("""() => {
+            const toggle = document.getElementById('auto-refresh-toggle');
+            if (toggle && toggle.checked) toggle.click();
+            localStorage.removeItem('omniscrobble_auto_refresh');
+            localStorage.removeItem('plex_trakt_auto_refresh');
+        }""")
