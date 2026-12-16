@@ -231,11 +231,11 @@ omniscrobble/
 │   │   ├── accounts.py             # Dashboard account and admin account route declarations
 │   │   ├── acquisition.py          # Sonarr/Radarr acquisition behavior and route declarations
 │   │   ├── activity.py             # Activity projection, clearing, stats, playback and logs
-│   │   ├── analytics.py            # Analytics and annual report route bindings
+│   │   ├── analytics.py            # Analytics summary/export handlers and route bindings
 │   │   ├── automation.py           # Rule previews, review claims and approved event dispatch
-│   │   ├── backups.py              # Backup snapshot, export, and restore route bindings
-│   │   ├── dashboard.py            # Dashboard page bindings, viewer scope, and cookies
-│   │   ├── household.py            # Co-watch and household rules route bindings
+│   │   ├── backups.py              # Backup snapshot, export, and restore handlers and route bindings
+│   │   ├── dashboard.py            # Dashboard/auth page handlers, viewer scope, and cookies
+│   │   ├── household.py            # Co-watch and household rule handlers, request models, and route bindings
 │   │   ├── integrations.py         # Tracker authorization, diagnostics, and route bindings
 │   │   ├── ingestion.py            # Webhook authentication, decoding and media/player ingestion
 │   │   ├── manual.py               # Manual scrobble/history authorization, demo and actor resolution
@@ -310,6 +310,8 @@ omniscrobble/
 │   │   ├── watch_list_manager.py    # Versioned local watch lists and JSON/TXT interchange
 │   │   ├── arr_bridge.py            # Content Bridge manager for Trakt watchlist sync & ecosystem health
 │   │   ├── atomic_writer.py         # Crash-resilient atomic JSON/text file persistence with fsync
+│   │   ├── auth_templates.py        # Shared CSRF/XSS-safe standalone auth & login page rendering
+│   │   ├── backup_manager.py        # Backup archive assembly, snapshot retention & staged restore service
 │   │   ├── backup_manifest.py       # Supported backup files, upload limits, and restore target checks
 │   │   ├── cloud_sync_manager.py    # Automated background cloud reconciliation, Letterboxd CSV snapshots & mutex locks
 │   │   ├── cowatch_manager.py       # Watch Together whitelist & dual-scrobble rules engine
@@ -371,10 +373,8 @@ omniscrobble/
 │   │   │   ├── settings_servers.html # Media server and listener settings
 │   │   │   ├── settings_trackers.html # Tracker connections and credentials
 │   │   │   └── workspace_navigation.html # Header, health strip, and workspace tabs
-│   │   ├── auth.html                # Trakt device activation view
-│   │   ├── auth_simkl.html          # Simkl OAuth device PIN activation view
-│   │   ├── auth_anilist.html        # AniList access token authorization view
-│   │   ├── auth_mal.html            # MyAnimeList access token authorization view
+│   │   ├── auth_base.html           # Shared CSRF/XSS-safe shell and flows for standalone tracker auth
+│   │   ├── auth.html                # Trakt device activation body partial
 │   │   └── auth_locked.html         # Admin authorization gate view
 │   ├── config.py                    # Typed defaults; explicit dotenv loading at entrypoints
 │   ├── main.py                      # Default ASGI entrypoint and legacy compatibility reads

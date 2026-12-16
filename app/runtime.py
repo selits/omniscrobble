@@ -1,31 +1,26 @@
 """Per-application HTTP handlers and runtime state during CQ2 migration."""
 
 import asyncio
-import csv
 import datetime
 import html as html
-import io
 import json
 import logging
 import os
 import secrets
 import sqlite3
-import stat
 import time
-import zipfile
 from collections import Counter, deque
 from collections.abc import Callable
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager
 from datetime import timezone
-from hashlib import sha256
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Annotated, Any, Literal, Optional
 
 import httpx
 import uvicorn as uvicorn
 from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi import Form as Form
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse
 from fastapi.responses import JSONResponse as JSONResponse
 from pydantic import BaseModel, Field
 
@@ -75,15 +70,38 @@ from app.routes.acquisition import (
 )
 from app.routes.activity import ActivityHandlers
 from app.routes.activity import create_router as create_activity_router
+from app.routes.analytics import AnalyticsHandlers
 from app.routes.analytics import create_router as create_analytics_router
 from app.routes.automation import AutomationEvaluationRequest as AutomationEvaluationRequest
 from app.routes.automation import AutomationHandlers
 from app.routes.automation import AutomationReviewDecision as AutomationReviewDecision
 from app.routes.automation import AutomationRulesPreviewRequest as AutomationRulesPreviewRequest
 from app.routes.automation import create_router as create_automation_router
+from app.routes.backups import BackupHandlers
 from app.routes.backups import create_router as create_backups_router
-from app.routes.dashboard import DashboardHandlers
+from app.routes.dashboard import AuthPageHandlers, DashboardHandlers
 from app.routes.dashboard import create_router as create_dashboard_router
+from app.routes.household import (
+    AddDeviceRequest as AddDeviceRequest,
+)
+from app.routes.household import (
+    AddShowRequest as AddShowRequest,
+)
+from app.routes.household import (
+    CowatchSessionOverrideRequest as CowatchSessionOverrideRequest,
+)
+from app.routes.household import (
+    CowatchSettingsRequest as CowatchSettingsRequest,
+)
+from app.routes.household import (
+    CowatchSyncRequest as CowatchSyncRequest,
+)
+from app.routes.household import (
+    HouseholdHandlers,
+)
+from app.routes.household import (
+    HouseholdRuleRequest as HouseholdRuleRequest,
+)
 from app.routes.household import create_router as create_household_router
 from app.routes.incognito import IncognitoHandlers
 from app.routes.incognito import create_router as create_incognito_router
@@ -138,17 +156,25 @@ from app.routes.webhooks import create_router as create_webhooks_router
 from app.services.activity_delivery import ActivityDeliveryManager, sanitize_activity_delivery_fields
 from app.services.anime_resolver import AnimeResolver as AnimeResolver
 from app.services.atomic_writer import atomic_write_json
+from app.services.auth_templates import AUTH_LOCKED_HTML as AUTH_LOCKED_HTML
+from app.services.auth_templates import build_trakt_auth_template
 from app.services.automation_review import REVIEW_EVIDENCE_KEY, ReviewEvidence
 from app.services.automation_rules import AutomationRuleError as AutomationRuleError
 from app.services.automation_rules import AutomationRulesManager as AutomationRulesManager
-from app.services.backup_manifest import (
-    BACKUP_FILES,
-    PRIMARY_TOKENS,
-    backup_category,
-    checked_backup_path,
-    read_backup_upload,
-    write_restored_file,
+from app.services.backup_manager import (
+    BACKUP_FORMAT_VERSION as BACKUP_FORMAT_VERSION,
 )
+from app.services.backup_manager import (
+    MAX_BACKUP_ARCHIVE_BYTES as MAX_BACKUP_ARCHIVE_BYTES,
+)
+from app.services.backup_manager import (
+    MAX_BACKUP_ENTRIES as MAX_BACKUP_ENTRIES,
+)
+from app.services.backup_manager import (
+    MAX_BACKUP_UNCOMPRESSED_BYTES as MAX_BACKUP_UNCOMPRESSED_BYTES,
+)
+from app.services.backup_manager import BackupManager
+from app.services.backup_manifest import write_restored_file as write_restored_file
 from app.services.compatibility_manager import CompatibilityManager as CompatibilityManager
 from app.services.cross_tracker_sync import CrossTrackerSyncManager as CrossTrackerSyncManager
 from app.services.dashboard_auth_manager import DashboardAuthManager as DashboardAuthManager
@@ -192,7 +218,7 @@ from app.services.playback_manager import (
     PlexStartDelivery,
     measured_progress,
 )
-from app.services.queue_manager import LiveCompletionRetry, PreparedSimklCompletion, QueueRestoreBusy, process_queue
+from app.services.queue_manager import LiveCompletionRetry, PreparedSimklCompletion, process_queue
 from app.services.queue_manager import QueueManager as QueueManager
 from app.services.recovery_diagnostics import RecoveryDiagnostics
 from app.services.result_normalizer import (
@@ -205,9 +231,7 @@ from app.services.result_normalizer import (
 )
 from app.services.retained_activity import (
     ACTIVITY_SESSION_KEY,
-    visible_activity_json,
     visible_activity_rows,
-    visible_log_lines,
 )
 from app.services.token_health_monitor import TokenHealthMonitor
 from app.services.tracker_adapters import SimklDeliveryAdapter
@@ -220,15 +244,7 @@ TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 
 COMPONENTS_DIR = TEMPLATES_DIR / "dashboard"
 
-AUTH_LOCKED_HTML = (TEMPLATES_DIR / "auth_locked.html").read_text(encoding="utf-8")
-
-AUTH_HTML = (TEMPLATES_DIR / "auth.html").read_text(encoding="utf-8")
-
-AUTH_SIMKL_HTML = (TEMPLATES_DIR / "auth_simkl.html").read_text(encoding="utf-8")
-
-AUTH_ANILIST_HTML = (TEMPLATES_DIR / "auth_anilist.html").read_text(encoding="utf-8")
-
-AUTH_MAL_HTML = (TEMPLATES_DIR / "auth_mal.html").read_text(encoding="utf-8")
+AUTH_HTML = build_trakt_auth_template()
 
 
 def load_dashboard_template(
@@ -353,14 +369,6 @@ OMNISCROBBLE_ICON_SVG = (
     "</g>\n</svg>"
 )
 
-BACKUP_FORMAT_VERSION = 1
-
-MAX_BACKUP_ENTRIES = 500
-
-MAX_BACKUP_ARCHIVE_BYTES = 300 * 1024 * 1024
-
-MAX_BACKUP_UNCOMPRESSED_BYTES = 256 * 1024 * 1024
-
 
 class WatchlistRequest(BaseModel):
     media_type: str  # "movie" or "show" or "episode"
@@ -410,43 +418,6 @@ class WatchListAutomationRequest(BaseModel):
     action: Literal["manual", "request", "acquire"]
 
 
-class AddShowRequest(BaseModel):
-    show: str
-
-
-class CowatchSyncRequest(BaseModel):
-    media_type: str
-    title: str
-    year: Optional[int] = None
-    season: Optional[int] = None
-    episode: Optional[int] = None
-    ids: dict[str, Any] = {}
-    target_user: Optional[str] = None
-
-
-class AddDeviceRequest(BaseModel):
-    device: str
-
-
-class CowatchSettingsRequest(BaseModel):
-    co_watch_movies: Optional[bool] = None
-
-
-class CowatchSessionOverrideRequest(BaseModel):
-    session_key: str
-    mode: Literal["include", "exclude", "default"]
-
-
-class HouseholdRuleRequest(BaseModel):
-    id: Optional[str] = None
-    name: str
-    targets: list[str]
-    devices: Optional[list[str]] = None
-    shows: Optional[list[str]] = None
-    media_types: Optional[list[str]] = None
-    enabled: Optional[bool] = True
-
-
 MAX_FAILED_UNLOCK_ATTEMPTS = 5
 
 UNLOCK_LOCKOUT_SECONDS = 60
@@ -467,9 +438,6 @@ class ProductionRuntime:
     COMPONENTS_DIR = COMPONENTS_DIR
     AUTH_LOCKED_HTML = AUTH_LOCKED_HTML
     AUTH_HTML = AUTH_HTML
-    AUTH_SIMKL_HTML = AUTH_SIMKL_HTML
-    AUTH_ANILIST_HTML = AUTH_ANILIST_HTML
-    AUTH_MAL_HTML = AUTH_MAL_HTML
     DASHBOARD_HTML = DASHBOARD_HTML
     STYLESHEET_PATH = STYLESHEET_PATH
     THEME_STYLESHEET_PATH = THEME_STYLESHEET_PATH
@@ -951,9 +919,6 @@ class ProductionRuntime:
             invalidate_trakt_profile=self.invalidate_trakt_user_profile,
             logger=self.logger,
             auth_locked_html=AUTH_LOCKED_HTML,
-            auth_simkl_html=AUTH_SIMKL_HTML,
-            auth_anilist_html=AUTH_ANILIST_HTML,
-            auth_mal_html=AUTH_MAL_HTML,
         )
         self.tracker_diagnostics_handlers = TrackerDiagnosticsHandlers(
             demo_mgr=self.demo_mgr,
@@ -3345,322 +3310,51 @@ self.addEventListener('fetch', (event) => {{
             media_type="text/plain; version=0.0.4; charset=utf-8",
         )
 
-    def _backup_target(self, name: str) -> Path:
-        """Map a portable archive name to its configured owner."""
-        if name in PRIMARY_TOKENS:
-            return Path(getattr(self.config, PRIMARY_TOKENS[name]))
-        configured = {
-            "data/settings.json": self.settings_mgr.settings_file,
-            "data/events.json": self.EVENTS_FILE,
-            "data/stats.json": self.STATS_FILE,
-            "data/queue.db": self.queue_mgr.db_path,
-            "data/incognito.db": self.incognito_mgr.store.db_path,
-            "data/cowatch_shows.json": self.cowatch_mgr.data_file,
-            "data/cowatch_devices.json": self.cowatch_mgr.devices_file,
-            "data/cowatch_settings.json": self.cowatch_mgr.settings_file,
-            "data/household_rules.json": self.household_mgr.rules_file,
-            "data/watch_lists.json": self.watch_list_mgr.file_path,
-            "data/automation_rules.json": self.automation_rules_mgr.rules_file,
-            "data/dashboard_accounts.json": self.dashboard_auth_mgr.accounts_file,
-            "data/dashboard_accounts_audit.json": self.dashboard_auth_mgr.audit_file,
-            "data/letterboxd_diary.json": self.letterboxd.data_file,
-        }
-        if self.cross_tracker_sync.provenance_file is not None:
-            configured["data/cross_sync_provenance.json"] = self.cross_tracker_sync.provenance_file
-        if name.startswith("data/tokens/"):
-            return self.user_mgr.tokens_dir / name.removeprefix("data/tokens/")
-        return configured.get(name, self.config.BASE_DIR / name)
-
-    def _backup_names(self) -> set[str]:
-        names = set(BACKUP_FILES)
-        for directory, prefix, pattern in (
-            (self.user_mgr.tokens_dir, "data/tokens/", "*.json"),
-            (self.config.BASE_DIR / "data" / "logs", "data/logs/", "omniscrobble.log*"),
-        ):
-            if directory.is_dir() and not directory.is_symlink():
-                names.update(name for path in directory.glob(pattern) if backup_category(name := prefix + path.name))
-        return names
-
-    def _decode_backup_archive(
-        self, contents: bytes, passphrase: str = ""
-    ) -> tuple[dict[str, bytes], dict[str, Any] | None, list[str]]:
-        """Decrypt and validate a backup fully before any restore write is attempted."""
-        if len(contents) > MAX_BACKUP_ARCHIVE_BYTES:
-            raise HTTPException(status_code=400, detail="Backup exceeds the maximum upload size.")
-        try:
-            candidate = json.loads(contents) if contents.lstrip().startswith(b"{") else None
-        except (ValueError, RecursionError):
-            candidate = None
-
-        from app.services.crypto_manager import decrypt_bytes, is_encrypted_payload
-
-        if isinstance(candidate, dict) and is_encrypted_payload(candidate):
-            if not passphrase:
-                raise HTTPException(status_code=400, detail="Encrypted backup requires a passphrase to restore.")
-            try:
-                contents = decrypt_bytes(candidate, passphrase)
-            except Exception as exc:
-                raise HTTPException(
-                    status_code=400, detail="Decryption failed - incorrect passphrase or corrupted backup"
-                ) from exc
-            if len(contents) > MAX_BACKUP_ARCHIVE_BYTES:
-                raise HTTPException(status_code=400, detail="Backup exceeds the maximum expanded size.")
-
-        try:
-            with zipfile.ZipFile(io.BytesIO(contents), "r") as archive:
-                infos = archive.infolist()
-                if len(infos) > MAX_BACKUP_ENTRIES:
-                    raise HTTPException(status_code=400, detail="Backup contains too many entries.")
-                if sum(info.file_size for info in infos) > MAX_BACKUP_UNCOMPRESSED_BYTES:
-                    raise HTTPException(status_code=400, detail="Backup exceeds the maximum expanded size.")
-                files: dict[str, bytes] = {}
-                manifest: dict[str, Any] | None = None
-                warnings: list[str] = []
-                total_decompressed_bytes = 0
-                for info in infos:
-                    name = info.orig_filename
-                    normalized = name.removesuffix("/") if info.is_dir() else name
-                    path = PurePosixPath(normalized)
-                    if (
-                        not normalized
-                        or path.is_absolute()
-                        or ".." in path.parts
-                        or "\\" in name
-                        or "\x00" in name
-                        or normalized != path.as_posix()
-                        or (path.parts and ":" in path.parts[0])
-                    ):
-                        raise HTTPException(status_code=400, detail="Backup contains an unsafe file path.")
-                    mode = stat.S_IFMT(info.external_attr >> 16)
-                    if mode not in (0, stat.S_IFDIR if info.is_dir() else stat.S_IFREG):
-                        raise HTTPException(status_code=400, detail="Backup contains a symbolic link or special file.")
-                    if info.is_dir():
-                        if normalized not in {"data", "data/tokens", "data/logs"} or info.file_size:
-                            raise HTTPException(status_code=400, detail="Backup contains an unsupported directory.")
-                        continue
-                    if normalized in files:
-                        raise HTTPException(status_code=400, detail="Backup contains duplicate file paths.")
-                    if normalized != "manifest.json" and backup_category(normalized) is None:
-                        raise HTTPException(status_code=400, detail="Backup contains an unsupported file.")
-                    remaining_bytes = MAX_BACKUP_UNCOMPRESSED_BYTES - total_decompressed_bytes
-                    with archive.open(info, "r") as member:
-                        raw = member.read(remaining_bytes + 1)
-                    if len(raw) > remaining_bytes:
-                        raise HTTPException(status_code=400, detail="Backup exceeds the maximum expanded size.")
-                    total_decompressed_bytes += len(raw)
-                    if normalized.endswith(".json"):
-                        try:
-                            document = json.loads(raw.decode("utf-8"))
-                        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-                            raise HTTPException(
-                                status_code=400, detail=f"Backup contains invalid JSON: {normalized}"
-                            ) from exc
-                        if normalized != "manifest.json":
-                            self._validate_backup_document(normalized, document)
-                    files[normalized] = raw
-
-                if "manifest.json" in files:
-                    manifest = json.loads(files.pop("manifest.json").decode("utf-8"))
-                    if (
-                        not isinstance(manifest, dict)
-                        or type(manifest.get("format_version")) is not int
-                        or manifest.get("format_version") != BACKUP_FORMAT_VERSION
-                    ):
-                        raise HTTPException(status_code=400, detail="Backup format version is not supported.")
-                    manifest_paths = manifest.get("files")
-                    if (
-                        not isinstance(manifest_paths, list)
-                        or not all(isinstance(path, str) for path in manifest_paths)
-                        or len(manifest_paths) != len(files)
-                        or set(manifest_paths) != set(files)
-                    ):
-                        raise HTTPException(status_code=400, detail="Backup manifest does not match archive contents.")
-                else:
-                    warnings.append("Legacy backup has no version manifest; file structure was validated.")
-                if not files:
-                    raise HTTPException(status_code=400, detail="Backup contains no restorable files.")
-                return files, manifest, warnings
-        except HTTPException:
-            raise
-        except (zipfile.BadZipFile, OSError, RuntimeError, ValueError, RecursionError, NotImplementedError) as exc:
-            raise HTTPException(status_code=400, detail="Backup is not a valid, readable archive.") from exc
-
-    def _validate_backup_document(self, name: str, document: Any) -> None:
-        from app.services.crypto_manager import decrypt_payload, is_encrypted_payload
-
-        credentials = backup_category(name) == "tracker credentials"
-        if isinstance(document, dict) and document.get("encrypted") is True and not is_encrypted_payload(document):
-            raise HTTPException(status_code=400, detail=f"Backup contains an invalid encrypted document: {name}")
-        if is_encrypted_payload(document) and (credentials or name == "data/settings.json"):
-            try:
-                document = decrypt_payload(document, self.settings_mgr.crypto.effective_key)
-            except Exception as exc:
-                raise HTTPException(
-                    status_code=400, detail=f"Cannot read encrypted file {name} with the configured encryption key."
-                ) from exc
-
-        def malformed() -> HTTPException:
-            return HTTPException(status_code=400, detail=f"Backup contains an invalid document: {name}")
-
-        if name in {"data/cowatch_shows.json", "data/cowatch_devices.json"}:
-            if not isinstance(document, list) or not all(isinstance(row, str) for row in document):
-                raise malformed()
-            return
-        if name == "data/household_rules.json":
-            if not isinstance(document, list) or any(
-                not isinstance(rule, dict)
-                or any(
-                    key in rule
-                    and (not isinstance(rule[key], list) or not all(isinstance(value, str) for value in rule[key]))
-                    for key in ("targets", "devices", "shows", "media_types")
-                )
-                for rule in document
-            ):
-                raise malformed()
-            return
-        if name in {"data/events.json", "data/letterboxd_diary.json", "data/dashboard_accounts_audit.json"}:
-            if not isinstance(document, list) or not all(isinstance(row, dict) for row in document):
-                raise malformed()
-            return
-        if not isinstance(document, dict):
-            raise malformed()
-        if credentials and not (isinstance(document.get("access_token"), str) and document["access_token"].strip()):
-            raise malformed()
-        if name == "data/cowatch_settings.json" and type(document.get("co_watch_movies")) is not bool:
-            raise malformed()
-        versioned = {
-            "data/settings.json": ("schema_version", self.settings_mgr.SCHEMA_VERSION),
-            "data/watch_lists.json": ("version", self.watch_list_mgr.VERSION),
-            "data/dashboard_accounts.json": ("version", 1),
-            "data/automation_rules.json": ("version", 1),
-            "data/cross_sync_provenance.json": ("version", 1),
-        }
-        if name in versioned:
-            field, maximum = versioned[name]
-            version = document.get(field, 0)
-            if type(version) is not int or not 0 <= version <= maximum:
-                raise malformed()
-        collections = {
-            "data/dashboard_accounts.json": "accounts",
-            "data/automation_rules.json": "rules",
-            "data/cross_sync_provenance.json": "records",
-        }
-        if name in collections:
-            rows = document.get(collections[name])
-            if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
-                raise malformed()
-        try:
-            if name == "data/watch_lists.json":
-                self.watch_list_mgr._validate_document(document)
-            elif name == "data/dashboard_accounts.json":
-                self.dashboard_auth_mgr.validate_backup_accounts(document)
-            elif name == "data/automation_rules.json":
-                for rule in document["rules"]:
-                    self.automation_rules_mgr.validate_rule(rule, existing_id=str(rule.get("id") or ""))
-        except (TypeError, ValueError) as exc:
-            raise malformed() from exc
-
-    def _build_backup_restore_preview(
-        self, files: dict[str, bytes], manifest: dict[str, Any] | None, warnings: list[str]
-    ) -> dict[str, Any]:
-        archive_names = set(files)
-        if "data/incognito.db" not in archive_names:
-            warnings.append(
-                "Backup has no Incognito protection database. Existing protection will be retained; "
-                "viewing writes will be held until protection coverage is verified."
-            )
-        existing = {name for name in self._backup_names() if self._backup_target(name).is_file()}
-        account_snapshot = files.get("data/dashboard_accounts.json")
-        accounts = (
-            json.loads(account_snapshot)["accounts"] if account_snapshot else self.dashboard_auth_mgr.list_accounts()
+    def _backup_manager(self) -> BackupManager:
+        return BackupManager(
+            config=self.config,
+            settings_mgr=self.settings_mgr,
+            incognito_mgr=self.incognito_mgr,
+            queue_mgr=self.queue_mgr,
+            cowatch_mgr=self.cowatch_mgr,
+            household_mgr=self.household_mgr,
+            watch_list_mgr=self.watch_list_mgr,
+            automation_rules_mgr=self.automation_rules_mgr,
+            dashboard_auth_mgr=self.dashboard_auth_mgr,
+            user_mgr=self.user_mgr,
+            letterboxd=self.letterboxd,
+            cross_tracker_sync=self.cross_tracker_sync,
+            reverse_sync_mgr=self.reverse_sync_mgr,
+            reverse_sync_config_updated=self.reverse_sync_config_updated,
+            arr_bridge=self.arr_bridge,
+            cloud_sync_mgr=self.cloud_sync_mgr,
+            log_mgr=self.log_mgr,
+            trakt=self.trakt,
+            simkl=self.simkl,
+            anilist=self.anilist,
+            mal=self.mal,
+            scrobble_stats=self.scrobble_stats,
+            events_file=self.EVENTS_FILE,
+            stats_file=self.STATS_FILE,
+            app_version=self.APP_VERSION,
+            logger=self.logger,
+            now=self.now,
+            load_scrobble_stats=self.load_scrobble_stats,
+            reload_recent_events_in_place=self.reload_recent_events_in_place,
+            invalidate_arr_acquisition_config_cache=self.invalidate_arr_acquisition_config_cache,
+            set_diary_snapshot_expiry=self._set_diary_snapshot_expiry,
+            refresh_diary_snapshot=self.refresh_diary_snapshot,
+            max_entries=MAX_BACKUP_ENTRIES,
+            max_archive_bytes=MAX_BACKUP_ARCHIVE_BYTES,
+            max_uncompressed_bytes=MAX_BACKUP_UNCOMPRESSED_BYTES,
+            write_restored_file_fn=write_restored_file,
         )
-        rule_snapshot = files.get("data/household_rules.json")
-        rules = json.loads(rule_snapshot) if rule_snapshot else self.household_mgr.get_rules()
-        owners = [account["username"] for account in accounts]
-        owners.extend(target for rule in rules for target in (rule.get("targets") or []))
-        token_prefix = "data/tokens/"
-        inventory = self.user_mgr.inventory_legacy_token_files(
-            owners,
-            filenames=(name.removeprefix(token_prefix) for name in archive_names if name.startswith(token_prefix)),
+
+    def _backup_handlers(self) -> BackupHandlers:
+        return BackupHandlers(
+            backup_mgr=self._backup_manager(),
+            is_admin_request=self.is_admin_request,
         )
-        held_tokens = {token_prefix + item["filename"] for item in inventory["ambiguous"]}
-        if held_tokens:
-            warnings.append("Tracker token files requiring explicit reassignment: " + ", ".join(sorted(held_tokens)))
-        categories: dict[str, dict[str, list[str]]] = {}
-        for name in sorted(existing | archive_names):
-            label = backup_category(name)
-            if label is None:
-                continue
-            category = categories.setdefault(label, {"replace": [], "preserve": []})
-            if name not in archive_names:
-                category["preserve"].append(name)
-            elif name == "data/incognito.db":
-                category.setdefault("merge", []).append(name)
-            elif name in held_tokens:
-                category.setdefault("requires_reassignment", []).append(name)
-            else:
-                category["replace"].append(name)
-
-        source_version = manifest.get("app_version") if manifest else None
-        return {
-            "valid": True,
-            "format_version": manifest.get("format_version") if manifest else None,
-            "source_version": source_version,
-            "source_created_at": manifest.get("created_at") if manifest else None,
-            "current_version": self.APP_VERSION,
-            "compatibility": "supported" if manifest else "legacy",
-            "files": [
-                {
-                    "path": name,
-                    "size_bytes": len(raw),
-                    "category": backup_category(name),
-                }
-                for name, raw in sorted(files.items())
-            ],
-            "categories": categories,
-            "warnings": warnings,
-        }
-
-    def _write_backup_files(self, archive: zipfile.ZipFile) -> None:
-        """Write only registered data, using owned snapshot and disclosure helpers."""
-        permits_log_time = self.incognito_mgr.log_disclosure()
-        try:
-            for name in sorted(self._backup_names()):
-                path = checked_backup_path(self._backup_target(name))
-                if name == "data/incognito.db":
-                    try:
-                        archive.writestr(name, self.incognito_mgr.store.backup_snapshot())
-                    except (IncognitoStoreError, OSError) as exc:
-                        raise HTTPException(
-                            status_code=503, detail="Incognito protection is unavailable for backup."
-                        ) from exc
-                elif name == "data/queue.db":
-                    snapshot = self.queue_mgr.backup_snapshot()
-                    if snapshot is not None:
-                        archive.writestr(name, snapshot)
-                elif path.is_file():
-                    if path.stat().st_size > MAX_BACKUP_UNCOMPRESSED_BYTES:
-                        raise HTTPException(status_code=413, detail="Backup exceeds the maximum expanded size.")
-                    if name == "data/events.json":
-                        events = visible_activity_json(path.read_bytes(), self.incognito_mgr.visible_activity)
-                        archive.writestr(name, events)
-                    elif backup_category(name) == "log archives":
-                        with (
-                            self.log_mgr.archive_handler.lock,
-                            path.open("rb") as source,
-                            archive.open(name, "w") as target,
-                        ):
-                            for line in visible_log_lines(source, permits_log_time):
-                                target.write(line)
-                    else:
-                        archive.write(path, arcname=name)
-                if (
-                    len(archive.filelist) >= MAX_BACKUP_ENTRIES
-                    or sum(info.file_size for info in archive.filelist) > MAX_BACKUP_UNCOMPRESSED_BYTES
-                ):
-                    raise HTTPException(status_code=413, detail="Backup exceeds its entry or expanded size limit.")
-        except (OSError, ValueError) as exc:
-            raise HTTPException(status_code=503, detail="A backup source is unsafe or unavailable.") from exc
 
     async def export_backup(
         self, request: Request, passphrase: Annotated[str | None, Header(alias="X-Backup-Passphrase")] = None
@@ -3670,431 +3364,23 @@ self.addEventListener('fetch', (event) => {{
         If the x-backup-passphrase header or CONFIG_ENCRYPTION_KEY is provided,
         encrypts the archive with AES-256-GCM.
         """
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-
-        if "passphrase" in request.query_params:
-            raise HTTPException(status_code=400, detail="Send the backup passphrase in the X-Backup-Passphrase header.")
-        if self.queue_mgr.restore_blocks_claims:
-            raise HTTPException(
-                status_code=409, detail="Finish restoring the backup before exporting another snapshot."
-            )
-
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
-            self._write_backup_files(zf)
-            manifest = json.dumps(
-                {
-                    "format_version": BACKUP_FORMAT_VERSION,
-                    "app_version": self.APP_VERSION,
-                    "created_at": self.now(timezone.utc).isoformat(),
-                    "files": sorted(zf.namelist()),
-                },
-                indent=2,
-            )
-            if (
-                sum(info.file_size for info in zf.filelist) + len(manifest.encode("utf-8"))
-                > MAX_BACKUP_UNCOMPRESSED_BYTES
-            ):
-                raise HTTPException(status_code=413, detail="Backup exceeds the maximum expanded size.")
-            zf.writestr("manifest.json", manifest)
-
-        buffer.seek(0)
-        zip_bytes = buffer.getvalue()
-        if len(zip_bytes) > MAX_BACKUP_ARCHIVE_BYTES:
-            raise HTTPException(status_code=413, detail="Backup exceeds the maximum download size.")
-        key = passphrase or getattr(self.config, "CONFIG_ENCRYPTION_KEY", "")
-
-        if key:
-            from app.services.crypto_manager import encrypt_bytes
-
-            encrypted_dict = encrypt_bytes(zip_bytes, key)
-            encrypted_json = json.dumps(encrypted_dict, indent=2).encode("utf-8")
-            if len(encrypted_json) > MAX_BACKUP_ARCHIVE_BYTES:
-                raise HTTPException(status_code=413, detail="Encrypted backup exceeds the maximum download size.")
-            filename = f"omniscrobble-backup-encrypted-{datetime.date.today().isoformat()}.json"
-            return Response(
-                content=encrypted_json,
-                media_type="application/json",
-                headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-            )
-
-        filename = f"omniscrobble-backup-{datetime.date.today().isoformat()}.zip"
-        return Response(
-            content=zip_bytes,
-            media_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-        )
+        return await self._backup_handlers().export_backup(request, passphrase)
 
     async def list_backup_snapshots(self, request: Request):
         """List locally retained backup snapshots without exposing their contents."""
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        directory = self.config.BASE_DIR / "data" / "backups"
-        snapshots = []
-        if directory.is_dir():
-            for path in sorted(
-                directory.glob("omniscrobble-backup-*"), key=lambda item: item.stat().st_mtime, reverse=True
-            ):
-                if path.is_file() and not path.is_symlink():
-                    stat = path.stat()
-                    snapshots.append(
-                        {
-                            "filename": path.name,
-                            "size_bytes": stat.st_size,
-                            "created_at": datetime.datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
-                        }
-                    )
-        return {"snapshots": snapshots, "retention_count": self.config.BACKUP_RETENTION_COUNT}
+        return await self._backup_handlers().list_backup_snapshots(request)
 
     async def create_backup_snapshot(self, request: Request):
         """Create a local backup and apply the configured bounded retention count."""
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        response = await self.export_backup(request)
-        content_disposition = response.headers.get("Content-Disposition", "")
-        filename = content_disposition.split('filename="')[-1].rstrip('"')
-        directory = self.config.BASE_DIR / "data" / "backups"
-        directory.mkdir(parents=True, exist_ok=True)
-        if directory.is_symlink():
-            raise HTTPException(status_code=400, detail="Backup directory must not be a symlink")
-        timestamp = self.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        suffix = ".json" if filename.endswith(".json") else ".zip"
-        path = directory / f"omniscrobble-backup-{timestamp}{suffix}"
-        temporary = path.with_suffix(path.suffix + ".tmp")
-        try:
-            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(descriptor, "wb") as snapshot_file:
-                snapshot_file.write(response.body)
-                snapshot_file.flush()
-                os.fsync(snapshot_file.fileno())
-            os.replace(temporary, path)
-            snapshots = sorted(
-                (p for p in directory.glob("omniscrobble-backup-*") if p.is_file() and not p.is_symlink()),
-                key=lambda item: item.stat().st_mtime,
-                reverse=True,
-            )
-            retention_count = self.config.BACKUP_RETENTION_COUNT
-            for stale in snapshots[retention_count:]:
-                stale.unlink()
-        finally:
-            temporary.unlink(missing_ok=True)
-        return {
-            "created": path.name,
-            "retained": min(len(snapshots), retention_count),
-            "retention_count": retention_count,
-        }
-
-    def _stage_backup_restore(
-        self, contents: bytes, passphrase: str
-    ) -> tuple[dict[str, bytes], dict[str, Any] | None, list[str], dict[str, Path]]:
-        files, manifest, warnings = self._decode_backup_archive(contents, passphrase)
-        try:
-            targets = {name: checked_backup_path(self._backup_target(name)) for name in files}
-            if len({path.resolve() for path in targets.values()}) != len(targets):
-                raise ValueError("Backup entries map to the same restore target.")
-            reserved = {self.queue_mgr.restore_hold_path.resolve()}
-            for name in ("data/incognito.db", "data/queue.db"):
-                if name in files or name == "data/incognito.db":
-                    target = checked_backup_path(self._backup_target(name))
-                    for suffix in ("-wal", "-shm", "-journal"):
-                        sidecar = checked_backup_path(target.with_name(target.name + suffix))
-                        reserved.add(sidecar.resolve())
-            if any(path.resolve() in reserved for path in targets.values()):
-                raise ValueError("A backup entry maps to a reserved restore or SQLite path.")
-        except (OSError, RuntimeError, ValueError) as exc:
-            raise HTTPException(
-                status_code=400, detail="Backup contains an unsafe or overlapping restore target."
-            ) from exc
-        if "data/queue.db" in files:
-            try:
-                self.queue_mgr.validate_snapshot(files["data/queue.db"])
-            except (sqlite3.Error, OSError, ValueError) as exc:
-                raise HTTPException(status_code=400, detail="Offline queue backup failed validation.") from exc
-        if "data/incognito.db" in files:
-            try:
-                coverage, _, _ = self.incognito_mgr.store.read_snapshot(files["data/incognito.db"])
-            except (sqlite3.Error, OSError, ValueError) as exc:
-                raise HTTPException(status_code=400, detail="Incognito protection backup failed validation.") from exc
-            if coverage == "incomplete":
-                warnings.append("The Incognito backup has incomplete protection coverage. Viewing writes will be held.")
-        return files, manifest, warnings, targets
-
-    async def _read_and_stage_backup(
-        self, request: Request
-    ) -> tuple[dict[str, bytes], dict[str, Any] | None, list[str], dict[str, Path]]:
-        contents, form_passphrase = await read_backup_upload(request, MAX_BACKUP_ARCHIVE_BYTES)
-        passphrase = form_passphrase or request.headers.get("x-backup-passphrase") or self.config.CONFIG_ENCRYPTION_KEY
-        return await asyncio.to_thread(self._stage_backup_restore, contents, passphrase)
+        return await self._backup_handlers().create_backup_snapshot(request)
 
     async def preview_backup_restore(self, request: Request):
         """Validate an uploaded backup and report what would be replaced or preserved."""
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        files, manifest, warnings, _ = await self._read_and_stage_backup(request)
-        local_status = self.incognito_mgr.global_status()
-        if local_status.coverage == "incomplete":
-            warnings.append("Local Incognito protection coverage is incomplete. Restoring a backup will keep the hold.")
-        elif local_status.coverage == "unavailable":
-            warnings.append("The local Incognito protection database must be accessible to apply a restore.")
-        return self._build_backup_restore_preview(files, manifest, warnings)
+        return await self._backup_handlers().preview_backup_restore(request)
 
     async def import_backup(self, request: Request):
         """Restore server configuration and tokens from an uploaded zip or encrypted backup."""
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        files, _, _, targets = await self._read_and_stage_backup(request)
-        digest = await asyncio.to_thread(self._backup_content_digest, files)
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        if self.cloud_sync_mgr.sync_mutex.locked() or any(
-            manager._is_scanning or manager._is_syncing for manager in (self.reverse_sync_mgr, self.cross_tracker_sync)
-        ):
-            raise HTTPException(
-                status_code=409, detail="Reconciliation is in progress. Retry restore once it finishes."
-            )
-        async with self.cloud_sync_mgr.sync_mutex:
-            with self.queue_mgr.pause_claims_for_restore():
-                try:
-                    self.queue_mgr.require_matching_restore(digest)
-                except QueueRestoreBusy as exc:
-                    raise HTTPException(status_code=409, detail=str(exc)) from exc
-                return await self._apply_backup_restore(files, targets, digest)
-
-    @staticmethod
-    def _backup_content_digest(files: dict[str, bytes]) -> str:
-        digest = sha256()
-        for name, payload in sorted(files.items()):
-            digest.update(name.encode("utf-8") + b"\0" + sha256(payload).digest())
-        return digest.hexdigest()
-
-    def _reload_restore_settings(self) -> None:
-        self.settings_mgr._load_settings()
-        if self.settings_mgr._loaded_schema_version is None:
-            raise RuntimeError("Restored settings could not be loaded.")
-
-    def _reload_restore_tracker_configuration(self) -> None:
-        for tracker, client in (("trakt", self.trakt), ("simkl", self.simkl), ("mal", self.mal)):
-            credentials = self.settings_mgr.get_tracker_credentials(tracker, mask=False)
-            client.update_credentials(client_id=credentials["client_id"], client_secret=credentials["client_secret"])
-
-    def _reload_restore_reconciliation(self) -> None:
-        reconciliation = self.settings_mgr.get_reconciliation_settings(mask_token=False)
-        self.reverse_sync_mgr.update_config(
-            **{
-                key: reconciliation.get(key)
-                for key in (
-                    "plex_url",
-                    "plex_token",
-                    "jellyfin_url",
-                    "jellyfin_token",
-                    "jellyfin_user_id",
-                    "emby_url",
-                    "emby_token",
-                    "emby_user_id",
-                )
-            }
-        )
-        self.reverse_sync_config_updated.set()
-
-    def _reload_restore_acquisition(self) -> None:
-        arr = self.settings_mgr.get_arr_settings(mask=False)
-        self.arr_bridge.update_config(
-            **{
-                f"{service}_{key}": arr.get(f"{service}_{key}")
-                for service in ("sonarr", "radarr", "overseerr")
-                for key in ("url", "api_key")
-            }
-        )
-        self.invalidate_arr_acquisition_config_cache()
-
-    def _reload_restore_token(self, name: str) -> None:
-        clients = {
-            "trakt_tokens.json": self.trakt,
-            "data/simkl_tokens.json": self.simkl,
-            "data/anilist_tokens.json": self.anilist,
-            "data/mal_tokens.json": self.mal,
-        }
-        client = clients[name]
-        client.access_token = None
-        if name == "trakt_tokens.json":
-            self.trakt._tokens = None
-            self.trakt.account_generation += 1
-        elif name == "data/simkl_tokens.json":
-            self.simkl.refresh_token = None
-            self.simkl.account_generation += 1
-        elif name == "data/mal_tokens.json":
-            self.mal.refresh_token = None
-        client.load_tokens()
-        if not client.is_authenticated():
-            raise RuntimeError("Restored tracker credentials could not be loaded.")
-
-    async def _reload_restored_state(self, restored: set[str]) -> None:
-        """Reload each affected service even when an independent reload fails."""
-        failures: list[Exception] = []
-
-        def reload(label: str, action: Callable[[], object]) -> bool:
-            try:
-                action()
-            except Exception as exc:
-                failures.append(exc)
-                self.logger.error("Could not reload restored %s (%s).", label, type(exc).__name__)
-                return False
-            return True
-
-        def reload_provenance() -> None:
-            self.cross_tracker_sync._provenance = self.cross_tracker_sync._load_provenance()
-
-        def reload_watch_lists() -> None:
-            self.watch_list_mgr._document = self.watch_list_mgr._load()
-
-        def reload_stats() -> None:
-            loaded = self.load_scrobble_stats()
-            self.scrobble_stats.clear()
-            self.scrobble_stats.update(loaded)
-
-        settings_changed = "data/settings.json" in restored
-        accounts_changed = "data/dashboard_accounts.json" in restored
-        household_rules_changed = "data/household_rules.json" in restored
-        credentials_changed = any(backup_category(name) == "tracker credentials" for name in restored)
-        connections_changed = settings_changed or credentials_changed or accounts_changed or household_rules_changed
-        if connections_changed:
-            self.cross_tracker_sync._clear_scan()
-            self.reverse_sync_mgr._scan_generation += 1
-            self.reverse_sync_mgr._last_diff = []
-
-        affected_state = {
-            "data/dashboard_accounts.json": self.dashboard_auth_mgr.reload_accounts,
-            "data/cowatch_shows.json": self.cowatch_mgr._load_shows,
-            "data/cowatch_devices.json": self.cowatch_mgr._load_devices,
-            "data/cowatch_settings.json": self.cowatch_mgr._load_settings,
-            "data/household_rules.json": self.household_mgr._load_rules,
-            "data/automation_rules.json": self.automation_rules_mgr._load,
-            "data/cross_sync_provenance.json": reload_provenance,
-            "data/watch_lists.json": reload_watch_lists,
-            "data/stats.json": reload_stats,
-            "data/events.json": self.reload_recent_events_in_place,
-        }
-        for name, callback in affected_state.items():
-            if name in restored:
-                reload(name, callback)
-        if settings_changed and reload("settings", self._reload_restore_settings):
-            reload("tracker configuration", self._reload_restore_tracker_configuration)
-            reload("server reconciliation", self._reload_restore_reconciliation)
-            reload("acquisition", self._reload_restore_acquisition)
-            reload("logging", lambda: self.log_mgr.reconfigure_archive(**self.settings_mgr.get_log_archive_settings()))
-        for name in PRIMARY_TOKENS.keys() & restored:
-            reload(name, lambda: self._reload_restore_token(name))
-
-        if connections_changed:
-
-            def refresh_token_inventory() -> None:
-                known_usernames = [account["username"] for account in self.dashboard_auth_mgr.list_accounts()]
-                known_usernames.extend(target for rule in self.household_mgr.get_rules() for target in rule["targets"])
-                self.user_mgr.migrate_legacy_token_files(known_usernames, evict_cached=False)
-
-            reload("named tracker token inventory", refresh_token_inventory)
-            try:
-                await self.user_mgr.close_all(exclude=(self.trakt, self.simkl, self.anilist, self.mal), invalidate=True)
-            except Exception as exc:
-                failures.append(exc)
-        if failures:
-            raise RuntimeError("One or more restored services could not reload.") from failures[0]
-
-    async def _apply_backup_restore(
-        self, files: dict[str, bytes], targets: dict[str, Path], digest: str
-    ) -> dict[str, Any]:
-        if self.incognito_mgr.global_status().coverage == "unavailable":
-            raise HTTPException(status_code=503, detail="Incognito protection is unavailable for restore.")
-
-        restored: list[str] = []
-        includes_logs = any(backup_category(name) == "log archives" for name in files)
-        changes_destinations = any(
-            backup_category(name) == "tracker credentials"
-            or name in {"data/settings.json", "data/dashboard_accounts.json", "data/household_rules.json"}
-            for name in files
-        )
-        try:
-            # Merge protection first. A newer local hold must survive an older backup or a later write failure.
-            if "data/incognito.db" in files:
-                session_keys = self.incognito_mgr.store.restore_snapshot(files["data/incognito.db"])
-                restored.append("data/incognito.db")
-            else:
-                self.incognito_mgr.mark_restore_incomplete()
-                session_keys = {}
-            try:
-                invalidated_snapshot = self.cloud_sync_mgr.invalidate_diary_snapshot(mark_pending=True)
-            except OSError as exc:
-                raise HTTPException(
-                    status_code=503,
-                    detail="Incognito protection was updated. The app-managed Letterboxd CSV could not be removed.",
-                ) from exc
-            if invalidated_snapshot:
-                self._set_diary_snapshot_expiry(None)
-            if "data/queue.db" in files or changes_destinations:
-                self.queue_mgr.require_idle_for_restore()
-            if changes_destinations:
-                self.queue_mgr.hold_claims_until_restored(digest)
-            with self.log_mgr.archive_handler.lock if includes_logs else nullcontext():
-                if includes_logs and self.log_mgr.archive_handler.stream:
-                    self.log_mgr.archive_handler.flush()
-                    self.log_mgr.archive_handler.stream.close()
-                    self.log_mgr.archive_handler.stream = None
-                for name, payload in files.items():
-                    if name in {"data/queue.db", "data/incognito.db"}:
-                        continue
-                    if name == "data/letterboxd_diary.json":
-                        self.letterboxd.restore_entries(json.loads(payload))
-                    else:
-                        if name == "data/events.json":
-                            payload = visible_activity_json(payload, session_keys=session_keys)
-                        elif backup_category(name) == "log archives":
-                            payload = b"".join(visible_log_lines(io.BytesIO(payload)))
-                        write_restored_file(targets[name], payload)
-                    restored.append(name)
-        except HTTPException:
-            raise
-        except QueueRestoreBusy as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        except Exception as exc:
-            self.logger.error("Backup restore did not complete (%s).", type(exc).__name__)
-            raise HTTPException(
-                status_code=503,
-                detail="Restore did not complete. Earlier changes and Incognito protection may be active.",
-            ) from exc
-        finally:
-            try:
-                await self._reload_restored_state(set(restored))
-            except Exception as exc:
-                self.logger.error("Could not refresh restored state (%s).", type(exc).__name__)
-                raise HTTPException(
-                    status_code=503, detail="Some restored state could not be reloaded. Restart before resuming sync."
-                ) from exc
-        if "data/queue.db" in files:
-            try:
-                self.queue_mgr.restore_snapshot(files["data/queue.db"])
-                restored.append("data/queue.db")
-            except QueueRestoreBusy as exc:
-                raise HTTPException(status_code=409, detail=str(exc)) from exc
-            except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
-                raise HTTPException(
-                    status_code=503, detail="Could not finish restoring the queue. Retry the same backup."
-                ) from exc
-        if changes_destinations:
-            try:
-                self.queue_mgr.finish_restore_hold()
-            except OSError as exc:
-                raise HTTPException(
-                    status_code=503, detail="Could not release the queue restore hold. Retry the same backup."
-                ) from exc
-        try:
-            self.refresh_diary_snapshot(existing_only=not invalidated_snapshot, invalidate_existing=True)
-        except OSError as exc:
-            raise HTTPException(
-                status_code=503,
-                detail="Backup was restored. The app-managed Letterboxd CSV could not be refreshed.",
-            ) from exc
-        return {"status": "success", "restored": restored}
+        return await self._backup_handlers().import_backup(request)
 
     def get_events(self, request: Request, limit: Optional[int] = None, offset: int = 0):
         return self._activity_handlers().get_events(request, limit, offset)
@@ -4758,292 +4044,70 @@ self.addEventListener('fetch', (event) => {{
             )
         return {"status": "success", "result": res}
 
+    def _household_handlers(self) -> HouseholdHandlers:
+        return HouseholdHandlers(
+            config=self.config,
+            cowatch_mgr=self.cowatch_mgr,
+            household_mgr=self.household_mgr,
+            user_mgr=self.user_mgr,
+            demo_mgr=self.demo_mgr,
+            sonarr=self.sonarr,
+            playback_mgr=self.playback_mgr,
+            queue_mgr=self.queue_mgr,
+            multi_tracker=self.multi_tracker,
+            is_admin_request=self.is_admin_request,
+            mask_username=self.mask_username,
+            is_temporary_error=self.is_temporary_error,
+        )
+
     def get_cowatch_details(self, request: Request):
-        is_admin = self.is_admin_request(request)
-        status = self.cowatch_mgr.get_status()
-        if not is_admin:
-            return {
-                "status": {
-                    "co_watch_user": "●●●●●●●●" if status.get("co_watch_user") else None,
-                    "enabled": bool(status.get("enabled")),
-                    "shows_count": len(status.get("shows", [])),
-                    "shows": [],
-                    "co_watch_players": [],
-                },
-                "configured_users": [],
-            }
-        return {
-            "status": status,
-            "configured_users": self.user_mgr.list_configured_users(),
-        }
+        return self._household_handlers().get_cowatch_details(request)
 
     def add_cowatch_show(self, payload: AddShowRequest, request: Request):
-        if request and request.query_params.get("demo") == "true":
-            current = self.demo_mgr.get_demo_cowatch_shows()
-            if payload.show and payload.show not in current:
-                current.append(payload.show)
-            return {"status": "ok", "shows": sorted(current, key=lambda x: x.lower())}
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        if not payload.show.strip():
-            raise HTTPException(status_code=400, detail="Show name cannot be empty")
-        shows = self.cowatch_mgr.add_show(payload.show)
-        return {"status": "ok", "shows": shows}
+        return self._household_handlers().add_cowatch_show(payload, request)
 
     def delete_cowatch_show(self, show: str, request: Request):
-        if request and request.query_params.get("demo") == "true":
-            current = [s for s in self.demo_mgr.get_demo_cowatch_shows() if s.lower() != show.lower()]
-            return {"status": "ok", "shows": sorted(current, key=lambda x: x.lower())}
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        shows = self.cowatch_mgr.remove_show(show)
-        return {"status": "ok", "shows": shows}
+        return self._household_handlers().delete_cowatch_show(show, request)
 
     def add_cowatch_device(self, payload: AddDeviceRequest, request: Request):
-        if request and request.query_params.get("demo") == "true":
-            devices = self.demo_mgr.add_demo_cowatch_device(payload.device)
-            return {"status": "ok", "devices": devices}
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        if not payload.device.strip():
-            raise HTTPException(status_code=400, detail="Device name cannot be empty")
-        devices = self.cowatch_mgr.add_device(payload.device)
-        return {"status": "ok", "devices": devices}
+        return self._household_handlers().add_cowatch_device(payload, request)
 
     def delete_cowatch_device(self, device: str, request: Request):
-        if request and request.query_params.get("demo") == "true":
-            devices = self.demo_mgr.remove_demo_cowatch_device(device)
-            return {"status": "ok", "devices": devices}
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        devices = self.cowatch_mgr.remove_device(device)
-        return {"status": "ok", "devices": devices}
+        return self._household_handlers().delete_cowatch_device(device, request)
 
     async def get_sonarr_shows(self, request: Request, q: str = "", limit: int = 15, exclude_shared: bool = True):
         """Search series from Sonarr for Co-Watch autocomplete, excluding already whitelisted shows."""
-        if request and request.query_params.get("demo") == "true":
-            return {"configured": True, "shows": self.demo_mgr.get_demo_sonarr_shows(q)}
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        if not self.sonarr.is_configured:
-            return {"configured": False, "shows": []}
-        exclude = self.cowatch_mgr.get_shows() if exclude_shared else None
-        shows = await self.sonarr.search_series(query=q, limit=limit, exclude=exclude)
-        return {"configured": True, "shows": shows}
+        return await self._household_handlers().get_sonarr_shows(request, q, limit, exclude_shared)
 
     async def cowatch_manual_sync(self, payload: CowatchSyncRequest, request: Request):
-        if request and request.query_params.get("demo") == "true":
-            return {"status": "success", "result": {"synced": True}}
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        target_user = payload.target_user or self.config.CO_WATCH_USER
-        if not target_user:
-            raise HTTPException(status_code=400, detail="No co-watch target user configured")
-        if not is_valid_named_profile(target_user):
-            raise HTTPException(status_code=400, detail="Co-watch target must be a valid named profile.")
-        target_user = named_profile_key(target_user)
-        media = ParsedMedia(
-            event="manual.cowatch",
-            username=target_user,
-            media_type=payload.media_type,
-            title=payload.title,
-            year=payload.year,
-            ids=payload.ids or {},
-        )
-        media._explicit_viewing = True
-        eligibility = self.multi_tracker.eligibility.execution(media, "trakt", "history")
-        if not eligibility.eligible:
-            return {
-                "status": "success",
-                "target_user": target_user,
-                "result": {"status": "skipped", "reason": eligibility.reason},
-            }
-        cw_client = self.user_mgr.get_client(target_user)
-        if not cw_client.is_authenticated():
-            raise HTTPException(status_code=400, detail=f"User '{target_user}' Trakt account is not authenticated")
-
-        if payload.media_type == "episode":
-            history_payload: dict[str, Any] = {
-                "shows": [
-                    {
-                        "title": payload.title,
-                        "seasons": [
-                            {
-                                "number": payload.season if payload.season is not None else 1,
-                                "episodes": [{"number": payload.episode if payload.episode is not None else 1}],
-                            }
-                        ],
-                    }
-                ]
-            }
-            if payload.year:
-                history_payload["shows"][0]["year"] = payload.year
-            if payload.ids:
-                history_payload["shows"][0]["ids"] = payload.ids
-        else:
-            movie_item: dict[str, Any] = {"title": payload.title}
-            if payload.year:
-                movie_item["year"] = payload.year
-            if payload.ids:
-                movie_item["ids"] = payload.ids
-            history_payload = {"movies": [movie_item]}
-
-        res = await self.multi_tracker.eligibility.send(
-            media, "trakt", "history", cw_client.sync_history(history_payload)
-        )
-        if self.is_temporary_error(res):
-            outcome = delivery_outcome(res, duplicate_sensitive=True)
-            reason = str(res.get("error", ""))
-            if outcome.retry == RetryDisposition.CONFIRM_HISTORY:
-                reason = "Outcome uncertain after manual household delivery; retry may duplicate watch history."
-            self.queue_mgr.enqueue(
-                "sync_history",
-                history_payload,
-                error=reason,
-                username=target_user,
-                status=outcome.queue_status,
-                eligibility_media=media,
-                source_service="dashboard",
-                household=True,
-            )
-        return {"status": "success", "target_user": target_user, "result": res}
+        return await self._household_handlers().cowatch_manual_sync(payload, request)
 
     def update_cowatch_settings(self, payload: CowatchSettingsRequest, request: Request):
-        if request and request.query_params.get("demo") == "true":
-            return {
-                "status": "ok",
-                "co_watch_movies": payload.co_watch_movies if payload.co_watch_movies is not None else False,
-            }
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        if payload.co_watch_movies is not None:
-            self.cowatch_mgr.set_cowatch_movies(payload.co_watch_movies)
-        return {"status": "ok", "co_watch_movies": self.cowatch_mgr.config.CO_WATCH_MOVIES}
+        return self._household_handlers().update_cowatch_settings(payload, request)
 
     def set_cowatch_session_override(self, payload: CowatchSessionOverrideRequest, request: Request):
         """Set or clear a live per-session Co-Watch override for an active movie playback."""
-        if request and request.query_params.get("demo") == "true":
-            override_val = None if payload.mode == "default" else payload.mode
-            return {
-                "status": "ok",
-                "session_key": payload.session_key,
-                "mode": payload.mode,
-                "cowatch_override": override_val,
-                "cowatch_effective": payload.mode == "include",
-            }
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        override_val = None if payload.mode == "default" else payload.mode
-        try:
-            session = self.playback_mgr.set_cowatch_override(payload.session_key, override_val)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if session is None:
-            raise HTTPException(status_code=404, detail="Active playback session not found.")
-        parsed = session.get("parsed_media")
-        effective = False
-        reason = ""
-        if parsed is not None:
-            eligible, reason = self.cowatch_mgr.check_cowatch_eligibility(parsed, session_override=override_val)
-            targets = self.cowatch_mgr.resolve_targets(parsed, session_override=override_val)
-            effective = bool(targets or eligible)
-        return {
-            "status": "ok",
-            "session_key": payload.session_key,
-            "mode": payload.mode,
-            "cowatch_override": override_val,
-            "cowatch_effective": effective,
-            "cowatch_reason": reason,
-        }
+        return self._household_handlers().set_cowatch_session_override(payload, request)
 
     def get_cowatch_trackers_status(self, request: Request):
         """Return configured and authenticated trackers matrix for the co-watch partner."""
-        is_demo = request.query_params.get("demo") == "true"
-        if is_demo:
-            return self.demo_mgr.get_demo_cowatch_trackers()
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Admin access is required to inspect household tracker status.")
-        target_user = request.query_params.get("user") or self.config.CO_WATCH_USER
-        if not target_user:
-            return {"configured": False, "user": None, "trackers": {}}
-        if not is_valid_named_profile(target_user):
-            raise HTTPException(status_code=400, detail="Household target must be a valid named profile.")
-        target_user = named_profile_key(target_user)
-        trackers = self.user_mgr.get_user_trackers_status(target_user)
-        is_admin = self.is_admin_request(request)
-        display_user = target_user if is_admin else self.mask_username(target_user)
-        return {
-            "configured": True,
-            "user": display_user,
-            "raw_user": target_user if is_admin else None,
-            "trackers": trackers,
-        }
+        return self._household_handlers().get_cowatch_trackers_status(request)
 
     def get_household_rules(self, request: Request):
         """Return configured household multi-tenant routing rules."""
-        is_demo = request.query_params.get("demo") == "true"
-        if is_demo:
-            return {"status": "ok", "rules": self.demo_mgr.get_demo_household_rules()}
-        is_admin = self.is_admin_request(request)
-        rules = self.household_mgr.get_rules()
-        if not is_admin:
-            rules = [{"enabled": bool(rule.get("enabled")), "targets": []} for rule in rules]
-        return {"status": "ok", "rules": rules}
+        return self._household_handlers().get_household_rules(request)
 
     def save_household_rule(self, payload: HouseholdRuleRequest, request: Request):
         """Create or update a household multi-tenant routing rule."""
-        if request.query_params.get("demo") == "true":
-            demo_rule = self.demo_mgr.add_demo_household_rule(payload.model_dump())
-            return {"status": "ok", "rule": demo_rule}
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-
-        clean_targets = [t.strip() for t in payload.targets if t and t.strip()]
-        if not clean_targets:
-            raise HTTPException(status_code=400, detail="Rule must have at least one target username")
-        if any(not is_valid_named_profile(t) for t in clean_targets):
-            raise HTTPException(status_code=400, detail="Rule targets must be valid named profiles.")
-        clean_targets = [named_profile_key(t) for t in clean_targets]
-
-        if payload.id:
-            existing = self.household_mgr.update_rule(payload.id, payload.model_dump(exclude_unset=True))
-            if existing:
-                return {"status": "ok", "rule": existing}
-
-        rule = self.household_mgr.add_rule(
-            name=payload.name,
-            targets=clean_targets,
-            devices=payload.devices,
-            shows=payload.shows,
-            media_types=payload.media_types,
-            enabled=True if payload.enabled is None else payload.enabled,
-            rule_id=payload.id,
-        )
-        return {"status": "ok", "rule": rule}
+        return self._household_handlers().save_household_rule(payload, request)
 
     def delete_household_rule(self, rule_id: str, request: Request):
         """Delete a household routing rule by ID."""
-        if request.query_params.get("demo") == "true":
-            self.demo_mgr.delete_demo_household_rule(rule_id)
-            return {"status": "ok", "deleted": True}
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        deleted = self.household_mgr.delete_rule(rule_id)
-        if not deleted:
-            raise HTTPException(status_code=404, detail="Rule not found")
-        return {"status": "ok", "deleted": True}
+        return self._household_handlers().delete_household_rule(rule_id, request)
 
     def toggle_household_rule(self, rule_id: str, request: Request):
         """Toggle enabled status of a household routing rule."""
-        if request.query_params.get("demo") == "true":
-            new_state = self.demo_mgr.toggle_demo_household_rule(rule_id)
-            return {"status": "ok", "enabled": new_state}
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        new_state = self.household_mgr.toggle_rule(rule_id)
-        if new_state is None:
-            raise HTTPException(status_code=404, detail="Rule not found")
-        return {"status": "ok", "enabled": new_state}
+        return self._household_handlers().toggle_household_rule(rule_id, request)
 
     async def get_sync_settings(self, request: Request):
         return await self.reconciliation_settings_handlers.get_settings(request)
@@ -5346,6 +4410,24 @@ self.addEventListener('fetch', (event) => {{
         "Replay or simulate a captured webhook payload through parser and pipeline."
         return await self._webhooks_handlers().replay_debug_webhook(request, body)
 
+    def _analytics_handlers(self) -> AnalyticsHandlers:
+        return AnalyticsHandlers(
+            config=self.config,
+            analytics_mgr=self.analytics_mgr,
+            get_dashboard_principal=self.get_dashboard_principal,
+            is_admin_request=self.is_admin_request,
+            now=self.now,
+        )
+
+    def _auth_page_handlers(self) -> AuthPageHandlers:
+        return AuthPageHandlers(
+            user_mgr=self.user_mgr,
+            get_dashboard_principal=self.get_dashboard_principal,
+            profile_for_request=self.profile_for_request,
+            get_cached_trakt_profile=self.get_cached_trakt_profile,
+            auth_locked_html=AUTH_LOCKED_HTML,
+        )
+
     async def get_analytics_summary(
         self,
         request: Request,
@@ -5360,41 +4442,9 @@ self.addEventListener('fetch', (event) => {{
         viewing: Optional[str] = None,
     ):
         """Retrieve viewing analytics metrics across a given time window (all, year, month, week)."""
-        is_demo = demo or request.query_params.get("demo") == "true"
-        principal = self.get_dashboard_principal(request)
-        is_admin = bool(principal and principal.role == "admin")
-        profile_username = principal.username if principal and principal.role == "member" else None
-        if is_admin and profile:
-            configured = {name.casefold(): name for name in self.config.PLEX_ALLOWED_USERS}
-            if configured and profile.casefold() not in configured:
-                raise HTTPException(status_code=400, detail="profile must be one of the configured media profiles.")
-            profile_username = configured.get(profile.casefold(), profile) if configured else profile
-
-        def parse_summary_date(value: Optional[str], field: str) -> Optional[datetime.date]:
-            if not value:
-                return None
-            try:
-                return datetime.date.fromisoformat(value)
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=f"{field} must use YYYY-MM-DD.") from exc
-
-        summary_start = parse_summary_date(start_date, "start_date")
-        summary_end = parse_summary_date(end_date, "end_date")
-        if summary_start and summary_end and summary_start > summary_end:
-            raise HTTPException(status_code=400, detail="start_date must not be after end_date.")
-        summary = self.analytics_mgr.get_summary(
-            period=period,
-            demo=is_demo,
-            is_admin=is_admin,
-            profile_username=profile_username,
-            start_date=summary_start,
-            end_date=summary_end,
-            media_type_filter=media_type,
-            server_filter=server,
-            tracker_filter=tracker,
-            viewing_filter=viewing,
+        return await self._analytics_handlers().get_analytics_summary(
+            request, period, demo, start_date, end_date, profile, media_type, server, tracker, viewing
         )
-        return summary
 
     async def export_analytics(
         self,
@@ -5410,258 +4460,15 @@ self.addEventListener('fetch', (event) => {{
         viewing: Optional[str] = None,
     ):
         """Export filtered activity or dashboard-consistent analytics as CSV or versioned JSON."""
-        if not self.is_admin_request(request):
-            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required to export analytics")
-        export_format = str(format).strip().lower()
-        export_kind = str(kind).strip().lower()
-        if export_format not in {"csv", "json"} or export_kind not in {"activity", "summary"}:
-            raise HTTPException(status_code=400, detail="Choose format csv/json and kind activity/summary.")
-
-        def parse_filter_date(value: Optional[str], field: str) -> Optional[datetime.date]:
-            if not value:
-                return None
-            try:
-                return datetime.date.fromisoformat(value)
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=f"{field} must use YYYY-MM-DD.") from exc
-
-        start = parse_filter_date(start_date, "start_date")
-        end = parse_filter_date(end_date, "end_date")
-        if start and end and start > end:
-            raise HTTPException(status_code=400, detail="start_date must not be after end_date.")
-        clean_profile = str(profile or "").strip()
-        if clean_profile and self.config.PLEX_ALLOWED_USERS:
-            canonical_profiles = {name.casefold(): name for name in self.config.PLEX_ALLOWED_USERS}
-            if clean_profile.casefold() not in canonical_profiles:
-                raise HTTPException(status_code=400, detail="profile must be one of the configured media profiles.")
-            clean_profile = canonical_profiles[clean_profile.casefold()]
-        clean_media_type = str(media_type or "").strip().lower() or None
-        if clean_media_type and clean_media_type not in {"movie", "episode", "show", "tv", "anime"}:
-            raise HTTPException(status_code=400, detail="Unsupported media_type filter.")
-        clean_viewing = str(viewing or "").strip().lower() or None
-        if clean_viewing and clean_viewing not in {"solo", "shared"}:
-            raise HTTPException(status_code=400, detail="viewing must be solo or shared.")
-        clean_server = str(server or "").strip() or None
-        clean_tracker = str(tracker or "").strip().lower() or None
-        filter_values = {
-            "start_date": start.isoformat() if start else None,
-            "end_date": end.isoformat() if end else None,
-            "profile": clean_profile or None,
-            "media_type": clean_media_type,
-            "server": clean_server,
-            "tracker": clean_tracker,
-            "viewing": clean_viewing,
-        }
-        local_zone = self.now().astimezone().tzname() or "server local time"
-        timestamp_semantics = (
-            "Original event timestamp text is preserved. Naiv"
-            "e event timestamps use server local time; date f"
-            "ilters compare offset-aware timestamps in server"
-            " local time while retaining their original offse"
-            "t in the export."
-        )
-        generated_at = self.now(timezone.utc).isoformat()
-        if export_kind == "activity":
-            rows = self.analytics_mgr.get_activity_export_rows(
-                start_date=start,
-                end_date=end,
-                profile=clean_profile,
-                media_type=clean_media_type,
-                server=clean_server,
-                tracker=clean_tracker,
-                viewing=clean_viewing,
-            )
-            payload: dict[str, Any] = {
-                "schema_version": 1,
-                "generated_at": generated_at,
-                "timezone": local_zone,
-                "timestamp_semantics": timestamp_semantics,
-                "filters": filter_values,
-                "records": rows,
-            }
-        else:
-            summary = self.analytics_mgr.get_summary(
-                period="all",
-                is_admin=True,
-                profile_username=clean_profile,
-                start_date=start,
-                end_date=end,
-                media_type_filter=clean_media_type,
-                server_filter=clean_server,
-                tracker_filter=clean_tracker,
-                viewing_filter=clean_viewing,
-            )
-            payload = {
-                "schema_version": 1,
-                "generated_at": generated_at,
-                "timezone": local_zone,
-                "timestamp_semantics": timestamp_semantics,
-                "filters": filter_values,
-                "summary": summary,
-            }
-
-        filename = f"omniscrobble_{export_kind}_{self.now().strftime('%Y%m%d')}.{export_format}"
-        if export_format == "json":
-            return Response(
-                content=json.dumps(payload, ensure_ascii=False, indent=2),
-                media_type="application/json; charset=utf-8",
-                headers={"Content-Disposition": f"attachment; filename={filename}"},
-            )
-
-        buffer = io.StringIO(newline="")
-        if export_kind == "activity":
-            fields = [
-                "operation_id",
-                "timestamp",
-                "profile",
-                "server",
-                "action",
-                "title",
-                "media_type",
-                "progress",
-                "delivery_status",
-                "tracker_delivery",
-                "viewing",
-                "player",
-            ]
-            writer = csv.DictWriter(buffer, fieldnames=fields, extrasaction="ignore", lineterminator="\r\n")
-            writer.writeheader()
-            for row in payload["records"]:
-                safe_row = {}
-                for field in fields:
-                    raw_value = row.get(field, "")
-                    value = (
-                        json.dumps(raw_value, ensure_ascii=False, sort_keys=True)
-                        if isinstance(raw_value, (dict, list))
-                        else str(raw_value)
-                    )
-                    safe_row[field] = f"'{value}" if value.startswith(("=", "+", "-", "@", "\t", "\r")) else value
-                writer.writerow(safe_row)
-        else:
-            writer = csv.writer(buffer, lineterminator="\r\n")
-            writer.writerow(["metric", "value"])
-            for name, value in payload["summary"].items():
-                serialized = (
-                    json.dumps(value, ensure_ascii=False, sort_keys=True)
-                    if isinstance(value, (dict, list))
-                    else str(value)
-                )
-                safe_name = f"'{name}" if name.startswith(("=", "+", "-", "@", "\t", "\r")) else name
-                safe_value = f"'{serialized}" if serialized.startswith(("=", "+", "-", "@", "\t", "\r")) else serialized
-                writer.writerow([safe_name, safe_value])
-        return Response(
-            content=buffer.getvalue(),
-            media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": f"attachment; filename={filename}"},
+        return await self._analytics_handlers().export_analytics(
+            request, format, kind, start_date, end_date, profile, media_type, server, tracker, viewing
         )
 
     async def auth_page(self, request: Request, user: Optional[str] = None):
-        principal = self.get_dashboard_principal(request)
-        if not principal:
-            return HTMLResponse(content=AUTH_LOCKED_HTML, status_code=401)
-        try:
-            target_uname = self.profile_for_request(request, user)
-        except HTTPException as exc:
-            return HTMLResponse(content=AUTH_LOCKED_HTML, status_code=exc.status_code)
-        target_client = self.user_mgr.get_client(target_uname)
-        already_connected = target_client.is_authenticated()
-
-        if target_uname:
-            safe_target_uname = html.escape(target_uname)
-            page_title = f"Link Trakt • @{safe_target_uname}"
-            h1_text = f"Link Trakt for @{safe_target_uname}"
-            p_desc = (
-                "Authorize this scrobbler to record playback and "
-                "sync history with Trakt for Plex user <strong>@"
-                f"{safe_target_uname}"
-                "</strong>."
-            )
-            banner_user_str = f"Account for <strong>@{safe_target_uname}</strong> is currently linked"
-        else:
-            profile = await self.get_cached_trakt_profile()
-            default_username = html.escape(str(profile.get("username") or "")) if profile else ""
-            page_title = "Link Trakt Account"
-            h1_text = "Link Trakt Account"
-            p_desc = "Authorize this scrobbler to record playback and sync history with your Trakt profile."
-            banner_user_str = (
-                f"Currently linked to <strong>@{default_username}</strong>" if default_username else "Currently linked"
-            )
-
-        already_connected_banner = (
-            (
-                '<div style="background:#064e3b;border:1px solid '
-                "#059669;color:#6ee7b7;padding:12px;border-radius"
-                ':8px;margin-bottom:20px;font-size:14px;">'
-                f"{banner_user_str}"
-                ". You can authorize again below to reconnect or "
-                "switch accounts.</div>"
-            )
-            if already_connected
-            else ""
-        )
-
-        target_uname_js = (
-            json.dumps(target_uname or "").replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
-        )
-        rendered = (
-            AUTH_HTML.replace("{{PAGE_TITLE}}", page_title)
-            .replace("{{H1_TEXT}}", h1_text)
-            .replace("{{P_DESC}}", p_desc)
-            .replace("{{ALREADY_CONNECTED_BANNER}}", already_connected_banner)
-            .replace('"{{TARGET_UNAME}}"', target_uname_js)
-        )
-        return HTMLResponse(content=rendered)
+        return await self._auth_page_handlers().auth_page(request, user)
 
     async def dashboard_login_page(self, request: Request):
-        principal = self.get_dashboard_principal(request)
-        if principal:
-            return RedirectResponse(url="/", status_code=303)
-        return HTMLResponse(
-            content=(
-                '<!doctype html>\n<html lang="en"><head><meta char'
-                'set="utf-8"><meta name="viewport" content="width'
-                '=device-width, initial-scale=1"><title>Sign in •'
-                " Omniscrobble</title>\n<style>body{margin:0;min-h"
-                "eight:100vh;display:grid;place-items:center;back"
-                "ground:#0b1220;color:#e2e8f0;font:16px system-ui"
-                ",sans-serif}.card{width:min(420px,calc(100% - 40"
-                "px));box-sizing:border-box;padding:28px;border:1"
-                "px solid #263449;border-radius:14px;background:#"
-                "111c2e}h1{margin:0 0 8px;font-size:24px}p{color:"
-                "#94a3b8;line-height:1.5}label{display:block;marg"
-                "in:16px 0 6px}input,button{width:100%;box-sizing"
-                ":border-box;padding:12px;border:1px solid #33415"
-                "5;border-radius:7px;font:inherit}input{backgroun"
-                "d:#0b1220;color:#f8fafc}button{margin-top:20px;b"
-                "ackground:#2563eb;color:white;border:0;font-weig"
-                "ht:650;cursor:pointer}#error{color:#fca5a5;min-h"
-                "eight:1.4em}.back{color:#93c5fd;text-decoration:"
-                'none}</style></head>\n<body><main class="card"><h'
-                "1>Sign in</h1><p>Use the household account creat"
-                'ed for you by the administrator.</p><form id="lo'
-                'gin"><label for="username">Username</label><inpu'
-                't id="username" name="username" autocomplete="us'
-                'ername" required><label for="password">Password<'
-                '/label><input id="password" name="password" type'
-                '="password" autocomplete="current-password" requ'
-                'ired><div id="error" role="alert"></div><button '
-                'type="submit">Sign in</button></form><a class="b'
-                'ack" href="/">Back to dashboard</a></main>\n<scri'
-                "pt>document.getElementById('login').addEventList"
-                "ener('submit',async e=>{e.preventDefault();const"
-                " error=document.getElementById('error');error.te"
-                "xtContent='';const form=new FormData(e.currentTa"
-                "rget);try{const response=await fetch('/api/accou"
-                "nt/login',{method:'POST',headers:{'Content-Type'"
-                ":'application/json'},body:JSON.stringify({userna"
-                "me:form.get('username'),password:form.get('passw"
-                "ord')})});const data=await response.json().catch"
-                "(()=>({}));if(!response.ok){error.textContent=da"
-                "ta.detail||'Sign in failed.';return}location.ass"
-                "ign('/') }catch(_){error.textContent='Unable to "
-                "sign in right now.'}});</script></body></html>"
-            )
-        )
+        return await self._auth_page_handlers().dashboard_login_page(request)
 
     async def demo_dashboard(self, request: Request, response: Response):
         return await self.render_dashboard_response(request, response, is_demo=True)

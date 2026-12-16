@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{PAGE_TITLE}}</title>
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#0f172a">
+    <link rel="apple-touch-icon" href="/static/icons/icon-192.svg">
+    <link rel="icon" type="image/svg+xml" href="/static/icons/icon-192.svg">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --accent: {{ACCENT_COLOR}};
+            --accent-hover: {{ACCENT_HOVER}};
+            --accent-text: {{ACCENT_TEXT}};
+            --accent-ring: {{ACCENT_RING}};
+            --card-max-width: {{CARD_MAX_WIDTH}};
+            --spinner-color: {{SPINNER_COLOR}};
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Inter', sans-serif; background-color: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; }
+        .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 36px; max-width: var(--card-max-width); width: 100%; text-align: center; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.4); }
+        .icon { width: 56px; height: 56px; margin: 0 auto 16px; display: block; border-radius: 12px; }
+        h1 { font-size: 22px; font-weight: 700; margin-bottom: 8px; color: #f8fafc; }
+        p { color: #94a3b8; font-size: 14px; margin-bottom: 24px; line-height: 1.5; }
+        .code-box { background: #0f172a; border: 2px dashed var(--accent); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+        .code-label { font-size: 12px; text-transform: uppercase; color: #94a3b8; letter-spacing: 0.05em; margin-bottom: 6px; }
+        .code-val { font-size: 32px; font-weight: 700; letter-spacing: 0.15em; color: #f8fafc; font-family: monospace; }
+        .instructions { text-align: left; background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 16px; margin-bottom: 20px; font-size: 13px; color: #cbd5e1; }
+        .instructions ol { margin-left: 20px; line-height: 1.6; }
+        .instructions a { color: #38bdf8; text-decoration: none; font-weight: 600; }
+        .instructions a:hover { text-decoration: underline; }
+        .form-group { text-align: left; margin-bottom: 18px; }
+        .form-label { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; color: #94a3b8; letter-spacing: 0.05em; margin-bottom: 6px; }
+        .form-input { width: 100%; background: #0f172a; border: 1px solid #475569; border-radius: 8px; color: #f8fafc; padding: 12px 14px; font-size: 13px; font-family: monospace; }
+        .form-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-ring); }
+        .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: var(--accent); color: var(--accent-text); text-decoration: none; padding: 12px 20px; border-radius: 8px; font-size: 14px; font-weight: 700; border: none; cursor: pointer; width: 100%; transition: background 0.15s; }
+        .btn:hover { background: var(--accent-hover); }
+        .btn-back { background: #334155; margin-top: 12px; color: #cbd5e1; font-weight: 600; }
+        .btn-back:hover { background: #475569; }
+        .status-row { margin-top: 18px; font-size: 13px; color: #38bdf8; display: flex; align-items: center; justify-content: center; gap: 8px; }
+        .status-msg { margin-top: 14px; font-size: 13px; min-height: 20px; }
+        .banner { background: #064e3b; border: 1px solid #059669; color: #a7f3d0; border-radius: 8px; padding: 12px; margin-bottom: 20px; font-size: 13px; }
+        .spinner { width: 14px; height: 14px; border: 2px solid var(--spinner-color); border-top-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    <div class="card">
+        {{ICON_SVG}}
+        <h1>{{H1_TEXT}}</h1>
+        <p>{{P_DESC}}</p>
+        {{ALREADY_CONNECTED_BANNER}}
+        {{AUTH_BODY}}
+        <a href="/" class="btn btn-back">&larr; Return to Dashboard</a>
+    </div>
+    <script>
+        let pollInterval = null;
+        function csrfHeaders(headers = {}) {
+            const match = document.cookie.match(/(^|;\s*)csrf_token=([^;]+)/);
+            if (match) headers['x-csrf-token'] = decodeURIComponent(match[2]);
+            return headers;
+        }
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+        }
+        function safeHttpsUrl(url, fallback) {
+            return (typeof url === 'string' && /^https:\/\//i.test(url)) ? url : fallback;
+        }
+        function renderErrorWithRetry(container, message, detail) {
+            const detailHtml = detail ? '<div style="font-size:12px;color:#94a3b8;margin-top:6px;">' + escapeHtml(detail) + '</div>' : '';
+            container.innerHTML =
+                '<div style="display:flex;flex-direction:column;align-items:center;gap:10px;">' +
+                '<span style="color:#ef4444;line-height:1.4;">' + escapeHtml(message) + '</span>' +
+                detailHtml +
+                '<button onclick="location.reload()" style="background:#334155;color:#f8fafc;padding:6px 14px;border-radius:6px;border:none;cursor:pointer;font-size:12px;font-weight:600;">Try Again</button>' +
+                '</div>';
+        }
+        async function initDeviceAuthFlow(cfg) {
+            const loadingView = document.getElementById('loading-view');
+            const authView = document.getElementById('auth-view');
+            const statusText = document.getElementById('status-text');
+            try {
+                const res = await fetch(cfg.startUrl, { method: 'POST', headers: csrfHeaders() });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || data.error || !data.user_code) {
+                    throw new Error(data.detail || data.error || cfg.startErrorFallback);
+                }
+                document.getElementById('code-display').textContent = data.user_code;
+                document.getElementById('activate-link').href = safeHttpsUrl(
+                    data.verification_url,
+                    cfg.buildVerifyUrl(data)
+                );
+                loadingView.style.display = 'none';
+                authView.style.display = 'block';
+
+                const intervalMs = (data.interval || 5) * 1000;
+                pollInterval = setInterval(async () => {
+                    try {
+                        const pollRes = await fetch(cfg.pollUrl, {
+                            method: 'POST',
+                            headers: csrfHeaders({ 'Content-Type': 'application/json' }),
+                            body: JSON.stringify(cfg.buildPollBody(data))
+                        });
+                        const pollData = await pollRes.json().catch(() => ({}));
+                        if (!pollRes.ok) {
+                            clearInterval(pollInterval);
+                            const errMsg = pollData.detail || pollData.error || pollData.message || ('Authorization failed (HTTP ' + pollRes.status + ').');
+                            renderErrorWithRetry(statusText, errMsg);
+                            return;
+                        }
+                        if (cfg.isSuccess(pollData)) {
+                            clearInterval(pollInterval);
+                            statusText.innerHTML = cfg.successHtml(pollData);
+                            setTimeout(() => { window.location.href = '/'; }, 1500);
+                        } else if (pollData.status === 'error') {
+                            clearInterval(pollInterval);
+                            const errMain = pollData.error || pollData.message || 'Authorization failed.';
+                            const errDetail = (pollData.detail && pollData.detail !== errMain) ? pollData.detail : '';
+                            renderErrorWithRetry(statusText, errMain, errDetail);
+                        }
+                    } catch (e) {
+                        console.error('Polling error', e);
+                    }
+                }, intervalMs);
+            } catch (err) {
+                renderErrorWithRetry(loadingView, err.message);
+            }
+        }
+        function initTokenAuthFlow(cfg) {
+            const form = document.getElementById('token-form');
+            if (!form) return;
+            form.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const token = document.getElementById('token-input').value.trim();
+                const btn = document.getElementById('save-btn');
+                const msg = document.getElementById('status-msg');
+                if (!token) return;
+                btn.disabled = true;
+                btn.textContent = 'Verifying...';
+                msg.innerHTML = '<span style="color:#38bdf8;">' + escapeHtml(cfg.connectingMsg) + '</span>';
+                try {
+                    const res = await fetch(cfg.endpoint, {
+                        method: 'POST',
+                        headers: csrfHeaders({ 'Content-Type': 'application/json' }),
+                        body: JSON.stringify({ token: token })
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.ok && data.status === 'success') {
+                        msg.innerHTML = '<span style="color:#10b981;font-weight:600;">&#10003; Connected as @' + escapeHtml(data.user || 'user') + '! Redirecting...</span>';
+                        setTimeout(() => { window.location.href = '/'; }, 1500);
+                    } else {
+                        msg.innerHTML = '<span style="color:#ef4444;">Error: ' + escapeHtml(data.error || data.detail || (cfg.invalidFallback + ' (HTTP ' + res.status + ')')) + '</span>';
+                        btn.disabled = false;
+                        btn.textContent = '⚡ Verify & Save Token';
+                    }
+                } catch (err) {
+                    msg.innerHTML = '<span style="color:#ef4444;">Network error: ' + escapeHtml(err.message) + '</span>';
+                    btn.disabled = false;
+                    btn.textContent = '⚡ Verify & Save Token';
+                }
+            });
+        }
+{{PAGE_SCRIPT}}
+    </script>
+</body>
+</html>
