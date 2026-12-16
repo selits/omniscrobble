@@ -526,7 +526,7 @@ async def test_all_dashboard_modals_have_overlay_styling_and_hidden_by_default(r
     """Every element wrapping a .modal-dialog must be class="modal" with a unique "*-modal" id,
     and the stylesheet must hide it by default as a fixed overlay.
 
-    Prevents modals (e.g. household routing, webhook debugger, omniwrapped) from leaking into the
+    Prevents modals (e.g. household routing, webhook debugger) from leaking into the
     bottom of the page in document flow.
     """
     import re
@@ -573,7 +573,7 @@ async def test_all_dashboard_modals_have_overlay_styling_and_hidden_by_default(r
         assert len(modal_ids) == len(set(modal_ids)), "Duplicate modal ids"
 
         # v3.0.0 modals that originally leaked
-        for required in ("household-rule-modal", "webhook-debugger-modal", "omniwrapped-modal"):
+        for required in ("household-rule-modal", "webhook-debugger-modal"):
             assert required in modal_ids
 
         # Universal CSS rule hides every modal by default as a fixed overlay

@@ -2668,3 +2668,101 @@ async def test_restore_preview_reports_ambiguous_legacy_token_files(runtime):
     assert legacy not in category["replace"]
     assert any(legacy in warning for warning in body["warnings"])
     assert not (runtime.user_mgr.tokens_dir / "fixture_simkl_tokens.json").exists()
+
+
+@pytest.mark.asyncio
+async def test_settings_sync_collection_api_auth_validation_and_reset(runtime, monkeypatch):
+    from app.services.settings_manager import SettingsManager
+
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "collection-admin-secret")
+    monkeypatch.setattr(runtime.Config, "ALLOW_OPEN_ADMIN", False)
+    monkeypatch.setattr(runtime.Config, "SYNC_COLLECTION", True)
+
+    async with make_async_test_client(runtime.app) as client:
+        public_get = await client.get("/api/settings")
+        assert public_get.status_code == 200
+        assert set(public_get.json()["settings"]) == {"servers", "trackers", "multi_server_mirroring"}
+
+        unauth_post = await client.post("/api/settings", json={"sync_collection": False})
+        assert unauth_post.status_code == 401
+        assert runtime.settings_mgr.is_sync_collection_enabled() is True
+
+        admin_headers = {"x-webhook-secret": "collection-admin-secret"}
+        invalid_type = await client.post("/api/settings", json={"sync_collection": "no"}, headers=admin_headers)
+        assert invalid_type.status_code == 422
+
+        disable_res = await client.post("/api/settings", json={"sync_collection": False}, headers=admin_headers)
+        assert disable_res.status_code == 200
+        disable_settings = disable_res.json()["settings"]
+        assert disable_settings["sync_collection"] is False
+        assert disable_settings["sync_collection_info"] == {
+            "override": False,
+            "environment": True,
+            "effective": False,
+            "source": "dashboard",
+        }
+
+        reloaded = SettingsManager(
+            runtime.Config,
+            settings_file=runtime.settings_mgr.settings_file,
+            data_dir=runtime.settings_mgr.data_dir,
+            crypto=runtime.settings_mgr.crypto,
+        )
+        assert reloaded.is_sync_collection_enabled() is False
+
+        unrelated_save = await client.post(
+            "/api/settings", json={"multi_server_mirroring": True}, headers=admin_headers
+        )
+        assert unrelated_save.status_code == 200
+        assert unrelated_save.json()["settings"]["sync_collection"] is False
+        assert unrelated_save.json()["settings"]["sync_collection_info"]["source"] == "dashboard"
+
+        reset_res = await client.post("/api/settings", json={"sync_collection": None}, headers=admin_headers)
+        assert reset_res.status_code == 200
+        assert reset_res.json()["settings"]["sync_collection"] is True
+        assert reset_res.json()["settings"]["sync_collection_info"] == {
+            "override": None,
+            "environment": True,
+            "effective": True,
+            "source": "environment",
+        }
+
+
+@pytest.mark.asyncio
+async def test_settings_sync_collection_backup_and_restore_roundtrip(runtime, monkeypatch):
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "backup-collection-secret")
+    monkeypatch.setattr(runtime.Config, "ALLOW_OPEN_ADMIN", False)
+    monkeypatch.setattr(runtime.Config, "SYNC_COLLECTION", True)
+    admin_headers = {"x-webhook-secret": "backup-collection-secret"}
+
+    async with make_async_test_client(runtime.app) as client:
+        res = await client.post("/api/settings", json={"sync_collection": False}, headers=admin_headers)
+        assert res.status_code == 200
+        backup_res = await client.get("/api/backup", headers=admin_headers)
+        assert backup_res.status_code == 200
+        backup_bytes = backup_res.content
+
+        reset_res = await client.post("/api/settings", json={"sync_collection": None}, headers=admin_headers)
+        assert reset_res.status_code == 200
+        assert runtime.settings_mgr.is_sync_collection_enabled() is True
+
+        restore_res = await client.post(
+            "/api/restore",
+            files={"backup_file": ("backup.zip", backup_bytes)},
+            headers=admin_headers,
+        )
+        assert restore_res.status_code == 200, restore_res.text
+        assert runtime.settings_mgr.is_sync_collection_enabled() is False
+        assert runtime.settings_mgr.get_sync_collection_info()["source"] == "dashboard"
+
+        legacy_archive = io.BytesIO()
+        with zipfile.ZipFile(legacy_archive, "w") as backup:
+            backup.writestr("data/settings.json", json.dumps({"schema_version": 1, "servers": {"plex": True}}))
+        legacy_restore = await client.post(
+            "/api/restore",
+            files={"backup_file": ("legacy.zip", legacy_archive.getvalue())},
+            headers=admin_headers,
+        )
+        assert legacy_restore.status_code == 200, legacy_restore.text
+        assert runtime.settings_mgr.get_sync_collection_override() is None
+        assert runtime.settings_mgr.is_sync_collection_enabled() is True

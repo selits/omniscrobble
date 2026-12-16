@@ -735,7 +735,7 @@ URL, token notifications provide manual instructions and omit action links.
 | **`EPISODE_SCROBBLE_THRESHOLD`** | `80.0` | Float (0–100) | **Yes** | Default completion percentage required for automatic episode history; runtime Settings can override it. |
 | **`MOVIE_SCROBBLE_THRESHOLD`** | `90.0` | Float (0–100) | **Yes** | Default completion percentage required for automatic movie history; runtime Settings can override it. |
 | **`MAX_EVENT_HISTORY`** | `100` | Integer | **Yes** | Maximum scrobble events retained in memory and persisted to `data/events.json`. |
-| **`SYNC_COLLECTION`** | `true` | Boolean | **Yes** | Automatically adds newly downloaded items (`library.new`) to Trakt collection. |
+| **`SYNC_COLLECTION`** | `true` | Boolean | **Yes** | Default for automatic Trakt collection adds (`library.new`, Sonarr, Radarr). Runtime **Settings Hub → Trackers & Scrobblers → Automatic collection adds** overrides this without editing `.env` or restarting (persists across restarts and backup/restore; holds queued collection items pending while disabled). Separate from `NOTIFY_ON_COLLECTION`. |
 | **`TRAKT_CLIENT_ID`** | `""` | String | **Yes** | Trakt API OAuth Application Client ID. Configurable live in Settings Hub. |
 | **`TRAKT_CLIENT_SECRET`** | `""` | String | **Yes** | Trakt API OAuth Application Client Secret. Configurable live in Settings Hub. |
 | **`PLEX_URL`** | `""` | String | **Yes** | Direct Plex Media Server connection for library sync and active playback measurement. |
@@ -805,7 +805,7 @@ URL, token notifications provide manual instructions and omit action links.
 | **`WEEKLY_DIGEST_HOUR`** | `20` | Integer | **Yes** | Hour of day (0–23 in local server time) to dispatch the activity digest. |
 | **`NOTIFY_ON_SCROBBLE`** | `true` | Boolean | **Yes** | Dispatches alerts on completed scrobbles. |
 | **`NOTIFY_ON_RATE`** | `true` | Boolean | **Yes** | Dispatches alerts when items are rated. |
-| **`NOTIFY_ON_COLLECTION`** | `true` | Boolean | **Yes** | Dispatches alerts on library collection adds. |
+| **`NOTIFY_ON_COLLECTION`** | `true` | Boolean | **Yes** | Dispatches collection import notification alerts (**Collection Import Alerts** in Settings Hub; independent of `SYNC_COLLECTION` collection writes). |
 | **`NOTIFY_ON_FAILURE`** | `true` | Boolean | **Yes** | Dispatches alerts on upstream tracker sync failures. |
 
 ---

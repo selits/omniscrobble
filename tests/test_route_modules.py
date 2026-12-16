@@ -30,7 +30,6 @@ def test_route_modules_preserve_representative_paths_and_methods(runtime):
         "/api/sonarr/shows": {"get"},
         "/api/household/rules/{rule_id}": {"delete"},
         "/api/analytics/summary": {"get"},
-        "/api/analytics/wrapped": {"get"},
         "/api/analytics/export": {"get"},
         "/login": {"get"},
         "/api/watch-lists": {"get", "post"},

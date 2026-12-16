@@ -756,7 +756,6 @@ class ProductionRuntime:
             create_analytics_router(
                 {
                     "get_analytics_summary": self.get_analytics_summary,
-                    "get_analytics_wrapped": self.get_analytics_wrapped,
                     "export_analytics": self.export_analytics,
                 }
             )
@@ -1399,7 +1398,7 @@ class ProductionRuntime:
                         simkl_client=self.simkl,
                         eligibility_policy=self.multi_tracker.eligibility,
                         settings_manager=self.settings_mgr,
-                        collection_enabled=self.config.SYNC_COLLECTION,
+                        collection_enabled=self.settings_mgr.is_sync_collection_enabled(),
                     )
             except asyncio.CancelledError:
                 break
@@ -5397,17 +5396,6 @@ self.addEventListener('fetch', (event) => {{
         )
         return summary
 
-    async def get_analytics_wrapped(self, request: Request, year: Optional[int] = None, demo: bool = False):
-        """Retrieve the OmniWrapped annual viewing retrospective and archetype summary."""
-        is_demo = demo or request.query_params.get("demo") == "true"
-        principal = self.get_dashboard_principal(request)
-        is_admin = bool(principal and principal.role == "admin")
-        profile_username = principal.username if principal and principal.role == "member" else None
-        wrapped = self.analytics_mgr.get_omniwrapped(
-            year=year, demo=is_demo, is_admin=is_admin, profile_username=profile_username
-        )
-        return wrapped
-
     async def export_analytics(
         self,
         request: Request,
@@ -5710,7 +5698,7 @@ self.addEventListener('fetch', (event) => {{
             eligibility_policy=self.multi_tracker.eligibility,
             item_allowed=self._recovery_diagnostics().queue_item_allowed,
             settings_manager=self.settings_mgr,
-            collection_enabled=self.config.SYNC_COLLECTION,
+            collection_enabled=self.settings_mgr.is_sync_collection_enabled,
         )
 
     def _settings_handlers(self) -> SettingsHandlers:

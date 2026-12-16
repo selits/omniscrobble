@@ -59,7 +59,7 @@ class QueueHandlers:
     record_queue_delivery: QueueDelivery
     eligibility_policy: Any
     settings_manager: SettingsManager
-    collection_enabled: bool = True
+    collection_enabled: bool | Callable[[], bool] | None = None
     item_allowed: Callable[[dict[str, Any]], bool]
 
     def list_queue_items(
@@ -203,6 +203,13 @@ class QueueHandlers:
             return {"status": "ok", "result": {}, "pending_count": 0}
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        effective_collection_enabled = (
+            self.collection_enabled()
+            if callable(self.collection_enabled)
+            else self.settings_manager.is_sync_collection_enabled()
+            if self.collection_enabled is None
+            else self.collection_enabled
+        )
         res = await self.process_queue(
             self.trakt,
             self.queue_mgr,
@@ -211,7 +218,7 @@ class QueueHandlers:
             simkl_client=self.simkl,
             eligibility_policy=self.eligibility_policy,
             settings_manager=self.settings_manager,
-            collection_enabled=self.collection_enabled,
+            collection_enabled=effective_collection_enabled,
         )
         return {"status": "ok", "result": res, "pending_count": self.queue_mgr.get_pending_count()}
 

@@ -7,7 +7,7 @@ from app.services.dashboard_cards.models import AnalyticsCardView
 
 
 def render_analytics_card(view: AnalyticsCardView) -> str:
-    """Render the Personal Analytics, Viewing Habits & OmniWrapped card."""
+    """Render the Personal Analytics & Viewing Habits card."""
     cw_pct = view.cowatch_ratio_percent
     solo_pct = 100 - cw_pct if (view.solo_hours + view.cowatch_hours > 0) else 100
 

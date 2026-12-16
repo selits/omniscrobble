@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
+from app.services.connection_target import ConnectionTargetError
 from app.services.url_resolver import ExternalUrlError, normalize_external_url
 
 if TYPE_CHECKING:
@@ -44,6 +45,7 @@ class SettingsUpdateRequest(BaseModel):
     notifications: Optional[dict[str, Any]] = None
     logs: Optional[dict[str, int]] = None
     multi_server_mirroring: Optional[bool] = None
+    sync_collection: Optional[StrictBool] = None
 
     model_config = {"extra": "ignore"}
 
@@ -83,6 +85,13 @@ def _demo_settings_payload() -> dict[str, Any]:
             "letterboxd": True,
         },
         "multi_server_mirroring": False,
+        "sync_collection": True,
+        "sync_collection_info": {
+            "override": None,
+            "environment": True,
+            "effective": True,
+            "source": "environment",
+        },
     }
 
 
@@ -153,7 +162,12 @@ class SettingsHandlers:
                 normalize_external_url(data["external_url"])
             except ExternalUrlError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
-        updated = self.settings_mgr.update_all_settings(data)
+        try:
+            updated = self.settings_mgr.update_all_settings(data)
+        except ConnectionTargetError:
+            raise
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         if not payload.arr and {"servers", "trackers", "credentials", "reconciliation"}.intersection(data):
             self.arr_bridge.invalidate_public_status()
 

@@ -1,8 +1,8 @@
-"""Personal Analytics and OmniWrapped statistics engine for Omniscrobble.
+"""Personal Analytics statistics engine for Omniscrobble.
 
 Aggregates viewing habits, cumulative watch time, solo vs. shared co-watching ratios,
 multi-server platform distributions, and genre telemetry from events and stats,
-powering the Statistics Hub and yearly/monthly OmniWrapped summaries.
+powering the Statistics Hub and analytics exports.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ logger = logging.getLogger("omniscrobble.analytics_manager")
 
 
 class AnalyticsManager:
-    """Computes personal viewing telemetry, platform distributions, and OmniWrapped retrospectives."""
+    """Computes personal viewing telemetry, platform distributions, and viewing summaries."""
 
     # Event actions that represent a completed watch (legacy "scrobble" variants included)
     COMPLETED_WATCH_ACTIONS = frozenset({"mark_watched", "scrobble_stop", "manual_scrobble", "scrobble", "watched"})
@@ -502,78 +502,6 @@ class AnalyticsManager:
             "top_devices": top_devs or [{"device": "Default Media Player", "hours": total_hours}],
             "top_shows": top_sh,
             "top_genres": top_genres,
-        }
-
-    def get_omniwrapped(
-        self,
-        year: Optional[int] = None,
-        demo: bool = False,
-        is_admin: bool = True,
-        profile_username: Optional[str] = None,
-    ) -> dict[str, Any]:
-        """Generate an annual 'OmniWrapped' retrospective summary for a given calendar year."""
-        target_year = year if year is not None else datetime.datetime.fromtimestamp(self._clock()).year
-        summary = self.get_summary(period="all", year=target_year, demo=demo, is_admin=is_admin, profile_username=profile_username)
-
-        # Determine personality archetype based on metrics
-        cowatch_pct = summary["cowatch_ratio_percent"]
-        movies = summary["movies_watched"]
-        episodes = summary["episodes_watched"]
-
-        if cowatch_pct >= 40:
-            archetype = "The Living Room Co-Watcher"
-            description = "You cherish shared cinema moments, watching nearly half your media together with family and partners."
-        elif movies > (episodes * 0.5):
-            archetype = "The Silver Screen Cinephile"
-            description = "You favor feature-length masterpieces and cinematic storytelling over episodic serials."
-        elif summary["total_watch_hours"] > 100:
-            archetype = "The Grand Homelab Binger"
-            description = "Your server was working overtime this year with legendary marathon viewing streaks."
-        else:
-            archetype = "The Curated Media Connoisseur"
-            description = "Selective, high-fidelity viewing focused on top-tier releases and personal favorites."
-
-        if summary.get("top_shows"):
-            top_show_name = summary["top_shows"][0]["show"]
-            top_show_episodes = summary["top_shows"][0]["episodes"]
-        else:
-            top_show_name = "No series logged yet"
-            top_show_episodes = 0
-
-        partner_raw = "Partner" if demo else (getattr(self.config, "CO_WATCH_USER", "partner") or "Partner")
-        if not is_admin and not demo:
-            if partner_raw and partner_raw.lower() != "partner":
-                partner_display = partner_raw[:2] + "****" if len(partner_raw) > 2 else "****"
-            else:
-                partner_display = "Partner"
-        else:
-            partner_display = partner_raw
-
-        return {
-            "year": target_year,
-            "headline": f"Your {target_year} OmniWrapped",
-            "archetype": archetype,
-            "description": description,
-            "total_watch_time": summary["total_watch_formatted"],
-            "total_watch_hours": summary["total_watch_hours"],
-            "total_scrobbles": summary["total_scrobbles"],
-            "unique_titles": summary.get("unique_titles", 0),
-            "movies_watched": summary["movies_watched"],
-            "episodes_watched": summary["episodes_watched"],
-            "ratings_submitted": summary["ratings_submitted"],
-            "cowatch_breakdown": {
-                "solo_hours": summary["solo_hours"],
-                "shared_hours": summary["cowatch_hours"],
-                "cowatch_percentage": summary["cowatch_ratio_percent"],
-                "partner_user": partner_display,
-            },
-            "top_binge": {
-                "show": top_show_name,
-                "episodes": top_show_episodes,
-            },
-            "server_distribution": summary["server_distribution"],
-            "top_genres": summary.get("top_genres", []),
-            "generated_at": datetime.datetime.fromtimestamp(self._clock()).strftime("%Y-%m-%d %H:%M:%S"),
         }
 
 

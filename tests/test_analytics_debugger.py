@@ -563,7 +563,7 @@ def test_analytics_threshold_stop_uses_played_duration():
 
 
 def test_analytics_manager_unit(tmp_path, runtime):
-    """Verify watch statistics aggregation, period filtering, and OmniWrapped retrospectives."""
+    """Verify watch statistics aggregation and period filtering."""
     from app.services.analytics_manager import AnalyticsManager
 
     events_file = tmp_path / "test_events.json"
@@ -576,18 +576,6 @@ def test_analytics_manager_unit(tmp_path, runtime):
     assert demo_sum["movies_watched"] == 42
     assert demo_sum["cowatch_ratio_percent"] == 37
     assert "Plex" in demo_sum["server_distribution"]
-
-    # Demo OmniWrapped
-    demo_wrapped = mgr.get_omniwrapped(year=2026, demo=True)
-    assert demo_wrapped["year"] == 2026
-    assert "OmniWrapped" in demo_wrapped["headline"]
-    assert demo_wrapped["archetype"] in [
-        "The Living Room Co-Watcher",
-        "The Silver Screen Cinephile",
-        "The Grand Homelab Binger",
-        "The Curated Media Connoisseur",
-    ]
-    assert demo_wrapped["total_scrobbles"] == 182
 
     # Real data calculation
     import datetime
@@ -632,11 +620,6 @@ def test_analytics_manager_unit(tmp_path, runtime):
     assert summary["cowatch_ratio_percent"] > 0
     assert "Plex" in summary["server_distribution"]
     assert "Jellyfin" in summary["server_distribution"]
-
-    wrapped = mgr.get_omniwrapped(year=2026)
-    assert wrapped["movies_watched"] == 1
-    assert wrapped["episodes_watched"] == 1
-    assert wrapped["cowatch_breakdown"]["shared_hours"] > 0
 
 
 @pytest.mark.asyncio
@@ -718,7 +701,7 @@ async def test_webhook_debugger_and_replay_endpoints(runtime):
 
 @pytest.mark.asyncio
 async def test_analytics_endpoints_and_dashboard_integration(runtime):
-    """Verify /api/analytics/summary, /api/analytics/wrapped, and dashboard rendering."""
+    """Verify /api/analytics/summary, dashboard rendering, and retired wrapped endpoint."""
     client = make_async_test_client(runtime.app)
 
     # 1. GET /api/analytics/summary
@@ -729,22 +712,18 @@ async def test_analytics_endpoints_and_dashboard_integration(runtime):
     assert "server_distribution" in sum_data
     assert "top_shows" in sum_data
 
-    # 2. GET /api/analytics/wrapped
+    # 2. Retired /api/analytics/wrapped returns 404
     res_wrp = await client.get("/api/analytics/wrapped?year=2026&demo=true")
-    assert res_wrp.status_code == 200
-    wrp_data = res_wrp.json()
-    assert wrp_data["year"] == 2026
-    assert "archetype" in wrp_data
-    assert "cowatch_breakdown" in wrp_data
+    assert res_wrp.status_code == 404
 
-    # 3. Dashboard rendering includes Analytics Card and Inspector Modal
+    # 3. Dashboard rendering includes Analytics Card and Inspector Modal, without OmniWrapped
     res_dash = await client.get("/")
     assert res_dash.status_code == 200
     html = res_dash.text
     assert "Personal Analytics & Viewing Habits" in html
-    assert "OmniWrapped" in html
+    assert "OmniWrapped" not in html
     assert "webhook-debugger-modal" in html
-    assert "omniwrapped-modal" in html
+    assert "omniwrapped-modal" not in html
 
 
 def test_webhook_debugger_redaction_comprehensive():
@@ -877,13 +856,6 @@ def test_analytics_privacy_masking_and_calendar_filtering(tmp_path, runtime):
         # Non-admin privacy masking
         sum_masked = am.get_summary(period="all", year=2025, is_admin=False)
         assert sum_masked["top_devices"][0]["device"] == "Player 1"
-
-        wrapped_masked = am.get_omniwrapped(year=2025, is_admin=False)
-        assert wrapped_masked["cowatch_breakdown"]["partner_user"] == "ja****"
-
-        # Admin unmasked
-        wrapped_admin = am.get_omniwrapped(year=2025, is_admin=True)
-        assert wrapped_admin["cowatch_breakdown"]["partner_user"] == "jane_doe"
 
 
 @pytest.mark.asyncio

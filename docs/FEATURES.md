@@ -18,7 +18,7 @@ This document provides in-depth technical guides for Omniscrobble's advanced cap
 10. [Production Security & Self-Healing Resilience](#10-production-security--self-healing-resilience)
 11. [Scrobbler Fidelity & Multi-Server Real-Time Mirroring](#11-scrobbler-fidelity--multi-server-real-time-mirroring)
 12. [In-Browser Webhook Inspector & Payload Debugger](#12-in-browser-webhook-inspector--payload-debugger)
-13. [Personal Viewing Analytics & OmniWrapped](#13-personal-viewing-analytics--omniwrapped)
+13. [Personal Viewing Analytics](#13-personal-viewing-analytics)
 14. [Dashboard Workspaces & Navigation](#14-dashboard-workspaces--navigation)
 15. [Shared and Personal Watch Lists](#15-shared-and-personal-watch-lists)
 16. [Explainable Sync History](#16-explainable-sync-history)
@@ -534,9 +534,9 @@ flowchart LR
 
 ---
 
-## 13. Personal Viewing Analytics & OmniWrapped
+## 13. Personal Viewing Analytics
 
-The **Statistics Hub** computes lifetime and time-windowed viewing telemetry directly from activity events and scrobble counters, powering rich metrics and the yearly **OmniWrapped** retrospective.
+The **Statistics Hub** computes lifetime and time-windowed viewing telemetry directly from activity events and scrobble counters, powering the dashboard analytics metrics and exports.
 
 ### Telemetry & Metrics
 
@@ -544,12 +544,6 @@ The **Statistics Hub** computes lifetime and time-windowed viewing telemetry dir
 - **Solo vs. Co-Watch Ratio**: Visual distribution bar comparing solo screen time against shared viewing sessions with your partner.
 - **Multi-Server Distribution**: Percentage badges tracking where playback originated (Plex vs. Jellyfin vs. Emby).
 - **Top Series & Genre Affinity**: Live aggregation of your most-watched shows and genre breakdown.
-- **Personality Archetypes**: Evaluates annual viewing habits and assigns custom homelab archetypes:
-  - *The Living Room Co-Watcher* (&ge; 40% co-watch ratio)
-  - *The Silver Screen Cinephile* (movie-dominated viewing)
-  - *The Grand Homelab Binger* (> 100 watch hours)
-  - *The Curated Media Connoisseur* (selective, high-fidelity viewing)
-- **Exportable Retrospectives**: Export complete OmniWrapped JSON summaries for archiving or sharing.
 - **Activity and Summary Exports**: Admins can download filtered activity rows or dashboard-consistent analytics as CSV or versioned JSON. Filters cover inclusive date range, profile, media type, server, tracker, and solo/shared viewing. CSV uses RFC-4180 quoting and escapes spreadsheet formula prefixes; JSON records schema version, generation time, filters, and timestamp interpretation.
 
 ---
@@ -564,7 +558,7 @@ The dashboard groups its existing cards into six workspaces to make frequent ope
 | **Watch Lists** | Shared and private movie, TV, and anime lists |
 | **Trackers & Hub** | Server and account status, media server listeners, tracker connections, and reconciliation |
 | **Automation** | Watch Together and Sonarr/Radarr bridges |
-| **Analytics** | Viewing trends and OmniWrapped insights |
+| **Analytics** | Viewing trends and analytics insights |
 | **System** | Backups and recovery controls |
 
 Operations is the default. The selected workspace is remembered in browser local storage. Tabs support arrow-key navigation, and on small screens the navigation stays within reach in a fixed bottom dock. The health strip summarizes account connection, active listeners, and offline queue count; detailed controls remain in their corresponding workspace cards.

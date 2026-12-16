@@ -70,7 +70,6 @@ def test_feature_modal_templates_assemble_completely_without_leftover_markers() 
         "mal-modal",
         "household-rule-modal",
         "webhook-debugger-modal",
-        "omniwrapped-modal",
         "cross-sync-modal",
         "theme-modal",
         "shortcuts-modal",

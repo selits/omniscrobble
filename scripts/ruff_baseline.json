@@ -206,19 +206,7 @@
       "count": 1
     },
     {
-      "fingerprint": "6e167f2121cf2f91eeb52b0df080eebe0dc3f862a471ba7f85392f39503247a8",
-      "path": "app/services/analytics_manager.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "89b9f5cd1cf2c1bbf34407d6f71da4c09eabcf4fed6b03dd4cf6ba8811a13760",
-      "path": "app/services/analytics_manager.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "928d9ebcdba1157ea94cda32d112d792abc8278daaf0e5a924df0559f3a351af",
       "path": "app/services/analytics_manager.py",
       "code": "E501",
       "count": 1

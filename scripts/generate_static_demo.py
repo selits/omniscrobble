@@ -898,7 +898,6 @@ def generate_static_demo(output_dir: Path = None) -> Path:
         const demoLogs = {json.dumps(demo_logs)};
         const demoDebugWebhooks = {json.dumps(demo_mgr.get_demo_webhook_debug_history())};
         const demoAnalyticsSummary = {json.dumps(demo_mgr.get_demo_analytics_summary())};
-        const demoOmniWrapped = {json.dumps(demo_mgr.get_demo_omniwrapped())};
 
         const clientState = {{
             watchLists: [{{ id: 'demo-watch-list', name: 'Weekend picks', items: [
@@ -912,7 +911,6 @@ def generate_static_demo(output_dir: Path = None) -> Path:
             crossDiff: [...initialCrossDiff],
             debugWebhooks: [...demoDebugWebhooks],
             analyticsSummary: {{...demoAnalyticsSummary}},
-            omniwrapped: {{...demoOmniWrapped}},
             movies_enabled: false,
             playback: {json.dumps(demo_playback)},
             reconcile_settings: {{
@@ -1797,13 +1795,9 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                 }});
             }}
 
-            // 16. Personal Analytics & OmniWrapped
+            // 16. Personal Analytics
             if (path.endsWith('/api/analytics/summary')) {{
                 return jsonResp(clientState.analyticsSummary || {{}});
-            }}
-
-            if (path.endsWith('/api/analytics/wrapped')) {{
-                return jsonResp(clientState.omniwrapped || {{}});
             }}
 
             return jsonResp({{ status: 'ok', mode: 'simulated' }});

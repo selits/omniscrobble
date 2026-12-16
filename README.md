@@ -155,7 +155,7 @@ For in-depth guides, variable references, and operational walk-throughs, explore
 | [**Feature Guides**](./docs/FEATURES.md) | Deep dives for household roles and shared watch lists, Co-Watching, Two-Way Reconciliation, Content Bridge, Queue, and Notifications. |
 | [**Incognito Mode Guide**](./docs/INCOGNITO.md) | Global and personal viewing pauses, active session skip, retroactive sync protection, provider limitations, and fail-closed recovery. |
 | [**Architecture Blueprint**](./docs/ARCHITECTURE.md) | Complete component layers, data flows, and file-by-file directory manifest. |
-| [**REST API Specification**](./docs/API.md) | Documentation for 182 registered method/path operations across 158 paths, webhook payloads, and Prometheus scrape metrics. |
+| [**REST API Specification**](./docs/API.md) | Documentation for 181 registered method/path operations across 157 paths, webhook payloads, and Prometheus scrape metrics. |
 | [**Troubleshooting & FAQ**](./docs/TROUBLESHOOTING.md) | Solutions for common errors (422, 409, 80%), health diagnostics, and networking setup. |
 
 ---
@@ -202,7 +202,7 @@ The proposed reliability and maintainability sequence—including recovery UX, g
 - [x] **Homelab Notifications & Weekly Digests**: Live configuration of Discord (with Action Row Link Buttons), Telegram, Ntfy, Pushover, Gotify, Matrix, and scheduled weekly activity digests.
 - [x] **Dynamic Rules & Filters Engine**: Granular episode vs. movie thresholds, minimum duration filters, library section ignore lists, and path regex pattern matching.
 - [x] **Automated Background Cloud Reconciliation & Co-Watch Multi-Tracker Hub**: Periodic Letterboxd RFC-4180 CSV snapshots, two-way server diffs, Simkl cross-sync, and partner cloud tracker profiles (Simkl, AniList, MAL).
-- [x] **Packaging, Diagnostics & Personal Analytics**: Automated multi-arch container publishing (GHCR), Unraid & Portainer/TrueNAS templates, in-browser raw webhook inspector, and personal viewing analytics with OmniWrapped.
+- [x] **Packaging, Diagnostics & Personal Analytics**: Automated multi-arch container publishing (GHCR), Unraid & Portainer/TrueNAS templates, in-browser raw webhook inspector, and personal viewing analytics.
 - [x] **Shared Watch Lists & Availability**: Household owner/editor/viewer access, tags and notes, per-item library/request-service status, selected requests, and owner-configured automatic Overseerr/Jellyseerr or Sonarr/Radarr actions.
 - [ ] **Direct P2P Sync**: Mesh synchronization between distributed Omniscrobble instances.
 

@@ -236,19 +236,20 @@ class WebhookHandlers:
             )
             return {"status": "ignored", "reason": f"Event '{event_label}' ignored"}
 
-        if not self.config.SYNC_COLLECTION:
+        if not self.settings_mgr.is_sync_collection_enabled():
+            reason, trace_detail = self.settings_mgr.get_collection_disabled_reason()
             self.metrics_registry.record_request("sonarr", 200)
             self.webhook_debugger.update_status(
                 debug_entry["id"],
                 status="ignored",
-                reason="Collection sync is disabled (SYNC_COLLECTION=false)",
+                reason=reason,
                 decision_trace=[
                     make_trace_step("auth", "pass"),
                     make_trace_step("server_enabled", "pass", "sonarr"),
-                    make_trace_step("threshold", "skip", "Collection sync disabled (SYNC_COLLECTION=false)"),
+                    make_trace_step("threshold", "skip", trace_detail),
                 ],
             )
-            return {"status": "ignored", "reason": "Collection sync is disabled (SYNC_COLLECTION=false)"}
+            return {"status": "ignored", "reason": reason}
 
         active_client = self.user_mgr.get_client()
         action_taken = "collection"
@@ -300,7 +301,7 @@ class WebhookHandlers:
             self.log_event(parsed, action_taken, result, decision_trace=sonarr_trace)
 
             if (
-                self.config.NOTIFY_ON_COLLECTION
+                self.settings_mgr.is_collection_notification_enabled()
                 and not result.get("send_blocked")
                 and delivery_outcome(result).state in (DeliveryState.SUCCESS, DeliveryState.RETRY_PENDING)
             ):
@@ -397,19 +398,20 @@ class WebhookHandlers:
             )
             return {"status": "ignored", "reason": f"Event '{event_label}' ignored"}
 
-        if not self.config.SYNC_COLLECTION:
+        if not self.settings_mgr.is_sync_collection_enabled():
+            reason, trace_detail = self.settings_mgr.get_collection_disabled_reason()
             self.metrics_registry.record_request("radarr", 200)
             self.webhook_debugger.update_status(
                 debug_entry["id"],
                 status="ignored",
-                reason="Collection sync is disabled (SYNC_COLLECTION=false)",
+                reason=reason,
                 decision_trace=[
                     make_trace_step("auth", "pass"),
                     make_trace_step("server_enabled", "pass", "radarr"),
-                    make_trace_step("threshold", "skip", "Collection sync disabled (SYNC_COLLECTION=false)"),
+                    make_trace_step("threshold", "skip", trace_detail),
                 ],
             )
-            return {"status": "ignored", "reason": "Collection sync is disabled (SYNC_COLLECTION=false)"}
+            return {"status": "ignored", "reason": reason}
 
         active_client = self.user_mgr.get_client()
         action_taken = "collection"
@@ -452,7 +454,7 @@ class WebhookHandlers:
             self.log_event(parsed, action_taken, result, decision_trace=radarr_trace)
 
             if (
-                self.config.NOTIFY_ON_COLLECTION
+                self.settings_mgr.is_collection_notification_enabled()
                 and not result.get("send_blocked")
                 and delivery_outcome(result).state in (DeliveryState.SUCCESS, DeliveryState.RETRY_PENDING)
             ):

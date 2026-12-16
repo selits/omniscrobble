@@ -27,7 +27,6 @@ MODULES = (
     "arr.js",
     "tracker_auth.js",
     "webhook_inspector.js",
-    "wrapped.js",
     "analytics_export.js",
     "watch_lists.js",
     "automation_rules.js",

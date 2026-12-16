@@ -658,7 +658,7 @@ class DashboardViewBuilder:
             "{{TOKEN_HEALTH_STR}}": esc(token_health_str),
             "{{ALLOWED_USERS_DISPLAY}}": esc(allowed_users_display),
             "{{ALLOWED_LIBS_DISPLAY}}": esc(allowed_libs_display),
-            "{{SYNC_COLLECTION_DISPLAY}}": ("On" if self.config.SYNC_COLLECTION else "Off"),
+            "{{SYNC_COLLECTION_DISPLAY}}": ("On" if self.settings_mgr.is_sync_collection_enabled() else "Off"),
             "{{UPTIME_STR}}": esc(self.get_uptime_str()),
             "{{QUEUE_CLASS}}": ("pending" if pending_queue > 0 else "clear"),
             "{{PENDING_QUEUE}}": str(pending_queue),

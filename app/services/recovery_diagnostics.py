@@ -145,7 +145,7 @@ class RecoveryDiagnostics:
             "allowed_users": self.config.PLEX_ALLOWED_USERS or "all",
             "allowed_libraries": self.config.ALLOWED_LIBRARIES or "all",
             "excluded_libraries": self.config.EXCLUDED_LIBRARIES or "none",
-            "sync_collection": self.config.SYNC_COLLECTION,
+            "sync_collection": self.settings_mgr.is_sync_collection_enabled(),
             "scrobble_mode": self.config.SCROBBLE_MODE,
             "webhook_secret_enabled": bool(self.config.WEBHOOK_SECRET),
             "sonarr": {
@@ -1686,7 +1686,7 @@ class RecoveryDiagnostics:
                     "min_duration_seconds": rules.get("min_duration_seconds", self.config.MIN_DURATION_SECONDS),
                 },
                 "multi_server_mirroring": bool(self.settings_mgr.is_multi_server_mirroring_enabled()),
-                "sync_collection": bool(self.config.SYNC_COLLECTION),
+                "sync_collection": bool(self.settings_mgr.is_sync_collection_enabled()),
                 "webhook_secret_enabled": bool(self.config.WEBHOOK_SECRET),
                 "allow_open_admin": bool(getattr(self.config, "ALLOW_OPEN_ADMIN", False)),
                 "cookie_samesite": str(getattr(self.config, "COOKIE_SAMESITE", "lax") or "lax"),
