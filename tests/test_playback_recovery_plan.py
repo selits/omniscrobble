@@ -942,7 +942,9 @@ async def test_t16_t17_independent_tracker_completion_recovery_without_resending
     ]
     trakt_history = AsyncMock(side_effect=lambda *_a, **_kw: trakt_outcomes.pop(0))
     simkl_history = AsyncMock(side_effect=lambda *_a, **_kw: simkl_outcomes.pop(0))
+    monkeypatch.setattr(runtime.trakt, "scrobble_start", AsyncMock(return_value={"action": "start"}))
     monkeypatch.setattr(runtime.trakt, "sync_history", trakt_history)
+    monkeypatch.setattr(runtime.simkl, "scrobble_start", AsyncMock(return_value={"action": "start"}))
     monkeypatch.setattr(runtime.simkl, "sync_history", simkl_history)
 
     async with make_async_test_client(runtime.app) as client:
@@ -1171,7 +1173,9 @@ async def test_t34_out_of_order_late_pause_rejected_without_reviving_ended_sessi
     _configure_playback_rules(runtime)
     monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
     trakt_pause = AsyncMock(return_value={"action": "pause"})
+    monkeypatch.setattr(runtime.trakt, "scrobble_start", AsyncMock(return_value={"action": "start"}))
     monkeypatch.setattr(runtime.trakt, "scrobble_pause", trakt_pause)
+    monkeypatch.setattr(runtime.trakt, "scrobble_stop", AsyncMock(return_value={"action": "scrobble"}))
 
     async with make_async_test_client(runtime.app) as client:
         await client.post("/webhook", json=_firetv_omitb_webhook("media.play", offset_ms=420_000))
@@ -1230,6 +1234,7 @@ async def test_t18_partner_token_expired_reauth_required_does_not_affect_primary
     monkeypatch.setattr(runtime.trakt, "scrobble_start", AsyncMock(return_value={"action": "start"}))
     monkeypatch.setattr(runtime.trakt, "scrobble_stop", primary_stop)
     monkeypatch.setattr(runtime.simkl, "is_authenticated", lambda: True)
+    monkeypatch.setattr(runtime.simkl, "scrobble_start", AsyncMock(return_value={"action": "start"}))
     monkeypatch.setattr(runtime.simkl, "scrobble_stop", simkl_history)
     monkeypatch.setattr(runtime.simkl, "sync_history", simkl_history)
 
