@@ -54,6 +54,8 @@ class ProductionServices(ApplicationServices):
 
     async def aclose(self) -> None:
         """Release this graph's clients even if one resource fails to close."""
+        if self.event_bus is not None:
+            self.event_bus.close()
         tasks = list(self.worker_tasks.values())
         for task in tasks:
             task.cancel()
@@ -128,6 +130,7 @@ def build_services(
     from app.services.dashboard_auth_manager import DashboardAuthManager
     from app.services.digest_manager import DigestManager
     from app.services.eligibility import EligibilityPolicy, is_viewing_observation
+    from app.services.event_bus import EventBus
     from app.services.household_manager import HouseholdManager
     from app.services.incognito_manager import IncognitoManager
     from app.services.incognito_store import IncognitoStore
@@ -145,6 +148,7 @@ def build_services(
 
     with construction_scope() as resources:
         data = config.BASE_DIR / "data"
+        event_bus = EventBus()
         crypto = CryptoManager(config.CONFIG_ENCRYPTION_KEY)
         settings = SettingsManager(config, crypto=crypto)
         auth = DashboardAuthManager(data / "dashboard_accounts.json", clock=clock)
@@ -159,6 +163,9 @@ def build_services(
             visibility_guard=incognito.allows_active_playback,
             finished_visibility_guard=incognito.allows_finished_playback,
             plex_media_filter=lambda media: settings.is_media_allowed(media)[0],
+            on_change=lambda reason, username: event_bus.publish(
+                "playback", {"reason": reason}, audience="all", target_username=username
+            ),
         )
         trakt = TraktClient(
             config, settings=settings, crypto=crypto, clock=clock, transport_factory=transport_factory, sleep=sleep
@@ -213,6 +220,7 @@ def build_services(
             sleep=sleep,
             eligibility_policy=tracker_eligibility,
             active_viewing=playback.has_matching_viewing_for_reconciliation,
+            on_progress=lambda payload: event_bus.publish("reconciliation", payload, audience="admin"),
         )
         acquisition = ArrBridgeManager(
             config=config,
@@ -252,7 +260,12 @@ def build_services(
             transport_factory=transport_factory,
             sleep=resolve_sleep(sleep),
             playback=playback,
-            queue=QueueManager(config.QUEUE_DB_FILE, clock=clock, sanitize_error=logs.sanitize_line),
+            queue=QueueManager(
+                config.QUEUE_DB_FILE,
+                clock=clock,
+                sanitize_error=logs.sanitize_line,
+                on_change=lambda: event_bus.publish("queue", {"action": "updated"}, audience="admin"),
+            ),
             users=users,
             household=household,
             reconciliation=reconciliation,
@@ -270,7 +283,9 @@ def build_services(
                 clock=clock,
                 sleep=sleep,
                 eligibility_policy=tracker_eligibility,
+                on_progress=lambda payload: event_bus.publish("reconciliation", payload, audience="admin"),
             ),
+            event_bus=event_bus,
             anime_resolver=resolver,
             multi_tracker=MultiTrackerManager(
                 config,
@@ -314,6 +329,7 @@ def build_services(
                 sanitize_text=logs.sanitize_line,
                 project_activity=incognito.visible_activity,
                 activity_session_key=incognito.activity_session_key,
+                on_listener_attempt=lambda payload: event_bus.publish("webhook_listen", payload, audience="admin"),
             ),
             sonarr=SonarrClient(
                 base_url=config.SONARR_URL,

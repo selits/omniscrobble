@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import secrets
+from collections.abc import Callable
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -65,11 +66,13 @@ class CrossTrackerSyncManager:
         clock: Clock | None = None,
         sleep: Sleep | None = None,
         eligibility_policy: EligibilityPolicy | None = None,
+        on_progress: Callable[[dict[str, Any]], Any] | None = None,
     ) -> None:
         self._sleep = resolve_sleep(sleep)
         self._clock = resolve_clock(clock)
         self.eligibility = eligibility_policy
         self.task_factory = task_factory or asyncio.create_task
+        self._on_progress = on_progress
         self.demo_mgr = DemoManager(clock=self._clock)
         self.trakt = trakt_client
         self.simkl = simkl_client
@@ -94,6 +97,17 @@ class CrossTrackerSyncManager:
             "status": "idle",
             "message": "",
         }
+
+    def _notify_progress(self) -> None:
+        if self._on_progress is None:
+            return
+        self._on_progress({
+            "mode": "cross_sync",
+            "status": str(self._sync_progress.get("status") or "idle"),
+            "in_progress": bool(self._sync_progress.get("in_progress")),
+            "processed": int(self._sync_progress.get("current") or 0),
+            "total": int(self._sync_progress.get("total") or 0),
+        })
 
     def _load_provenance(self) -> list[dict[str, Any]]:
         if not self.provenance_file or not self.provenance_file.exists():
@@ -433,6 +447,7 @@ class CrossTrackerSyncManager:
             "manual_conflicts_skipped": skipped_conflicts,
             "message": f"Starting cross-tracker synchronization for {total_items} items...",
         }
+        self._notify_progress()
 
         if wait_for_completion:
             await self._run_sync_worker(candidates, connection)
@@ -546,6 +561,7 @@ class CrossTrackerSyncManager:
             self._sync_progress["message"] = f"Sync failed with error: {e}"
         finally:
             self._is_syncing = False
+            self._notify_progress()
 
     def _scan_write_eligibility(self, item: dict[str, Any], connection: bytes) -> EligibilityDecision:
         if self._connection_stamp() != connection:
@@ -638,6 +654,7 @@ class CrossTrackerSyncManager:
         self._sync_progress["message"] = (
             f"Synchronizing items ({self._sync_progress['current']}/{self._sync_progress['total']})..."
         )
+        self._notify_progress()
 
     def reconciliation_eligibility(self, item: dict[str, Any]) -> EligibilityDecision:
         """Use the same destination and media checks for scans and write batches."""

@@ -147,6 +147,8 @@ from app.routes.settings import SettingsHandlers
 from app.routes.settings import SettingsToggleRequest as SettingsToggleRequest
 from app.routes.settings import SettingsUpdateRequest as SettingsUpdateRequest
 from app.routes.settings import create_router as create_settings_router
+from app.routes.stream import StreamHandlers
+from app.routes.stream import create_router as create_stream_router
 from app.routes.system import create_router as create_system_router
 from app.routes.watch_lists import create_router as create_watch_lists_router
 from app.routes.webhooks import ReplayWebhookRequest as ReplayWebhookRequest
@@ -203,6 +205,7 @@ from app.services.eligibility import (
     is_viewing_observation,
     send_with_eligibility,
 )
+from app.services.event_bus import EventBus
 from app.services.household_manager import HouseholdManager as HouseholdManager
 from app.services.incognito_store import IncognitoStoreError
 from app.services.log_context import install_access_redaction
@@ -549,6 +552,7 @@ class ProductionRuntime:
         self.analytics_mgr = self.application_services.analytics
         self.demo_mgr.analytics = self.analytics_mgr
         self.webhook_debugger = self.application_services.webhook_debugger
+        self.event_bus = self.application_services.event_bus or EventBus()
         self.sonarr = self.application_services.sonarr
         self.radarr = self.application_services.radarr
         self.SERVER_START_TIME = self.clock()
@@ -584,6 +588,7 @@ class ProductionRuntime:
             notifier=self.notifier,
             task_factory=self.create_task,
             clock=self.clock,
+            on_event_updated=self._publish_activity_update,
         )
         self._tracker_result_state = self.activity_delivery_mgr._tracker_result_state
         self._tracker_delivery_from_result = self.activity_delivery_mgr._tracker_delivery_from_result
@@ -670,6 +675,12 @@ class ProductionRuntime:
             )
         )
         self.trakt_user_profile: Optional[dict[str, Any]] = None
+        self.stream_handlers = StreamHandlers(
+            event_bus=self.event_bus,
+            get_dashboard_principal=self.get_dashboard_principal,
+            is_admin_request=self.is_admin_request,
+        )
+        self.app.include_router(create_stream_router({"stream_events": self.stream_events}))
         self.app.include_router(
             create_system_router(
                 {
@@ -867,6 +878,7 @@ class ProductionRuntime:
             require_dashboard_permission=self.require_dashboard_permission,
             refresh_diary_snapshot=lambda: self.refresh_diary_snapshot(invalidate_existing=True),
             refresh_expired_diary_snapshot=self.refresh_diary_snapshot_if_expired,
+            on_state_change=self._publish_incognito_change,
         )
         self.app.include_router(
             create_incognito_router(
@@ -2532,6 +2544,7 @@ class ProductionRuntime:
         self.recent_events.appendleft(entry)
         self.save_recent_events()
         self.save_scrobble_stats()
+        self._publish_activity_update(entry)
         return event_id
 
     async def execute_cowatch_sync(
@@ -4597,6 +4610,7 @@ self.addEventListener('fetch', (event) => {{
             save_recent_events=self.save_recent_events,
             save_scrobble_stats=self.save_scrobble_stats,
             project_activity=self.incognito_mgr.visible_activity,
+            on_events_cleared=lambda: self.event_bus.publish("activity", {"action": "cleared"}, audience="all"),
         )
 
     def _queue_handlers(self) -> QueueHandlers:
@@ -4718,6 +4732,31 @@ self.addEventListener('fetch', (event) => {{
         self, request: Request, response: Response, is_demo: bool = False
     ) -> HTMLResponse:
         return await self._dashboard_handlers().render_dashboard_response(request, response, is_demo)
+
+    def _publish_activity_update(self, entry: dict[str, Any]) -> None:
+        if not self.incognito_mgr.visible_activity([entry]):
+            return
+        user = str(entry.get("user") or "").strip().lower() or None
+        self.event_bus.publish("activity", {"action": "updated"}, audience="all", target_username=user)
+
+    def _publish_incognito_change(
+        self, scope: str, username: str | None, privacy_owner_id: str | None, session_skipped: bool
+    ) -> None:
+        if scope == "global":
+            self.event_bus.publish("incognito", {"scope": "global"}, audience="authenticated")
+        else:
+            self.event_bus.publish(
+                "incognito",
+                {"scope": "personal"},
+                audience="member",
+                target_username=username,
+                target_privacy_owner_id=privacy_owner_id,
+            )
+        if session_skipped:
+            self.event_bus.publish("playback", {"reason": "updated"}, audience="all")
+
+    async def stream_events(self, request: Request):
+        return await self.stream_handlers.stream_events(request)
 
 
 def create_production_app(

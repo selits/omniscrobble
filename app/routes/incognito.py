@@ -62,6 +62,7 @@ class IncognitoHandlers:
         require_dashboard_permission: Callable[..., Any],
         refresh_diary_snapshot: Callable[[], None],
         refresh_expired_diary_snapshot: Callable[[], None] | None = None,
+        on_state_change: Callable[[str, str | None, str | None, bool], None] | None = None,
     ) -> None:
         self.incognito_mgr = incognito_mgr
         self.playback_mgr = playback_mgr
@@ -71,6 +72,18 @@ class IncognitoHandlers:
         self.require_dashboard_permission = require_dashboard_permission
         self.refresh_diary_snapshot = refresh_diary_snapshot
         self.refresh_expired_diary_snapshot = refresh_expired_diary_snapshot
+        self.on_state_change = on_state_change
+
+    def _notify_state_change(
+        self,
+        scope: str,
+        username: str | None = None,
+        privacy_owner_id: str | None = None,
+        *,
+        session_skipped: bool = False,
+    ) -> None:
+        if self.on_state_change is not None:
+            self.on_state_change(scope, username, privacy_owner_id, session_skipped)
 
     def _require_admin(self, request: Request) -> None:
         if not self.is_admin_request(request):
@@ -122,6 +135,7 @@ class IncognitoHandlers:
             pause = self.incognito_mgr.activate_pause("global", duration_seconds=duration_seconds)
         duration_label = f"{payload.duration_minutes}m" if payload.duration_minutes is not None else "indefinite"
         self._record_change(request, "incognito_global_pause_enabled", duration_label)
+        self._notify_state_change("global")
         return {
             "status": "paused",
             "scope": "global",
@@ -135,6 +149,7 @@ class IncognitoHandlers:
         with _protection_store_access():
             resumed = self.incognito_mgr.resume_pause("global")
         self._record_change(request, "incognito_global_pause_resumed", "global")
+        self._notify_state_change("global")
         status = self.incognito_mgr.global_status()
         return {
             "status": "held" if status.viewing_held else "active",
@@ -175,6 +190,7 @@ class IncognitoHandlers:
             )
         duration_label = f"{payload.duration_minutes}m" if payload.duration_minutes is not None else "indefinite"
         self._record_change(request, "incognito_personal_pause_enabled", duration_label)
+        self._notify_state_change("personal", principal.username, principal.privacy_owner_id)
         return {
             "status": "paused",
             "scope": "personal",
@@ -188,6 +204,7 @@ class IncognitoHandlers:
         with _protection_store_access():
             resumed = self.incognito_mgr.resume_pause("personal", principal.privacy_owner_id)
         self._record_change(request, "incognito_personal_pause_resumed", principal.username)
+        self._notify_state_change("personal", principal.username, principal.privacy_owner_id)
         status = self.incognito_mgr.personal_status(principal.privacy_owner_id)
         return {
             "status": "held" if status.viewing_held else "active",
@@ -293,6 +310,7 @@ class IncognitoHandlers:
         session = await run_in_threadpool(self._skip_playback, payload.session_id)
         self._remove_selected_snapshot(session)
         await run_in_threadpool(self._record_change, request, "incognito_session_skipped", "playback")
+        self._notify_state_change("global", session_skipped=True)
         return {"status": "private"}
 
     def personal_sessions(self, request: Request) -> dict[str, Any]:
@@ -318,6 +336,7 @@ class IncognitoHandlers:
         session = await run_in_threadpool(self._skip_playback, payload.session_id, principal.privacy_owner_id)
         self._remove_selected_snapshot(session)
         await run_in_threadpool(self._record_change, request, "incognito_personal_session_skipped", "playback")
+        self._notify_state_change("personal", principal.username, principal.privacy_owner_id, session_skipped=True)
         return {"status": "private"}
 
 

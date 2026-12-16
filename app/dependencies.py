@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from app.services.cowatch_manager import CowatchManager
     from app.services.cross_tracker_sync import CrossTrackerSyncManager
     from app.services.dashboard_auth_manager import DashboardAuthManager
+    from app.services.event_bus import EventBus
     from app.services.incognito_manager import IncognitoManager
     from app.services.notifier import Notifier
     from app.services.playback_manager import PlaybackManager
@@ -57,6 +58,7 @@ class ApplicationServices:
     acquisition: ArrBridgeManager
     cloud_sync: CloudSyncManager
     cross_sync: CrossTrackerSyncManager
+    event_bus: EventBus | None = None
     # Legacy composition binds activity after its event store has been loaded.
     activity: ActivityDeliveryManager | None = None
     worker_tasks: dict[str, asyncio.Task[None]] = field(default_factory=dict)

@@ -302,13 +302,18 @@ server {
         # WebSocket & Server-Sent Events support (for real-time dashboard updates)
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
     }
 }
 ```
 
+> Omniscrobble also sends `X-Accel-Buffering: no` on `GET /api/stream`, while keeping `proxy_buffering off;` and `proxy_read_timeout 3600s;` above ensures Nginx never buffers or closes idle Server-Sent Events connections early.
+
 ### Caddy
 
-Caddy manages SSL certificates automatically:
+Caddy manages SSL certificates automatically and streams Server-Sent Events without buffering:
 
 ```caddy
 omniscrobble.<your-domain>.com {
@@ -318,7 +323,7 @@ omniscrobble.<your-domain>.com {
 
 ### Traefik (Docker Labels)
 
-If using Traefik in your Docker setup, attach the following labels in `docker-compose.yml`:
+If using Traefik in your Docker setup, attach the following labels in `docker-compose.yml` (Traefik streams SSE responses by default; disable response compression middleware on `/api/stream` if enabled):
 
 ```yaml
 services:

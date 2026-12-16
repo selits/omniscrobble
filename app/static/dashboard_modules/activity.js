@@ -10,12 +10,12 @@
         import { updateSetupChecklist } from './command_palette.js';
         import { openUnlockModal } from './core.js';
         import { fetchPlayback } from './playback.js';
+        import { setLiveStreamEnabled } from './stream.js';
         import { confirmAction, paginateList, renderDecisionTrace } from './ui.js';
 
         let allEvents = null;
         let eventsCurrentPage = 1;
         let eventsPageSize = 10;
-        let refreshTimer = null;
         const activityFilters = { type: 'all', status: 'all', search: '', user: '' };
         let activityBaselineReady = false;
         const activityFreshKeys = new Set();
@@ -561,19 +561,14 @@
             const val = cb.checked ? 'true' : 'false';
             localStorage.setItem('omniscrobble_auto_refresh', val);
             localStorage.setItem('plex_trakt_auto_refresh', val);
-            if (cb.checked) {
-                refreshTimer = setInterval(fetchEvents, 30000);
-            } else {
-                if (refreshTimer) clearInterval(refreshTimer);
-                refreshTimer = null;
-            }
+            setLiveStreamEnabled(Boolean(cb.checked));
         }
 
         const savedAutoRefresh = localStorage.getItem('omniscrobble_auto_refresh') || localStorage.getItem('plex_trakt_auto_refresh');
         if (savedAutoRefresh === 'true') {
             const toggle = document.getElementById('auto-refresh-toggle');
             if (toggle) toggle.checked = true;
-            refreshTimer = setInterval(fetchEvents, 30000);
+            setLiveStreamEnabled(true);
         }
 
         export {

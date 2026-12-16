@@ -205,6 +205,10 @@
         .activity-header { padding: 16px 20px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
         .activity-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .activity-actions > .btn-sm { min-height: 40px; padding: 8px 12px; display: inline-flex; align-items: center; justify-content: center; }
+        .live-stream-badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid var(--border-color); border-radius: 9999px; font-size: calc(11px * var(--dashboard-text-scale, 1)); font-weight: 600; line-height: 1.3; white-space: nowrap; background: var(--bg-surface); color: var(--text-muted); }
+        .live-stream-badge[hidden] { display: none; }
+        .live-stream-badge.is-live { background: rgba(6, 78, 59, .45); border-color: #059669; color: #10b981; }
+        .live-stream-badge.is-polling { background: rgba(120, 53, 15, .35); border-color: #d97706; color: #fbbf24; }
         .table-container { overflow-x: auto; -webkit-overflow-scrolling: touch; }
         table { width: 100%; border-collapse: collapse; text-align: left; }
         th { background: var(--bg-subtle); padding: 10px 12px; font-size: calc(12px * var(--dashboard-text-scale, 1)); text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.05em; border-bottom: 1px solid var(--border-table); }

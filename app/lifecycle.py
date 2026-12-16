@@ -252,6 +252,8 @@ class ApplicationLifecycle:
         await asyncio.shield(self._close_task)
 
     async def _close(self) -> None:
+        if self.services.event_bus is not None:
+            self.services.event_bus.close()
         tasks = set(self.services.worker_tasks.values()) | self.pending_tasks
         for task in tasks:
             task.cancel()
