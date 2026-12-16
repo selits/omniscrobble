@@ -68,6 +68,22 @@ class BackupHandlers:
 
     async def list_backup_snapshots(self, request: Request) -> dict[str, Any]:
         """List locally retained backup snapshots without exposing their contents."""
+        if request.query_params.get("demo") == "true":
+            return {
+                "snapshots": [],
+                "retention_count": 5,
+                "schedule": {
+                    "enabled": False,
+                    "interval_hours": 24,
+                    "retention_count": 5,
+                    "encrypted_by_default": False,
+                    "last_run_at": None,
+                    "last_status": "idle",
+                    "last_created": None,
+                    "last_error": None,
+                    "next_run_at": None,
+                },
+            }
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         return self.backup_mgr.list_snapshots()

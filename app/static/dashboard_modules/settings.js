@@ -280,6 +280,33 @@
                 if (externalInput) externalInput.value = external.override || '';
                 updateExternalUrlPreview();
 
+                const backupSchedule = data.backup_schedule || {};
+                const backupSchedEnabled = document.getElementById('settings-backup-schedule-enabled');
+                const backupSchedInterval = document.getElementById('settings-backup-schedule-interval');
+                const backupSchedStatus = document.getElementById('settings-backup-schedule-status');
+                const intervalHours = backupSchedule.interval_hours || 24;
+                if (backupSchedEnabled) backupSchedEnabled.checked = Boolean(backupSchedule.enabled);
+                if (backupSchedInterval) {
+                    Array.from(backupSchedInterval.querySelectorAll('option[data-custom="true"]')).forEach(opt => opt.remove());
+                    const targetVal = String(intervalHours);
+                    if (!Array.from(backupSchedInterval.options).some(opt => opt.value === targetVal)) {
+                        const customOption = document.createElement('option');
+                        customOption.value = targetVal;
+                        customOption.textContent = `Every ${targetVal}h (custom)`;
+                        customOption.dataset.custom = 'true';
+                        backupSchedInterval.appendChild(customOption);
+                    }
+                    backupSchedInterval.value = targetVal;
+                }
+                if (backupSchedStatus) {
+                    backupSchedStatus.textContent = backupSchedule.enabled
+                        ? `Enabled (every ${intervalHours}h).`
+                        : 'Disabled (opt-in).';
+                }
+                if (typeof window.loadBackupSnapshotStatus === 'function') {
+                    window.loadBackupSnapshotStatus();
+                }
+
                 // 1. Server Ingestion Listeners
                 const servers = data.servers || {};
                 ['plex', 'jellyfin', 'emby'].forEach(srv => {
@@ -526,10 +553,22 @@
                 const rateCheck = document.getElementById('settings-notif-rate-check');
                 const colCheck = document.getElementById('settings-notif-collection-check');
                 const failCheck = document.getElementById('settings-notif-failure-check');
+                const queueStalledCheck = document.getElementById('settings-notif-queue-stalled-check');
+                const tokenExpiryCheck = document.getElementById('settings-notif-token-expiry-check');
                 if (scrobbleCheck && notifs.notify_on_scrobble !== undefined) scrobbleCheck.checked = Boolean(notifs.notify_on_scrobble);
                 if (rateCheck && notifs.notify_on_rate !== undefined) rateCheck.checked = Boolean(notifs.notify_on_rate);
                 if (colCheck && notifs.notify_on_collection !== undefined) colCheck.checked = Boolean(notifs.notify_on_collection);
                 if (failCheck && notifs.notify_on_failure !== undefined) failCheck.checked = Boolean(notifs.notify_on_failure);
+                if (queueStalledCheck) {
+                    queueStalledCheck.checked = notifs.notify_on_queue_stalled !== undefined
+                        ? Boolean(notifs.notify_on_queue_stalled)
+                        : true;
+                }
+                if (tokenExpiryCheck) {
+                    tokenExpiryCheck.checked = notifs.notify_on_token_expiry !== undefined
+                        ? Boolean(notifs.notify_on_token_expiry)
+                        : true;
+                }
                 const notificationRoutes = notifs.notification_routes || {};
                 const notificationProfiles = data.notification_profiles || [];
                 const routeContainer = document.getElementById('settings-notification-routes');
@@ -690,6 +729,10 @@
             try {
                 const payload = {
                     external_url: document.getElementById('settings-external-url')?.value.trim() || '',
+                    backup_schedule: {
+                        enabled: Boolean(document.getElementById('settings-backup-schedule-enabled')?.checked),
+                        interval_hours: parseInt(document.getElementById('settings-backup-schedule-interval')?.value, 10) || 24,
+                    },
                     credentials: {
                         trakt: {
                             client_id: document.getElementById('settings-trakt-client-id')?.value.trim() || '',
@@ -763,6 +806,8 @@
                         notify_on_rate: Boolean(document.getElementById('settings-notif-rate-check')?.checked),
                         notify_on_collection: Boolean(document.getElementById('settings-notif-collection-check')?.checked),
                         notify_on_failure: Boolean(document.getElementById('settings-notif-failure-check')?.checked),
+                        notify_on_queue_stalled: Boolean(document.getElementById('settings-notif-queue-stalled-check')?.checked),
+                        notify_on_token_expiry: Boolean(document.getElementById('settings-notif-token-expiry-check')?.checked),
                         notification_routes: Object.fromEntries(['scrobble', 'rate', 'collection', 'arr_add', 'playback_start', 'queue_recovery', 'token_expiry', 'digest', 'failure'].map(event => [event, {
                             destinations: Array.from(document.getElementById(`settings-notif-route-${event}-destinations`)?.selectedOptions || []).map(option => option.value),
                             severity: document.getElementById(`settings-notif-route-${event}-severity`)?.value || 'normal',

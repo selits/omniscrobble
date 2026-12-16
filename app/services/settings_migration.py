@@ -5,7 +5,10 @@ from copy import deepcopy
 from typing import Any
 
 from app.services.settings_domains import (
+    BACKUP_SCHEDULE_INTERVAL_MAX_HOURS,
+    BACKUP_SCHEDULE_INTERVAL_MIN_HOURS,
     AcquisitionSettings,
+    BackupScheduleSettings,
     LogArchiveSettings,
     MediaRules,
     NotificationSettings,
@@ -37,6 +40,22 @@ def migrate_settings(
         ("rules", MediaRules),
     ):
         state[key].update(validate_fields(domain, document.get(key)))
+
+    if "backup_schedule" in state or isinstance(document.get("backup_schedule"), dict):
+        backup_schedule = dict(state.get("backup_schedule") or {"enabled": False, "interval_hours": 24})
+        raw_schedule = validate_fields(BackupScheduleSettings, document.get("backup_schedule"))
+        if "enabled" in raw_schedule and type(raw_schedule["enabled"]) is bool:
+            backup_schedule["enabled"] = raw_schedule["enabled"]
+        raw_interval = (
+            document.get("backup_schedule", {}).get("interval_hours")
+            if isinstance(document.get("backup_schedule"), dict)
+            else None
+        )
+        if isinstance(raw_interval, int) and not isinstance(raw_interval, bool):
+            backup_schedule["interval_hours"] = max(
+                BACKUP_SCHEDULE_INTERVAL_MIN_HOURS, min(BACKUP_SCHEDULE_INTERVAL_MAX_HOURS, raw_interval)
+            )
+        state["backup_schedule"] = backup_schedule
 
     credentials = document.get("credentials")
     if isinstance(credentials, dict):

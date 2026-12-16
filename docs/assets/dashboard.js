@@ -2016,6 +2016,33 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                 if (externalInput) externalInput.value = external.override || '';
                 updateExternalUrlPreview();
 
+                const backupSchedule = data.backup_schedule || {};
+                const backupSchedEnabled = document.getElementById('settings-backup-schedule-enabled');
+                const backupSchedInterval = document.getElementById('settings-backup-schedule-interval');
+                const backupSchedStatus = document.getElementById('settings-backup-schedule-status');
+                const intervalHours = backupSchedule.interval_hours || 24;
+                if (backupSchedEnabled) backupSchedEnabled.checked = Boolean(backupSchedule.enabled);
+                if (backupSchedInterval) {
+                    Array.from(backupSchedInterval.querySelectorAll('option[data-custom="true"]')).forEach(opt => opt.remove());
+                    const targetVal = String(intervalHours);
+                    if (!Array.from(backupSchedInterval.options).some(opt => opt.value === targetVal)) {
+                        const customOption = document.createElement('option');
+                        customOption.value = targetVal;
+                        customOption.textContent = `Every ${targetVal}h (custom)`;
+                        customOption.dataset.custom = 'true';
+                        backupSchedInterval.appendChild(customOption);
+                    }
+                    backupSchedInterval.value = targetVal;
+                }
+                if (backupSchedStatus) {
+                    backupSchedStatus.textContent = backupSchedule.enabled
+                        ? `Enabled (every ${intervalHours}h).`
+                        : 'Disabled (opt-in).';
+                }
+                if (typeof window.loadBackupSnapshotStatus === 'function') {
+                    window.loadBackupSnapshotStatus();
+                }
+
                 // 1. Server Ingestion Listeners
                 const servers = data.servers || {};
                 ['plex', 'jellyfin', 'emby'].forEach(srv => {
@@ -2262,10 +2289,22 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                 const rateCheck = document.getElementById('settings-notif-rate-check');
                 const colCheck = document.getElementById('settings-notif-collection-check');
                 const failCheck = document.getElementById('settings-notif-failure-check');
+                const queueStalledCheck = document.getElementById('settings-notif-queue-stalled-check');
+                const tokenExpiryCheck = document.getElementById('settings-notif-token-expiry-check');
                 if (scrobbleCheck && notifs.notify_on_scrobble !== undefined) scrobbleCheck.checked = Boolean(notifs.notify_on_scrobble);
                 if (rateCheck && notifs.notify_on_rate !== undefined) rateCheck.checked = Boolean(notifs.notify_on_rate);
                 if (colCheck && notifs.notify_on_collection !== undefined) colCheck.checked = Boolean(notifs.notify_on_collection);
                 if (failCheck && notifs.notify_on_failure !== undefined) failCheck.checked = Boolean(notifs.notify_on_failure);
+                if (queueStalledCheck) {
+                    queueStalledCheck.checked = notifs.notify_on_queue_stalled !== undefined
+                        ? Boolean(notifs.notify_on_queue_stalled)
+                        : true;
+                }
+                if (tokenExpiryCheck) {
+                    tokenExpiryCheck.checked = notifs.notify_on_token_expiry !== undefined
+                        ? Boolean(notifs.notify_on_token_expiry)
+                        : true;
+                }
                 const notificationRoutes = notifs.notification_routes || {};
                 const notificationProfiles = data.notification_profiles || [];
                 const routeContainer = document.getElementById('settings-notification-routes');
@@ -2426,6 +2465,10 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
             try {
                 const payload = {
                     external_url: document.getElementById('settings-external-url')?.value.trim() || '',
+                    backup_schedule: {
+                        enabled: Boolean(document.getElementById('settings-backup-schedule-enabled')?.checked),
+                        interval_hours: parseInt(document.getElementById('settings-backup-schedule-interval')?.value, 10) || 24,
+                    },
                     credentials: {
                         trakt: {
                             client_id: document.getElementById('settings-trakt-client-id')?.value.trim() || '',
@@ -2499,6 +2542,8 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                         notify_on_rate: Boolean(document.getElementById('settings-notif-rate-check')?.checked),
                         notify_on_collection: Boolean(document.getElementById('settings-notif-collection-check')?.checked),
                         notify_on_failure: Boolean(document.getElementById('settings-notif-failure-check')?.checked),
+                        notify_on_queue_stalled: Boolean(document.getElementById('settings-notif-queue-stalled-check')?.checked),
+                        notify_on_token_expiry: Boolean(document.getElementById('settings-notif-token-expiry-check')?.checked),
                         notification_routes: Object.fromEntries(['scrobble', 'rate', 'collection', 'arr_add', 'playback_start', 'queue_recovery', 'token_expiry', 'digest', 'failure'].map(event => [event, {
                             destinations: Array.from(document.getElementById(`settings-notif-route-${event}-destinations`)?.selectedOptions || []).map(option => option.value),
                             severity: document.getElementById(`settings-notif-route-${event}-severity`)?.value || 'normal',
@@ -4423,7 +4468,7 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
 
 // ---- cowatch.js ----
 __registerModule('./cowatch.js', (__exports, __require, __export) => {
-    __export(__exports, { addCowatchDevice: () => addCowatchDevice, addCowatchShow: () => addCowatchShow, closeHouseholdRuleModal: () => closeHouseholdRuleModal, createBackupSnapshot: () => createBackupSnapshot, deleteHouseholdRule: () => deleteHouseholdRule, downloadBackup: () => downloadBackup, filterCowatchChips: () => filterCowatchChips, onCowatchShowInput: () => onCowatchShowInput, openHouseholdRuleModal: () => openHouseholdRuleModal, promptLinkAccount: () => promptLinkAccount, quickAddShow: () => quickAddShow, quickSyncPartner: () => quickSyncPartner, removeCowatchDevice: () => removeCowatchDevice, removeCowatchShow: () => removeCowatchShow, selectSonarrShow: () => selectSonarrShow, submitHouseholdRule: () => submitHouseholdRule, toggleHouseholdRule: () => toggleHouseholdRule, uploadBackup: () => uploadBackup });
+    __export(__exports, { addCowatchDevice: () => addCowatchDevice, addCowatchShow: () => addCowatchShow, closeHouseholdRuleModal: () => closeHouseholdRuleModal, createBackupSnapshot: () => createBackupSnapshot, deleteHouseholdRule: () => deleteHouseholdRule, downloadBackup: () => downloadBackup, filterCowatchChips: () => filterCowatchChips, loadBackupSnapshotStatus: () => loadBackupSnapshotStatus, onCowatchShowInput: () => onCowatchShowInput, openHouseholdRuleModal: () => openHouseholdRuleModal, promptLinkAccount: () => promptLinkAccount, quickAddShow: () => quickAddShow, quickSyncPartner: () => quickSyncPartner, removeCowatchDevice: () => removeCowatchDevice, removeCowatchShow: () => removeCowatchShow, selectSonarrShow: () => selectSonarrShow, submitHouseholdRule: () => submitHouseholdRule, toggleHouseholdRule: () => toggleHouseholdRule, uploadBackup: () => uploadBackup });
     const { apiFetch, encodeURIComponentForInlineJs, escapeHtml, isAdmin, isDemo } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
     const { closeModal, confirmAction, filterElementsByQuery, openModal, registerModal } = __require('./ui.js');
@@ -4858,6 +4903,46 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
             window.location.assign('/api/backup');
         }
 
+        function formatBackupScheduleSummary(schedule) {
+            if (!schedule || !schedule.enabled) {
+                return 'Automated backups: disabled (configure in Settings Hub → General).';
+            }
+            const interval = schedule.interval_hours || 24;
+            if (schedule.last_run_at) {
+                const when = new Date(schedule.last_run_at).toLocaleString();
+                if (schedule.last_status === 'failed') {
+                    return `Automated backups: every ${interval}h. Last run failed at ${when}${schedule.last_error ? ` (${schedule.last_error})` : ''}.`;
+                }
+                return `Automated backups: every ${interval}h. Last run: ${when} (${schedule.last_created || 'saved'}).`;
+            }
+            return `Automated backups: enabled (every ${interval}h). No automated run yet.`;
+        }
+
+        async function loadBackupSnapshotStatus({ preserveSnapshotStatus = false } = {}) {
+            if (!isAdmin) return;
+            try {
+                const url = isDemo ? '/api/backup/snapshots?demo=true' : '/api/backup/snapshots';
+                const response = await apiFetch(url);
+                if (!response.ok) return;
+                const data = await response.json();
+                const snapshots = Array.isArray(data.snapshots) ? data.snapshots : [];
+                const retention = data.retention_count || 5;
+                const snapStatus = document.getElementById('backup-snapshot-status');
+                if (snapStatus && !preserveSnapshotStatus) {
+                    snapStatus.textContent = `${snapshots.length} of ${retention} local snapshots stored under data/backups/.`;
+                }
+                const summary = formatBackupScheduleSummary(data.schedule);
+                const cardSummary = document.getElementById('backup-schedule-summary');
+                if (cardSummary) cardSummary.textContent = summary;
+                const settingsSummary = document.getElementById('settings-backup-schedule-status');
+                if (settingsSummary && data.schedule) {
+                    settingsSummary.textContent = data.schedule.enabled ? summary : 'Disabled (opt-in).';
+                }
+            } catch (_e) {
+                // Keep existing summary when snapshot listing is temporarily unavailable.
+            }
+        }
+
         async function createBackupSnapshot() {
             if (!isAdmin) { openUnlockModal(); return; }
             if (isDemo) { alert('Demo mode: local backup snapshot simulated.'); return; }
@@ -4868,6 +4953,7 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
                 const result = await response.json();
                 if (!response.ok) throw new Error(result.detail || 'Snapshot creation failed');
                 if (status) status.textContent = `Saved ${result.created}. ${result.retained} of ${result.retention_count} snapshots retained.`;
+                loadBackupSnapshotStatus({ preserveSnapshotStatus: true });
             } catch (error) {
                 if (status) status.textContent = `Snapshot failed: ${error.message}`;
             }
@@ -8291,12 +8377,13 @@ __registerModule('./automation_rules.js', (__exports, __require, __export) => {
 
 // ---- command_palette.js ----
 __registerModule('./command_palette.js', (__exports, __require, __export) => {
-    __export(__exports, { closeCommandPalette: () => closeCommandPalette, handleCommandPaletteKeydown: () => handleCommandPaletteKeydown, initModalAccessibility: () => initModalAccessibility, openCommandPalette: () => openCommandPalette, openListenerRecovery: () => openListenerRecovery, openQueueRecovery: () => openQueueRecovery, openTrackerRecovery: () => openTrackerRecovery, refreshRecoveryChecks: () => refreshRecoveryChecks, renderCommandPalette: () => renderCommandPalette, switchWorkspace: () => switchWorkspace, toggleCommandPalette: () => toggleCommandPalette, updateSetupChecklist: () => updateSetupChecklist });
+    __export(__exports, { closeCommandPalette: () => closeCommandPalette, dismissSetupChecklist: () => dismissSetupChecklist, handleCommandPaletteKeydown: () => handleCommandPaletteKeydown, initModalAccessibility: () => initModalAccessibility, openCommandPalette: () => openCommandPalette, openListenerRecovery: () => openListenerRecovery, openQueueRecovery: () => openQueueRecovery, openTrackerRecovery: () => openTrackerRecovery, refreshRecoveryChecks: () => refreshRecoveryChecks, renderCommandPalette: () => renderCommandPalette, restoreSetupChecklist: () => restoreSetupChecklist, switchWorkspace: () => switchWorkspace, toggleCommandPalette: () => toggleCommandPalette, updateSetupChecklist: () => updateSetupChecklist });
     const { fetchEvents, getAllEvents, retryQueue, setActivityFilter, setActivitySearch, setActivityUser } = __require('./activity.js');
     const { apiFetch, isAdmin, isDemo } = __require('./api.js');
     const { openAddArrModal } = __require('./arr.js');
     const { loadAutomationRules } = __require('./automation_rules.js');
     const { openManualScrobbleModal } = __require('./core.js');
+    const { loadBackupSnapshotStatus } = __require('./cowatch.js');
     const { openLogsModal } = __require('./diagnostics.js');
     const { openIncognitoControls } = __require('./incognito.js');
     const { openSettingsModal } = __require('./settings.js');
@@ -8323,7 +8410,10 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
                 panel.hidden = panel.id !== `view-${name}`;
             });
             try { localStorage.setItem('omniscrobble_workspace', name); } catch (_e) {}
-            if (name === 'diagnostics' && isAdmin && !document.getElementById('recovery-checks-list')?.dataset.loaded) refreshRecoveryChecks();
+            if (name === 'diagnostics' && isAdmin) {
+                if (!document.getElementById('recovery-checks-list')?.dataset.loaded) refreshRecoveryChecks();
+                loadBackupSnapshotStatus();
+            }
             if (name === 'automation') loadAutomationRules();
         }
         function openRecoveryAction(action) {
@@ -8632,6 +8722,22 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
                 document.getElementById('activity-search')?.focus();
             }
         }
+        const SETUP_CHECKLIST_DISMISSED_KEY = 'omniscrobble_setup_checklist_dismissed';
+
+        function isSetupChecklistDismissed() {
+            try { return localStorage.getItem(SETUP_CHECKLIST_DISMISSED_KEY) === 'true'; } catch (_e) { return false; }
+        }
+
+        function dismissSetupChecklist() {
+            try { localStorage.setItem(SETUP_CHECKLIST_DISMISSED_KEY, 'true'); } catch (_e) {}
+            updateSetupChecklist();
+        }
+
+        function restoreSetupChecklist() {
+            try { localStorage.removeItem(SETUP_CHECKLIST_DISMISSED_KEY); } catch (_e) {}
+            updateSetupChecklist();
+        }
+
         function updateSetupChecklist() {
             const checklist = document.getElementById('setup-checklist');
             if (!checklist) return;
@@ -8665,7 +8771,10 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
             });
             const progress = document.getElementById('setup-checklist-progress');
             if (progress) progress.textContent = `${complete} of 3 complete`;
-            checklist.hidden = complete === 3;
+            const dismissed = isSetupChecklistDismissed();
+            checklist.hidden = complete === 3 || dismissed;
+            const restore = document.getElementById('setup-checklist-restore');
+            if (restore) restore.hidden = !(dismissed && complete < 3);
         }
         const dashboardCommands = [
             { label: 'Manual Scrobble', detail: 'Search and mark media watched', run: () => openManualScrobbleModal() },

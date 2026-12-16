@@ -2261,3 +2261,75 @@ async def test_settings_sync_collection_toggle_and_reset_in_browser(admin_dashbo
     await expect(reset_btn).to_be_hidden()
     await expect(page.locator("#dashboard-sync-collection-display")).to_have_text("On")
     assert runtime.settings_mgr.get_sync_collection_override() is None
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_setup_checklist_dismiss_persists_and_restores_in_browser(dashboard_page: Page) -> None:
+    """Dismissing the onboarding checklist persists across reloads and can be restored when incomplete."""
+    page = dashboard_page
+    checklist = page.locator("#setup-checklist")
+    restore_box = page.locator("#setup-checklist-restore")
+
+    await page.wait_for_function("Array.isArray(allEvents)")
+    await page.evaluate("""() => {
+        localStorage.removeItem('omniscrobble_setup_checklist_dismissed');
+        allEvents = [];
+        renderRows(allEvents);
+    }""")
+    await expect(checklist).to_be_visible()
+    await expect(restore_box).to_be_hidden()
+
+    await page.locator("#setup-checklist-dismiss-btn").click()
+    await expect(checklist).to_be_hidden()
+    await expect(restore_box).to_be_visible()
+    assert await page.evaluate("localStorage.getItem('omniscrobble_setup_checklist_dismissed')") == "true"
+
+    await page.reload(wait_until="networkidle")
+    await page.wait_for_function("Array.isArray(allEvents)")
+    await page.evaluate("""() => {
+        allEvents = [];
+        renderRows(allEvents);
+    }""")
+    await expect(checklist).to_be_hidden()
+    await expect(restore_box).to_be_visible()
+
+    await page.locator("#setup-checklist-restore-btn").click()
+    await expect(checklist).to_be_visible()
+    await expect(restore_box).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_settings_hub_backup_schedule_and_alert_toggles_in_browser(admin_dashboard_page: Page, runtime) -> None:
+    """Settings Hub saves automated backup schedule and proactive alert toggles and updates System card."""
+    page = admin_dashboard_page
+    await page.evaluate("openSettingsModal('general')")
+
+    enabled_box = page.locator("#settings-backup-schedule-enabled")
+    interval_select = page.locator("#settings-backup-schedule-interval")
+    await expect(enabled_box).to_be_visible()
+    await expect(interval_select).to_be_visible()
+
+    await enabled_box.check()
+    await interval_select.select_option("12")
+
+    await page.locator("#settings-tab-btn-notifications").click()
+    stalled_box = page.locator("#settings-notif-queue-stalled-check")
+    expiry_box = page.locator("#settings-notif-token-expiry-check")
+    await expect(stalled_box).to_be_checked()
+    await expect(expiry_box).to_be_checked()
+    await stalled_box.uncheck()
+
+    async with page.expect_event("load"):
+        async with page.expect_response(
+            lambda r: r.url.endswith("/api/settings") and r.request.method == "POST"
+        ) as save_info:
+            await page.locator("#settings-save-all-btn").click()
+        save_response = await save_info.value
+        assert save_response.status == 200
+
+    assert runtime.settings_mgr.get_backup_schedule_settings() == {"enabled": True, "interval_hours": 12}
+    assert runtime.settings_mgr.get_notifications(mask=True)["notify_on_queue_stalled"] is False
+
+    await page.locator("#tab-diagnostics").click()
+    await expect(page.locator("#backup-schedule-summary")).to_contain_text("Automated backups:")
+    await expect(page.locator("#backup-schedule-summary")).to_contain_text("12h")

@@ -564,6 +564,14 @@ class ProductionRuntime:
         }
         self.scrobble_stats.update(self.load_scrobble_stats())
         self.reverse_sync_config_updated: asyncio.Event = asyncio.Event()
+        self.backup_schedule_config_updated: asyncio.Event = asyncio.Event()
+        self.backup_schedule_state: dict[str, Any] = {
+            "last_run_at": None,
+            "last_status": "idle",
+            "last_created": None,
+            "last_error": None,
+            "next_run_at": None,
+        }
         self.app = create_app(self.config, self.application_services, version=self.APP_VERSION, lifespan=self.lifespan)
         self.MAX_HISTORY = max(10, getattr(self.config, "MAX_EVENT_HISTORY", 100))
         self.recent_events: deque[dict[str, Any]] = deque(maxlen=self.MAX_HISTORY)
@@ -1048,6 +1056,7 @@ class ProductionRuntime:
                     "partner_refresh": self.partner_token_refresh_loop,
                     "token_monitor": self.token_monitor_worker_loop,
                     "cloud_sync": self.background_cloud_sync_worker_loop,
+                    "backup_schedule": self.backup_schedule_worker_loop,
                 }
             ):
                 yield
@@ -1365,6 +1374,19 @@ class ProductionRuntime:
                         settings_manager=self.settings_mgr,
                         collection_enabled=self.settings_mgr.is_sync_collection_enabled(),
                     )
+                if not self.queue_mgr._future_schema_version:
+                    try:
+                        stalled = self.queue_mgr.get_stalled_counts()
+                        if stalled["total"] > 0:
+                            await self.notifier.send_queue_stalled_alert(
+                                stalled["failed"],
+                                stalled["confirm_required"],
+                            )
+                    except Exception as qe:
+                        self.logger.debug(
+                            "Queue stalled alert check failed: %s",
+                            self.log_mgr.sanitize_line(str(qe)),
+                        )
             except asyncio.CancelledError:
                 break
             except Exception as e:
@@ -1428,6 +1450,88 @@ class ProductionRuntime:
                 break
             except Exception as e:
                 self.logger.error(self.log_mgr.sanitize_line(f"Error in token monitor worker: {e}"))
+                await self.sleep(60.0)
+
+    def get_backup_schedule_status(self) -> dict[str, Any]:
+        """Return merged automated backup schedule configuration and latest runtime state."""
+        cfg = self.settings_mgr.get_backup_schedule_settings()
+        return {
+            "enabled": bool(cfg.get("enabled", False)),
+            "interval_hours": int(cfg.get("interval_hours", 24)),
+            "retention_count": int(self.config.BACKUP_RETENTION_COUNT),
+            "encrypted_by_default": bool(self.config.CONFIG_ENCRYPTION_KEY),
+            **self.backup_schedule_state,
+        }
+
+    async def run_scheduled_backup_once(self) -> dict[str, Any]:
+        """Create a scheduled local backup snapshot and dispatch a throttled alert on failure."""
+        run_at = self.now(timezone.utc).isoformat()
+        try:
+            result = await asyncio.to_thread(self._backup_manager().create_snapshot)
+            self.backup_schedule_state.update(
+                {
+                    "last_run_at": run_at,
+                    "last_status": "ok",
+                    "last_created": result.get("created"),
+                    "last_error": None,
+                }
+            )
+            self.logger.info(
+                "Automated local backup created: %s (retained %s/%s)",
+                result.get("created"),
+                result.get("retained"),
+                result.get("retention_count"),
+            )
+            return dict(result)
+        except Exception as exc:
+            detail = getattr(exc, "detail", None)
+            raw_error = str(detail) if isinstance(detail, str) and detail else (str(exc) or type(exc).__name__)
+            safe_error = self.log_mgr.sanitize_line(raw_error)[:200]
+            self.backup_schedule_state.update(
+                {
+                    "last_run_at": run_at,
+                    "last_status": "failed",
+                    "last_error": safe_error,
+                }
+            )
+            self.logger.warning("Automated local backup failed: %s", safe_error)
+            try:
+                await self.notifier.send_backup_failure_alert(safe_error)
+            except Exception as alert_exc:
+                self.logger.debug(
+                    "Backup failure alert dispatch failed: %s",
+                    self.log_mgr.sanitize_line(str(alert_exc)),
+                )
+            return {"status": "failed", "error": safe_error}
+
+    async def backup_schedule_worker_loop(self) -> None:
+        """Background worker creating scheduled local backup snapshots when enabled."""
+        while True:
+            try:
+                cfg = self.settings_mgr.get_backup_schedule_settings()
+                self.lifecycle.worker_heartbeat("backup_schedule")
+                if not cfg.get("enabled", False):
+                    self.backup_schedule_state["next_run_at"] = None
+                    await self.backup_schedule_config_updated.wait()
+                    self.backup_schedule_config_updated.clear()
+                    continue
+
+                interval_hours = max(1, min(168, int(cfg.get("interval_hours", 24))))
+                interval_seconds = float(interval_hours * 3600)
+                next_at = datetime.datetime.fromtimestamp(self.clock() + interval_seconds, timezone.utc).isoformat()
+                self.backup_schedule_state["next_run_at"] = next_at
+                if await wait_for_event(self.backup_schedule_config_updated, interval_seconds, self.sleep):
+                    self.backup_schedule_config_updated.clear()
+                    continue
+
+                self.lifecycle.worker_heartbeat("backup_schedule")
+                latest = self.settings_mgr.get_backup_schedule_settings()
+                if latest.get("enabled", False):
+                    await self.run_scheduled_backup_once()
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                self.logger.error(self.log_mgr.sanitize_line(f"Error in backup schedule worker: {exc}"))
                 await self.sleep(60.0)
 
     async def arr_watchlist_worker_loop(self):
@@ -3326,6 +3430,7 @@ self.addEventListener('fetch', (event) => {{
             cross_tracker_sync=self.cross_tracker_sync,
             reverse_sync_mgr=self.reverse_sync_mgr,
             reverse_sync_config_updated=self.reverse_sync_config_updated,
+            backup_schedule_config_updated=self.backup_schedule_config_updated,
             arr_bridge=self.arr_bridge,
             cloud_sync_mgr=self.cloud_sync_mgr,
             log_mgr=self.log_mgr,
@@ -3348,6 +3453,7 @@ self.addEventListener('fetch', (event) => {{
             max_archive_bytes=MAX_BACKUP_ARCHIVE_BYTES,
             max_uncompressed_bytes=MAX_BACKUP_UNCOMPRESSED_BYTES,
             write_restored_file_fn=write_restored_file,
+            get_schedule_status=self.get_backup_schedule_status,
         )
 
     def _backup_handlers(self) -> BackupHandlers:
@@ -4519,6 +4625,7 @@ self.addEventListener('fetch', (event) => {{
             log_mgr=self.log_mgr,
             reverse_sync_mgr=self.reverse_sync_mgr,
             reverse_sync_config_updated=self.reverse_sync_config_updated,
+            backup_schedule_config_updated=self.backup_schedule_config_updated,
             arr_bridge=self.arr_bridge,
             notifier=self.notifier,
             digest_mgr=self.digest_mgr,

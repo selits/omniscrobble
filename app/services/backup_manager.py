@@ -104,6 +104,8 @@ class BackupManager:
     max_archive_bytes: int = MAX_BACKUP_ARCHIVE_BYTES
     max_uncompressed_bytes: int = MAX_BACKUP_UNCOMPRESSED_BYTES
     write_restored_file_fn: Callable[[Path, bytes], None] = write_restored_file
+    backup_schedule_config_updated: asyncio.Event | None = None
+    get_schedule_status: Callable[[], dict[str, Any]] | None = None
 
     def backup_target(self, name: str) -> Path:
         """Map a portable archive name to its configured owner."""
@@ -485,7 +487,13 @@ class BackupManager:
                             "created_at": datetime.datetime.fromtimestamp(stat_info.st_mtime, timezone.utc).isoformat(),
                         }
                     )
-        return {"snapshots": snapshots, "retention_count": self.config.BACKUP_RETENTION_COUNT}
+        payload: dict[str, Any] = {
+            "snapshots": snapshots,
+            "retention_count": self.config.BACKUP_RETENTION_COUNT,
+        }
+        if self.get_schedule_status is not None:
+            payload["schedule"] = self.get_schedule_status()
+        return payload
 
     def create_snapshot(self, passphrase: str | None = None) -> dict[str, Any]:
         """Create a local backup and apply the configured bounded retention count."""
@@ -691,6 +699,8 @@ class BackupManager:
             reload("server reconciliation", self.reload_restore_reconciliation)
             reload("acquisition", self.reload_restore_acquisition)
             reload("logging", lambda: self.log_mgr.reconfigure_archive(**self.settings_mgr.get_log_archive_settings()))
+            if self.backup_schedule_config_updated is not None:
+                self.backup_schedule_config_updated.set()
         for name in PRIMARY_TOKENS.keys() & restored:
             reload(name, partial(self.reload_restore_token, name))
 

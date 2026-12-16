@@ -11,6 +11,7 @@ SettingValue = TypeVar("SettingValue", str, int)
 Severity = Literal["low", "normal", "high", "critical"]
 FAILURE_COOLDOWN_SECONDS = 1_800
 TOKEN_COOLDOWN_SECONDS = 86_400
+OPERATIONAL_COOLDOWN_SECONDS = 86_400
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,8 @@ class NotificationCooldowns:
         self._failure_attempts: dict[tuple[str, str, str], float] = {}
         self._token_deliveries: dict[str, float] = {}
         self._tokens_in_flight: set[str] = set()
+        self._operational_deliveries: dict[str, float] = {}
+        self._operational_in_flight: set[str] = set()
 
     def begin_failure(self, title: str, tracker: str, error: str, now: float) -> bool:
         expired = [
@@ -95,6 +98,22 @@ class NotificationCooldowns:
         if delivered_at is not None:
             self._token_deliveries[key] = delivered_at
         self._tokens_in_flight.remove(key)
+
+    def begin_operational(
+        self, key: str, now: float, *, cooldown_seconds: float = OPERATIONAL_COOLDOWN_SECONDS
+    ) -> bool:
+        normalized = key.lower().strip()
+        last_sent = self._operational_deliveries.get(normalized)
+        if normalized in self._operational_in_flight or (last_sent is not None and now - last_sent < cooldown_seconds):
+            return False
+        self._operational_in_flight.add(normalized)
+        return True
+
+    def finish_operational(self, key: str, delivered_at: float | None) -> None:
+        normalized = key.lower().strip()
+        if delivered_at is not None:
+            self._operational_deliveries[normalized] = delivered_at
+        self._operational_in_flight.discard(normalized)
 
     @staticmethod
     def _token_key(service: str) -> str:
