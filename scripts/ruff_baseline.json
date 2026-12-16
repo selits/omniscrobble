@@ -110,12 +110,6 @@
       "count": 1
     },
     {
-      "fingerprint": "51ee389f09d607610651f20bf0da6c8633e82806873e3b2a65df331ae37ae40e",
-      "path": "app/routes/integrations.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "75da16a962f351f9289933ea5cd6c2032baef1732cb624f8cbc27ea6aefe15e3",
       "path": "app/routes/integrations.py",
       "code": "E501",
@@ -140,31 +134,13 @@
       "count": 1
     },
     {
-      "fingerprint": "dadfa9aecc7c4a5f9d01674c7f817ed067a5afe263c4e6df59a644b50658ebdf",
-      "path": "app/routes/integrations.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "e43d7d6f3a988b513917f4c65994d5ed017bbb515761675c8dfdcb2132768f8a",
       "path": "app/routes/integrations.py",
       "code": "E501",
       "count": 1
     },
     {
-      "fingerprint": "e7220da0b330900fcf7867b05c2bcaafb3dd3fa20c40ae18e1e66b7ea1ffb4a1",
-      "path": "app/routes/integrations.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "f0f56862e7d15263876aa0dc461581655f9c99ce1d7f76605e90cb51a9bdd3f0",
-      "path": "app/routes/integrations.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "f73d826ca57fd834c32f067b5da87a89f6f51e543fa64184d11bcccd2b891b9b",
       "path": "app/routes/integrations.py",
       "code": "E501",
       "count": 1

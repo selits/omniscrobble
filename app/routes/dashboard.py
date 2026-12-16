@@ -3,19 +3,25 @@
 from __future__ import annotations
 
 import secrets
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, Optional, cast
 
-from fastapi import APIRouter, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.application import is_https_request
 from app.routes.route_binding import RouteSpec, create_bound_router
+from app.services.auth_templates import (
+    AUTH_LOCKED_HTML,
+    render_dashboard_login_page,
+    render_trakt_auth_page,
+)
 from app.services.dashboard_view import DashboardScope, DashboardViewBuilder
 
 if TYPE_CHECKING:
     from app.services.dashboard_auth_manager import DashboardPrincipal
+    from app.services.user_manager import UserClientManager
 
 
 _ROUTES: tuple[RouteSpec, ...] = (
@@ -97,3 +103,41 @@ class DashboardHandlers:
                 max_age=86400 * 30,
             )
         return result
+
+
+@dataclass(kw_only=True)
+class AuthPageHandlers:
+    """Standalone Trakt authorization and local-account login page handlers."""
+
+    user_mgr: UserClientManager
+    get_dashboard_principal: Callable[[Request], DashboardPrincipal | None]
+    profile_for_request: Callable[[Request, Optional[str]], Optional[str]]
+    get_cached_trakt_profile: Callable[[], Awaitable[Optional[dict[str, Any]]]]
+    auth_locked_html: str = AUTH_LOCKED_HTML
+
+    async def auth_page(self, request: Request, user: Optional[str] = None) -> HTMLResponse:
+        principal = self.get_dashboard_principal(request)
+        if not principal:
+            return HTMLResponse(content=self.auth_locked_html, status_code=401)
+        try:
+            target_uname = self.profile_for_request(request, user)
+        except HTTPException as exc:
+            return HTMLResponse(content=self.auth_locked_html, status_code=exc.status_code)
+        target_client = self.user_mgr.get_client(target_uname)
+        already_connected = bool(target_client.is_authenticated())
+        default_username = ""
+        if not target_uname:
+            profile = await self.get_cached_trakt_profile()
+            default_username = str(profile.get("username") or "") if profile else ""
+        rendered = render_trakt_auth_page(
+            target_uname=target_uname,
+            already_connected=already_connected,
+            default_username=default_username,
+        )
+        return HTMLResponse(content=rendered)
+
+    async def dashboard_login_page(self, request: Request) -> Response:
+        principal = self.get_dashboard_principal(request)
+        if principal:
+            return RedirectResponse(url="/", status_code=303)
+        return HTMLResponse(content=render_dashboard_login_page())

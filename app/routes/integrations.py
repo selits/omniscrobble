@@ -2,13 +2,17 @@
 
 import datetime
 from collections.abc import Callable, Mapping
-from html import escape as html_escape
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
+from app.services.auth_templates import (
+    render_anilist_auth_page,
+    render_mal_auth_page,
+    render_simkl_auth_page,
+)
 from app.services.tracker_capabilities import project_connection_status
 
 
@@ -45,7 +49,7 @@ class TrackerAccountHandlers:
         get_dashboard_principal: Callable[[Request], Any],
         is_admin_request: Callable[[Request], bool], get_cached_trakt_profile: Callable[..., Any],
         invalidate_trakt_profile: Callable[[], None], logger: Any,
-        auth_locked_html: str, auth_simkl_html: str, auth_anilist_html: str, auth_mal_html: str,
+        auth_locked_html: str,
     ) -> None:
         self.config = config
         self.demo_mgr = demo_mgr
@@ -61,9 +65,6 @@ class TrackerAccountHandlers:
         self.invalidate_trakt_profile = invalidate_trakt_profile
         self.logger = logger
         self.auth_locked_html = auth_locked_html
-        self.auth_simkl_html = auth_simkl_html
-        self.auth_anilist_html = auth_anilist_html
-        self.auth_mal_html = auth_mal_html
 
     def _user(self, request: Request, explicit: Optional[str] = None) -> Optional[str]:
         query_raw = request.query_params.get("user")
@@ -212,7 +213,14 @@ class TrackerAccountHandlers:
             return HTMLResponse(content=self.auth_locked_html, status_code=401)
         user = self._user(request)
         self._authorize(request, user)
-        return HTMLResponse(content=self.auth_simkl_html)
+        client = self._client(user, "simkl")
+        return HTMLResponse(
+            content=render_simkl_auth_page(
+                already_connected=bool(client.is_authenticated()),
+                user_name=getattr(client, "user_name", None),
+                target_uname=user,
+            )
+        )
 
     async def get_anilist_status(self, request: Request):
         if request.query_params.get("demo") == "true":
@@ -261,14 +269,12 @@ class TrackerAccountHandlers:
     async def auth_anilist_page(self, request: Request):
         if not self.is_admin_request(request):
             return HTMLResponse(content=self.auth_locked_html, status_code=401)
-        html = self.auth_anilist_html.replace("{{PAGE_TITLE}}", "Connect AniList &bull; Omniscrobble")
-        html = html.replace("{{H1_TEXT}}", "AniList Anime Tracker")
-        html = html.replace("{{P_DESC}}", "Link your AniList account to enable real-time anime scrobbling and ratings sync via the official GraphQL API.")
-        banner = ""
-        if self.anilist.is_authenticated():
-            username = html_escape(self.anilist.user_name or "Linked User")
-            banner = f'<div class="banner">✓ Currently linked to AniList as <strong>@{username}</strong>. Entering a new token will update credentials.</div>'
-        return HTMLResponse(content=html.replace("{{ALREADY_CONNECTED_BANNER}}", banner))
+        return HTMLResponse(
+            content=render_anilist_auth_page(
+                already_connected=bool(self.anilist.is_authenticated()),
+                user_name=getattr(self.anilist, "user_name", None),
+            )
+        )
 
 
     async def get_mal_status(self, request: Request):
@@ -301,14 +307,12 @@ class TrackerAccountHandlers:
     async def auth_mal_page(self, request: Request):
         if not self.is_admin_request(request):
             return HTMLResponse(content=self.auth_locked_html, status_code=401)
-        html = self.auth_mal_html.replace("{{PAGE_TITLE}}", "Connect MyAnimeList &bull; Omniscrobble")
-        html = html.replace("{{H1_TEXT}}", "MyAnimeList (MAL) Integration")
-        html = html.replace("{{P_DESC}}", "Link your MyAnimeList account to scrobble anime episode progress and sync ratings via the MAL v2 API.")
-        banner = ""
-        if self.mal.is_authenticated():
-            username = html_escape(self.mal.user_name or "Linked User")
-            banner = f'<div class="banner">✓ Currently linked to MyAnimeList as <strong>@{username}</strong>. Entering a new token will update credentials.</div>'
-        return HTMLResponse(content=html.replace("{{ALREADY_CONNECTED_BANNER}}", banner))
+        return HTMLResponse(
+            content=render_mal_auth_page(
+                already_connected=bool(self.mal.is_authenticated()),
+                user_name=getattr(self.mal, "user_name", None),
+            )
+        )
 
 
 

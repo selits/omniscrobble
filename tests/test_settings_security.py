@@ -2338,6 +2338,8 @@ async def test_standalone_auth_pages_escape_usernames_and_send_csrf(runtime, mon
     """Standalone tracker auth views must escape usernames and attach X-CSRF-Token on POSTs."""
     monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "auth_page_secret")
     xss_name = '<img src=x onerror="alert(1)">'
+    monkeypatch.setattr(runtime.simkl, "is_authenticated", lambda: True)
+    monkeypatch.setattr(runtime.simkl, "user_name", xss_name, raising=False)
     monkeypatch.setattr(runtime.anilist, "is_authenticated", lambda: True)
     monkeypatch.setattr(runtime.anilist, "user_name", xss_name)
     monkeypatch.setattr(runtime.mal, "is_authenticated", lambda: True)
@@ -2349,10 +2351,11 @@ async def test_standalone_auth_pages_escape_usernames_and_send_csrf(runtime, mon
     for route in ("/auth/anilist", "/auth/mal", "/auth/simkl", "/auth"):
         res = await client.get(route, headers=headers)
         assert res.status_code == 200
+        assert "{{" not in res.text
         assert xss_name not in res.text
         assert "x-csrf-token" in res.text
         assert "escapeHtml" in res.text
-        if route in ("/auth/anilist", "/auth/mal"):
+        if route in ("/auth/simkl", "/auth/anilist", "/auth/mal"):
             assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in res.text
         if route in ("/auth", "/auth/simkl"):
             assert "if (!pollRes.ok)" in res.text
