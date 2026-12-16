@@ -10,6 +10,7 @@
         import { openAddArrModal } from './arr.js';
         import { loadAutomationRules } from './automation_rules.js';
         import { openManualScrobbleModal } from './core.js';
+        import { loadBackupSnapshotStatus } from './cowatch.js';
         import { openLogsModal } from './diagnostics.js';
         import { openIncognitoControls } from './incognito.js';
         import { openSettingsModal } from './settings.js';
@@ -36,7 +37,10 @@
                 panel.hidden = panel.id !== `view-${name}`;
             });
             try { localStorage.setItem('omniscrobble_workspace', name); } catch (_e) {}
-            if (name === 'diagnostics' && isAdmin && !document.getElementById('recovery-checks-list')?.dataset.loaded) refreshRecoveryChecks();
+            if (name === 'diagnostics' && isAdmin) {
+                if (!document.getElementById('recovery-checks-list')?.dataset.loaded) refreshRecoveryChecks();
+                loadBackupSnapshotStatus();
+            }
             if (name === 'automation') loadAutomationRules();
         }
         function openRecoveryAction(action) {
@@ -345,6 +349,22 @@
                 document.getElementById('activity-search')?.focus();
             }
         }
+        const SETUP_CHECKLIST_DISMISSED_KEY = 'omniscrobble_setup_checklist_dismissed';
+
+        function isSetupChecklistDismissed() {
+            try { return localStorage.getItem(SETUP_CHECKLIST_DISMISSED_KEY) === 'true'; } catch (_e) { return false; }
+        }
+
+        function dismissSetupChecklist() {
+            try { localStorage.setItem(SETUP_CHECKLIST_DISMISSED_KEY, 'true'); } catch (_e) {}
+            updateSetupChecklist();
+        }
+
+        function restoreSetupChecklist() {
+            try { localStorage.removeItem(SETUP_CHECKLIST_DISMISSED_KEY); } catch (_e) {}
+            updateSetupChecklist();
+        }
+
         function updateSetupChecklist() {
             const checklist = document.getElementById('setup-checklist');
             if (!checklist) return;
@@ -378,7 +398,10 @@
             });
             const progress = document.getElementById('setup-checklist-progress');
             if (progress) progress.textContent = `${complete} of 3 complete`;
-            checklist.hidden = complete === 3;
+            const dismissed = isSetupChecklistDismissed();
+            checklist.hidden = complete === 3 || dismissed;
+            const restore = document.getElementById('setup-checklist-restore');
+            if (restore) restore.hidden = !(dismissed && complete < 3);
         }
         const dashboardCommands = [
             { label: 'Manual Scrobble', detail: 'Search and mark media watched', run: () => openManualScrobbleModal() },
@@ -582,6 +605,7 @@
 
         export {
             closeCommandPalette,
+            dismissSetupChecklist,
             handleCommandPaletteKeydown,
             initModalAccessibility,
             openCommandPalette,
@@ -590,6 +614,7 @@
             openTrackerRecovery,
             refreshRecoveryChecks,
             renderCommandPalette,
+            restoreSetupChecklist,
             switchWorkspace,
             toggleCommandPalette,
             updateSetupChecklist,

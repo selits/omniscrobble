@@ -1005,6 +1005,27 @@ class QueueManager:
                 counts["pending"] += int(r["cnt"])
         return counts
 
+    def get_stalled_counts(self) -> dict[str, int]:
+        """Return counts of failed queue rows split into failed vs manual-confirmation required."""
+        if self._future_schema_version is not None:
+            return {"failed": 0, "confirm_required": 0, "total": 0}
+        try:
+            with self._get_connection() as conn:
+                rows = conn.execute(
+                    "SELECT event_type, COUNT(*) as cnt FROM queued_events WHERE status = 'failed' GROUP BY event_type"
+                ).fetchall()
+        except (RuntimeError, sqlite3.Error):
+            return {"failed": 0, "confirm_required": 0, "total": 0}
+        failed = 0
+        confirm_required = 0
+        for row in rows:
+            count = int(row["cnt"])
+            if str(row["event_type"]) in DUPLICATE_SENSITIVE_EVENT_TYPES:
+                confirm_required += count
+            else:
+                failed += count
+        return {"failed": failed, "confirm_required": confirm_required, "total": failed + confirm_required}
+
     @staticmethod
     def _extract_payload_titles(payload: Any) -> list[str]:
         """Collect non-empty media titles embedded in a queue payload for error scrubbing."""

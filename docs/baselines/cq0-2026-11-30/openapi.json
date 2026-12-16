@@ -1574,6 +1574,18 @@
             ],
             "title": "Arr"
           },
+          "backup_schedule": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backup Schedule"
+          },
           "credentials": {
             "anyOf": [
               {

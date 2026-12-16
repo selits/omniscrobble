@@ -12,6 +12,7 @@ from app.services.eligibility import media_file_path
 from app.services.persistence_guard import persisted_mutation
 from app.services.settings_defaults import (
     default_arr,
+    default_backup_schedule,
     default_credentials,
     default_notifications,
     default_reconciliation,
@@ -19,6 +20,8 @@ from app.services.settings_defaults import (
     default_servers,
 )
 from app.services.settings_domains import (
+    BACKUP_SCHEDULE_INTERVAL_MAX_HOURS,
+    BACKUP_SCHEDULE_INTERVAL_MIN_HOURS,
     NOTIFICATION_CHANNELS,
     AcquisitionPatch,
     MediaRules,
@@ -77,6 +80,7 @@ class SettingsManager:
             "arr": default_arr(self.config),
             "rules": default_rules(self.config),
             "notifications": {},
+            "backup_schedule": default_backup_schedule(self.config),
             "logs": log_archive_defaults,
             "multi_server_mirroring": bool(getattr(self.config, "MULTI_SERVER_MIRRORING", False)),
             "external_url": "",
@@ -692,6 +696,7 @@ class SettingsManager:
             "arr": self.get_arr_settings(mask=mask_token),
             "rules": self.get_rules_settings(),
             "notifications": self.get_notifications(mask=mask_token),
+            "backup_schedule": self.get_backup_schedule_settings(),
             "logs": self.get_log_archive_settings(),
             "multi_server_mirroring": self.is_multi_server_mirroring_enabled(),
             "external_url": self.get_external_url_override(),
@@ -708,6 +713,55 @@ class SettingsManager:
             "sync_collection": self.is_sync_collection_enabled(),
             "sync_collection_info": self.get_sync_collection_info(),
         }
+
+    def get_backup_schedule_settings(self) -> dict[str, Any]:
+        """Return automated local backup schedule settings."""
+        with self._lock:
+            defaults = default_backup_schedule(self.config)
+            stored = self._settings.get("backup_schedule")
+            res: dict[str, Any] = dict(defaults)
+            if isinstance(stored, dict):
+                if "enabled" in stored and type(stored["enabled"]) is bool:
+                    res["enabled"] = stored["enabled"]
+                if (
+                    "interval_hours" in stored
+                    and isinstance(stored["interval_hours"], int)
+                    and not isinstance(stored["interval_hours"], bool)
+                ):
+                    res["interval_hours"] = max(
+                        BACKUP_SCHEDULE_INTERVAL_MIN_HOURS,
+                        min(BACKUP_SCHEDULE_INTERVAL_MAX_HOURS, stored["interval_hours"]),
+                    )
+            return res
+
+    @persisted_mutation("_settings", RuntimeError)
+    def update_backup_schedule_settings(self, updates: dict[str, Any]) -> dict[str, Any]:
+        """Update automated local backup schedule settings and persist to disk."""
+        current = self.get_backup_schedule_settings()
+        if "enabled" in updates and updates["enabled"] is not None:
+            if type(updates["enabled"]) is not bool:
+                raise ValueError("backup_schedule.enabled must be a boolean.")
+            current["enabled"] = updates["enabled"]
+        if "interval_hours" in updates and updates["interval_hours"] is not None:
+            raw_interval = updates["interval_hours"]
+            if isinstance(raw_interval, (bool, float)):
+                raise ValueError("backup_schedule.interval_hours must be an integer.")
+            try:
+                interval = int(raw_interval)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("backup_schedule.interval_hours must be an integer.") from exc
+            current["interval_hours"] = max(
+                BACKUP_SCHEDULE_INTERVAL_MIN_HOURS,
+                min(BACKUP_SCHEDULE_INTERVAL_MAX_HOURS, interval),
+            )
+        self._settings["backup_schedule"] = current
+        self._save_settings()
+        logger.info(
+            "Automated backup schedule updated: enabled=%s, interval_hours=%s",
+            current["enabled"],
+            current["interval_hours"],
+        )
+        return self.get_backup_schedule_settings()
 
     def get_log_archive_settings(self) -> dict[str, int]:
         """Return the active bounded log archive policy."""
@@ -741,6 +795,9 @@ class SettingsManager:
 
         if "notifications" in data and isinstance(data["notifications"], dict):
             self.update_notifications(data["notifications"])
+
+        if "backup_schedule" in data and isinstance(data["backup_schedule"], dict):
+            self.update_backup_schedule_settings(data["backup_schedule"])
 
         logs = data.get("logs")
         if isinstance(logs, dict):

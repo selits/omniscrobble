@@ -494,6 +494,7 @@ class RecoveryDiagnostics:
             ("arr_watchlist_worker_task", "acquisition"),
             ("partner_refresh_worker_task", "partner_refresh"),
             ("background_cloud_sync_task", "cloud_sync"),
+            ("backup_schedule_worker_task", "backup_schedule"),
         )
         workers = []
         observed_at = self.monotonic()
@@ -1687,6 +1688,7 @@ class RecoveryDiagnostics:
                 },
                 "multi_server_mirroring": bool(self.settings_mgr.is_multi_server_mirroring_enabled()),
                 "sync_collection": bool(self.settings_mgr.is_sync_collection_enabled()),
+                "backup_schedule_enabled": bool(self.settings_mgr.get_backup_schedule_settings().get("enabled", False)),
                 "webhook_secret_enabled": bool(self.config.WEBHOOK_SECRET),
                 "allow_open_admin": bool(getattr(self.config, "ALLOW_OPEN_ADMIN", False)),
                 "cookie_samesite": str(getattr(self.config, "COOKIE_SAMESITE", "lax") or "lax"),

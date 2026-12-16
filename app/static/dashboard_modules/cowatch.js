@@ -432,6 +432,46 @@
             window.location.assign('/api/backup');
         }
 
+        function formatBackupScheduleSummary(schedule) {
+            if (!schedule || !schedule.enabled) {
+                return 'Automated backups: disabled (configure in Settings Hub → General).';
+            }
+            const interval = schedule.interval_hours || 24;
+            if (schedule.last_run_at) {
+                const when = new Date(schedule.last_run_at).toLocaleString();
+                if (schedule.last_status === 'failed') {
+                    return `Automated backups: every ${interval}h. Last run failed at ${when}${schedule.last_error ? ` (${schedule.last_error})` : ''}.`;
+                }
+                return `Automated backups: every ${interval}h. Last run: ${when} (${schedule.last_created || 'saved'}).`;
+            }
+            return `Automated backups: enabled (every ${interval}h). No automated run yet.`;
+        }
+
+        async function loadBackupSnapshotStatus({ preserveSnapshotStatus = false } = {}) {
+            if (!isAdmin) return;
+            try {
+                const url = isDemo ? '/api/backup/snapshots?demo=true' : '/api/backup/snapshots';
+                const response = await apiFetch(url);
+                if (!response.ok) return;
+                const data = await response.json();
+                const snapshots = Array.isArray(data.snapshots) ? data.snapshots : [];
+                const retention = data.retention_count || 5;
+                const snapStatus = document.getElementById('backup-snapshot-status');
+                if (snapStatus && !preserveSnapshotStatus) {
+                    snapStatus.textContent = `${snapshots.length} of ${retention} local snapshots stored under data/backups/.`;
+                }
+                const summary = formatBackupScheduleSummary(data.schedule);
+                const cardSummary = document.getElementById('backup-schedule-summary');
+                if (cardSummary) cardSummary.textContent = summary;
+                const settingsSummary = document.getElementById('settings-backup-schedule-status');
+                if (settingsSummary && data.schedule) {
+                    settingsSummary.textContent = data.schedule.enabled ? summary : 'Disabled (opt-in).';
+                }
+            } catch (_e) {
+                // Keep existing summary when snapshot listing is temporarily unavailable.
+            }
+        }
+
         async function createBackupSnapshot() {
             if (!isAdmin) { openUnlockModal(); return; }
             if (isDemo) { alert('Demo mode: local backup snapshot simulated.'); return; }
@@ -442,6 +482,7 @@
                 const result = await response.json();
                 if (!response.ok) throw new Error(result.detail || 'Snapshot creation failed');
                 if (status) status.textContent = `Saved ${result.created}. ${result.retained} of ${result.retention_count} snapshots retained.`;
+                loadBackupSnapshotStatus({ preserveSnapshotStatus: true });
             } catch (error) {
                 if (status) status.textContent = `Snapshot failed: ${error.message}`;
             }
@@ -530,6 +571,7 @@
             deleteHouseholdRule,
             downloadBackup,
             filterCowatchChips,
+            loadBackupSnapshotStatus,
             onCowatchShowInput,
             openHouseholdRuleModal,
             promptLinkAccount,

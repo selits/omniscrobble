@@ -67,6 +67,7 @@ def handlers(events, tmp_path, monkeypatch):
         demo_mgr=Mock(),
         reverse_sync_mgr=services.reconciliation,
         reverse_sync_config_updated=asyncio.Event(),
+        backup_schedule_config_updated=asyncio.Event(),
         arr_bridge=services.acquisition,
         notifier=services.notifications,
         digest_mgr=services.digest,

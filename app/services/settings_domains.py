@@ -103,7 +103,18 @@ class NotificationSettings(TypedDict, total=False):
     notify_on_rate: bool
     notify_on_collection: bool
     notify_on_failure: bool
+    notify_on_queue_stalled: bool
+    notify_on_token_expiry: bool
     notification_routes: dict[str, NotificationRoute]
+
+
+BACKUP_SCHEDULE_INTERVAL_MIN_HOURS = 1
+BACKUP_SCHEDULE_INTERVAL_MAX_HOURS = 168
+
+
+class BackupScheduleSettings(TypedDict, total=False):
+    enabled: bool
+    interval_hours: int
 
 
 class LogArchiveSettings(TypedDict, total=False):

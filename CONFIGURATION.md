@@ -105,7 +105,7 @@ controllable async `sleep` dependencies.
 Omniscrobble incorporates defense-in-depth security mechanisms to safeguard OAuth tokens, administrative sessions, and sensitive server configurations:
 
 - **At-Rest AES-256-GCM Encryption (`CONFIG_ENCRYPTION_KEY`)**: When configured, Omniscrobble transparently encrypts all token files (`trakt_tokens.json`, `simkl_tokens.json`, `mal_tokens.json`, `anilist_token.json`, and partner accounts) and runtime settings (`data/settings.json`) at rest using authenticated symmetric AES-256-GCM. Keys are derived via PBKDF2-HMAC-SHA256 (100,000 iterations) with cryptographic 16-byte random salts. When unconfigured, state files remain readable plain JSON. Passphrase protection is also supported on `/api/backup` and `/api/restore`.
-- **Local Backup Retention (`BACKUP_RETENTION_COUNT`)**: Admin-created snapshots are stored in `data/backups/` with owner-only file permissions. The newest snapshot count is retained (default `5`, bounded to `1`–`50`); older snapshots are removed after a new snapshot is safely written.
+- **Local Backup Retention & Automated Scheduling (`BACKUP_RETENTION_COUNT`, `BACKUP_SCHEDULE_ENABLED`, `BACKUP_SCHEDULE_INTERVAL_HOURS`)**: Admin-created and scheduled snapshots are stored in `data/backups/` with owner-only file permissions. The newest snapshot count is retained (default `5`, bounded to `1`–`50`); older snapshots are removed after a new snapshot is safely written. Automated scheduled backups are opt-in (`BACKUP_SCHEDULE_ENABLED=false` by default, interval bounded `1`–`168` hours, default `24`) and can also be toggled in **Settings Hub → General → Automated Local Backups**, automatically honoring `CONFIG_ENCRYPTION_KEY`. If a scheduled backup fails, a sanitized daily operational alert is dispatched when `NOTIFY_ON_FAILURE` is enabled.
 - **Log Archive Retention (`LOG_ARCHIVE_MAX_BYTES`, `LOG_ARCHIVE_BACKUP_COUNT`)**: Sanitized application logs rotate in `data/logs/omniscrobble.log`. The default keeps one active 10 MiB log and five rotated files (about 60 MiB maximum total); total configured archive storage is capped at 128 MiB. Rotated files are replaced oldest-first. Files and the directory use owner-only permissions. Downloadable backup snapshots include the active log and retained archives. `.env` values take effect on restart and provide defaults until an admin saves a dashboard override.
 - Admins can change the active log size and retained archive count from **System → Live Logs → Log archive settings**. Dashboard values persist in `data/settings.json` and apply immediately.
 - **Double-Submit Cookie CSRF Protection**: State-mutating administrative and household account endpoints (`POST`, `DELETE`, `PUT`, `PATCH`) authenticated via browser cookies (`admin_token` or `dashboard_session`) require a matching `X-CSRF-Token` header. Local account sign-in clears any legacy `admin_token` cookie, and sign-out clears all session and CSRF cookies.
@@ -690,7 +690,7 @@ WEEKLY_DIGEST_HOUR=20
 
 > [!TIP]
 > **Dashboard Configuration & Channel Testing**:
-> All notification channels, event toggles, digest settings, and the Trakt/Simkl reauthorization warning window can also be configured dynamically in the **Settings Hub ⚙️ &rarr; 🔔 Notifications** tab on your desktop or mobile browser without modifying `.env` or restarting the server. The warning window defaults to 24 hours and can be set to 48 or 72 hours. Each channel includes a 1-click **Test** button to verify delivery immediately, and the **⚡ Send Digest Now** button tests the digest generator instantly.
+> All notification channels, event toggles (including **Queue Stalled / Failed Alerts** via `NOTIFY_ON_QUEUE_STALLED` and **Token Expiry Alerts** via `NOTIFY_ON_TOKEN_EXPIRY`), digest settings, and the Trakt/Simkl reauthorization warning window can also be configured dynamically in the **Settings Hub ⚙️ &rarr; 🔔 Notifications** tab on your desktop or mobile browser without modifying `.env` or restarting the server. The warning window defaults to 24 hours and can be set to 48 or 72 hours. Each channel includes a 1-click **Test** button to verify delivery immediately, and the **⚡ Send Digest Now** button tests the digest generator instantly.
 
 ---
 
@@ -719,6 +719,8 @@ URL, token notifications provide manual instructions and omit action links.
 | **`ALLOW_OPEN_ADMIN`** | `false` | Boolean | No | Explicitly enables legacy unauthenticated admin access. Use only in isolated local environments. |
 | **`CONFIG_ENCRYPTION_KEY`** | `""` | String | No | Passphrase for AES-256-GCM authenticated encryption of tokens, credentials, and settings at rest. |
 | **`BACKUP_RETENTION_COUNT`** | `5` | Integer | No | Number of newest local backup snapshots to retain in `data/backups/`; values are bounded to `1`–`50`. |
+| **`BACKUP_SCHEDULE_ENABLED`** | `false` | Boolean | **Yes** | Opt-in scheduled local backup snapshots in `data/backups/`. Configurable in Settings Hub → General. |
+| **`BACKUP_SCHEDULE_INTERVAL_HOURS`** | `24` | Integer | **Yes** | Interval in hours between automated local backup snapshots (bounded to `1`–`168`). Configurable in Settings Hub → General. |
 | **`LOG_ARCHIVE_MAX_BYTES`** | `10485760` | Integer (bytes) | No | Default maximum size of the active sanitized log before rotation; bounded to 1 MiB–64 MiB. |
 | **`LOG_ARCHIVE_BACKUP_COUNT`** | `5` | Integer | No | Default number of rotated log files to retain beside `data/logs/omniscrobble.log`; bounded to `1`–`50` and a 128 MiB combined archive cap. A saved dashboard value overrides this default. |
 | **`COOKIE_SAMESITE`** | `lax` | String | No | Cookie SameSite policy (`lax`, `strict`, or `none`) for admin and CSRF session cookies. |
@@ -806,7 +808,9 @@ URL, token notifications provide manual instructions and omit action links.
 | **`NOTIFY_ON_SCROBBLE`** | `true` | Boolean | **Yes** | Dispatches alerts on completed scrobbles. |
 | **`NOTIFY_ON_RATE`** | `true` | Boolean | **Yes** | Dispatches alerts when items are rated. |
 | **`NOTIFY_ON_COLLECTION`** | `true` | Boolean | **Yes** | Dispatches collection import notification alerts (**Collection Import Alerts** in Settings Hub; independent of `SYNC_COLLECTION` collection writes). |
-| **`NOTIFY_ON_FAILURE`** | `true` | Boolean | **Yes** | Dispatches alerts on upstream tracker sync failures. |
+| **`NOTIFY_ON_FAILURE`** | `true` | Boolean | **Yes** | Dispatches alerts on upstream tracker sync failures and scheduled backup failures. |
+| **`NOTIFY_ON_QUEUE_STALLED`** | `true` | Boolean | **Yes** | Dispatches a privacy-safe daily operational alert (aggregate counts only, no titles or usernames) when offline queue items are failed or awaiting confirmation. |
+| **`NOTIFY_ON_TOKEN_EXPIRY`** | `true` | Boolean | **Yes** | Dispatches daily token expiration alerts when Trakt or Simkl OAuth tokens need reauthorization. |
 
 ---
 

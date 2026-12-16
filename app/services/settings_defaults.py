@@ -5,13 +5,30 @@ from pathlib import Path
 
 from app.config import Config
 from app.services.settings_domains import (
+    BACKUP_SCHEDULE_INTERVAL_MAX_HOURS,
+    BACKUP_SCHEDULE_INTERVAL_MIN_HOURS,
     NOTIFICATION_CHANNELS,
     NOTIFICATION_ROUTE_EVENTS,
     AcquisitionSettings,
+    BackupScheduleSettings,
     MediaRules,
     NotificationSettings,
     ReconciliationSettings,
 )
+
+
+def default_backup_schedule(config: type[Config]) -> BackupScheduleSettings:
+    """Detect initial automated local backup schedule settings from Config."""
+    try:
+        raw_interval = int(getattr(config, "BACKUP_SCHEDULE_INTERVAL_HOURS", 24))
+    except (TypeError, ValueError):
+        raw_interval = 24
+    return {
+        "enabled": bool(getattr(config, "BACKUP_SCHEDULE_ENABLED", False)),
+        "interval_hours": max(
+            BACKUP_SCHEDULE_INTERVAL_MIN_HOURS, min(BACKUP_SCHEDULE_INTERVAL_MAX_HOURS, raw_interval)
+        ),
+    }
 
 
 def default_notifications(config: type[Config]) -> NotificationSettings:
@@ -38,6 +55,8 @@ def default_notifications(config: type[Config]) -> NotificationSettings:
         "notify_on_rate": bool(getattr(config, "NOTIFY_ON_RATE", True)),
         "notify_on_collection": bool(getattr(config, "NOTIFY_ON_COLLECTION", True)),
         "notify_on_failure": bool(getattr(config, "NOTIFY_ON_FAILURE", True)),
+        "notify_on_queue_stalled": bool(getattr(config, "NOTIFY_ON_QUEUE_STALLED", True)),
+        "notify_on_token_expiry": bool(getattr(config, "NOTIFY_ON_TOKEN_EXPIRY", True)),
         "notification_routes": {
             event: {"destinations": sorted(NOTIFICATION_CHANNELS), "severity": "normal", "profiles": []}
             for event in NOTIFICATION_ROUTE_EVENTS

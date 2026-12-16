@@ -767,7 +767,14 @@
         .setup-checklist-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
         .setup-checklist-heading h3 { margin: 0; }
         .setup-checklist-heading p { margin: 5px 0 0; color: var(--text-muted); font-size: calc(12px * var(--dashboard-text-scale, 1)); }
+        .setup-checklist-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 0 0 auto; }
         .setup-checklist-progress { flex: 0 0 auto; color: var(--text-muted); font-size: calc(12px * var(--dashboard-text-scale, 1)); }
+        .setup-checklist-restore { margin: 0 0 12px; }
+        .setup-checklist-restore[hidden] { display: none; }
+        .backup-schedule-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+        .backup-schedule-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: calc(12px * var(--dashboard-text-scale, 1)); color: var(--text-heading); cursor: pointer; }
+        .backup-schedule-interval { display: inline-flex; align-items: center; gap: 8px; font-size: calc(12px * var(--dashboard-text-scale, 1)); color: var(--text-main); }
+        .backup-schedule-interval select { background: var(--bg-page); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 8px; color: var(--text-main); font-size: calc(12px * var(--dashboard-text-scale, 1)); }
         .setup-checklist ol { display: grid; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
         .setup-checklist li { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px; border: 1px solid var(--border-color); border-radius: 8px; }
         .setup-step-state { display: grid; flex: 0 0 28px; width: 28px; height: 28px; place-items: center; border-radius: 50%; background: var(--bg-subtle); color: var(--text-muted); font-weight: 700; }

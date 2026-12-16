@@ -111,6 +111,10 @@ class Notifier(NotificationDelivery):
             "notify_on_rate": self._is_event_enabled("notify_on_rate", "NOTIFY_ON_RATE", True),
             "notify_on_collection": self._is_event_enabled("notify_on_collection", "NOTIFY_ON_COLLECTION", True),
             "notify_on_failure": self._is_event_enabled("notify_on_failure", "NOTIFY_ON_FAILURE", True),
+            "notify_on_queue_stalled": self._is_event_enabled(
+                "notify_on_queue_stalled", "NOTIFY_ON_QUEUE_STALLED", True
+            ),
+            "notify_on_token_expiry": self._is_event_enabled("notify_on_token_expiry", "NOTIFY_ON_TOKEN_EXPIRY", True),
             "weekly_digest_enabled": self._is_event_enabled("weekly_digest_enabled", "WEEKLY_DIGEST_ENABLED", False),
         }
 
@@ -265,6 +269,8 @@ class Notifier(NotificationDelivery):
         client: Optional[httpx.AsyncClient] = None,
     ) -> bool:
         """Send a token warning at most once per day per service after delivery."""
+        if not self._is_event_enabled("notify_on_token_expiry", "NOTIFY_ON_TOKEN_EXPIRY", True):
+            return False
         now = self._clock()
         if not self._cooldowns.begin_token(service_name, now):
             return False
@@ -283,6 +289,84 @@ class Notifier(NotificationDelivery):
             self._cooldowns.finish_token(service_name, now if delivered else None)
         if delivered:
             logger.info("Dispatched token expiration alert for %s", service_name)
+        return delivered
+
+    async def send_queue_stalled_alert(
+        self,
+        failed_count: int,
+        confirm_required_count: int = 0,
+        client: Optional[httpx.AsyncClient] = None,
+    ) -> bool:
+        """Send a privacy-safe daily summary when queued items are stalled or require confirmation."""
+        failed = max(0, int(failed_count))
+        confirm_required = max(0, int(confirm_required_count))
+        total = failed + confirm_required
+        if total <= 0:
+            return False
+        if not self._is_event_enabled("notify_on_queue_stalled", "NOTIFY_ON_QUEUE_STALLED", True):
+            return False
+
+        now = self._clock()
+        if not self._cooldowns.begin_operational("queue_stalled", now):
+            return False
+
+        delivered = False
+        try:
+            parts: list[str] = []
+            if failed:
+                parts.append(f"{failed} failed")
+            if confirm_required:
+                parts.append(f"{confirm_required} awaiting manual confirmation")
+            summary = " and ".join(parts)
+            title = "Offline queue attention needed"
+            message = (
+                f"{total} queued delivery item(s) need review ({summary}). "
+                "Open the Queue Inspector in Operations or System to retry or dismiss them."
+            )
+            delivered = await self.send_operational_notification(
+                "queue_recovery",
+                title,
+                message,
+                severity="high",
+                client=client,
+            )
+        finally:
+            self._cooldowns.finish_operational("queue_stalled", now if delivered else None)
+        if delivered:
+            logger.info("Dispatched queue stalled alert (%d failed, %d confirm_required)", failed, confirm_required)
+        return delivered
+
+    async def send_backup_failure_alert(
+        self,
+        error_summary: str,
+        client: Optional[httpx.AsyncClient] = None,
+    ) -> bool:
+        """Send a throttled daily operational alert when an automated local backup fails."""
+        if not self._is_event_enabled("notify_on_failure", "NOTIFY_ON_FAILURE", True):
+            return False
+
+        now = self._clock()
+        if not self._cooldowns.begin_operational("backup_schedule_failure", now):
+            return False
+
+        delivered = False
+        try:
+            cleaned = " ".join(str(error_summary or "Unknown error").split())[:160]
+            message = (
+                f"Automated local backup failed: {cleaned}. "
+                "Check System -> Backup and restore or application logs for details."
+            )
+            delivered = await self.send_operational_notification(
+                "failure",
+                "Scheduled backup failed",
+                message,
+                severity="high",
+                client=client,
+            )
+        finally:
+            self._cooldowns.finish_operational("backup_schedule_failure", now if delivered else None)
+        if delivered:
+            logger.info("Dispatched scheduled backup failure alert")
         return delivered
 
 

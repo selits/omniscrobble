@@ -996,7 +996,13 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                     notify_on_scrobble: true,
                     notify_on_rate: true,
                     notify_on_collection: true,
-                    notify_on_failure: true
+                    notify_on_failure: true,
+                    notify_on_queue_stalled: true,
+                    notify_on_token_expiry: true
+                }},
+                backup_schedule: {{
+                    enabled: false,
+                    interval_hours: 24
                 }},
                 rules: {{
                     scrobble_threshold: 80,
@@ -1341,10 +1347,30 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                     if (body.reconciliation) Object.assign(clientState.settings.reconciliation, body.reconciliation);
                     if (body.arr) Object.assign(clientState.settings.arr, body.arr);
                     if (body.notifications) Object.assign(clientState.settings.notifications, body.notifications);
+                    if (body.backup_schedule) Object.assign(clientState.settings.backup_schedule, body.backup_schedule);
                     if (body.rules) Object.assign(clientState.settings.rules, body.rules);
                     return jsonResp({{ status: 'success', settings: clientState.settings, ...clientState.settings }});
                 }}
                 return jsonResp({{ status: 'success', settings: clientState.settings, ...clientState.settings }});
+            }}
+
+            if (path.endsWith('/api/backup/snapshots')) {{
+                const sched = clientState.settings.backup_schedule || {{ enabled: false, interval_hours: 24 }};
+                return jsonResp({{
+                    snapshots: [],
+                    retention_count: 5,
+                    schedule: {{
+                        enabled: Boolean(sched.enabled),
+                        interval_hours: sched.interval_hours || 24,
+                        retention_count: 5,
+                        encrypted_by_default: false,
+                        last_run_at: null,
+                        last_status: 'idle',
+                        last_created: null,
+                        last_error: null,
+                        next_run_at: null
+                    }}
+                }});
             }}
 
             if (path.endsWith('/api/settings/rules')) {{

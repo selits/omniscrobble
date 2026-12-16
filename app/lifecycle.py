@@ -226,6 +226,8 @@ class ApplicationLifecycle:
                     self._start_worker(name, workers[name])
                 if self.config.BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS > 0:
                     self._start_worker("cloud_sync", workers["cloud_sync"])
+                if "backup_schedule" in workers:
+                    self._start_worker("backup_schedule", workers["backup_schedule"])
                 self._startup_diagnostics()
                 yield
             finally:
@@ -325,6 +327,13 @@ class ApplicationLifecycle:
         if bg_sync_interval > 0:
             self.logger.info(
                 f"Startup Diagnostics: Background cloud reconciliation enabled ({bg_sync_interval}h interval)."
+            )
+        backup_schedule = services.settings.get_backup_schedule_settings()
+        if backup_schedule.get("enabled"):
+            self.logger.info(
+                "Startup Diagnostics: Automated local backups enabled (every %sh; keep %s).",
+                backup_schedule.get("interval_hours", 24),
+                self.config.BACKUP_RETENTION_COUNT,
             )
         if services.trackers.simkl.is_enabled():
             if services.trackers.simkl.is_authenticated():

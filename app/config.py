@@ -17,6 +17,8 @@ class Config:
     _dotenv_initialized: bool = False
     BASE_DIR: Path = BASE_DIR
     BACKUP_RETENTION_COUNT: int
+    BACKUP_SCHEDULE_ENABLED: bool
+    BACKUP_SCHEDULE_INTERVAL_HOURS: int
     LOG_ARCHIVE_MAX_TOTAL_BYTES: int
     LOG_ARCHIVE_MAX_FILE_BYTES: int
     LOG_ARCHIVE_MAX_BYTES: int
@@ -73,6 +75,8 @@ class Config:
     NOTIFY_ON_RATE: bool
     NOTIFY_ON_COLLECTION: bool
     NOTIFY_ON_FAILURE: bool
+    NOTIFY_ON_QUEUE_STALLED: bool
+    NOTIFY_ON_TOKEN_EXPIRY: bool
     SYNC_COLLECTION: bool
     _allowed_libs_env: Optional[str]
     ALLOWED_LIBRARIES: list[str]
@@ -179,6 +183,12 @@ class Config:
     @classmethod
     def _read_environment(cls) -> None:
         cls.BACKUP_RETENTION_COUNT = max(1, min(50, int(os.getenv("BACKUP_RETENTION_COUNT", "5"))))
+        cls.BACKUP_SCHEDULE_ENABLED = os.getenv("BACKUP_SCHEDULE_ENABLED", "false").lower() in ("true", "1", "yes")
+        raw_backup_interval = os.getenv("BACKUP_SCHEDULE_INTERVAL_HOURS", "24").strip()
+        try:
+            cls.BACKUP_SCHEDULE_INTERVAL_HOURS = max(1, min(168, int(raw_backup_interval)))
+        except ValueError:
+            cls.BACKUP_SCHEDULE_INTERVAL_HOURS = 24
         cls.LOG_ARCHIVE_MAX_TOTAL_BYTES = 128 * 1024 * 1024
         cls.LOG_ARCHIVE_MAX_FILE_BYTES = 64 * 1024 * 1024
         cls.LOG_ARCHIVE_MAX_BYTES = max(1_048_576, min(67_108_864, int(os.getenv("LOG_ARCHIVE_MAX_BYTES", "10485760"))))
@@ -247,6 +257,8 @@ class Config:
         cls.NOTIFY_ON_RATE = os.getenv("NOTIFY_ON_RATE", "true").lower() in ("true", "1", "yes")
         cls.NOTIFY_ON_COLLECTION = os.getenv("NOTIFY_ON_COLLECTION", "true").lower() in ("true", "1", "yes")
         cls.NOTIFY_ON_FAILURE = os.getenv("NOTIFY_ON_FAILURE", "true").lower() in ("true", "1", "yes")
+        cls.NOTIFY_ON_QUEUE_STALLED = os.getenv("NOTIFY_ON_QUEUE_STALLED", "true").lower() in ("true", "1", "yes")
+        cls.NOTIFY_ON_TOKEN_EXPIRY = os.getenv("NOTIFY_ON_TOKEN_EXPIRY", "true").lower() in ("true", "1", "yes")
         cls.SYNC_COLLECTION = os.getenv("SYNC_COLLECTION", "true").lower() in ("true", "1", "yes")
         cls._allowed_libs_env = os.getenv("ALLOWED_LIBRARIES", "")
         cls.ALLOWED_LIBRARIES = [s.strip() for s in cls._allowed_libs_env.split(",") if s.strip()]

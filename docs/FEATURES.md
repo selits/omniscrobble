@@ -447,7 +447,7 @@ When `CONFIG_ENCRYPTION_KEY` is provided in `.env` or system environment:
 
 - **Proactive Renewal Engine (`TokenHealthMonitor`)**: The background worker checks token lifetimes every six hours using `created_at + expires_in`.
 - **24-Hour Renewal Window**: The worker attempts renewal for the primary Trakt and Simkl accounts and the configured Co-Watch Trakt account when their tokens are within 24 hours of expiry and expiry metadata is available.
-- **Actionable Re-Authorization Alerts**: If an upstream service revokes access or automatic refresh fails, Omniscrobble sends a high-priority alert across your configured notification channels (Discord, Telegram, Ntfy, Pushover) with an instant 1-click re-authorization link. Alerts are throttled to 1 per 24 hours per service to eliminate spam.
+- **Actionable Re-Authorization & Operational Health Alerts**: If an upstream service revokes access or automatic refresh fails (and `NOTIFY_ON_TOKEN_EXPIRY` is enabled), Omniscrobble sends a high-priority alert across configured notification channels with a 1-click re-authorization link. Separately, when failed or confirmation-required offline queue items accumulate (`NOTIFY_ON_QUEUE_STALLED`), the queue worker dispatches a privacy-safe daily summary containing aggregate counts only (zero media titles or usernames). Operational health alerts are throttled to once per 24 hours.
 - **REST Telemetry**: Detailed token expiration statuses and remaining lifespans are queryable via `GET /api/health/tokens`.
 
 ---
@@ -638,7 +638,7 @@ backup to resume delivery.
 
 ## 19. Backup, Restore, and Recovery
 
-Administrators can download backups, preview an archive before restoring it, and create local snapshots from the System workspace. Local snapshots are stored in `data/backups/` with owner-only permissions. `BACKUP_RETENTION_COUNT` controls how many newest snapshots are kept (default 5, bounded to 1–50). Backups include saved automation rules, household account password hashes, and account audit records. Active sessions are excluded and are revoked when accounts reload during restore. Restore validation checks the archive before writing and reports which data files would be replaced or preserved.
+Administrators can download backups, preview an archive before restoring it, create local snapshots on demand, or opt in to **Automated Local Backups** from **Settings Hub → General** (or `BACKUP_SCHEDULE_ENABLED=true`, `BACKUP_SCHEDULE_INTERVAL_HOURS=24`, bounded `1`–`168`). Local snapshots are stored in `data/backups/` with owner-only permissions and encrypt automatically when `CONFIG_ENCRYPTION_KEY` is configured. `BACKUP_RETENTION_COUNT` controls how many newest snapshots are kept (default 5, bounded to 1–50), and scheduled backup failures emit a sanitized daily alert when `NOTIFY_ON_FAILURE` is enabled. Backups include saved automation rules, household account password hashes, and account audit records. Active sessions are excluded and are revoked when accounts reload during restore. Restore validation checks the archive before writing and reports which data files would be replaced or preserved.
 
 ## 20. Reconciliation Preview and Approval
 
