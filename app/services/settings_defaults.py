@@ -9,11 +9,14 @@ from app.services.settings_domains import (
     BACKUP_SCHEDULE_INTERVAL_MIN_HOURS,
     NOTIFICATION_CHANNELS,
     NOTIFICATION_ROUTE_EVENTS,
+    SESSION_POLLING_INTERVAL_MAX_SECONDS,
+    SESSION_POLLING_INTERVAL_MIN_SECONDS,
     AcquisitionSettings,
     BackupScheduleSettings,
     MediaRules,
     NotificationSettings,
     ReconciliationSettings,
+    SessionPollingSettings,
 )
 
 
@@ -28,6 +31,26 @@ def default_backup_schedule(config: type[Config]) -> BackupScheduleSettings:
         "interval_hours": max(
             BACKUP_SCHEDULE_INTERVAL_MIN_HOURS, min(BACKUP_SCHEDULE_INTERVAL_MAX_HOURS, raw_interval)
         ),
+    }
+
+
+def default_session_polling(config: type[Config]) -> SessionPollingSettings:
+    """Detect initial session polling fallback settings from Config."""
+    try:
+        raw_interval = int(getattr(config, "SESSION_POLLING_INTERVAL", 20))
+    except (TypeError, ValueError):
+        raw_interval = 20
+    return {
+        "enabled": bool(getattr(config, "SESSION_POLLING_ENABLED", False)),
+        "interval_seconds": max(
+            SESSION_POLLING_INTERVAL_MIN_SECONDS,
+            min(SESSION_POLLING_INTERVAL_MAX_SECONDS, raw_interval),
+        ),
+        "servers": {
+            "plex": True,
+            "jellyfin": True,
+            "emby": True,
+        },
     }
 
 

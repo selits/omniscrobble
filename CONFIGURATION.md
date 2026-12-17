@@ -192,6 +192,16 @@ local playback snapshot after an Omniscrobble restart.
    *(If you configured a `WEBHOOK_SECRET`, append `?token=<your-webhook-secret>`)*.
 5. Click **Save Changes**.
 
+#### Session Polling Fallback (`SESSION_POLLING_ENABLED`, `SESSION_POLLING_INTERVAL`)
+
+> ℹ️ **License:** Free — Works without a Plex Pass subscription, and can also back up Jellyfin/Emby webhooks.
+
+When webhooks are unavailable (such as Plex servers without Plex Pass) or occasionally dropped, you can opt into periodic session polling in **Settings Hub &rarr; Media Servers &rarr; Session Polling Fallback** or via environment variables:
+
+- **`SESSION_POLLING_ENABLED`** (default `false`): Disabled on clean installations. When enabled, Omniscrobble polls active `/status/sessions` (Plex) and `/Sessions` (Jellyfin/Emby) using your configured server API credentials.
+- **`SESSION_POLLING_INTERVAL`** (default `20`, bounded `5`–`300` seconds): How frequently active sessions are polled.
+- Incoming webhooks and polled transitions share the same `PlaybackManager` session identity, `PLEX_ALLOWED_USERS`, library/path filters, Incognito privacy checks, and Co-Watch routing, so hybrid setups never double-scrobble.
+
 ---
 
 ### Jellyfin Media Server
@@ -753,6 +763,8 @@ URL, token notifications provide manual instructions and omit action links.
 | **`REVERSE_SYNC_RATINGS`** | `true` | Boolean | **Yes** | Reconcile numerical and star ratings between media servers and Trakt. |
 | **`BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS`** | `24` | Integer | **Yes** | Frequency of automated background cloud synchronization and Letterboxd diary export in hours (`0` = disabled). |
 | **`MULTI_SERVER_MIRRORING`** | `false` | Boolean | **Yes** | Real-time multi-server mirroring (Plex ⇄ Jellyfin / Emby) on scrobble completion and ratings. |
+| **`SESSION_POLLING_ENABLED`** | `false` | Boolean | **Yes** | Opt-in periodic session polling fallback using Plex/Jellyfin/Emby APIs (works without Plex Pass). |
+| **`SESSION_POLLING_INTERVAL`** | `20` | Integer | **Yes** | Active session polling interval in seconds (`5`–`300`). Configurable in Settings Hub → Media Servers. |
 | **`SONARR_URL`** | `""` | String | **Yes** | Base URL to Sonarr instance (e.g., `http://192.168.1.50:8989`). |
 | **`SONARR_API_KEY`** | `""` | String | **Yes** | Sonarr 32-character API key. |
 | **`RADARR_URL`** | `""` | String | **Yes** | Base URL to Radarr instance (e.g., `http://192.168.1.50:7878`). |

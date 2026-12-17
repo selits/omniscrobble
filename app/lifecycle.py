@@ -228,6 +228,8 @@ class ApplicationLifecycle:
                     self._start_worker("cloud_sync", workers["cloud_sync"])
                 if "backup_schedule" in workers:
                     self._start_worker("backup_schedule", workers["backup_schedule"])
+                if "session_polling" in workers:
+                    self._start_worker("session_polling", workers["session_polling"])
                 self._startup_diagnostics()
                 yield
             finally:
@@ -336,6 +338,18 @@ class ApplicationLifecycle:
                 "Startup Diagnostics: Automated local backups enabled (every %sh; keep %s).",
                 backup_schedule.get("interval_hours", 24),
                 self.config.BACKUP_RETENTION_COUNT,
+            )
+        session_polling = services.settings.get_session_polling_settings()
+        if session_polling.get("enabled"):
+            polling_servers = [
+                name
+                for name in ("plex", "jellyfin", "emby")
+                if bool((session_polling.get("servers") or {}).get(name, True))
+            ]
+            self.logger.info(
+                "Startup Diagnostics: Session polling fallback enabled (every %ss; servers=%s).",
+                session_polling.get("interval_seconds", 20),
+                ",".join(polling_servers) or "none",
             )
         if services.trackers.simkl.is_enabled():
             if services.trackers.simkl.is_authenticated():

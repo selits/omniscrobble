@@ -129,8 +129,8 @@ class PlexApiClient:
             return None
         return self._playback_server_id
 
-    async def get_playback_sessions(self) -> tuple[str, list[PlexSessionObservation]]:
-        """Read the configured server's current sessions under one request deadline."""
+    async def get_raw_playback_sessions(self) -> tuple[str, list[dict[str, Any]]]:
+        """Read the configured server's identity and raw /status/sessions metadata rows."""
         async with asyncio.timeout(PLEX_PLAYBACK_READ_TIMEOUT), self._playback_read_lock:
             if not self.is_configured():
                 raise ValueError("Plex playback connection is unconfigured")
@@ -155,6 +155,11 @@ class PlexApiClient:
             if (self.base_url, self.token) != connection:
                 raise ValueError("Plex connection changed during session polling")
             self._playback_connection, self._playback_server_id = connection, server_id
+        return server_id, rows
+
+    async def get_playback_sessions(self) -> tuple[str, list[PlexSessionObservation]]:
+        """Read the configured server's current sessions under one request deadline."""
+        server_id, rows = await self.get_raw_playback_sessions()
         rejected_rows: Counter[str] = Counter()
         observations = [
             session

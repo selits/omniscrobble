@@ -32,6 +32,42 @@
                         </div>
                     </div>
 
+                    <!-- Session Polling Fallback (No Plex Pass Required) -->
+                    <section id="settings-session-polling-section" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
+                        <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-margin-bottom-6px u-display-flex u-align-items-center u-gap-6px">
+                            <span>⏱️</span> Session Polling Fallback (No Plex Pass Required)
+                        </div>
+                        <p class="u-margin-0-0-12px u-font-size-12px u-color-text-muted">
+                            Periodically poll active playback sessions using your Plex, Jellyfin, or Emby API credentials below. Works without Plex Pass and automatically deduplicates against incoming webhooks so active sessions never double-scrobble.
+                        </p>
+                        <div class="backup-schedule-controls u-display-flex u-flex-wrap u-gap-12px u-align-items-center">
+                            <label class="backup-schedule-toggle">
+                                <input type="checkbox" id="settings-session-polling-enabled" />
+                                <span>Enable session polling fallback</span>
+                            </label>
+                            <label class="backup-schedule-interval">
+                                <span>Poll Interval</span>
+                                <input type="number" id="settings-session-polling-interval" min="5" max="300" step="1" value="20" class="u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-12px" />
+                                <span class="u-font-size-11px u-color-text-muted">seconds (5–300)</span>
+                            </label>
+                        </div>
+                        <div class="u-display-flex u-flex-wrap u-gap-12px u-margin-top-10px u-font-size-12px u-color-text-main">
+                            <label class="u-display-flex u-align-items-center u-gap-6px">
+                                <input type="checkbox" id="settings-session-polling-plex" checked />
+                                <span>Poll Plex</span>
+                            </label>
+                            <label class="u-display-flex u-align-items-center u-gap-6px">
+                                <input type="checkbox" id="settings-session-polling-jellyfin" checked />
+                                <span>Poll Jellyfin</span>
+                            </label>
+                            <label class="u-display-flex u-align-items-center u-gap-6px">
+                                <input type="checkbox" id="settings-session-polling-emby" checked />
+                                <span>Poll Emby</span>
+                            </label>
+                        </div>
+                        <p id="settings-session-polling-status" class="recovery-checks-updated u-margin-top-8px" aria-live="polite">Disabled (opt-in).</p>
+                    </section>
+
                     <!-- Direct Connection Profiles (Two-Way Sync / Reconciliation) -->
                     <div id="settings-section-reconcile" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
                         <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-margin-bottom-10px u-display-flex u-align-items-center u-gap-6px">

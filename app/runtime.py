@@ -236,6 +236,7 @@ from app.services.retained_activity import (
     ACTIVITY_SESSION_KEY,
     visible_activity_rows,
 )
+from app.services.session_polling import SessionPollingWorker
 from app.services.token_health_monitor import TokenHealthMonitor
 from app.services.tracker_adapters import SimklDeliveryAdapter
 from app.services.user_manager import is_valid_named_profile, named_profile_key
@@ -569,6 +570,7 @@ class ProductionRuntime:
         self.scrobble_stats.update(self.load_scrobble_stats())
         self.reverse_sync_config_updated: asyncio.Event = asyncio.Event()
         self.backup_schedule_config_updated: asyncio.Event = asyncio.Event()
+        self.session_polling_config_updated: asyncio.Event = asyncio.Event()
         self.backup_schedule_state: dict[str, Any] = {
             "last_run_at": None,
             "last_status": "idle",
@@ -576,6 +578,17 @@ class ProductionRuntime:
             "last_error": None,
             "next_run_at": None,
         }
+        self.session_polling_worker = SessionPollingWorker(
+            settings_mgr=self.settings_mgr,
+            playback_mgr=self.playback_mgr,
+            process_media_event=self.process_media_event,
+            clients_getter=lambda: {
+                "plex": self.reverse_sync_mgr.plex,
+                "jellyfin": self.reverse_sync_mgr.jellyfin,
+                "emby": self.reverse_sync_mgr.emby,
+            },
+            log_sanitizer=self.log_mgr.sanitize_line,
+        )
         self.app = create_app(self.config, self.application_services, version=self.APP_VERSION, lifespan=self.lifespan)
         self.MAX_HISTORY = max(10, getattr(self.config, "MAX_EVENT_HISTORY", 100))
         self.recent_events: deque[dict[str, Any]] = deque(maxlen=self.MAX_HISTORY)
@@ -1069,6 +1082,7 @@ class ProductionRuntime:
                     "token_monitor": self.token_monitor_worker_loop,
                     "cloud_sync": self.background_cloud_sync_worker_loop,
                     "backup_schedule": self.backup_schedule_worker_loop,
+                    "session_polling": self.session_polling_worker_loop,
                 }
             ):
                 yield
@@ -1545,6 +1559,30 @@ class ProductionRuntime:
             except Exception as exc:
                 self.logger.error(self.log_mgr.sanitize_line(f"Error in backup schedule worker: {exc}"))
                 await self.sleep(60.0)
+
+    async def session_polling_worker_loop(self) -> None:
+        """Background worker polling configured Plex, Jellyfin, and Emby active sessions."""
+        while True:
+            try:
+                cfg = self.settings_mgr.get_session_polling_settings()
+                self.lifecycle.worker_heartbeat("session_polling")
+                if not cfg.get("enabled", False):
+                    self.session_polling_worker.clear_all_state()
+                    await self.session_polling_config_updated.wait()
+                    self.session_polling_config_updated.clear()
+                    continue
+                await self.session_polling_worker.poll_once()
+                self.lifecycle.worker_heartbeat("session_polling")
+                latest = self.settings_mgr.get_session_polling_settings()
+                interval_seconds = max(5, min(300, int(latest.get("interval_seconds", 20))))
+                if await wait_for_event(self.session_polling_config_updated, interval_seconds, self.sleep):
+                    self.session_polling_config_updated.clear()
+                    continue
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                self.logger.error(self.log_mgr.sanitize_line(f"Error in session polling worker: {exc}"))
+                await self.sleep(10.0)
 
     async def arr_watchlist_worker_loop(self):
         """Background worker periodically polling Trakt Watchlist and adding missing items to Sonarr/Radarr."""
@@ -3444,6 +3482,7 @@ self.addEventListener('fetch', (event) => {{
             reverse_sync_mgr=self.reverse_sync_mgr,
             reverse_sync_config_updated=self.reverse_sync_config_updated,
             backup_schedule_config_updated=self.backup_schedule_config_updated,
+            session_polling_config_updated=self.session_polling_config_updated,
             arr_bridge=self.arr_bridge,
             cloud_sync_mgr=self.cloud_sync_mgr,
             log_mgr=self.log_mgr,
@@ -4640,6 +4679,7 @@ self.addEventListener('fetch', (event) => {{
             reverse_sync_mgr=self.reverse_sync_mgr,
             reverse_sync_config_updated=self.reverse_sync_config_updated,
             backup_schedule_config_updated=self.backup_schedule_config_updated,
+            session_polling_config_updated=self.session_polling_config_updated,
             arr_bridge=self.arr_bridge,
             notifier=self.notifier,
             digest_mgr=self.digest_mgr,

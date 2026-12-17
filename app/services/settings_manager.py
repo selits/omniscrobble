@@ -18,11 +18,14 @@ from app.services.settings_defaults import (
     default_reconciliation,
     default_rules,
     default_servers,
+    default_session_polling,
 )
 from app.services.settings_domains import (
     BACKUP_SCHEDULE_INTERVAL_MAX_HOURS,
     BACKUP_SCHEDULE_INTERVAL_MIN_HOURS,
     NOTIFICATION_CHANNELS,
+    SESSION_POLLING_INTERVAL_MAX_SECONDS,
+    SESSION_POLLING_INTERVAL_MIN_SECONDS,
     AcquisitionPatch,
     MediaRules,
     ReconciliationPatch,
@@ -81,6 +84,7 @@ class SettingsManager:
             "rules": default_rules(self.config),
             "notifications": {},
             "backup_schedule": default_backup_schedule(self.config),
+            "session_polling": default_session_polling(self.config),
             "logs": log_archive_defaults,
             "multi_server_mirroring": bool(getattr(self.config, "MULTI_SERVER_MIRRORING", False)),
             "external_url": "",
@@ -697,6 +701,7 @@ class SettingsManager:
             "rules": self.get_rules_settings(),
             "notifications": self.get_notifications(mask=mask_token),
             "backup_schedule": self.get_backup_schedule_settings(),
+            "session_polling": self.get_session_polling_settings(),
             "logs": self.get_log_archive_settings(),
             "multi_server_mirroring": self.is_multi_server_mirroring_enabled(),
             "external_url": self.get_external_url_override(),
@@ -763,6 +768,77 @@ class SettingsManager:
         )
         return self.get_backup_schedule_settings()
 
+    def get_session_polling_settings(self) -> dict[str, Any]:
+        """Return opt-in media server session polling fallback settings."""
+        with self._lock:
+            defaults = default_session_polling(self.config)
+            stored = self._settings.get("session_polling")
+            res: dict[str, Any] = {
+                "enabled": bool(defaults.get("enabled", False)),
+                "interval_seconds": int(defaults.get("interval_seconds", 20)),
+                "servers": dict(defaults.get("servers") or {"plex": True, "jellyfin": True, "emby": True}),
+            }
+            if isinstance(stored, dict):
+                if "enabled" in stored and type(stored["enabled"]) is bool:
+                    res["enabled"] = stored["enabled"]
+                if (
+                    "interval_seconds" in stored
+                    and isinstance(stored["interval_seconds"], int)
+                    and not isinstance(stored["interval_seconds"], bool)
+                ):
+                    res["interval_seconds"] = max(
+                        SESSION_POLLING_INTERVAL_MIN_SECONDS,
+                        min(SESSION_POLLING_INTERVAL_MAX_SECONDS, stored["interval_seconds"]),
+                    )
+                if isinstance(stored.get("servers"), dict):
+                    for server_name in ("plex", "jellyfin", "emby"):
+                        if server_name in stored["servers"] and type(stored["servers"][server_name]) is bool:
+                            res["servers"][server_name] = stored["servers"][server_name]
+            return res
+
+    @persisted_mutation("_settings", RuntimeError)
+    def update_session_polling_settings(self, updates: dict[str, Any]) -> dict[str, Any]:
+        """Update opt-in media server session polling fallback settings and persist."""
+        current = self.get_session_polling_settings()
+        if "enabled" in updates and updates["enabled"] is not None:
+            if type(updates["enabled"]) is not bool:
+                raise ValueError("session_polling.enabled must be a boolean.")
+            current["enabled"] = updates["enabled"]
+        if "interval_seconds" in updates and updates["interval_seconds"] is not None:
+            raw_interval = updates["interval_seconds"]
+            if isinstance(raw_interval, (bool, float)):
+                raise ValueError("session_polling.interval_seconds must be an integer.")
+            try:
+                interval = int(raw_interval)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("session_polling.interval_seconds must be an integer.") from exc
+            current["interval_seconds"] = max(
+                SESSION_POLLING_INTERVAL_MIN_SECONDS,
+                min(SESSION_POLLING_INTERVAL_MAX_SECONDS, interval),
+            )
+        if "servers" in updates and updates["servers"] is not None:
+            raw_servers = updates["servers"]
+            if not isinstance(raw_servers, dict):
+                raise ValueError("session_polling.servers must be an object.")
+            updated_servers = dict(current["servers"])
+            for raw_key, raw_val in raw_servers.items():
+                key = str(raw_key).lower().strip()
+                if key not in updated_servers:
+                    continue
+                if type(raw_val) is not bool:
+                    raise ValueError(f"session_polling.servers.{key} must be a boolean.")
+                updated_servers[key] = raw_val
+            current["servers"] = updated_servers
+        self._settings["session_polling"] = current
+        self._save_settings()
+        logger.info(
+            "Session polling settings updated: enabled=%s, interval_seconds=%s, servers=%s",
+            current["enabled"],
+            current["interval_seconds"],
+            current["servers"],
+        )
+        return self.get_session_polling_settings()
+
     def get_log_archive_settings(self) -> dict[str, int]:
         """Return the active bounded log archive policy."""
         with self._lock:
@@ -798,6 +874,9 @@ class SettingsManager:
 
         if "backup_schedule" in data and isinstance(data["backup_schedule"], dict):
             self.update_backup_schedule_settings(data["backup_schedule"])
+
+        if "session_polling" in data and isinstance(data["session_polling"], dict):
+            self.update_session_polling_settings(data["session_polling"])
 
         logs = data.get("logs")
         if isinstance(logs, dict):

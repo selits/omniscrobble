@@ -724,6 +724,30 @@ class PlaybackManager:
             self._notify_change("updated", session.get("username"))
         return session
 
+    def refresh_polled_progress(self, media: ParsedMedia) -> bool:
+        """Update active session position from a periodic session poll without dispatching a transition."""
+        key = self._get_key(media)
+        session = self.sessions.get(key)
+        if session is None or not self._matches_session(media, session):
+            return False
+        now = self._clock()
+        prev_progress = float(session.get("progress") or 0.0)
+        prev_offset = session.get("observed_offset_ms")
+        if media.view_offset_ms is not None:
+            self._update_measured_position(session, media)
+        else:
+            session["updated_at"] = now
+            if not session.get("duration_ms") and media.duration_ms and media.duration_ms > 0:
+                session["duration_ms"] = media.duration_ms
+        self._save_state()
+        if (
+            media.view_offset_ms is not None
+            and (media.view_offset_ms != prev_offset or round(media.progress, 1) != round(prev_progress, 1))
+            and self._allows_active_snapshot(session)
+        ):
+            self._notify_change("updated", session.get("username"))
+        return True
+
     def _notify_change(self, reason: str, username: str | None) -> None:
         if self._on_change is not None:
             self._on_change(reason, username)
