@@ -571,6 +571,9 @@ class TraktClient:
 
     async def sync_collection(self, collection_payload: dict[str, Any]) -> dict[str, Any]:
         """POST /sync/collection - Add movies, shows, or episodes to user's Trakt collection."""
+        denied = blocked_media_send()
+        if denied:
+            return denied
         if self._collection_limit_until is not None:
             if self._clock() < self._collection_limit_until:
                 logger.info("Skipping Trakt collection add; collection_limit_reached cooldown active.")

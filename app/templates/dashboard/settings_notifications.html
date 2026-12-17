@@ -35,6 +35,169 @@
                         <p class="settings-field-help">These toggles only control notifications. To stop Trakt collection writes, use <strong>Automatic collection adds</strong> under Trackers &amp; Scrobblers.</p>
                     </div>
 
+                    <!-- Granular Failure Alerts & Deduplication -->
+                    <div id="settings-failure-alerts-section" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
+                        <div class="u-display-flex u-justify-content-space-between u-align-items-center u-flex-wrap-wrap u-gap-6px u-margin-bottom-6px">
+                            <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-display-flex u-align-items-center u-gap-6px">
+                                <span>🚨</span> Failure Alerts &amp; Incident Deduplication
+                            </div>
+                        </div>
+                        <p class="settings-field-help u-margin-top-0">Turning off alerts does not stop synchronization.</p>
+                        <div class="u-display-grid u-grid-template-columns-repeat-auto-fit-minmax-220px-1fr u-gap-10px u-margin-bottom-10px">
+                            <div>
+                                <label for="settings-fa-cat-watch_history" class="u-display-block u-font-size-11px u-color-text-heading u-margin-bottom-2px">Watch-history failures</label>
+                                <select id="settings-fa-cat-watch_history" class="u-width-100 u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-11px" onchange="updateFailureTrackerEffectiveLabels()">
+                                    <option value="off">Off</option>
+                                    <option value="first_incident">First incident only</option>
+                                    <option value="terminal_only">Terminal only</option>
+                                    <option value="all">All eligible failures</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="settings-fa-cat-collection_quota" class="u-display-block u-font-size-11px u-color-text-heading u-margin-bottom-2px">Collection quota alerts</label>
+                                <select id="settings-fa-cat-collection_quota" class="u-width-100 u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-11px" onchange="updateFailureTrackerEffectiveLabels()">
+                                    <option value="off">Off</option>
+                                    <option value="first_incident">First incident only</option>
+                                    <option value="terminal_only">Terminal only</option>
+                                    <option value="all">All eligible failures</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="settings-fa-cat-collection_failure" class="u-display-block u-font-size-11px u-color-text-heading u-margin-bottom-2px">Collection failures (non-quota)</label>
+                                <select id="settings-fa-cat-collection_failure" class="u-width-100 u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-11px" onchange="updateFailureTrackerEffectiveLabels()">
+                                    <option value="off">Off</option>
+                                    <option value="first_incident">First incident only</option>
+                                    <option value="terminal_only">Terminal only</option>
+                                    <option value="all">All eligible failures</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="settings-fa-cat-realtime_playback" class="u-display-block u-font-size-11px u-color-text-heading u-margin-bottom-2px">Real-time playback failures</label>
+                                <select id="settings-fa-cat-realtime_playback" class="u-width-100 u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-11px" onchange="updateFailureTrackerEffectiveLabels()">
+                                    <option value="off">Off</option>
+                                    <option value="first_incident">First incident only</option>
+                                    <option value="terminal_only">Terminal only</option>
+                                    <option value="all">All eligible failures</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="settings-fa-cat-reconciliation" class="u-display-block u-font-size-11px u-color-text-heading u-margin-bottom-2px">Background reconciliation failures</label>
+                                <select id="settings-fa-cat-reconciliation" class="u-width-100 u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-11px" onchange="updateFailureTrackerEffectiveLabels()">
+                                    <option value="off">Off</option>
+                                    <option value="first_incident">First incident only</option>
+                                    <option value="terminal_only">Terminal only</option>
+                                    <option value="all">All eligible failures</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="settings-fa-cat-cowatch" class="u-display-block u-font-size-11px u-color-text-heading u-margin-bottom-2px">Co-watch / household failures</label>
+                                <select id="settings-fa-cat-cowatch" class="u-width-100 u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-11px" onchange="updateFailureTrackerEffectiveLabels()">
+                                    <option value="off">Off</option>
+                                    <option value="first_incident">First incident only</option>
+                                    <option value="terminal_only">Terminal only</option>
+                                    <option value="all">All eligible failures</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="u-display-grid u-grid-template-columns-repeat-auto-fit-minmax-220px-1fr u-gap-8px u-margin-bottom-10px">
+                            <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-11px u-color-text-heading u-cursor-pointer">
+                                <input type="checkbox" id="settings-fa-transient-retry" /> Notify on queued transient retries
+                            </label>
+                            <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-11px u-color-text-heading u-cursor-pointer">
+                                <input type="checkbox" id="settings-fa-incident-reminder" /> Send 24-hour reminder for unresolved incidents
+                            </label>
+                            <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-11px u-color-text-heading u-cursor-pointer">
+                                <input type="checkbox" id="settings-fa-incident-recovery" /> Notify when an open incident recovers
+                            </label>
+                        </div>
+
+                        <div class="u-display-flex u-justify-content-space-between u-align-items-center u-flex-wrap-wrap u-gap-6px u-margin-bottom-6px">
+                            <span class="u-font-size-12px u-font-weight-600 u-color-text-heading">Tracker Overrides (Narrowing Only)</span>
+                            <button type="button" id="settings-fa-reset-overrides-btn" class="btn-sm" onclick="resetFailureTrackerOverrides()">Reset overrides</button>
+                        </div>
+                        <p class="u-color-text-muted u-font-size-11px u-margin-top-0">Overrides can narrow alerts (for example Off or First incident only) without bypassing the master toggle or a disabled category.</p>
+                        <div class="u-display-grid u-grid-template-columns-repeat-auto-fit-minmax-180px-1fr u-gap-8px u-margin-bottom-10px">
+                            <div>
+                                <label for="settings-fa-trk-trakt" class="u-display-block u-font-size-11px u-color-text-heading u-margin-bottom-2px">Trakt <span id="settings-fa-trk-trakt-effective" class="u-color-text-muted"></span></label>
+                                <select id="settings-fa-trk-trakt" class="u-width-100 u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-11px" onchange="updateFailureTrackerEffectiveLabels()">
+                                    <option value="inherit">Inherit category</option>
+                                    <option value="off">Off</option>
+                                    <option value="first_incident">First incident only</option>
+                                    <option value="terminal_only">Terminal only</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="settings-fa-trk-simkl" class="u-display-block u-font-size-11px u-color-text-heading u-margin-bottom-2px">Simkl <span id="settings-fa-trk-simkl-effective" class="u-color-text-muted"></span></label>
+                                <select id="settings-fa-trk-simkl" class="u-width-100 u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-11px" onchange="updateFailureTrackerEffectiveLabels()">
+                                    <option value="inherit">Inherit category</option>
+                                    <option value="off">Off</option>
+                                    <option value="first_incident">First incident only</option>
+                                    <option value="terminal_only">Terminal only</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="settings-fa-trk-anilist" class="u-display-block u-font-size-11px u-color-text-heading u-margin-bottom-2px">AniList <span id="settings-fa-trk-anilist-effective" class="u-color-text-muted"></span></label>
+                                <select id="settings-fa-trk-anilist" class="u-width-100 u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-11px" onchange="updateFailureTrackerEffectiveLabels()">
+                                    <option value="inherit">Inherit category</option>
+                                    <option value="off">Off</option>
+                                    <option value="first_incident">First incident only</option>
+                                    <option value="terminal_only">Terminal only</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="settings-fa-trk-mal" class="u-display-block u-font-size-11px u-color-text-heading u-margin-bottom-2px">MyAnimeList <span id="settings-fa-trk-mal-effective" class="u-color-text-muted"></span></label>
+                                <select id="settings-fa-trk-mal" class="u-width-100 u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-11px" onchange="updateFailureTrackerEffectiveLabels()">
+                                    <option value="inherit">Inherit category</option>
+                                    <option value="off">Off</option>
+                                    <option value="first_incident">First incident only</option>
+                                    <option value="terminal_only">Terminal only</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="settings-fa-trk-tmdb" class="u-display-block u-font-size-11px u-color-text-heading u-margin-bottom-2px">TMDb <span id="settings-fa-trk-tmdb-effective" class="u-color-text-muted"></span></label>
+                                <select id="settings-fa-trk-tmdb" class="u-width-100 u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-11px" onchange="updateFailureTrackerEffectiveLabels()">
+                                    <option value="inherit">Inherit category</option>
+                                    <option value="off">Off</option>
+                                    <option value="first_incident">First incident only</option>
+                                    <option value="terminal_only">Terminal only</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="settings-fa-trk-letterboxd" class="u-display-block u-font-size-11px u-color-text-heading u-margin-bottom-2px">Letterboxd <span id="settings-fa-trk-letterboxd-effective" class="u-color-text-muted"></span></label>
+                                <select id="settings-fa-trk-letterboxd" class="u-width-100 u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-11px" onchange="updateFailureTrackerEffectiveLabels()">
+                                    <option value="inherit">Inherit category</option>
+                                    <option value="off">Off</option>
+                                    <option value="first_incident">First incident only</option>
+                                    <option value="terminal_only">Terminal only</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="u-display-flex u-align-items-center u-flex-wrap-wrap u-gap-6px">
+                            <label for="settings-fa-preview-category" class="u-font-size-11px u-color-text-muted">Preview</label>
+                            <select id="settings-fa-preview-category" aria-label="Preview failure category" class="u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-4px-8px u-color-text-main u-font-size-11px">
+                                <option value="watch_history">Watch-history</option>
+                                <option value="collection_quota">Collection quota</option>
+                                <option value="collection_failure">Collection failure</option>
+                                <option value="realtime_playback">Real-time playback</option>
+                                <option value="reconciliation">Reconciliation</option>
+                                <option value="cowatch">Co-watch</option>
+                            </select>
+                            <select id="settings-fa-preview-tracker" aria-label="Preview failure tracker" class="u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-4px-8px u-color-text-main u-font-size-11px">
+                                <option value="trakt">Trakt</option>
+                                <option value="simkl">Simkl</option>
+                                <option value="anilist">AniList</option>
+                                <option value="mal">MyAnimeList</option>
+                                <option value="tmdb">TMDb</option>
+                                <option value="letterboxd">Letterboxd</option>
+                            </select>
+                            <button type="button" id="settings-fa-preview-btn" class="btn-sm" onclick="previewFailureAlertPolicy(true)">Preview policy</button>
+                            <button type="button" id="settings-fa-sample-btn" class="btn-sm" onclick="previewFailureAlertPolicy(false)">Send sample</button>
+                        </div>
+                        <p id="settings-fa-preview-output" class="u-font-size-11px u-color-text-muted u-margin-top-6px u-margin-bottom-0" aria-live="polite"></p>
+                    </div>
+
                     <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
                         <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-margin-bottom-6px">Event destinations and severity</div>
                         <p class="u-color-text-muted u-font-size-11px u-margin-top-0">Choose channels for each event. Severity sets push priority on Ntfy, Pushover, and Gotify.</p>

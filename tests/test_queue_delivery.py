@@ -29,7 +29,7 @@ async def test_queue_collection_retry(tmp_path, runtime):
     ):
         mock_sync.return_value = {"added": {"movies": 1}}
 
-        stats = await process_queue(runtime.trakt, queue)
+        stats = await process_queue(runtime.trakt, queue, collection_enabled=True)
         assert stats["succeeded"] >= 1
         assert queue.get_pending_count() == 0
 

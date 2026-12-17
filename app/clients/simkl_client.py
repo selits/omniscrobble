@@ -11,7 +11,7 @@ import hashlib
 import json
 import logging
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
@@ -21,8 +21,10 @@ import httpx
 
 from app.clocks import Clock, resolve_clock
 from app.config import Config
+from app.media_identity import split_release_year
 from app.plex_parser import ParsedMedia
 from app.services.eligibility import blocked_media_send
+from app.services.result_normalizer import simkl_history_result
 from app.transports import TransportFactory, create_http_client
 
 logger = logging.getLogger("omniscrobble.simkl")
@@ -685,36 +687,71 @@ class SimklClient:
             "error": profile.get("error"),
         }
 
-    def build_media_payload(self, media: ParsedMedia, progress: Optional[float] = None) -> dict[str, Any]:
-        """Convert a ParsedMedia object into a Simkl-compliant scrobble payload."""
-        ids: dict[str, str] = {}
+    @staticmethod
+    def _extract_media_ids(media: ParsedMedia) -> dict[str, Any]:
+        ids: dict[str, Any] = {}
         if getattr(media, "ids", None):
             for k, v in media.ids.items():
-                if v:
-                    ids[str(k).lower()] = str(v)
+                if v is not None and str(v).strip():
+                    ids[str(k).lower()] = v
         if getattr(media, "imdb_id", None) and "imdb" not in ids:
             ids["imdb"] = str(media.imdb_id)
         if getattr(media, "tmdb_id", None) and "tmdb" not in ids:
             ids["tmdb"] = str(media.tmdb_id)
         if getattr(media, "tvdb_id", None) and "tvdb" not in ids:
             ids["tvdb"] = str(media.tvdb_id)
+        return ids
 
+    @staticmethod
+    def _normalize_simkl_ids(raw_ids: Mapping[str, Any]) -> dict[str, Any]:
+        normalized: dict[str, Any] = {}
+        for k, v in raw_ids.items():
+            if v is None or str(v).strip() == "":
+                continue
+            key = str(k).lower().strip()
+            if key in {"simkl", "simkl_id"}:
+                try:
+                    normalized[key] = int(v)
+                except (TypeError, ValueError):
+                    normalized[key] = str(v)
+            else:
+                normalized[key] = str(v)
+        return normalized
+
+    def _resolve_show_meta(self, media: ParsedMedia) -> tuple[str, int | None, dict[str, Any]]:
+        raw_show_title = getattr(media, "show_title", None) or getattr(media, "grandparent_title", None) or media.title
+        raw_show_year = getattr(media, "show_year", None) or getattr(media, "year", None)
+        show_title, show_year = split_release_year(raw_show_title or "", raw_show_year)
+        explicit_show_ids = getattr(media, "show_ids", None)
+        ids_scope = getattr(media, "ids_scope", "auto")
+        if isinstance(explicit_show_ids, Mapping) and explicit_show_ids:
+            show_ids = self._normalize_simkl_ids(explicit_show_ids)
+        elif ids_scope != "episode":
+            show_ids = self._normalize_simkl_ids(self._extract_media_ids(media))
+        else:
+            # Never populate show.ids with episode-level identifiers.
+            show_ids = {}
+        return show_title or raw_show_title or "", show_year, show_ids
+
+    def build_media_payload(self, media: ParsedMedia, progress: Optional[float] = None) -> dict[str, Any]:
+        """Convert a ParsedMedia object into a Simkl-compliant scrobble payload."""
+        raw_ids = self._extract_media_ids(media)
         payload: dict[str, Any] = {}
         if media.media_type == "movie":
             movie_data: dict[str, Any] = {
                 "title": media.title,
-                "ids": ids,
+                "ids": self._normalize_simkl_ids(raw_ids),
             }
             if media.year:
                 movie_data["year"] = media.year
             payload["movie"] = movie_data
         else:
-            show_title = getattr(media, "show_title", None) or getattr(media, "grandparent_title", None) or media.title
-            show_year = getattr(media, "show_year", None) or getattr(media, "year", None)
+            show_title, show_year, show_ids = self._resolve_show_meta(media)
             show_data: dict[str, Any] = {
                 "title": show_title,
-                "ids": ids,
             }
+            if show_ids:
+                show_data["ids"] = show_ids
             if show_year:
                 show_data["year"] = show_year
 
@@ -730,6 +767,12 @@ class SimklClient:
                 episode_data["season"] = season_num
             if ep_num is not None:
                 episode_data["number"] = ep_num
+            if season_num is None and ep_num is None and getattr(media, "ids_scope", "auto") == "episode":
+                ep_ids = {
+                    k: v for k, v in self._normalize_simkl_ids(raw_ids).items() if k in {"tvdb", "anidb", "simkl"}
+                }
+                if ep_ids:
+                    episode_data["ids"] = ep_ids
             if media.title and show_title and media.title != show_title:
                 episode_data["title"] = media.title
 
@@ -758,14 +801,17 @@ class SimklClient:
         return await self._post_playback("/scrobble/pause", media, payload)
 
     async def _post_playback(self, endpoint: str, media: ParsedMedia, payload: dict[str, Any]) -> dict[str, Any]:
-        generation = media._plex_viewing_generation
-        if generation is None:
-            return await self._post(endpoint, payload)
         if denied := blocked_media_send():
             return denied
 
+        session_scope = (
+            media._plex_viewing_generation
+            or f"{media.server_type}:{media.username}:{media.rating_key or ''}:{media.media_type}"
+        )
+        identity_payload = {k: v for k, v in payload.items() if k != "progress"}
+
         def fingerprint(authorization: str) -> bytes:
-            data = json.dumps((generation, authorization, endpoint, payload), sort_keys=True).encode()
+            data = json.dumps((session_scope, authorization, identity_payload), sort_keys=True).encode()
             return hashlib.sha256(data).digest()
 
         key = fingerprint(self._get_headers(auth=True).get("Authorization", ""))
@@ -788,6 +834,8 @@ class SimklClient:
             self._playback_id_rejections[rejected_key] = self._clock()
             if len(self._playback_id_rejections) > _MAX_PLAYBACK_ID_REJECTIONS:
                 self._playback_id_rejections.pop(next(iter(self._playback_id_rejections)))
+        elif result.get("status") == "success":
+            self._playback_id_rejections.pop(rejected_key, None)
         return result
 
     async def scrobble_stop(
@@ -808,26 +856,19 @@ class SimklClient:
             return {"status": "skipped", "reason": "not_authenticated"}
 
         timestamp = watched_at or datetime.fromtimestamp(self._clock(), timezone.utc).isoformat()
-        ids: dict[str, str] = {}
-        if getattr(media, "ids", None):
-            for k, v in media.ids.items():
-                if v:
-                    ids[str(k).lower()] = str(v)
-        if getattr(media, "imdb_id", None) and "imdb" not in ids:
-            ids["imdb"] = str(media.imdb_id)
-        if getattr(media, "tmdb_id", None) and "tmdb" not in ids:
-            ids["tmdb"] = str(media.tmdb_id)
-        if getattr(media, "tvdb_id", None) and "tvdb" not in ids:
-            ids["tvdb"] = str(media.tvdb_id)
+        raw_ids = self._extract_media_ids(media)
 
         if media.media_type == "movie":
-            item = {"title": media.title, "ids": ids, "watched_at": timestamp}
+            item: dict[str, Any] = {
+                "title": media.title,
+                "ids": self._normalize_simkl_ids(raw_ids),
+                "watched_at": timestamp,
+            }
             if media.year:
                 item["year"] = media.year
             payload = {"movies": [item]}
         else:
-            show_title = getattr(media, "show_title", None) or getattr(media, "grandparent_title", None) or media.title
-            show_year = getattr(media, "show_year", None) or getattr(media, "year", None)
+            show_title, show_year, show_ids = self._resolve_show_meta(media)
             ep_num = getattr(media, "episode", None)
             if ep_num is None:
                 ep_num = getattr(media, "index", None) or 1
@@ -837,40 +878,45 @@ class SimklClient:
 
             ep_item = {"number": ep_num, "watched_at": timestamp}
             season_item = {"number": season_num, "episodes": [ep_item]}
-            show_item = {"title": show_title, "ids": ids, "seasons": [season_item]}
+            show_item: dict[str, Any] = {"title": show_title, "seasons": [season_item]}
+            if show_ids:
+                show_item["ids"] = show_ids
             if show_year:
                 show_item["year"] = show_year
             payload = {"shows": [show_item]}
 
-        return await self._post("/sync/history", payload)
+        raw_result = await self._post("/sync/history", payload)
+        verified = simkl_history_result(raw_result)
+        if self._delivery_observations and self._delivery_observations[-1].get("operation") == "history_add":
+            obs = self._delivery_observations[-1]
+            if "item_confirmed" in verified:
+                obs["item_confirmed"] = verified["item_confirmed"]
+            if verified.get("status") == "error" and verified.get("reason") == "not_found":
+                obs["state"] = "rejected"
+                obs["reason"] = "not_found"
+        return verified
 
     async def sync_ratings(self, media: ParsedMedia, rating: int) -> dict[str, Any]:
         """Sync a user rating (1-10) to Simkl."""
         if not self.is_authenticated():
             return {"status": "skipped", "reason": "not_authenticated"}
 
-        ids: dict[str, str] = {}
-        if getattr(media, "ids", None):
-            for k, v in media.ids.items():
-                if v:
-                    ids[str(k).lower()] = str(v)
-        if getattr(media, "imdb_id", None) and "imdb" not in ids:
-            ids["imdb"] = str(media.imdb_id)
-        if getattr(media, "tmdb_id", None) and "tmdb" not in ids:
-            ids["tmdb"] = str(media.tmdb_id)
-        if getattr(media, "tvdb_id", None) and "tvdb" not in ids:
-            ids["tvdb"] = str(media.tvdb_id)
-
+        raw_ids = self._extract_media_ids(media)
         score = max(1, min(10, int(round(rating))))
         if media.media_type == "movie":
-            item = {"title": media.title, "ids": ids, "rating": score}
+            item: dict[str, Any] = {
+                "title": media.title,
+                "ids": self._normalize_simkl_ids(raw_ids),
+                "rating": score,
+            }
             if media.year:
                 item["year"] = media.year
             payload = {"movies": [item]}
         else:
-            show_title = getattr(media, "show_title", None) or getattr(media, "grandparent_title", None) or media.title
-            show_year = getattr(media, "show_year", None) or getattr(media, "year", None)
-            item = {"title": show_title, "ids": ids, "rating": score}
+            show_title, show_year, show_ids = self._resolve_show_meta(media)
+            item = {"title": show_title, "rating": score}
+            if show_ids:
+                item["ids"] = show_ids
             if show_year:
                 item["year"] = show_year
             payload = {"shows": [item]}

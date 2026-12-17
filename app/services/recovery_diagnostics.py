@@ -126,6 +126,7 @@ class RecoveryDiagnostics:
     dispatch_state: Mapping[str, Any] | None = None
     plex_poll_status: Mapping[str, Any] | None = None
     log_mgr: LogManager | None = None
+    metrics_registry: Any = None
     monotonic: Callable[[], float] = time.monotonic
 
     async def health_check(self) -> dict[str, Any]:
@@ -1468,10 +1469,52 @@ class RecoveryDiagnostics:
                 if not coverage_complete or not isinstance(failure_at, str) or not permits_time(failure_at):
                     dispatches["last_failure"] = "[redacted-by-privacy-policy]"
 
+    def _deployment_git_sha_info(self) -> tuple[str | None, str]:
+        """Resolve validated deployment commit SHA from environment or local .git checkout."""
+        value = str(self.environment.get("OMNISCROBBLE_GIT_SHA", "")).strip()
+        if re.fullmatch(r"[0-9a-fA-F]{7,40}", value):
+            return value.lower(), "environment"
+        base_dir = Path(getattr(self.config, "BASE_DIR", Path(".")))
+        dot_git = base_dir / ".git"
+        git_dir: Path | None = None
+        try:
+            if dot_git.is_dir():
+                git_dir = dot_git
+            elif dot_git.is_file():
+                pointer = dot_git.read_text(encoding="utf-8").strip()
+                if pointer.startswith("gitdir:"):
+                    target = pointer.partition(":")[2].strip()
+                    candidate = Path(target)
+                    git_dir = candidate if candidate.is_absolute() else (base_dir / candidate)
+            if git_dir is not None and (git_dir / "HEAD").is_file():
+                head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
+                if re.fullmatch(r"[0-9a-fA-F]{7,40}", head):
+                    return head.lower(), "git_checkout"
+                if head.startswith("ref:"):
+                    ref_name = head.partition(":")[2].strip()
+                    if ref_name.startswith("refs/") and ".." not in Path(ref_name).parts:
+                        ref_file = git_dir / ref_name
+                        if ref_file.is_file():
+                            sha = ref_file.read_text(encoding="utf-8").strip()
+                            if re.fullmatch(r"[0-9a-fA-F]{7,40}", sha):
+                                return sha.lower(), "git_checkout"
+                        packed = git_dir / "packed-refs"
+                        if packed.is_file():
+                            for line in packed.read_text(encoding="utf-8").splitlines():
+                                if not line or line.startswith(("#", "^")):
+                                    continue
+                                parts = line.split(" ", 1)
+                                if len(parts) == 2 and parts[1].strip() == ref_name:
+                                    sha = parts[0].strip()
+                                    if re.fullmatch(r"[0-9a-fA-F]{7,40}", sha):
+                                        return sha.lower(), "git_checkout"
+        except OSError:
+            pass
+        return None, "unknown"
+
     def _deployment_git_sha(self) -> str | None:
         """Return only a full or abbreviated hexadecimal commit identifier."""
-        value = str(self.environment.get("OMNISCROBBLE_GIT_SHA", "")).strip()
-        return value.lower() if re.fullmatch(r"[0-9a-fA-F]{7,40}", value) else None
+        return self._deployment_git_sha_info()[0]
 
     def _recent_delivery_summary(self) -> dict[str, Any]:
         """Aggregate visible delivery badges without exposing event or profile identity."""
@@ -1491,13 +1534,28 @@ class RecoveryDiagnostics:
             "media.resume",
             "media.stop",
             "media.scrobble",
+            "library.new",
+            "media.rate",
+            "scrobble_start",
+            "scrobble_pause",
+            "scrobble_stop",
+            "playback_start",
+            "playback_pause",
+            "playback_stop",
+            "playback_stopped",
+            "mark_watched",
             "manual_start",
             "manual_scrobble",
             "unscrobble",
             "rate",
+            "rating",
             "scrobble",
+            "collection",
+            "sync_collection",
             "sync_history",
             "sync_ratings",
+            "sync_watchlist",
+            "bypassed",
         }
         counts: Counter[tuple[str, str, str]] = Counter()
         event_ids: set[str] = set()
@@ -1531,6 +1589,8 @@ class RecoveryDiagnostics:
                 if not isinstance(correlation_id, str) or not re.fullmatch(r"[a-fA-F0-9]{24}", correlation_id):
                     continue
                 operation_candidate = event.get("action") or event.get("event")
+                if isinstance(operation_candidate, str) and operation_candidate.startswith("rate ("):
+                    operation_candidate = "rate"
                 operation = (
                     operation_candidate
                     if isinstance(operation_candidate, str) and operation_candidate in allowed_operations
@@ -1628,18 +1688,29 @@ class RecoveryDiagnostics:
             item_allowed=self.queue_item_allowed,
         )
 
+        git_sha, git_sha_source = self._deployment_git_sha_info()
+        sync_collection_info = self.settings_mgr.get_sync_collection_info()
+        collection_policy_summary = (
+            self.metrics_registry.get_collection_policy_summary()
+            if self.metrics_registry is not None
+            else {"totals": {}, "by_origin": {}}
+        )
+        notification_incidents = self.notifier.incident_store.summary(limit=25)
+
         bundle: dict[str, Any] = {
             "bundle_version": 1,
             "generated_at": generated_at,
             "redaction_notice": {
                 "included": [
-                    "Application, Python, OS/runtime mode, and local schema versions",
-                    "Feature flags, server/tracker enablement, and scrobble thresholds",
+                    "Application, Python, OS/runtime mode, build provenance, and local schema versions",
+                    "Feature flags, effective collection setting source, server/tracker enablement, "
+                    "and scrobble thresholds",
                     "Read-only setup and recovery check summary",
                     "Latest Plex playback poll state and aggregate outcomes",
-                    "Recent primary Simkl playback and history request outcomes",
+                    "Recent primary Simkl playback and history request outcomes with item confirmation status",
                     "Recent visible tracker delivery outcomes with opaque correlation IDs, status codes, "
                     "and retry classification",
+                    "Collection policy enforcement counts by origin and redacted failure-alert incident state",
                     "Webhook auth rejection counts by endpoint",
                     "Local tracker token health summary (without usernames or URLs)",
                     "Offline queue status/event-type counts and redacted recent errors",
@@ -1649,13 +1720,15 @@ class RecoveryDiagnostics:
                     "OAuth tokens, API keys, passwords, and WEBHOOK_SECRET",
                     "Server URLs, hostnames, IP addresses, and webhook URLs",
                     "Usernames, partner accounts, email addresses, and library names",
-                    "Queue payloads, media titles in queue items, and Incognito-protected viewings or logs",
+                    "Queue payloads, media titles in queue items or incidents, "
+                    "and Incognito-protected viewings or logs",
                 ],
             },
             "runtime": {
                 "app_name": "Omniscrobble",
                 "app_version": self.APP_VERSION,
-                "git_sha": self._deployment_git_sha(),
+                "git_sha": git_sha,
+                "git_sha_source": git_sha_source,
                 "python_version": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
                 "os_system": platform.system(),
                 "os_machine": platform.machine(),
@@ -1668,6 +1741,7 @@ class RecoveryDiagnostics:
                     {"observed_version": None, "current_version": QUEUE_SCHEMA_VERSION, "status": "unknown"},
                 ),
                 "incognito_db": self._inspect_incognito_schema(),
+                "notification_incidents_db": self.notifier.incident_store.schema_status(),
                 "watch_lists_json": compat_by_id.get("watch_lists", {"status": "unknown"}),
                 "settings_json": compat_by_id.get("settings", {"status": "unknown"}),
                 "automation_rules_json": compat_by_id.get("automation_rules", {"status": "unknown"}),
@@ -1688,7 +1762,8 @@ class RecoveryDiagnostics:
                     "min_duration_seconds": rules.get("min_duration_seconds", self.config.MIN_DURATION_SECONDS),
                 },
                 "multi_server_mirroring": bool(self.settings_mgr.is_multi_server_mirroring_enabled()),
-                "sync_collection": bool(self.settings_mgr.is_sync_collection_enabled()),
+                "sync_collection": bool(sync_collection_info["effective"]),
+                "sync_collection_info": sync_collection_info,
                 "backup_schedule_enabled": bool(self.settings_mgr.get_backup_schedule_settings().get("enabled", False)),
                 "session_polling_enabled": bool(self.settings_mgr.get_session_polling_settings().get("enabled", False)),
                 "webhook_secret_enabled": bool(self.config.WEBHOOK_SECRET),
@@ -1702,6 +1777,8 @@ class RecoveryDiagnostics:
             "recovery_summary": recovery_snapshot,
             "plex_playback_poll": plex_poll_summary,
             "delivery_summary": self._recent_delivery_summary(),
+            "collection_policy_summary": collection_policy_summary,
+            "notification_incidents": notification_incidents,
             "simkl_delivery": {"destination_scope": "primary", "outcomes": simkl_outcomes},
             "webhook_auth_rejections": self.webhook_debugger.get_auth_rejection_summary(),
             "token_health": self._token_health_summary(),

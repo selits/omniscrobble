@@ -18,6 +18,17 @@ NOTIFICATION_ROUTE_EVENTS = {
     "digest",
     "failure",
 }
+FAILURE_ALERT_CATEGORIES = (
+    "watch_history",
+    "collection_quota",
+    "collection_failure",
+    "realtime_playback",
+    "reconciliation",
+    "cowatch",
+)
+FAILURE_ALERT_MODES = ("off", "first_incident", "terminal_only", "all")
+FAILURE_TRACKER_OVERRIDES = ("inherit", "off", "first_incident", "terminal_only")
+FAILURE_TRACKERS = ("trakt", "simkl", "anilist", "mal", "tmdb", "letterboxd")
 
 
 class ReconciliationSettings(TypedDict, total=False):
@@ -81,6 +92,14 @@ class NotificationRoute(TypedDict, total=False):
     profiles: list[str]
 
 
+class FailureAlertSettings(TypedDict, total=False):
+    categories: dict[str, Literal["off", "first_incident", "terminal_only", "all"]]
+    transient_retry_alerts: bool
+    incident_reminder_24h: bool
+    incident_recovery_alerts: bool
+    tracker_overrides: dict[str, Literal["inherit", "off", "first_incident", "terminal_only"]]
+
+
 class NotificationSettings(TypedDict, total=False):
     discord_webhook_url: str
     telegram_bot_token: str
@@ -106,6 +125,7 @@ class NotificationSettings(TypedDict, total=False):
     notify_on_queue_stalled: bool
     notify_on_token_expiry: bool
     notification_routes: dict[str, NotificationRoute]
+    failure_alerts: FailureAlertSettings
 
 
 BACKUP_SCHEDULE_INTERVAL_MIN_HOURS = 1
@@ -185,9 +205,39 @@ def toggle_settings(data: object, *, trackers: bool = False) -> dict[str, bool]:
     return result
 
 
+def failure_alert_fields(data: object) -> FailureAlertSettings:
+    if not isinstance(data, dict):
+        return {}
+    result: FailureAlertSettings = {}
+    categories = data.get("categories")
+    if isinstance(categories, dict):
+        valid_categories: dict[str, Literal["off", "first_incident", "terminal_only", "all"]] = {}
+        for cat, mode in categories.items():
+            if cat in FAILURE_ALERT_CATEGORIES and mode in FAILURE_ALERT_MODES:
+                valid_categories[cat] = mode
+        if valid_categories:
+            result["categories"] = valid_categories
+    for flag in ("transient_retry_alerts", "incident_reminder_24h", "incident_recovery_alerts"):
+        if flag in data:
+            parsed = validate_toggle(data[flag])
+            if parsed is not None:
+                result[flag] = parsed
+    overrides = data.get("tracker_overrides")
+    if isinstance(overrides, dict):
+        valid_overrides: dict[str, Literal["inherit", "off", "first_incident", "terminal_only"]] = {}
+        for tracker, mode in overrides.items():
+            key = "mal" if str(tracker).lower().strip() == "myanimelist" else str(tracker).lower().strip()
+            if key in FAILURE_TRACKERS and mode in FAILURE_TRACKER_OVERRIDES:
+                valid_overrides[key] = mode
+        if valid_overrides:
+            result["tracker_overrides"] = valid_overrides
+    return result
+
+
 def notification_fields(data: dict[str, Any]) -> dict[str, Any]:
     fields = validate_fields(
-        NotificationSettings, {key: value for key, value in data.items() if key != "notification_routes"}
+        NotificationSettings,
+        {key: value for key, value in data.items() if key not in {"notification_routes", "failure_alerts"}},
     )
     routes = data.get("notification_routes")
     if isinstance(routes, dict):
@@ -202,4 +252,8 @@ def notification_fields(data: dict[str, Any]) -> dict[str, Any]:
                 patch["profiles"] = []
             validated[event] = patch
         fields["notification_routes"] = validated
+    if "failure_alerts" in data:
+        fa = failure_alert_fields(data.get("failure_alerts"))
+        if fa:
+            fields["failure_alerts"] = fa
     return fields

@@ -144,6 +144,160 @@
         let syncCollectionInfo = { override: null, environment: true, effective: true, source: 'environment' };
         let syncCollectionRequestSeq = 0;
 
+        const FAILURE_ALERT_CATEGORIES = [
+            'watch_history',
+            'collection_quota',
+            'collection_failure',
+            'realtime_playback',
+            'reconciliation',
+            'cowatch',
+        ];
+        const FAILURE_ALERT_DEFAULTS = {
+            watch_history: 'terminal_only',
+            collection_quota: 'first_incident',
+            collection_failure: 'terminal_only',
+            realtime_playback: 'off',
+            reconciliation: 'terminal_only',
+            cowatch: 'terminal_only',
+        };
+        const FAILURE_TRACKERS = ['trakt', 'simkl', 'anilist', 'mal', 'tmdb', 'letterboxd'];
+
+        function updateFailureTrackerEffectiveLabels() {
+            const masterEnabled = Boolean(document.getElementById('settings-notif-failure-check')?.checked ?? true);
+            const watchMode = document.getElementById('settings-fa-cat-watch_history')?.value || 'terminal_only';
+            for (const tracker of FAILURE_TRACKERS) {
+                const select = document.getElementById(`settings-fa-trk-${tracker}`);
+                const label = document.getElementById(`settings-fa-trk-${tracker}-effective`);
+                if (!select || !label) continue;
+                const val = select.value || 'inherit';
+                if (!masterEnabled) {
+                    label.textContent = '(effective: off — master disabled)';
+                } else if (val === 'inherit') {
+                    label.textContent = `(inherits category, e.g. ${watchMode.replaceAll('_', ' ')})`;
+                } else {
+                    label.textContent = `(narrowed to ${val.replaceAll('_', ' ')})`;
+                }
+            }
+        }
+
+        function resetFailureTrackerOverrides() {
+            for (const tracker of FAILURE_TRACKERS) {
+                const select = document.getElementById(`settings-fa-trk-${tracker}`);
+                if (select) select.value = 'inherit';
+            }
+            updateFailureTrackerEffectiveLabels();
+        }
+
+        async function previewFailureAlertPolicy(dryRun = true) {
+            const category = document.getElementById('settings-fa-preview-category')?.value || 'watch_history';
+            const tracker = document.getElementById('settings-fa-preview-tracker')?.value || 'trakt';
+            const output = document.getElementById('settings-fa-preview-output');
+            const demo = isDemo ? '?demo=true' : '';
+            if (output) output.textContent = dryRun ? 'Evaluating saved failure policy...' : 'Sending sample failure alert...';
+            try {
+                const response = await apiFetch(`/api/notifications/preview-route${demo}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ event: 'failure', category, tracker, dry_run: dryRun })
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.detail || result.message || 'Preview failed');
+                const preview = result.preview || {};
+                const channels = Array.isArray(preview.destinations) && preview.destinations.length
+                    ? preview.destinations.join(', ')
+                    : 'none configured';
+                if (output) {
+                    const verb = preview.would_send ? 'Would send' : 'Suppressed';
+                    output.textContent = `${verb} (${preview.effective_mode || 'unknown'}) · channels: ${channels} · ${preview.reason || result.message || ''} ${preview.cooldown_summary || ''}`.trim();
+                }
+            } catch (error) {
+                if (output) output.textContent = `Preview failed: ${error.message}`;
+            }
+        }
+
+        async function refreshNotificationIncidents() {
+            const summaryEl = document.getElementById('notification-incidents-summary');
+            const listEl = document.getElementById('notification-incidents-list');
+            if (!summaryEl || !listEl) return;
+            const demo = isDemo ? '?demo=true' : '';
+            try {
+                const response = await apiFetch(`/api/notifications/incidents${demo}`);
+                if (!response.ok) {
+                    summaryEl.textContent = response.status === 401
+                        ? 'Admin access is required to view alert incidents.'
+                        : 'Could not load alert incidents.';
+                    listEl.replaceChildren();
+                    return;
+                }
+                const data = await response.json();
+                const lastAlert = data.last_notified_at ? new Date(data.last_notified_at).toLocaleString() : 'None yet';
+                summaryEl.textContent = `Open incidents: ${data.open_count ?? 0} · Suppressed notifications: ${data.total_suppressed ?? 0} · Last alert: ${lastAlert}`;
+                listEl.replaceChildren();
+                const incidents = Array.isArray(data.incidents) ? data.incidents : [];
+                if (!incidents.length) {
+                    const empty = document.createElement('p');
+                    empty.className = 'u-font-size-12px u-color-text-muted';
+                    empty.textContent = 'No active or recent deduplicated failure incidents.';
+                    listEl.append(empty);
+                    return;
+                }
+                for (const inc of incidents) {
+                    const card = document.createElement('article');
+                    card.className = `recovery-check recovery-check-${inc.status === 'open' ? 'warn' : 'pass'}`;
+                    const heading = document.createElement('div');
+                    heading.className = 'recovery-check-heading';
+                    const title = document.createElement('strong');
+                    title.textContent = `${inc.tracker} · ${String(inc.category || '').replaceAll('_', ' ')} (${inc.reason_code})`;
+                    const badge = document.createElement('span');
+                    badge.className = 'recovery-check-status';
+                    badge.textContent = inc.status;
+                    heading.append(title, badge);
+                    const meta = document.createElement('p');
+                    meta.textContent = `Scope: ${inc.account_scope} · Operation: ${inc.operation_kind} · Suppressed: ${inc.suppressed_count ?? 0} · Sent: ${inc.delivery_count ?? 0}`;
+                    card.append(heading, meta);
+                    if (inc.status === 'open') {
+                        const actions = document.createElement('div');
+                        actions.style.display = 'flex';
+                        actions.style.flexWrap = 'wrap';
+                        actions.style.gap = '6px';
+                        const resetBtn = document.createElement('button');
+                        resetBtn.type = 'button';
+                        resetBtn.className = 'btn-sm';
+                        resetBtn.textContent = 'Reset incident';
+                        resetBtn.addEventListener('click', () => resetNotificationIncident(inc.incident_key));
+                        actions.append(resetBtn);
+                        card.append(actions);
+                    }
+                    listEl.append(card);
+                }
+            } catch (_error) {
+                summaryEl.textContent = 'Could not load alert incidents.';
+            }
+        }
+
+        async function resetNotificationIncident(incidentKey) {
+            const summaryEl = document.getElementById('notification-incidents-summary');
+            const demo = isDemo ? '?demo=true' : '';
+            try {
+                const response = await apiFetch(`/api/notifications/incidents/${encodeURIComponent(incidentKey)}/reset${demo}`, {
+                    method: 'POST',
+                });
+                if (!response.ok) {
+                    if (summaryEl) {
+                        summaryEl.textContent = response.status === 401
+                            ? 'Admin access is required to reset alert incidents.'
+                            : 'Could not reset alert incident.';
+                    }
+                    return;
+                }
+                await refreshNotificationIncidents();
+            } catch (_error) {
+                if (summaryEl) {
+                    summaryEl.textContent = 'Could not reset alert incident.';
+                }
+            }
+        }
+
         function previewNotificationRoute(event) {
             const destinations = Array.from(document.getElementById(`settings-notif-route-${event}-destinations`)?.selectedOptions || []).map(option => option.textContent.trim());
             const severity = document.getElementById(`settings-notif-route-${event}-severity`)?.value || 'normal';
@@ -152,7 +306,11 @@
             if (!output) return;
             const destinationText = destinations.length ? destinations.join(', ') : 'No channels selected';
             const profileText = profiles.length ? ` · profiles: ${profiles.join(', ')}` : ' · all profiles';
-            const throttleText = event === 'failure' ? ' Failure alerts deduplicate for 30 minutes per title.' : event === 'token_expiry' ? ' Token expiry alerts are limited to once per service per 24 hours.' : '';
+            const throttleText = event === 'failure'
+                ? ' Failure alerts follow category/tracker policies and incident-aware deduplication.'
+                : event === 'token_expiry'
+                    ? ' Token expiry alerts are limited to once per service per 24 hours.'
+                    : '';
             output.textContent = `${destinationText}${profileText} · ${severity} severity.${throttleText}`;
         }
 
@@ -608,6 +766,28 @@
                         ? Boolean(notifs.notify_on_token_expiry)
                         : true;
                 }
+                const failureAlerts = notifs.failure_alerts || {};
+                const faCategories = failureAlerts.categories || {};
+                for (const cat of FAILURE_ALERT_CATEGORIES) {
+                    const el = document.getElementById(`settings-fa-cat-${cat}`);
+                    if (el) el.value = faCategories[cat] || FAILURE_ALERT_DEFAULTS[cat];
+                }
+                const faTransient = document.getElementById('settings-fa-transient-retry');
+                const faReminder = document.getElementById('settings-fa-incident-reminder');
+                const faRecovery = document.getElementById('settings-fa-incident-recovery');
+                if (faTransient) faTransient.checked = Boolean(failureAlerts.transient_retry_alerts);
+                if (faReminder) faReminder.checked = Boolean(failureAlerts.incident_reminder_24h);
+                if (faRecovery) faRecovery.checked = Boolean(failureAlerts.incident_recovery_alerts);
+                const faOverrides = failureAlerts.tracker_overrides || {};
+                for (const tracker of FAILURE_TRACKERS) {
+                    const el = document.getElementById(`settings-fa-trk-${tracker}`);
+                    if (el) el.value = faOverrides[tracker] || 'inherit';
+                }
+                if (failCheck && !failCheck.dataset.faListenerBound) {
+                    failCheck.addEventListener('change', updateFailureTrackerEffectiveLabels);
+                    failCheck.dataset.faListenerBound = 'true';
+                }
+                updateFailureTrackerEffectiveLabels();
                 const notificationRoutes = notifs.notification_routes || {};
                 const notificationProfiles = data.notification_profiles || [];
                 const routeContainer = document.getElementById('settings-notification-routes');
@@ -863,7 +1043,20 @@
                             destinations: Array.from(document.getElementById(`settings-notif-route-${event}-destinations`)?.selectedOptions || []).map(option => option.value),
                             severity: document.getElementById(`settings-notif-route-${event}-severity`)?.value || 'normal',
                             profiles: Array.from(document.getElementById(`settings-notif-route-${event}-profiles`)?.selectedOptions || []).map(option => option.value)
-                        }]))
+                        }])),
+                        failure_alerts: {
+                            categories: Object.fromEntries(FAILURE_ALERT_CATEGORIES.map(cat => [
+                                cat,
+                                document.getElementById(`settings-fa-cat-${cat}`)?.value || FAILURE_ALERT_DEFAULTS[cat]
+                            ])),
+                            transient_retry_alerts: Boolean(document.getElementById('settings-fa-transient-retry')?.checked),
+                            incident_reminder_24h: Boolean(document.getElementById('settings-fa-incident-reminder')?.checked),
+                            incident_recovery_alerts: Boolean(document.getElementById('settings-fa-incident-recovery')?.checked),
+                            tracker_overrides: Object.fromEntries(FAILURE_TRACKERS.map(tracker => [
+                                tracker,
+                                document.getElementById(`settings-fa-trk-${tracker}`)?.value || 'inherit'
+                            ])),
+                        }
                     },
                     rules: {
                         scrobble_threshold: parseInt(document.getElementById('settings-rules-threshold')?.value, 10) || 80,
@@ -1784,10 +1977,15 @@
             filterSettingsTrackers,
             openReconcileSettingsModal,
             openSettingsModal,
+            previewFailureAlertPolicy,
             previewNotificationRoute,
+            refreshNotificationIncidents,
             registerServerWebhook,
             resetExternalUrlOverride,
+            resetFailureTrackerOverrides,
+            resetNotificationIncident,
             resetSyncCollectionOverride,
+            updateFailureTrackerEffectiveLabels,
             saveAllSettingsFromModal,
             saveAniListFromSettings,
             saveMalFromSettings,

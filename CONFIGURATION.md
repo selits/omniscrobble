@@ -820,7 +820,7 @@ URL, token notifications provide manual instructions and omit action links.
 | **`NOTIFY_ON_SCROBBLE`** | `true` | Boolean | **Yes** | Dispatches alerts on completed scrobbles. |
 | **`NOTIFY_ON_RATE`** | `true` | Boolean | **Yes** | Dispatches alerts when items are rated. |
 | **`NOTIFY_ON_COLLECTION`** | `true` | Boolean | **Yes** | Dispatches collection import notification alerts (**Collection Import Alerts** in Settings Hub; independent of `SYNC_COLLECTION` collection writes). |
-| **`NOTIFY_ON_FAILURE`** | `true` | Boolean | **Yes** | Dispatches alerts on upstream tracker sync failures and scheduled backup failures. |
+| **`NOTIFY_ON_FAILURE`** | `true` | Boolean | **Yes** | Master toggle for failure alerts across tracker sync failures and scheduled backup failures. Granular per-category modes and narrowing tracker overrides live under **Settings Hub → Notifications → Failure Alerts**. |
 | **`NOTIFY_ON_QUEUE_STALLED`** | `true` | Boolean | **Yes** | Dispatches a privacy-safe daily operational alert (aggregate counts only, no titles or usernames) when offline queue items are failed or awaiting confirmation. |
 | **`NOTIFY_ON_TOKEN_EXPIRY`** | `true` | Boolean | **Yes** | Dispatches daily token expiration alerts when Trakt or Simkl OAuth tokens need reauthorization. |
 

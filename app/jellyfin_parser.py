@@ -203,6 +203,17 @@ def parse_jellyfin_webhook(
     if not isinstance(provider_ids, dict):
         provider_ids = {}
     ids = _extract_provider_ids(provider_ids, payload)
+    series_provider_ids = (
+        item.get("SeriesProviderIds")
+        or payload.get("SeriesProviderIds")
+        or {}
+    )
+    show_ids = (
+        _extract_provider_ids(series_provider_ids, {})
+        if media_type == "episode" and isinstance(series_provider_ids, dict)
+        else {}
+    )
+    ids_scope = "episode" if media_type == "episode" else "auto"
 
     # Resolve Playback Progress & Duration
     # Jellyfin uses 10,000,000 ticks per second (10,000 ticks per millisecond)
@@ -288,5 +299,7 @@ def parse_jellyfin_webhook(
         poster_url=poster_url,
         backdrop_url=backdrop_url,
         ids=ids,
+        show_ids=show_ids,
+        ids_scope=ids_scope,
         raw_payload=payload,
     )

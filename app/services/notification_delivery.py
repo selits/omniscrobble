@@ -698,67 +698,100 @@ class NotificationDelivery:
             logger.warning("Failed to deliver Matrix notification")
             return False
 
-    async def _deliver_operational_notification(
+    def _configured_operational_channels(self, destinations: frozenset[str]) -> frozenset[str]:
+        configured: list[str] = []
+        if "discord" in destinations and self._get_discord_url():
+            configured.append("discord")
+        if "telegram" in destinations and self._get_telegram_token() and self._get_telegram_chat_id():
+            configured.append("telegram")
+        if "ntfy" in destinations and self._get_ntfy_url():
+            configured.append("ntfy")
+        if "pushover" in destinations and self._get_pushover_user_key() and self._get_pushover_api_token():
+            configured.append("pushover")
+        if "gotify" in destinations and self._get_gotify_url() and self._get_gotify_token():
+            configured.append("gotify")
+        if (
+            "matrix" in destinations
+            and self._get_matrix_homeserver_url()
+            and self._get_matrix_access_token()
+            and self._get_matrix_room_id()
+        ):
+            configured.append("matrix")
+        return frozenset(configured)
+
+    async def _deliver_operational_notification_per_channel(
         self,
         destinations: frozenset[str],
         severity: Severity,
         title: str,
         message: str,
         client: Optional[httpx.AsyncClient] = None,
-    ) -> bool:
-        """Send a concise system event through its configured notification route."""
+    ) -> dict[str, bool]:
+        """Send a concise system event and return per-channel delivery outcomes."""
         http = client or self.get_client()
         color = DISCORD_COLOR_FAILURE if severity in {"high", "critical"} else 0xF59E0B
         priority = PUSHOVER_PRIORITIES[severity]
         gotify_priority = GOTIFY_PRIORITIES[severity]
-        tasks: list[Callable[[], Awaitable[httpx.Response]]] = []
+        tasks: list[tuple[str, Callable[[], Awaitable[httpx.Response]]]] = []
         if "discord" in destinations and self._get_discord_url():
             tasks.append(
-                partial(
-                    http.post,
-                    self._get_discord_url(),
-                    json={"embeds": [{"title": title, "description": message, "color": color}]},
+                (
+                    "discord",
+                    partial(
+                        http.post,
+                        self._get_discord_url(),
+                        json={"embeds": [{"title": title, "description": message, "color": color}]},
+                    ),
                 )
             )
         if "telegram" in destinations and self._get_telegram_token() and self._get_telegram_chat_id():
             url = f"https://api.telegram.org/bot{self._get_telegram_token()}/sendMessage"
             tasks.append(
-                partial(
-                    http.post,
-                    url,
-                    json={
-                        "chat_id": self._get_telegram_chat_id(),
-                        "text": f"<b>{html.escape(title)}</b>\n{html.escape(message)}",
-                        "parse_mode": "HTML",
-                    },
+                (
+                    "telegram",
+                    partial(
+                        http.post,
+                        url,
+                        json={
+                            "chat_id": self._get_telegram_chat_id(),
+                            "text": f"<b>{html.escape(title)}</b>\n{html.escape(message)}",
+                            "parse_mode": "HTML",
+                        },
+                    ),
                 )
             )
         if "ntfy" in destinations and self._get_ntfy_url():
             headers = {"Title": title[:120], "Priority": NTFY_PRIORITIES[severity]}
             if self._get_ntfy_auth_token():
                 headers["Authorization"] = f"Bearer {self._get_ntfy_auth_token()}"
-            tasks.append(partial(http.post, self._get_ntfy_url(), content=message.encode(), headers=headers))
+            tasks.append(("ntfy", partial(http.post, self._get_ntfy_url(), content=message.encode(), headers=headers)))
         if "pushover" in destinations and self._get_pushover_user_key() and self._get_pushover_api_token():
             tasks.append(
-                partial(
-                    http.post,
-                    "https://api.pushover.net/1/messages.json",
-                    data={
-                        "token": self._get_pushover_api_token(),
-                        "user": self._get_pushover_user_key(),
-                        "title": title,
-                        "message": message,
-                        "priority": min(priority, 1),
-                    },
+                (
+                    "pushover",
+                    partial(
+                        http.post,
+                        "https://api.pushover.net/1/messages.json",
+                        data={
+                            "token": self._get_pushover_api_token(),
+                            "user": self._get_pushover_user_key(),
+                            "title": title,
+                            "message": message,
+                            "priority": min(priority, 1),
+                        },
+                    ),
                 )
             )
         if "gotify" in destinations and self._get_gotify_url() and self._get_gotify_token():
             tasks.append(
-                partial(
-                    http.post,
-                    f"{self._get_gotify_url()}/message",
-                    json={"title": title, "message": message, "priority": gotify_priority},
-                    headers={"X-Gotify-Key": self._get_gotify_token()},
+                (
+                    "gotify",
+                    partial(
+                        http.post,
+                        f"{self._get_gotify_url()}/message",
+                        json={"title": title, "message": message, "priority": gotify_priority},
+                        headers={"X-Gotify-Key": self._get_gotify_token()},
+                    ),
                 )
             )
         if (
@@ -770,26 +803,45 @@ class NotificationDelivery:
             room = urllib.parse.quote(self._get_matrix_room_id(), safe="")
             txn = f"event_{int(self._clock() * 1000)}"
             tasks.append(
-                partial(
-                    http.put,
-                    f"{self._get_matrix_homeserver_url()}/_matrix/client/v3/rooms/{room}/send/m.room.message/{txn}",
-                    json={"msgtype": "m.text", "body": f"{title}\n{message}"},
-                    headers={"Authorization": f"Bearer {self._get_matrix_access_token()}"},
+                (
+                    "matrix",
+                    partial(
+                        http.put,
+                        f"{self._get_matrix_homeserver_url()}/_matrix/client/v3/rooms/{room}/send/m.room.message/{txn}",
+                        json={"msgtype": "m.text", "body": f"{title}\n{message}"},
+                        headers={"Authorization": f"Bearer {self._get_matrix_access_token()}"},
+                    ),
                 )
             )
         if not tasks:
-            return False
+            return {}
 
         async def send(request: Callable[[], Awaitable[httpx.Response]]) -> httpx.Response | None:
             if blocked_media_send() is not None:
                 return None
             return await request()
 
-        results = await asyncio.gather(*(send(task) for task in tasks), return_exceptions=True)
-        return any(
-            result is not None and not isinstance(result, BaseException) and 200 <= result.status_code < 300
-            for result in results
+        results = await asyncio.gather(*(send(task) for _ch, task in tasks), return_exceptions=True)
+        outcomes: dict[str, bool] = {}
+        for (channel, _task), result in zip(tasks, results, strict=True):
+            outcomes[channel] = (
+                result is not None and not isinstance(result, BaseException) and 200 <= result.status_code < 300
+            )
+        return outcomes
+
+    async def _deliver_operational_notification(
+        self,
+        destinations: frozenset[str],
+        severity: Severity,
+        title: str,
+        message: str,
+        client: Optional[httpx.AsyncClient] = None,
+    ) -> bool:
+        """Send a concise system event through its configured notification route."""
+        outcomes = await self._deliver_operational_notification_per_channel(
+            destinations, severity, title, message, client=client
         )
+        return any(outcomes.values())
 
     async def send_test_notification(
         self,

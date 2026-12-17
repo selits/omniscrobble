@@ -3,7 +3,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 from urllib.parse import parse_qsl, urlsplit
 
 from pydantic import BaseModel, Field, PrivateAttr, model_validator
@@ -121,6 +121,8 @@ class ParsedMedia(BaseModel):
     poster_url: Optional[str] = None
     backdrop_url: Optional[str] = None
     ids: dict[str, Any] = Field(default_factory=dict)
+    show_ids: dict[str, Any] = Field(default_factory=dict)
+    ids_scope: Literal["auto", "show", "episode"] = "auto"
     raw_payload: dict[str, Any] = Field(default_factory=dict)
     _requires_filter_evidence: bool = PrivateAttr(default=False)
     _explicit_viewing: bool = PrivateAttr(default=False)
@@ -691,7 +693,16 @@ def parse_plex_webhook(
 
     guid_list = metadata.get("Guid", [])
     legacy_guid = metadata.get("guid", "")
-    ids = parse_plex_ids(guid_list, legacy_guid)
+    modern_ids = parse_plex_ids(guid_list, "")
+    ids = modern_ids or parse_plex_ids([], legacy_guid)
+    ids_scope: Literal["auto", "show", "episode"] = "auto"
+    show_ids: dict[str, Any] = {}
+    if media_type == "episode":
+        if modern_ids:
+            ids_scope = "episode"
+        elif ids:
+            ids_scope = "show"
+            show_ids = dict(ids)
 
     player_obj = payload.get("Player", {})
     player_title = player_obj.get("title") if isinstance(player_obj, dict) else None
@@ -755,6 +766,8 @@ def parse_plex_webhook(
             poster_url=poster_url,
             backdrop_url=backdrop_url,
             ids=ids,
+            show_ids=show_ids,
+            ids_scope=ids_scope,
             raw_payload=payload,
         )
     elif media_type == "show":
@@ -779,6 +792,8 @@ def parse_plex_webhook(
             poster_url=poster_url,
             backdrop_url=backdrop_url,
             ids=ids,
+            show_ids=show_ids,
+            ids_scope=ids_scope,
             raw_payload=payload,
         )
     else:  # movie
@@ -803,6 +818,8 @@ def parse_plex_webhook(
             poster_url=poster_url,
             backdrop_url=backdrop_url,
             ids=ids,
+            show_ids=show_ids,
+            ids_scope=ids_scope,
             raw_payload=payload,
         )
     parsed._playback_offset_rejected = view_offset_raw is not None and view_offset_ms is None

@@ -274,3 +274,17 @@ If a media server is playing media but no scrobbles appear on Trakt:
 Omniscrobble checks the effective movie or episode threshold against reported playback progress before automatically sending watched history. A server's `media.scrobble` or played-status event does not by itself prove that the configured threshold was reached. When progress is below the threshold, Omniscrobble defers the automatic completion and retains an active playback session where one exists. Check the event's reported offset and the runtime threshold in Settings. Explicit manual watched-history actions remain available.
 
 When a completion webhook omits its playback offset, Omniscrobble can recover progress from a confidently matching active playback session. Without a matching session, the event remains below threshold and is deferred rather than assuming completion.
+
+### Collection adds blocked or held in the offline queue
+
+When `SYNC_COLLECTION=false` (or **Settings Hub → Trackers & Scrobblers → Automatic collection adds** is disabled), Omniscrobble skips all automatic `library.new`, Plex-routed, Sonarr, and Radarr collection submissions at both admission and pre-send boundaries. Any previously queued `sync_collection` items remain pending in `data/queue.db` without consuming retry attempts or blocking watched-history retries, and automatically resume once collection sync is re-enabled.
+
+### Simkl playback `404 id_err` vs `/sync/history` results
+
+- **`404 id_err` on playback start/pause**: Simkl rejects playback scrobble calls if an episode's server GUID was attached to `show.ids` or lacks a matching Simkl show ID. Omniscrobble scopes episode GUIDs separately from `show.ids` and suppresses repeated `id_err` alerts per playback session. Real-time playback failures default to silent (`realtime_playback: off`) while leaving `/sync/history` watched writes active and independently alerted if they fail.
+- **`HTTP 201` with `not_found` items**: When Simkl's `/sync/history` returns HTTP 201 but lists the submitted movie or episode under `not_found` rather than `added`, Omniscrobble marks `item_confirmed: false` instead of claiming a verified watched write. Check the redacted **Support Bundle** (`recent_simkl_outcomes`) for confirmation details.
+
+### Resetting silenced failure incidents & inspecting build provenance
+
+- **Alert Incidents**: Persistent incident deduplication (`data/notification_incidents.db`) sends one alert per ongoing outage (such as Trakt collection quota exceeded) until confirmed recovery or manual reset in **System → Alert Incidents**.
+- **Build SHA Provenance**: Diagnostic bundles report `runtime.git_sha` and `runtime.git_sha_source` (`environment` when `OMNISCROBBLE_GIT_SHA` is supplied by container/release builds, `git_checkout` for source checkouts, or `unknown` if omitted rather than guessing `main`).

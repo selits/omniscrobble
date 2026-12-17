@@ -5,13 +5,65 @@ from dataclasses import dataclass
 from typing import Any, Literal, TypeVar, cast
 
 from app.config import Config
-from app.services.settings_domains import NOTIFICATION_CHANNELS
+from app.services.failure_alerts import FailureAlertMode, TrackerOverrideMode
+from app.services.settings_domains import (
+    FAILURE_ALERT_CATEGORIES,
+    FAILURE_ALERT_MODES,
+    FAILURE_TRACKER_OVERRIDES,
+    FAILURE_TRACKERS,
+    NOTIFICATION_CHANNELS,
+)
 
 SettingValue = TypeVar("SettingValue", str, int)
 Severity = Literal["low", "normal", "high", "critical"]
 FAILURE_COOLDOWN_SECONDS = 1_800
 TOKEN_COOLDOWN_SECONDS = 86_400
 OPERATIONAL_COOLDOWN_SECONDS = 86_400
+INCIDENT_REMINDER_SECONDS = 86_400
+
+_DEFAULT_FAILURE_CATEGORY_MODES: dict[str, FailureAlertMode] = {
+    "watch_history": "terminal_only",
+    "collection_quota": "first_incident",
+    "collection_failure": "terminal_only",
+    "realtime_playback": "off",
+    "reconciliation": "terminal_only",
+    "cowatch": "terminal_only",
+}
+_STRICTNESS_RANK: dict[str, int] = {
+    "off": 0,
+    "first_incident": 1,
+    "terminal_only": 2,
+    "all": 3,
+}
+
+
+@dataclass(frozen=True)
+class FailureAlertPolicy:
+    master_enabled: bool
+    categories: dict[str, FailureAlertMode]
+    transient_retry_alerts: bool
+    incident_reminder_24h: bool
+    incident_recovery_alerts: bool
+    tracker_overrides: dict[str, TrackerOverrideMode]
+
+    def resolve_mode(self, category: str, tracker: str) -> tuple[FailureAlertMode, str]:
+        """Resolve effective failure mode and reason enforcing narrowing-only tracker overrides."""
+        if not self.master_enabled:
+            return "off", "Master failure alerts toggle (NOTIFY_ON_FAILURE) is disabled."
+        cat_mode: FailureAlertMode = self.categories.get(category, "terminal_only")
+        if cat_mode == "off":
+            return "off", f"Category '{category}' failure alerts are set to Off."
+        override: TrackerOverrideMode = self.tracker_overrides.get(tracker.lower().strip(), "inherit")
+        if override == "inherit":
+            return cat_mode, f"Inherited category policy ({cat_mode})."
+        if override == "off":
+            return "off", f"Tracker override for '{tracker}' is set to Off."
+        if _STRICTNESS_RANK.get(override, 2) < _STRICTNESS_RANK.get(cat_mode, 2):
+            return override, f"Narrowed by tracker override for '{tracker}' ({override})."
+        return (
+            cat_mode,
+            f"Category policy ({cat_mode}) is already as narrow as or narrower than tracker override ({override}).",
+        )
 
 
 @dataclass(frozen=True)
@@ -62,6 +114,33 @@ class NotificationPreferences:
         )
         return DeliveryRoute(frozenset(destinations), severity, profiles)
 
+    def failure_policy(self) -> FailureAlertPolicy:
+        master_enabled = self.is_enabled("notify_on_failure", "NOTIFY_ON_FAILURE", True)
+        raw = self._get_overrides().get("failure_alerts")
+        raw_dict = raw if isinstance(raw, Mapping) else {}
+        categories: dict[str, FailureAlertMode] = dict(_DEFAULT_FAILURE_CATEGORY_MODES)
+        raw_cats = raw_dict.get("categories")
+        if isinstance(raw_cats, Mapping):
+            for cat in FAILURE_ALERT_CATEGORIES:
+                mode = raw_cats.get(cat)
+                if mode in FAILURE_ALERT_MODES:
+                    categories[cat] = mode
+        overrides: dict[str, TrackerOverrideMode] = {tracker: "inherit" for tracker in FAILURE_TRACKERS}
+        raw_overrides = raw_dict.get("tracker_overrides")
+        if isinstance(raw_overrides, Mapping):
+            for tracker in FAILURE_TRACKERS:
+                mode = raw_overrides.get(tracker)
+                if mode in FAILURE_TRACKER_OVERRIDES:
+                    overrides[tracker] = mode
+        return FailureAlertPolicy(
+            master_enabled=master_enabled,
+            categories=categories,
+            transient_retry_alerts=bool(raw_dict.get("transient_retry_alerts", False)),
+            incident_reminder_24h=bool(raw_dict.get("incident_reminder_24h", False)),
+            incident_recovery_alerts=bool(raw_dict.get("incident_recovery_alerts", False)),
+            tracker_overrides=overrides,
+        )
+
 
 class NotificationCooldowns:
     """Track attempted failure alerts and successful token alerts independently."""
@@ -93,6 +172,11 @@ class NotificationCooldowns:
         self._tokens_in_flight.add(key)
         return True
 
+    def has_recent_token(self, service: str, now: float) -> bool:
+        key = self._token_key(service)
+        last_sent = self._token_deliveries.get(key)
+        return key in self._tokens_in_flight or (last_sent is not None and now - last_sent < TOKEN_COOLDOWN_SECONDS)
+
     def finish_token(self, service: str, delivered_at: float | None) -> None:
         key = self._token_key(service)
         if delivered_at is not None:
@@ -117,4 +201,5 @@ class NotificationCooldowns:
 
     @staticmethod
     def _token_key(service: str) -> str:
-        return service.lower().replace(" ", "_")
+        normalized = service.strip().lower().replace(" ", "_")
+        return "mal" if normalized == "myanimelist" else normalized

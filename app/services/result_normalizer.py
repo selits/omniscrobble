@@ -151,6 +151,53 @@ def trakt_rating_result(result: dict[str, Any]) -> dict[str, Any]:
     return {**result, "status": 422, "error": "Trakt did not match the rated item."}
 
 
+def _simkl_has_positive_counts(mapping: Any) -> bool:
+    if not isinstance(mapping, dict):
+        return False
+    for value in mapping.values():
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+            return True
+        if isinstance(value, list) and len(value) > 0:
+            return True
+    return False
+
+
+def _simkl_has_nonempty_entries(mapping: Any) -> bool:
+    if not isinstance(mapping, dict):
+        return False
+    for value in mapping.values():
+        if isinstance(value, list) and len(value) > 0:
+            return True
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+            return True
+    return False
+
+
+def simkl_history_result(result: dict[str, Any]) -> dict[str, Any]:
+    """Validate Simkl /sync/history 2xx responses for item-level added vs not_found evidence."""
+    if not isinstance(result, dict):
+        return result
+    if result.get("status") != "success" or result.get("send_blocked") is True:
+        return result
+    payload = result.get("data") if isinstance(result.get("data"), dict) else result
+    if not isinstance(payload, dict):
+        return {**result, "item_confirmed": None}
+    added = payload.get("added")
+    not_found = payload.get("not_found")
+    if _simkl_has_nonempty_entries(not_found) and not _simkl_has_positive_counts(added):
+        return {
+            **result,
+            "status": "error",
+            "code": 422,
+            "reason": "not_found",
+            "error": "Simkl did not match the watched item.",
+            "item_confirmed": False,
+        }
+    if _simkl_has_positive_counts(added):
+        return {**result, "item_confirmed": True}
+    return {**result, "item_confirmed": None}
+
+
 class DeliveryState(str, Enum):
     SUCCESS = "success"
     SKIPPED = "skipped"

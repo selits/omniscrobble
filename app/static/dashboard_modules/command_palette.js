@@ -13,7 +13,7 @@
         import { loadBackupSnapshotStatus } from './cowatch.js';
         import { openLogsModal } from './diagnostics.js';
         import { openIncognitoControls } from './incognito.js';
-        import { openSettingsModal } from './settings.js';
+        import { openSettingsModal, refreshNotificationIncidents } from './settings.js';
         import { updateDynamicSubtitle } from './tracker_auth.js';
         import { closeModal, isModalOpen, openModal, registerModal } from './ui.js';
         import { openWebhookDebuggerModal } from './webhook_inspector.js';
@@ -74,6 +74,7 @@
             return null;
         }
         async function refreshRecoveryChecks(testResultNotice = null) {
+            refreshNotificationIncidents();
             const list = document.getElementById('recovery-checks-list');
             const updated = document.getElementById('recovery-checks-updated');
             if (!list || !updated) return;

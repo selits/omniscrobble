@@ -44,4 +44,26 @@ host dependencies were unavailable. One duplicate mobile case was skipped
 because Chromium covers it. The suite still emits resource warnings on Python
 3.14. The GitHub matrix is pending.
 
+## Incident-Aware Failure Controls (Updated)
+
+Failure alerts now route through `app/services/failure_alerts.py` and
+`app/services/notification_incidents.py` on top of the transport layer above:
+
+- **Classification & Scope**: Tracker errors are classified into operational categories
+  (`watch_history`, `realtime_playback`, `collection_quota`, `collection_failure`,
+  `reconciliation`, `cowatch`) using the normalized `RetryDisposition` and failure reason.
+  Watch-history HTTP 503/uncertain outcomes stay terminal (`uncertain_history`), while
+  HTTP 429/automatic retries are suppressed when `transient_retry_alerts` is `false`.
+- **Policy Precedence**: `NOTIFY_ON_FAILURE` and `notification_routes.failure` remain the
+  master gate and destination route. Category modes (`all`, `terminal_only`,
+  `first_incident`, `off`) apply first, and per-tracker overrides can only
+  narrow—never widen—that mode. Incognito/private viewings never emit alerts or record
+  incidents.
+- **Persistent SQLite Incident Store**: `data/notification_incidents.db` (`PRAGMA user_version = 1`,
+  WAL mode, `0o600` permissions) atomically reserves per-channel delivery slots so restarts,
+  concurrent webhooks, or partial channel failures never double-send the initial alert or mask
+  failed channels. If SQLite is unavailable or corrupted, the store falls back to a bounded
+  in-memory cache without breaking scrobbling. Confirmed same-account/same-operation successes
+  resolve the open incident and optionally emit a recovery notice.
+
 See [CQ-027 reconciliation stages](RECONCILIATION_STAGES.md) for the reconciliation refactor.

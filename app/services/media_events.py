@@ -25,6 +25,7 @@ from app.services.decision_trace import (
     record_decision_trace,
 )
 from app.services.eligibility import OBSERVATION_EXCLUDED_REASON, blocked_media_send, is_viewing_observation
+from app.services.failure_alerts import opaque_account_scope
 from app.services.log_manager import sanitize_credentials
 from app.services.operation_conversion import saved_observation_context, source_facts_from_media
 from app.services.playback_manager import PLEX_COMPLETION_OFFSET_MAX_AGE, PLEX_ORDERED_EVENTS, measured_progress
@@ -633,6 +634,11 @@ class MediaEventProcessor:
                 outcome = delivery_outcome(
                     trakt_result, duplicate_sensitive=completion.eligible, interrupted=interrupted
                 )
+                if outcome.state == DeliveryState.SUCCESS:
+                    record_recovery = getattr(self.notifier, "record_recovery", None)
+                    if callable(record_recovery):
+                        op_kind = "watch_history" if completion.eligible else "realtime_playback"
+                        self.create_task(record_recovery("trakt", "primary", op_kind))
                 rejected = completion.eligible and self._definitely_rejected_completion(trakt_result)
                 released_rejection = (
                     rejected
@@ -682,9 +688,14 @@ class MediaEventProcessor:
             if "trakt" in selected and self.is_temporary_error(result.get("trakt")):
                 enqueue_route("sync_ratings", parsed.to_trakt_rating_payload(), str(result["trakt"].get("error", "")))
                 result["queued"] = True
+            elif "trakt" in selected and delivery_outcome(result.get("trakt")).state == DeliveryState.SUCCESS:
+                record_recovery = getattr(self.notifier, "record_recovery", None)
+                if callable(record_recovery):
+                    self.create_task(record_recovery("trakt", "primary", "rating"))
         elif event == "library.new":
             action_taken = "collection"
             collection_enabled = self.settings_mgr.is_sync_collection_enabled()
+            source = str(self.settings_mgr.get_sync_collection_info().get("source") or "unknown")
             if "trakt" in selected and collection_enabled:
                 collection_payload = parsed.to_trakt_collection_payload()
                 collection_result = self._trakt_skip(parsed, "collection")
@@ -692,33 +703,63 @@ class MediaEventProcessor:
                     collection_result = await self.multi_tracker.eligibility.send(
                         parsed, "trakt", "collection", active_client.sync_collection(collection_payload)
                     )
-                result = {
-                    "status": "success",
-                    "trackers": ["trakt"],
-                    "trakt": collection_result,
-                    "automation": evaluation,
-                }
-                if self.is_temporary_error(collection_result):
-                    enqueue_route("sync_collection", collection_payload, str(collection_result.get("error", "")))
-                    result["queued"] = True
-                    result["status"] = "queued"
-                elif collection_result.get("status") != "skipped":
-                    outcome = delivery_outcome(collection_result)
-                    self.metrics_registry.record_collection(parsed.media_type, outcome.legacy_state)
-                    result["status"] = outcome.legacy_state
-                    if outcome.category == "collection_limit_reached":
-                        self.create_task(
-                            self.notifier.send_failure_alert(
-                                parsed,
-                                "Trakt collection",
-                                "collection_limit_reached",
-                                user=parsed.username,
-                                is_retryable=False,
+                if collection_result.get("status") == "skipped" or collection_result.get("send_blocked") is True:
+                    if (
+                        collection_result.get("code") == "collection_disabled"
+                        or not self.settings_mgr.is_sync_collection_enabled()
+                    ):
+                        self.metrics_registry.record_collection_policy("plex_routed", "blocked", source)
+                    result = {
+                        "status": "skipped",
+                        "reason": str(collection_result.get("reason") or "Collection sync skipped."),
+                        "automation": evaluation,
+                        "trackers": [],
+                        "skipped": {"trakt": collection_result},
+                    }
+                else:
+                    if not collection_result.get("suppressed"):
+                        self.metrics_registry.record_collection_policy("plex_routed", "attempted", source)
+                    result = {
+                        "status": "success",
+                        "trackers": ["trakt"],
+                        "trakt": collection_result,
+                        "automation": evaluation,
+                    }
+                    if (
+                        self.is_temporary_error(collection_result)
+                        and self.settings_mgr.is_sync_collection_enabled()
+                        and not collection_result.get("retry_blocked")
+                    ):
+                        enqueue_route("sync_collection", collection_payload, str(collection_result.get("error", "")))
+                        result["queued"] = True
+                        result["status"] = "queued"
+                        self.metrics_registry.record_collection(parsed.media_type, "queued")
+                        self.scrobble_stats["collections"] = self.scrobble_stats.get("collections", 0) + 1
+                    else:
+                        outcome = delivery_outcome(collection_result)
+                        self.metrics_registry.record_collection(parsed.media_type, outcome.legacy_state)
+                        result["status"] = outcome.legacy_state
+                        if outcome.state in (DeliveryState.SUCCESS, DeliveryState.RETRY_PENDING):
+                            self.scrobble_stats["collections"] = self.scrobble_stats.get("collections", 0) + 1
+                        if outcome.category == "collection_limit_reached":
+                            self.create_task(
+                                self.notifier.send_failure_alert(
+                                    parsed,
+                                    "Trakt collection",
+                                    "collection_limit_reached",
+                                    user=parsed.username,
+                                    is_retryable=False,
+                                    operation="collection",
+                                    result=collection_result,
+                                    account_scope="primary",
+                                )
                             )
-                        )
-                if collection_result.get("status") != "skipped":
-                    self.scrobble_stats["collections"] = self.scrobble_stats.get("collections", 0) + 1
+                        elif outcome.state == DeliveryState.SUCCESS:
+                            record_recovery = getattr(self.notifier, "record_recovery", None)
+                            if callable(record_recovery):
+                                self.create_task(record_recovery("trakt", "primary", "collection"))
             elif "trakt" in selected and not collection_enabled:
+                self.metrics_registry.record_collection_policy("plex_routed", "blocked", source)
                 disabled_reason, _ = self.settings_mgr.get_collection_disabled_reason()
                 result = {
                     "status": "skipped",
@@ -1293,6 +1334,11 @@ class MediaEventProcessor:
                             queued_item_ids.append(retry.item_id)
                     state = retry.state if retry is not None else normalize_result(response).state
                     self.metrics_registry.record_scrobble(parsed.media_type, state)
+                    if state == "success":
+                        record_recovery = getattr(self.notifier, "record_recovery", None)
+                        if callable(record_recovery):
+                            scope = "primary" if queue_username == "default" else opaque_account_scope(queue_username)
+                            self.create_task(record_recovery("trakt", scope, "watch_history"))
                     return response
 
             with self.playback_mgr.completion_delivery(parsed):
@@ -1303,7 +1349,9 @@ class MediaEventProcessor:
             playback_media = parsed
             started_session = None
             if event == "library.new":
+                source = str(self.settings_mgr.get_sync_collection_info().get("source") or "unknown")
                 if not self.settings_mgr.is_sync_collection_enabled():
+                    self.metrics_registry.record_collection_policy("plex_library_new", "blocked", source)
                     reason, trace_detail = self.settings_mgr.get_collection_disabled_reason()
                     threshold_step = build_threshold_step(
                         event=event,
@@ -1323,14 +1371,32 @@ class MediaEventProcessor:
                 self.logger.info(f"Adding new media to Trakt collection: {parsed.title}")
                 col_payload = parsed.to_trakt_collection_payload()
                 result = await send_trakt_write("sync_collection", "collection", col_payload)
-                if self.is_temporary_error(result):
+                collection_skipped = result.get("status") == "skipped" or result.get("send_blocked") is True
+                if collection_skipped:
+                    if (
+                        result.get("code") == "collection_disabled"
+                        or not self.settings_mgr.is_sync_collection_enabled()
+                    ):
+                        self.metrics_registry.record_collection_policy("plex_library_new", "blocked", source)
+                else:
+                    if not result.get("suppressed"):
+                        self.metrics_registry.record_collection_policy("plex_library_new", "attempted", source)
+                temporary_error = (not collection_skipped) and self.is_temporary_error(result)
+                if (
+                    temporary_error
+                    and self.settings_mgr.is_sync_collection_enabled()
+                    and not result.get("retry_blocked")
+                ):
                     enqueue_for_event("sync_collection", col_payload, error=str(result.get("error", "")))
                     result["queued"] = True
                     self.metrics_registry.record_collection(parsed.media_type, "queued")
-                elif result.get("status") != "skipped":
+                    self.scrobble_stats["collections"] = self.scrobble_stats.get("collections", 0) + 1
+                elif not collection_skipped:
                     outcome = delivery_outcome(result)
                     self.metrics_registry.record_collection(parsed.media_type, outcome.legacy_state)
                     result["status"] = outcome.legacy_state
+                    if outcome.state in (DeliveryState.SUCCESS, DeliveryState.RETRY_PENDING):
+                        self.scrobble_stats["collections"] = self.scrobble_stats.get("collections", 0) + 1
                     if outcome.category == "collection_limit_reached":
                         self.create_task(
                             self.notifier.send_failure_alert(
@@ -1339,12 +1405,16 @@ class MediaEventProcessor:
                                 "collection_limit_reached",
                                 user=parsed.username,
                                 is_retryable=False,
+                                operation="collection",
+                                result=result,
+                                account_scope="primary",
                             )
                         )
+                    elif outcome.state == DeliveryState.SUCCESS:
+                        record_recovery = getattr(self.notifier, "record_recovery", None)
+                        if callable(record_recovery):
+                            self.create_task(record_recovery("trakt", "primary", "collection"))
 
-                collection_skipped = result.get("status") == "skipped"
-                if not collection_skipped:
-                    self.scrobble_stats["collections"] = self.scrobble_stats.get("collections", 0) + 1
                 self._prepare_retry_status(result, queued_item_ids)
                 col_threshold = build_threshold_step(
                     event=event,
@@ -1463,7 +1533,13 @@ class MediaEventProcessor:
                     result["queued"] = True
                     self.metrics_registry.record_rating("queued")
                 elif result.get("status") != "skipped":
-                    self.metrics_registry.record_rating(delivery_outcome(result).legacy_state)
+                    rating_outcome = delivery_outcome(result)
+                    self.metrics_registry.record_rating(rating_outcome.legacy_state)
+                    if rating_outcome.state == DeliveryState.SUCCESS:
+                        record_recovery = getattr(self.notifier, "record_recovery", None)
+                        if callable(record_recovery):
+                            scope = "primary" if queue_username == "default" else opaque_account_scope(queue_username)
+                            self.create_task(record_recovery("trakt", scope, "rating"))
                 self.scrobble_stats["ratings"] += 1
 
             elif self.config.SCROBBLE_MODE == "scrobble":

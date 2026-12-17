@@ -206,6 +206,7 @@ from app.services.eligibility import (
     send_with_eligibility,
 )
 from app.services.event_bus import EventBus
+from app.services.failure_alerts import opaque_account_scope
 from app.services.household_manager import HouseholdManager as HouseholdManager
 from app.services.incognito_store import IncognitoStoreError
 from app.services.log_context import install_access_redaction
@@ -528,6 +529,7 @@ class ProductionRuntime:
         self.cowatch_mgr = self.household_mgr = self.application_services.household
         self.reverse_sync_mgr = self.application_services.reconciliation
         self.notifier = self.application_services.notifications
+        self.notifier._metrics = self.metrics_registry
         self.token_health_mgr = TokenHealthMonitor(
             self.config,
             notifications=self.notifier,
@@ -644,6 +646,8 @@ class ProductionRuntime:
                     "update_settings_endpoint": self.update_settings_endpoint,
                     "test_notification_endpoint": self.test_notification_endpoint,
                     "preview_notification_route_endpoint": self.preview_notification_route_endpoint,
+                    "get_notification_incidents_endpoint": self.get_notification_incidents_endpoint,
+                    "reset_notification_incident_endpoint": self.reset_notification_incident_endpoint,
                     "trigger_weekly_digest_endpoint": self.trigger_weekly_digest_endpoint,
                     "save_all_settings_alias": self.save_all_settings_alias,
                     "get_rules_endpoint": self.get_rules_endpoint,
@@ -1398,7 +1402,11 @@ class ProductionRuntime:
                         simkl_client=self.simkl,
                         eligibility_policy=self.multi_tracker.eligibility,
                         settings_manager=self.settings_mgr,
-                        collection_enabled=self.settings_mgr.is_sync_collection_enabled(),
+                        collection_enabled=self.settings_mgr.is_sync_collection_enabled,
+                        metrics_registry=self.metrics_registry,
+                        on_collection_recovered=lambda trk, scope: self.create_task(
+                            self.notifier.record_recovery(trk, opaque_account_scope(scope), "collection")
+                        ),
                     )
                 if not self.queue_mgr._future_schema_version:
                     try:
@@ -1413,6 +1421,13 @@ class ProductionRuntime:
                             "Queue stalled alert check failed: %s",
                             self.log_mgr.sanitize_line(str(qe)),
                         )
+                try:
+                    self.notifier.incident_store.prune()
+                except Exception as pe:
+                    self.logger.debug(
+                        "Notification incident prune check failed: %s",
+                        self.log_mgr.sanitize_line(str(pe)),
+                    )
             except asyncio.CancelledError:
                 break
             except Exception as e:
@@ -2300,13 +2315,34 @@ class ProductionRuntime:
             return {**queued, "reason": "Simkl reported a pending write."}
         if state == "failed":
             error = retry.reason if retry is not None else self._delivery_reason("failed", response)
-            if completion or interrupted:
-                self.create_task(self.notifier.send_failure_alert(parsed, "Simkl", error, user=parsed.username))
+            op_kind = "watch_history" if completion else ("rating" if event == "media.rate" else "realtime_playback")
+            retry_disp = "confirm_history" if retry is not None and "uncertain" in str(retry.reason).lower() else "none"
+            if completion or interrupted or capability == "realtime_playback":
+                self.create_task(
+                    self.notifier.send_failure_alert(
+                        parsed,
+                        "Simkl",
+                        error,
+                        user=parsed.username,
+                        operation=op_kind,
+                        result=response,
+                        operation_id=event_id,
+                        retry_disposition=retry_disp,
+                    )
+                )
             failure = {"status": "failed", "error": error}
             if retry is not None:
                 return {**failure, "queue_item_id": retry.item_id}
             return failure
-        return {"status": "success" if state == "success" else "skipped"}
+        if state == "success":
+            record_recovery = getattr(self.notifier, "record_recovery", None)
+            if callable(record_recovery):
+                op_kind = (
+                    "watch_history" if completion else ("rating" if event == "media.rate" else "realtime_playback")
+                )
+                self.create_task(record_recovery("simkl", "primary", op_kind))
+            return {"status": "success"}
+        return {"status": "skipped"}
 
     async def execute_multi_tracker_dispatch(
         self,
@@ -2436,10 +2472,24 @@ class ProductionRuntime:
                                 )
                             delivery[key] = self._tracker_result_state(response)
                             delivery_results[key] = response
-                            if delivery[key] == "failed":
+                            if delivery[key] == "success":
+                                record_recovery = getattr(self.notifier, "record_recovery", None)
+                                if callable(record_recovery):
+                                    op_kind = "rating" if capability == "ratings" else "watch_history"
+                                    self.create_task(record_recovery(key, "primary", op_kind))
+                            elif delivery[key] == "failed":
+                                op_kind = "rating" if capability == "ratings" else "watch_history"
+                                partial_ok = tuple(t for t, st in delivery.items() if t != key and st == "success")
                                 self.create_task(
                                     self.notifier.send_failure_alert(
-                                        parsed, label, str(response.get(error_field, "Error")), user=parsed.username
+                                        parsed,
+                                        label,
+                                        str(response.get(error_field, "Error")),
+                                        user=parsed.username,
+                                        operation=op_kind,
+                                        result=response,
+                                        operation_id=event_id,
+                                        partial_success_trackers=partial_ok,
                                     )
                                 )
                 except Exception as e:
@@ -2741,6 +2791,20 @@ class ProductionRuntime:
                     else str(response.get("error") or "Household Trakt history delivery failed.")
                 )
                 outcome_details.append(reason)
+            if state == "failed":
+                self.create_task(
+                    self.notifier.send_failure_alert(
+                        parsed,
+                        "Trakt",
+                        str(response.get("error") or "Household history delivery failed"),
+                        user=parsed.username,
+                        operation="watch_history",
+                        result=response,
+                        operation_id=event_id,
+                        is_household=True,
+                        account_scope=user,
+                    )
+                )
             if state in {"success", "queued", "failed"}:
                 self.metrics_registry.record_cowatch(state)
             return state
@@ -2919,10 +2983,38 @@ class ProductionRuntime:
                         if retry is not None:
                             report_retry(retry)
                             return retry.state
-                        return self._tracker_result_state(response)
+                        simkl_state = self._tracker_result_state(response)
+                        if simkl_state == "failed":
+                            self.create_task(
+                                self.notifier.send_failure_alert(
+                                    parsed,
+                                    "Simkl",
+                                    str(response.get("error") or "Household Simkl sync failed"),
+                                    user=parsed.username,
+                                    operation="watch_history",
+                                    result=response,
+                                    operation_id=event_id,
+                                    is_household=True,
+                                    account_scope=u,
+                                )
+                            )
+                        return simkl_state
                     except Exception as e:
                         self.logger.warning(
                             self.log_mgr.sanitize_line(f"Error during household Simkl sync for @{u}: {e}")
+                        )
+                        self.create_task(
+                            self.notifier.send_failure_alert(
+                                parsed,
+                                "Simkl",
+                                str(e),
+                                user=parsed.username,
+                                operation="watch_history",
+                                result={"status": "error", "error": str(e), "interrupted": True},
+                                operation_id=event_id,
+                                is_household=True,
+                                account_scope=u,
+                            )
                         )
                         return "failed"
 
@@ -3291,6 +3383,7 @@ class ProductionRuntime:
             dispatch_state=self.application_services.dispatch_status,
             plex_poll_status=self._plex_poll_status,
             log_mgr=self.log_mgr,
+            metrics_registry=self.metrics_registry,
             monotonic=self.monotonic,
         )
 
@@ -3609,6 +3702,14 @@ self.addEventListener('fetch', (event) => {{
     async def preview_notification_route_endpoint(self, payload: NotificationRoutePreviewRequest, request: Request):
         "Send a sample alert through one saved event route without creating a media event."
         return await self._settings_handlers().preview_notification_route_endpoint(payload, request)
+
+    def get_notification_incidents_endpoint(self, request: Request):
+        "List redacted failure-alert incident deduplication status for admins."
+        return self._settings_handlers().get_notification_incidents_endpoint(request)
+
+    def reset_notification_incident_endpoint(self, incident_key: str, request: Request):
+        "Resolve and reset one failure-alert incident."
+        return self._settings_handlers().reset_notification_incident_endpoint(incident_key, request)
 
     async def trigger_weekly_digest_endpoint(self, request: Request):
         "Trigger an immediate dispatch of the weekly activity digest."

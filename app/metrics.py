@@ -1,4 +1,11 @@
 import threading
+from typing import Any
+
+_ALLOWED_COLLECTION_ORIGINS = frozenset(
+    {"plex_library_new", "plex_routed", "sonarr", "radarr", "queue_drain"}
+)
+_ALLOWED_COLLECTION_OUTCOMES = frozenset({"attempted", "blocked", "succeeded", "failed"})
+_ALLOWED_COLLECTION_SOURCES = frozenset({"dashboard", "environment", "policy", "unknown"})
 
 
 class MetricsRegistry:
@@ -11,6 +18,8 @@ class MetricsRegistry:
         self.ratings_total: dict[str, int] = {}
         self.collections_total: dict[tuple[str, str], int] = {}
         self.cowatch_total: dict[str, int] = {}
+        self.collection_policy_total: dict[tuple[str, str, str], int] = {}
+        self.failure_alerts_total: dict[tuple[str, str, str, str], int] = {}
 
     def record_request(self, endpoint: str, status: int) -> None:
         key = (endpoint, status)
@@ -34,6 +43,59 @@ class MetricsRegistry:
     def record_cowatch(self, status: str = "success") -> None:
         with self._lock:
             self.cowatch_total[status] = self.cowatch_total.get(status, 0) + 1
+
+    def record_collection_policy(self, origin: str, outcome: str, source: str = "unknown") -> None:
+        safe_origin = origin if origin in _ALLOWED_COLLECTION_ORIGINS else "other"
+        safe_outcome = outcome if outcome in _ALLOWED_COLLECTION_OUTCOMES else "other"
+        safe_source = source if source in _ALLOWED_COLLECTION_SOURCES else "unknown"
+        key = (safe_origin, safe_outcome, safe_source)
+        with self._lock:
+            self.collection_policy_total[key] = self.collection_policy_total.get(key, 0) + 1
+
+    def get_collection_policy_summary(self) -> dict[str, Any]:
+        with self._lock:
+            snapshot = dict(self.collection_policy_total)
+        by_origin: dict[str, dict[str, int]] = {}
+        totals = {"attempted": 0, "blocked": 0, "succeeded": 0, "failed": 0}
+        for (origin, outcome, _source), count in sorted(snapshot.items()):
+            origin_counts = by_origin.setdefault(origin, {})
+            origin_counts[outcome] = origin_counts.get(outcome, 0) + count
+            if outcome in totals:
+                totals[outcome] += count
+        return {"totals": totals, "by_origin": by_origin}
+
+    def record_failure_alert(self, category: str, tracker: str, reason: str, disposition: str) -> None:
+        allowed_categories = {
+            "watch_history",
+            "collection_quota",
+            "collection_failure",
+            "realtime_playback",
+            "reconciliation",
+            "cowatch",
+            "rating",
+            "operational",
+        }
+        allowed_trackers = {"trakt", "simkl", "anilist", "mal", "tmdb", "letterboxd", "system"}
+        allowed_reasons = {
+            "collection_limit_reached",
+            "id_err",
+            "not_found",
+            "rate_limited",
+            "transient",
+            "auth_required",
+            "uncertain_history",
+            "permanent",
+            "unknown_failure",
+        }
+        allowed_dispositions = {"sent", "partial", "suppressed", "disabled", "failed", "recovered"}
+        key = (
+            category if category in allowed_categories else "operational",
+            tracker if tracker in allowed_trackers else "other",
+            reason if reason in allowed_reasons else "unknown_failure",
+            disposition if disposition in allowed_dispositions else "other",
+        )
+        with self._lock:
+            self.failure_alerts_total[key] = self.failure_alerts_total.get(key, 0) + 1
 
     def generate_prometheus_text(
         self,
@@ -63,6 +125,8 @@ class MetricsRegistry:
             rating_snapshot = dict(self.ratings_total)
             col_snapshot = dict(self.collections_total)
             cowatch_snapshot = dict(self.cowatch_total)
+            col_policy_snapshot = dict(self.collection_policy_total)
+            failure_alert_snapshot = dict(self.failure_alerts_total)
 
         # Requests
         lines.append("# HELP plex_trakt_requests_total Total HTTP requests handled by endpoint.")
@@ -114,6 +178,26 @@ class MetricsRegistry:
                 lines.append(f'plex_trakt_cowatch_total{{status="{st}"}} {count}')
         else:
             lines.append('plex_trakt_cowatch_total{status="success"} 0')
+        lines.append("")
+
+        # Collection Policy Enforcement
+        lines.append("# HELP omniscrobble_collection_policy_total Collection write attempts and policy blocks.")
+        lines.append("# TYPE omniscrobble_collection_policy_total counter")
+        for (origin, outcome, source), count in sorted(col_policy_snapshot.items()):
+            lines.append(
+                "omniscrobble_collection_policy_total"
+                f'{{origin="{origin}",outcome="{outcome}",source="{source}"}} {count}'
+            )
+        lines.append("")
+
+        # Failure Alert Policy
+        lines.append("# HELP omniscrobble_failure_alerts_total Failure alert policy outcomes.")
+        lines.append("# TYPE omniscrobble_failure_alerts_total counter")
+        for (category, tracker, reason, disposition), count in sorted(failure_alert_snapshot.items()):
+            lines.append(
+                "omniscrobble_failure_alerts_total"
+                f'{{category="{category}",tracker="{tracker}",reason="{reason}",disposition="{disposition}"}} {count}'
+            )
         lines.append("")
 
         return "\n".join(lines) + "\n"

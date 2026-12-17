@@ -77,7 +77,7 @@ Omniscrobble operates as an asynchronous, decoupled media event bus and synchron
 - **`app/routes/webhooks.py`**: Registers the existing webhook aliases, information endpoints and inspection/test routes. Owns distinct Sonarr/Radarr collection workflows, debugger authorization, dry-run/replay and synthetic tests over explicit owned services. Secret checks precede collection decoding; demo replay parses a built-in fixture and rejects dispatch. Collection retries, statistics and notifications retain the existing queue/lifecycle callbacks.
 - **`app/routes/activity.py`**: Owns activity pagination and public/member/admin projection, activity clearing, statistics reset, profile-scoped playback and sanitized log reads. Persistence and masking callbacks bind the current runtime's state.
 - **`app/routes/queue.py`**: Owns admin-authorized queue drain, clear, prune and activity-linked retry responses. Calls existing queue/worker primitives with owned clients and delivery callbacks; uncertain history still requires explicit confirmation.
-- **`app/routes/settings.py`**: Owns Settings Hub reads, writes, rules, toggles and save aliases, notification tests/route previews and digest triggers. Existing settings validation/persistence runs before owned client reconfiguration, reconciliation signaling and acquisition-cache invalidation.
+- **`app/routes/settings.py`**: Owns Settings Hub reads, writes, rules, toggles and save aliases, notification tests, failure-policy route previews, alert incident listing/reset, and digest triggers. Existing settings validation/persistence runs before owned client reconfiguration, reconciliation signaling and acquisition-cache invalidation.
 - **`app/routes/stream.py`**: Owns `GET /api/stream` (`text/event-stream`), scoping SSE subscribers (`public`, `member`, `admin`), serving a finite `demo` handshake frame, enforcing capacity limits (`503`), emitting keepalives, and unsubscribing on disconnect or shutdown.
 - **`app/routes/automation.py`**: Owns rule CRUD, evaluation, preview, and review decisions. Approval checks current filters against the saved evidence, then claims the event before yielding. Errors and cancellation restore pending status. Eligible replays use the normalized event processor.
 - **`app/routes/manual.py`**: Owns manual scrobble/history HTTP authorization, demo responses and cached profile/actor resolution. Delegates real work to the explicit manual workflow after authorization. `app/runtime.py` retains route declarations and compatibility delegates.
@@ -340,7 +340,9 @@ omniscrobble/
 │   │   ├── manual_scrobble.py       # Manual playback/history workflow and existing request models
 │   │   ├── recovery_diagnostics.py  # Owned health/configuration snapshots and worker status
 │   │   ├── connection_target.py    # Integration URL and saved credential validation
+│   │   ├── failure_alerts.py        # Structured failure-alert classification, incident keys & actionable formatting
 │   │   ├── notification_delivery.py # Provider payloads and HTTP delivery for all six notification channels
+│   │   ├── notification_incidents.py # Persistent SQLite failure incident store, atomic channel dedup & recovery tracking
 │   │   ├── notification_preferences.py # Event routing, runtime overrides and cooldowns
 │   │   ├── notifier.py              # Notification dispatch and public provider methods
 │   │   ├── operation_conversion.py # Lossless legacy envelopes and typed activity/queue projections
@@ -392,7 +394,7 @@ omniscrobble/
 │   └── emby_parser.py               # Emby server webhook parsing & provider ID translation
 ├── docs/                            # Documentation & GitHub Pages static demo
 │   ├── index.html                   # Standalone GitHub Pages demo with client-side API simulator
-│   ├── API.md                       # REST API specification (181 method/path operations, 157 paths)
+│   ├── API.md                       # REST API specification (184 method/path operations, 160 paths)
 │   ├── ARCHITECTURE_VERIFICATION.md # Phase 7 baseline-vs-final comparison, risk decisions & release checklist
 │   ├── ARCHITECTURE.md              # Architectural blueprint & component design (this file)
 │   ├── FEATURES.md                  # In-depth feature guides (Co-Watch, Reconciliation, Content Bridge)
@@ -458,6 +460,7 @@ omniscrobble/
 │   ├── test_arr_acquisition.py      # Sonarr, Radarr, and Overseerr acquisition workflows
 │   ├── test_automation_rules.py     # Event automation rule evaluation and preview
 │   ├── test_cloud_trackers.py       # Cloud tracker clients and sync behavior
+│   ├── test_collection_enforcement.py # Live SYNC_COLLECTION enforcement across webhooks, queue & retries
 │   ├── test_compatibility_manager.py # Runtime and persisted-data compatibility checks
 │   ├── test_core_integrations.py    # Cross-cutting application integration checks
 │   ├── test_cross_tracker_tmdb.py   # Cross-tracker and TMDb reconciliation behavior
@@ -480,6 +483,7 @@ omniscrobble/
 │   ├── test_queue_delivery.py       # Queue processing and webhook queue integration
 │   ├── test_queue_recovery.py       # Persistent queue recovery and retry behavior
 │   ├── test_notification_delivery.py # Provider diagnostics privacy and independent cooldowns
+│   ├── test_notification_failure_controls.py # Failure alert policy, SQLite incident dedup & diagnostic redaction
 │   ├── test_settings_domains.py     # Settings migration and rollback contracts
 │   ├── test_quality_gate.py         # Lint debt accounting and fingerprint regression checks
 │   ├── test_recovery_routes.py      # Recovery route behavior and authorization
@@ -490,6 +494,7 @@ omniscrobble/
 │   ├── test_route_modules.py        # Route registration and access control
 │   ├── test_settings_security.py    # Settings, credentials, authorization, and privacy
 │   ├── test_simkl.py                # Simkl client and API integration behavior
+│   ├── test_simkl_playback_and_history.py # Simkl episode-ID scoping, id_err dedup & HTTP 201 confirmation
 │   ├── test_tracker_adapters.py    # Coordinator contracts and cross-provider call preservation
 │   ├── test_tracker_adapter_units.py # Adapter mapping, cancellation and registry contracts
 │   ├── test_trakt.py                # Trakt client resilience, authentication, and search

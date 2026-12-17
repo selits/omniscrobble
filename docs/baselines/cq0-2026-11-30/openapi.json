@@ -908,9 +908,41 @@
       },
       "NotificationRoutePreviewRequest": {
         "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
           "event": {
             "title": "Event",
             "type": "string"
+          },
+          "is_terminal": {
+            "default": true,
+            "title": "Is Terminal",
+            "type": "boolean"
+          },
+          "tracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker"
           }
         },
         "required": [
@@ -5366,6 +5398,61 @@
           }
         },
         "summary": "Trigger Weekly Digest Endpoint"
+      }
+    },
+    "/api/notifications/incidents": {
+      "get": {
+        "description": "List redacted failure-alert incident deduplication status for admins.",
+        "operationId": "get_notification_incidents_endpoint_api_notifications_incidents_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Notification Incidents Endpoint"
+      }
+    },
+    "/api/notifications/incidents/{incident_key}/reset": {
+      "post": {
+        "description": "Resolve and reset one failure-alert incident.",
+        "operationId": "reset_notification_incident_endpoint_api_notifications_incidents__incident_key__reset_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_key",
+            "required": true,
+            "schema": {
+              "title": "Incident Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Notification Incident Endpoint"
       }
     },
     "/api/notifications/preview-route": {
