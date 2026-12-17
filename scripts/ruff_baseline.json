@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "ruff": "ruff 0.17.6",
+  "ruff": "ruff 0.17.7",
   "scope": [
     "app",
     "tests",
