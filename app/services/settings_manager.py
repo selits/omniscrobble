@@ -524,7 +524,19 @@ class SettingsManager:
     def get_notifications(self, mask: bool = True) -> dict[str, Any]:
         """Returns the current notifications settings with optional credential masking."""
         res = default_notifications(self.config)
-        res.update(self.get_custom_notifications())
+        custom = self.get_custom_notifications()
+        custom_fa = custom.pop("failure_alerts", None) if isinstance(custom.get("failure_alerts"), dict) else None
+        res.update(custom)
+        if custom_fa is not None:
+            merged_fa = deepcopy(res.get("failure_alerts", {}))
+            if isinstance(custom_fa.get("categories"), dict):
+                merged_fa.setdefault("categories", {}).update(custom_fa["categories"])
+            if isinstance(custom_fa.get("tracker_overrides"), dict):
+                merged_fa.setdefault("tracker_overrides", {}).update(custom_fa["tracker_overrides"])
+            for flag in ("transient_retry_alerts", "incident_reminder_24h", "incident_recovery_alerts"):
+                if flag in custom_fa:
+                    merged_fa[flag] = custom_fa[flag]
+            res["failure_alerts"] = merged_fa
         if mask:
             res["discord_webhook_url"] = self._mask_val(res.get("discord_webhook_url", ""))
             res["telegram_bot_token"] = self._mask_val(res.get("telegram_bot_token", ""))
@@ -570,6 +582,16 @@ class SettingsManager:
                     )
                     routes[event] = route
                 custom[key] = routes
+            elif key == "failure_alerts" and isinstance(value, dict):
+                fa = deepcopy(self.get_notifications(mask=False).get("failure_alerts", {}))
+                if isinstance(value.get("categories"), dict):
+                    fa.setdefault("categories", {}).update(value["categories"])
+                if isinstance(value.get("tracker_overrides"), dict):
+                    fa.setdefault("tracker_overrides", {}).update(value["tracker_overrides"])
+                for flag in ("transient_retry_alerts", "incident_reminder_24h", "incident_recovery_alerts"):
+                    if flag in value:
+                        fa[flag] = value[flag]
+                custom[key] = fa
             elif key not in masked_keys or not self._is_masked(value):
                 custom[key] = value.strip() if isinstance(value, str) else value
         self._settings["notifications"] = custom

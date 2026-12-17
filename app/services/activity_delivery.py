@@ -151,12 +151,17 @@ class ActivityDeliveryManager:
                     continue
                 current[tracker] = state
                 detail = details.setdefault(tracker, {"attempts": 0, "history": []})
-                reason = self._delivery_reason(state, (results or {}).get(tracker))
-                category = self._delivery_category(state, (results or {}).get(tracker))
                 result = (results or {}).get(tracker)
-                normalized = normalize_result(result)
+                reason = self._delivery_reason(state, result)
+                category = self._delivery_category(state, result)
+                effective_result = (
+                    result
+                    if result is not None
+                    else ({"status": "error", "error": reason} if state == "failed" else {"reason": reason})
+                )
+                normalized = normalize_result(effective_result)
                 retry_outcome = delivery_outcome(
-                    result,
+                    effective_result,
                     duplicate_sensitive=event_entry.get("action")
                     in {"mark_watched", "scrobble_stop", "manual_scrobble"},
                 )
@@ -232,8 +237,15 @@ class ActivityDeliveryManager:
                 )
                 else "intentional_skip"
             )
-        if state == "failed" and "uncertain" in self._delivery_reason(state, result).lower():
-            return "transient"
+        if state == "failed":
+            if "uncertain" in self._delivery_reason(state, result).lower():
+                return "transient"
+            if result is None:
+                return "unknown_failure"
+            category = normalize_result(result).category
+            if category in {"intentional_skip", "delivered", "unsupported"}:
+                return "unknown_failure"
+            return category
 
         return normalize_result(result).category
 
@@ -388,7 +400,11 @@ class ActivityDeliveryManager:
                 empty_state="skipped" if state == "skipped" else "success",
                 exclude_household=True,
             )
-            self.update_event_tracker_delivery(event_id, {tracker: overall_state})
+            self.update_event_tracker_delivery(
+                event_id,
+                {tracker: overall_state},
+                {tracker: {"error": safe_reason} if overall_state == "failed" else {"reason": safe_reason}},
+            )
 
     def register_cowatch_queue(self, event_id: str, queue_item_id: int, destination: str) -> None:
         """Retain the household destination so retry results survive a restart."""

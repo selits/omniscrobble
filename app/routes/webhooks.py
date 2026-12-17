@@ -238,6 +238,8 @@ class WebhookHandlers:
 
         if not self.settings_mgr.is_sync_collection_enabled():
             reason, trace_detail = self.settings_mgr.get_collection_disabled_reason()
+            source = str(self.settings_mgr.get_sync_collection_info().get("source") or "unknown")
+            self.metrics_registry.record_collection_policy("sonarr", "blocked", source)
             self.metrics_registry.record_request("sonarr", 200)
             self.webhook_debugger.update_status(
                 debug_entry["id"],
@@ -265,7 +267,33 @@ class WebhookHandlers:
         )
         try:
             result = await self._send_trakt(parsed, "collection", active_client.sync_collection(trakt_payload))
-            if self.is_temporary_error(result):
+            source = str(self.settings_mgr.get_sync_collection_info().get("source") or "unknown")
+            if result.get("send_blocked") is True:
+                if result.get("code") == "collection_disabled" or not self.settings_mgr.is_sync_collection_enabled():
+                    self.metrics_registry.record_collection_policy("sonarr", "blocked", source)
+                block_reason = str(result.get("reason") or "Collection sync is disabled.")
+                sonarr_trace = [
+                    make_trace_step("auth", "pass"),
+                    make_trace_step("server_enabled", "pass", "sonarr"),
+                    make_trace_step("threshold", "skip", block_reason),
+                    build_delivery_step({"trakt": "skipped"}),
+                ]
+                self.log_event(parsed, action_taken, result, decision_trace=sonarr_trace)
+                self.metrics_registry.record_request("sonarr", 200)
+                self.webhook_debugger.update_status(
+                    debug_entry["id"],
+                    status="ignored",
+                    reason=block_reason,
+                    decision_trace=sonarr_trace,
+                )
+                return {"status": "ignored", "reason": block_reason}
+
+            if not result.get("suppressed"):
+                self.metrics_registry.record_collection_policy("sonarr", "attempted", source)
+            outcome = delivery_outcome(result)
+            temporary_error = self.is_temporary_error(result)
+            was_queued = False
+            if temporary_error and self.settings_mgr.is_sync_collection_enabled() and not result.get("retry_blocked"):
                 self.queue_mgr.enqueue(
                     "sync_collection",
                     trakt_payload,
@@ -274,11 +302,12 @@ class WebhookHandlers:
                     eligibility_media=parsed,
                     source_service="sonarr",
                 )
+                was_queued = True
                 self.metrics_registry.record_collection("episode", "queued")
             elif result.get("status") != "skipped":
-                self.metrics_registry.record_collection("episode", delivery_outcome(result).legacy_state)
+                self.metrics_registry.record_collection("episode", outcome.legacy_state)
 
-            if delivery_outcome(result).category == "collection_limit_reached":
+            if outcome.category == "collection_limit_reached":
                 self.create_task(
                     self.notifier.send_failure_alert(
                         parsed,
@@ -286,12 +315,19 @@ class WebhookHandlers:
                         "collection_limit_reached",
                         user=parsed.username,
                         is_retryable=False,
+                        operation="collection",
+                        result=result,
+                        account_scope="primary",
                     )
                 )
+            elif outcome.state == DeliveryState.SUCCESS:
+                record_recovery = getattr(self.notifier, "record_recovery", None)
+                if callable(record_recovery):
+                    self.create_task(record_recovery("trakt", "primary", "collection"))
 
-            if not result.get("send_blocked"):
+            if was_queued or outcome.state == DeliveryState.SUCCESS:
                 self.scrobble_stats["collections"] = self.scrobble_stats.get("collections", 0) + 1
-            sonarr_state = "queued" if self.is_temporary_error(result) else delivery_outcome(result).legacy_state
+            sonarr_state = "queued" if was_queued else outcome.legacy_state
             sonarr_trace = [
                 make_trace_step("auth", "pass"),
                 make_trace_step("server_enabled", "pass", "sonarr"),
@@ -300,10 +336,8 @@ class WebhookHandlers:
             ]
             self.log_event(parsed, action_taken, result, decision_trace=sonarr_trace)
 
-            if (
-                self.settings_mgr.is_collection_notification_enabled()
-                and not result.get("send_blocked")
-                and delivery_outcome(result).state in (DeliveryState.SUCCESS, DeliveryState.RETRY_PENDING)
+            if self.settings_mgr.is_collection_notification_enabled() and (
+                was_queued or outcome.state == DeliveryState.SUCCESS
             ):
                 self.create_task(self.notifier.dispatch(parsed, "collection"))
 
@@ -324,26 +358,33 @@ class WebhookHandlers:
             return {"status": root_state, "event": "sonarr.download", "action": "collection", "result": result}
         except Exception as e:
             self.logger.error(f"Error processing Sonarr collection sync: {e}")
-            self.queue_mgr.enqueue(
-                "sync_collection",
-                trakt_payload,
-                error=str(e),
-                username="default",
-                eligibility_media=parsed,
-                source_service="sonarr",
-            )
-            self.metrics_registry.record_collection("episode", "queued")
+            queued = False
+            if self.settings_mgr.is_sync_collection_enabled():
+                self.queue_mgr.enqueue(
+                    "sync_collection",
+                    trakt_payload,
+                    error=str(e),
+                    username="default",
+                    eligibility_media=parsed,
+                    source_service="sonarr",
+                )
+                queued = True
+                self.metrics_registry.record_collection("episode", "queued")
             sonarr_fail_trace = [
                 make_trace_step("auth", "pass"),
                 make_trace_step("server_enabled", "pass", "sonarr"),
-                make_trace_step("delivery", "hold", "Queued for retry after error"),
+                make_trace_step(
+                    "delivery",
+                    "hold" if queued else "fail",
+                    "Queued for retry after error" if queued else str(e)[:180],
+                ),
             ]
-            self.log_event(parsed, action_taken, {"error": str(e), "queued": True}, decision_trace=sonarr_fail_trace)
+            self.log_event(parsed, action_taken, {"error": str(e), "queued": queued}, decision_trace=sonarr_fail_trace)
             self.metrics_registry.record_request("sonarr", 500)
             self.webhook_debugger.update_status(
                 debug_entry["id"], status="error", reason=str(e), decision_trace=sonarr_fail_trace
             )
-            return {"status": "error", "error": str(e), "queued": True}
+            return {"status": "error", "error": str(e), "queued": queued}
 
     async def radarr_webhook(self, request: Request) -> dict[str, Any]:
         """Receives webhooks from Radarr for instant Trakt collection sync."""
@@ -400,6 +441,8 @@ class WebhookHandlers:
 
         if not self.settings_mgr.is_sync_collection_enabled():
             reason, trace_detail = self.settings_mgr.get_collection_disabled_reason()
+            source = str(self.settings_mgr.get_sync_collection_info().get("source") or "unknown")
+            self.metrics_registry.record_collection_policy("radarr", "blocked", source)
             self.metrics_registry.record_request("radarr", 200)
             self.webhook_debugger.update_status(
                 debug_entry["id"],
@@ -418,7 +461,33 @@ class WebhookHandlers:
         self.logger.info(f"Radarr: Adding new movie to Trakt collection: {parsed.title} ({parsed.year})")
         try:
             result = await self._send_trakt(parsed, "collection", active_client.sync_collection(trakt_payload))
-            if self.is_temporary_error(result):
+            source = str(self.settings_mgr.get_sync_collection_info().get("source") or "unknown")
+            if result.get("send_blocked") is True:
+                if result.get("code") == "collection_disabled" or not self.settings_mgr.is_sync_collection_enabled():
+                    self.metrics_registry.record_collection_policy("radarr", "blocked", source)
+                block_reason = str(result.get("reason") or "Collection sync is disabled.")
+                radarr_trace = [
+                    make_trace_step("auth", "pass"),
+                    make_trace_step("server_enabled", "pass", "radarr"),
+                    make_trace_step("threshold", "skip", block_reason),
+                    build_delivery_step({"trakt": "skipped"}),
+                ]
+                self.log_event(parsed, action_taken, result, decision_trace=radarr_trace)
+                self.metrics_registry.record_request("radarr", 200)
+                self.webhook_debugger.update_status(
+                    debug_entry["id"],
+                    status="ignored",
+                    reason=block_reason,
+                    decision_trace=radarr_trace,
+                )
+                return {"status": "ignored", "reason": block_reason}
+
+            if not result.get("suppressed"):
+                self.metrics_registry.record_collection_policy("radarr", "attempted", source)
+            outcome = delivery_outcome(result)
+            temporary_error = self.is_temporary_error(result)
+            was_queued = False
+            if temporary_error and self.settings_mgr.is_sync_collection_enabled() and not result.get("retry_blocked"):
                 self.queue_mgr.enqueue(
                     "sync_collection",
                     trakt_payload,
@@ -427,11 +496,12 @@ class WebhookHandlers:
                     eligibility_media=parsed,
                     source_service="radarr",
                 )
+                was_queued = True
                 self.metrics_registry.record_collection("movie", "queued")
             elif result.get("status") != "skipped":
-                self.metrics_registry.record_collection("movie", delivery_outcome(result).legacy_state)
+                self.metrics_registry.record_collection("movie", outcome.legacy_state)
 
-            if delivery_outcome(result).category == "collection_limit_reached":
+            if outcome.category == "collection_limit_reached":
                 self.create_task(
                     self.notifier.send_failure_alert(
                         parsed,
@@ -439,12 +509,19 @@ class WebhookHandlers:
                         "collection_limit_reached",
                         user=parsed.username,
                         is_retryable=False,
+                        operation="collection",
+                        result=result,
+                        account_scope="primary",
                     )
                 )
+            elif outcome.state == DeliveryState.SUCCESS:
+                record_recovery = getattr(self.notifier, "record_recovery", None)
+                if callable(record_recovery):
+                    self.create_task(record_recovery("trakt", "primary", "collection"))
 
-            if not result.get("send_blocked"):
+            if was_queued or outcome.state == DeliveryState.SUCCESS:
                 self.scrobble_stats["collections"] = self.scrobble_stats.get("collections", 0) + 1
-            radarr_state = "queued" if self.is_temporary_error(result) else delivery_outcome(result).legacy_state
+            radarr_state = "queued" if was_queued else outcome.legacy_state
             radarr_trace = [
                 make_trace_step("auth", "pass"),
                 make_trace_step("server_enabled", "pass", "radarr"),
@@ -453,10 +530,8 @@ class WebhookHandlers:
             ]
             self.log_event(parsed, action_taken, result, decision_trace=radarr_trace)
 
-            if (
-                self.settings_mgr.is_collection_notification_enabled()
-                and not result.get("send_blocked")
-                and delivery_outcome(result).state in (DeliveryState.SUCCESS, DeliveryState.RETRY_PENDING)
+            if self.settings_mgr.is_collection_notification_enabled() and (
+                was_queued or outcome.state == DeliveryState.SUCCESS
             ):
                 self.create_task(self.notifier.dispatch(parsed, "collection"))
 
@@ -477,26 +552,33 @@ class WebhookHandlers:
             return {"status": root_state, "event": "radarr.download", "action": "collection", "result": result}
         except Exception as e:
             self.logger.error(f"Error processing Radarr collection sync: {e}")
-            self.queue_mgr.enqueue(
-                "sync_collection",
-                trakt_payload,
-                error=str(e),
-                username="default",
-                eligibility_media=parsed,
-                source_service="radarr",
-            )
-            self.metrics_registry.record_collection("movie", "queued")
+            queued = False
+            if self.settings_mgr.is_sync_collection_enabled():
+                self.queue_mgr.enqueue(
+                    "sync_collection",
+                    trakt_payload,
+                    error=str(e),
+                    username="default",
+                    eligibility_media=parsed,
+                    source_service="radarr",
+                )
+                queued = True
+                self.metrics_registry.record_collection("movie", "queued")
             radarr_fail_trace = [
                 make_trace_step("auth", "pass"),
                 make_trace_step("server_enabled", "pass", "radarr"),
-                make_trace_step("delivery", "hold", "Queued for retry after error"),
+                make_trace_step(
+                    "delivery",
+                    "hold" if queued else "fail",
+                    "Queued for retry after error" if queued else str(e)[:180],
+                ),
             ]
-            self.log_event(parsed, action_taken, {"error": str(e), "queued": True}, decision_trace=radarr_fail_trace)
+            self.log_event(parsed, action_taken, {"error": str(e), "queued": queued}, decision_trace=radarr_fail_trace)
             self.metrics_registry.record_request("radarr", 500)
             self.webhook_debugger.update_status(
                 debug_entry["id"], status="error", reason=str(e), decision_trace=radarr_fail_trace
             )
-            return {"status": "error", "error": str(e), "queued": True}
+            return {"status": "error", "error": str(e), "queued": queued}
 
     async def _send_trakt(
         self,
@@ -505,7 +587,10 @@ class WebhookHandlers:
         request: Awaitable[dict[str, Any]],
     ) -> dict[str, Any]:
         policy = self.observation_policy or EligibilityPolicy(
-            media_filter=self.settings_mgr.is_media_allowed, tracker_enabled=self.settings_mgr.is_tracker_enabled
+            media_filter=self.settings_mgr.is_media_allowed,
+            tracker_enabled=self.settings_mgr.is_tracker_enabled,
+            collection_enabled=self.settings_mgr.is_sync_collection_enabled,
+            collection_disabled_reason=self.settings_mgr.get_collection_disabled_reason,
         )
         if capability == "collection":
             return await send_with_eligibility(

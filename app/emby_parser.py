@@ -118,6 +118,9 @@ def parse_emby_webhook(
     # Resolve external IDs
     provider_ids = item.get("ProviderIds") if isinstance(item.get("ProviderIds"), dict) else {}
     ids = _extract_provider_ids(provider_ids, payload)
+    series_provider_ids = item.get("SeriesProviderIds") if isinstance(item.get("SeriesProviderIds"), dict) else {}
+    show_ids = _extract_provider_ids(series_provider_ids, {}) if media_type == "episode" else {}
+    ids_scope = "episode" if media_type == "episode" else "auto"
 
     # Resolve PlaybackInfo & Ticks
     playback_info = payload.get("PlaybackInfo", {}) if isinstance(payload.get("PlaybackInfo"), dict) else {}
@@ -199,5 +202,7 @@ def parse_emby_webhook(
         poster_url=poster_url,
         backdrop_url=backdrop_url,
         ids=ids,
+        show_ids=show_ids,
+        ids_scope=ids_scope,
         raw_payload=payload,
     )

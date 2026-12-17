@@ -1359,8 +1359,10 @@ async def test_simkl_id_rejection_suppresses_only_same_playback_request_within_v
             await client.post("/webhook", json=plex_movie_event(event, offset))
             await drain_runtime_tasks(runtime)
 
+    # Same viewing generation suppresses unchanged identity even as progress advances (12.0%),
+    # while starting a new viewing after stop retries at 10.0%.
     starts = [call.args[1]["progress"] for call in simkl.await_args_list if call.args[0].startswith("/scrobble/start")]
-    assert starts == [10.0, 12.0, 10.0]
+    assert starts == [10.0, 10.0]
 
 
 @pytest.mark.asyncio

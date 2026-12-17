@@ -7,12 +7,14 @@ from app.config import Config
 from app.services.settings_domains import (
     BACKUP_SCHEDULE_INTERVAL_MAX_HOURS,
     BACKUP_SCHEDULE_INTERVAL_MIN_HOURS,
+    FAILURE_TRACKERS,
     NOTIFICATION_CHANNELS,
     NOTIFICATION_ROUTE_EVENTS,
     SESSION_POLLING_INTERVAL_MAX_SECONDS,
     SESSION_POLLING_INTERVAL_MIN_SECONDS,
     AcquisitionSettings,
     BackupScheduleSettings,
+    FailureAlertSettings,
     MediaRules,
     NotificationSettings,
     ReconciliationSettings,
@@ -54,6 +56,24 @@ def default_session_polling(config: type[Config]) -> SessionPollingSettings:
     }
 
 
+def default_failure_alerts() -> FailureAlertSettings:
+    """Return recommended incident-aware defaults for granular failure alerts."""
+    return {
+        "categories": {
+            "watch_history": "terminal_only",
+            "collection_quota": "first_incident",
+            "collection_failure": "terminal_only",
+            "realtime_playback": "off",
+            "reconciliation": "terminal_only",
+            "cowatch": "terminal_only",
+        },
+        "transient_retry_alerts": False,
+        "incident_reminder_24h": False,
+        "incident_recovery_alerts": False,
+        "tracker_overrides": {tracker: "inherit" for tracker in FAILURE_TRACKERS},
+    }
+
+
 def default_notifications(config: type[Config]) -> NotificationSettings:
     """Detect initial default notification settings from Config."""
     return {
@@ -84,6 +104,7 @@ def default_notifications(config: type[Config]) -> NotificationSettings:
             event: {"destinations": sorted(NOTIFICATION_CHANNELS), "severity": "normal", "profiles": []}
             for event in NOTIFICATION_ROUTE_EVENTS
         },
+        "failure_alerts": default_failure_alerts(),
     }
 
 

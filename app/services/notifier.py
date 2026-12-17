@@ -14,6 +14,12 @@ import httpx
 from app.config import Config
 from app.plex_parser import ParsedMedia
 from app.services.eligibility import EligibilityDecision, is_viewing_observation, send_with_eligibility
+from app.services.failure_alerts import (
+    FailureAlertContext,
+    classify_failure_alert,
+    format_failure_alert_message,
+    format_recovery_alert_message,
+)
 from app.services.notification_delivery import (
     DISCORD_COLOR_COWATCH as DISCORD_COLOR_COWATCH,
 )
@@ -28,7 +34,14 @@ from app.services.notification_delivery import (
 from app.services.notification_delivery import (
     get_trakt_url as get_trakt_url,
 )
-from app.services.notification_preferences import NotificationCooldowns, NotificationPreferences
+from app.services.notification_incidents import NotificationIncidentStore
+from app.services.notification_preferences import (
+    FAILURE_COOLDOWN_SECONDS,
+    INCIDENT_REMINDER_SECONDS,
+    NotificationCooldowns,
+    NotificationPreferences,
+)
+from app.services.url_resolver import ExternalUrlResolver
 from app.transports import TransportFactory
 
 logger = logging.getLogger("notifier")
@@ -50,12 +63,24 @@ class Notifier(NotificationDelivery):
         clock: Callable[[], float] | None = None,
         transport_factory: TransportFactory | None = None,
         viewing_guard: Callable[[ParsedMedia], EligibilityDecision] | None = None,
+        incident_store: NotificationIncidentStore | None = None,
+        metrics_registry: Any = None,
     ) -> None:
         self._settings = settings
         preferences = NotificationPreferences(config, self._get_overrides)
         super().__init__(config, preferences, clock or time.time, transport_factory)
         self._cooldowns = NotificationCooldowns()
         self._viewing_guard = viewing_guard
+        self.incident_store = incident_store or NotificationIncidentStore(clock=self._clock)
+        self._metrics = metrics_registry
+
+    def _safe_action_url(self) -> str | None:
+        settings_obj = cast(Any, self.settings) if hasattr(self.settings, "get_external_url_override") else None
+        return ExternalUrlResolver(self.config, settings_obj).build("/")
+
+    def _record_failure_metric(self, ctx: FailureAlertContext, disposition: str) -> None:
+        if self._metrics is not None and hasattr(self._metrics, "record_failure_alert"):
+            self._metrics.record_failure_alert(ctx.category, ctx.tracker, ctx.reason_code, disposition)
 
     async def _with_viewing_guard(self, media: ParsedMedia, delivery: Awaitable[_Result]) -> _Result:
         guard = self._viewing_guard
@@ -98,6 +123,7 @@ class Notifier(NotificationDelivery):
 
     def get_status(self) -> dict[str, Any]:
         """Returns the current activation state for configured notification channels."""
+        policy = self._preferences.failure_policy()
         return {
             "discord": bool(self._get_discord_url()),
             "telegram": bool(self._get_telegram_token() and self._get_telegram_chat_id()),
@@ -116,47 +142,230 @@ class Notifier(NotificationDelivery):
             ),
             "notify_on_token_expiry": self._is_event_enabled("notify_on_token_expiry", "NOTIFY_ON_TOKEN_EXPIRY", True),
             "weekly_digest_enabled": self._is_event_enabled("weekly_digest_enabled", "WEEKLY_DIGEST_ENABLED", False),
+            "failure_alerts": {
+                "categories": dict(policy.categories),
+                "transient_retry_alerts": policy.transient_retry_alerts,
+                "incident_reminder_24h": policy.incident_reminder_24h,
+                "incident_recovery_alerts": policy.incident_recovery_alerts,
+                "tracker_overrides": dict(policy.tracker_overrides),
+            },
+        }
+
+    def preview_failure_policy(
+        self,
+        *,
+        category: str = "watch_history",
+        tracker: str = "trakt",
+        user: str = "",
+        is_terminal: bool = True,
+    ) -> dict[str, Any]:
+        """Evaluate failure alert precedence and destinations without mutating state."""
+        policy = self._preferences.failure_policy()
+        mode, mode_reason = policy.resolve_mode(category, tracker)
+        route = self._preferences.route("failure")
+        configured = sorted(self._configured_operational_channels(route.destinations))
+        profile_ok = route.includes_profile(user)
+        would_send = True
+        reason = mode_reason
+        if mode == "off":
+            would_send = False
+        elif not is_terminal and not policy.transient_retry_alerts and mode != "all":
+            would_send = False
+            reason = "Transient retry alerts are disabled by policy."
+        elif not profile_ok:
+            would_send = False
+            reason = "User profile is excluded from the failure route subscription."
+        elif not configured:
+            would_send = False
+            reason = "No configured channels are selected on the failure route."
+
+        if mode == "first_incident":
+            cooldown_summary = (
+                "One alert per unresolved incident (24h aggregate reminder enabled)."
+                if policy.incident_reminder_24h
+                else "One alert per unresolved incident until resolved."
+            )
+        elif mode == "off":
+            cooldown_summary = "Alerts disabled for this category/tracker; sync and logs are unaffected."
+        else:
+            cooldown_summary = "30-minute per-operation/channel cooldown for repeated terminal failures."
+
+        effective_severity = "high" if route.severity == "normal" else route.severity
+        return {
+            "category": category,
+            "tracker": tracker,
+            "effective_mode": mode,
+            "would_send": would_send,
+            "reason": reason,
+            "destinations": configured,
+            "severity": effective_severity,
+            "cooldown_summary": cooldown_summary,
         }
 
     async def send_failure_alert(
         self,
-        media: ParsedMedia,
+        media: ParsedMedia | None,
         failed_tracker: str,
         error_msg: str,
         user: str = "",
         is_retryable: bool = False,
         client: Optional[httpx.AsyncClient] = None,
+        *,
+        operation: str | None = None,
+        result: Any = None,
+        operation_id: str | None = None,
+        is_household: bool = False,
+        account_scope: str | None = None,
+        partial_success_trackers: tuple[str, ...] | list[str] = (),
+        retry_disposition: str | None = None,
+        redact_title: bool = False,
+        context: FailureAlertContext | None = None,
     ) -> bool:
-        """Sends a failure alert notification with spam-prevention deduplication."""
-        if not self._is_event_enabled("notify_on_failure", "NOTIFY_ON_FAILURE", True):
-            return False
-        if not self._profile_subscribed("failure", user):
-            return False
-
-        if not self._cooldowns.begin_failure(media.title or "Unknown", failed_tracker, str(error_msg), self._clock()):
-            logger.debug("Suppressing duplicate failure alert")
-            return False
-
-        safe_title = (media.title or "Unknown")[:120]
-        retry_note = " Retry is queued." if is_retryable else ""
-        if failed_tracker == "Trakt collection" and "collection_limit_reached" in str(error_msg):
-            message = (
-                f"Trakt has reached its collection limit while adding {safe_title}. No retry was queued. "
-                "Disable automatic collection adds in Settings Hub (or with SYNC_COLLECTION=false) "
-                "or retry after Trakt permits them."
-            )
-        else:
-            message = f"{failed_tracker} sync failed for {safe_title}.{retry_note}"
-        return await self._with_viewing_guard(
+        """Send a policy-governed, incident-deduplicated failure alert."""
+        policy = self._preferences.failure_policy()
+        ctx = context or classify_failure_alert(
             media,
-            self.send_operational_notification(
-                "failure",
-                f"Sync failed: {safe_title}",
-                message,
-                severity="high",
-                client=client,
-            ),
+            failed_tracker,
+            str(error_msg or ""),
+            user=user,
+            is_retryable=is_retryable,
+            operation=operation,
+            result=result,
+            operation_id=operation_id,
+            is_household=is_household,
+            account_scope=account_scope,
+            partial_success_trackers=partial_success_trackers,
+            retry_disposition=retry_disposition,
+            redact_title=redact_title,
         )
+        mode, _mode_reason = policy.resolve_mode(ctx.category, ctx.tracker)
+        if mode == "off":
+            self._record_failure_metric(ctx, "disabled" if not policy.master_enabled else "suppressed")
+            return False
+
+        if not ctx.is_terminal and not policy.transient_retry_alerts and mode != "all":
+            self._record_failure_metric(ctx, "suppressed")
+            return False
+
+        now = self._clock()
+        if (
+            ctx.reason_code == "auth_required"
+            and self._is_event_enabled("notify_on_token_expiry", "NOTIFY_ON_TOKEN_EXPIRY", True)
+            and self._cooldowns.has_recent_token(ctx.tracker, now)
+        ):
+            self._record_failure_metric(ctx, "suppressed")
+            return False
+
+        route = self._preferences.route("failure")
+        if not route.includes_profile(ctx.user):
+            self._record_failure_metric(ctx, "suppressed")
+            return False
+
+        if (
+            media is not None
+            and self._viewing_guard is not None
+            and is_viewing_observation(media.event)
+            and not self._viewing_guard(media).eligible
+        ):
+            self._record_failure_metric(ctx, "suppressed")
+            return False
+
+        configured_destinations = self._configured_operational_channels(route.destinations)
+        if not configured_destinations:
+            self._record_failure_metric(ctx, "suppressed")
+            return False
+
+        reminder_seconds = float(INCIDENT_REMINDER_SECONDS) if policy.incident_reminder_24h else None
+        reservation = self.incident_store.begin_delivery(
+            ctx,
+            configured_destinations,
+            mode,
+            cooldown_seconds=float(FAILURE_COOLDOWN_SECONDS),
+            reminder_seconds=reminder_seconds,
+            now=now,
+        )
+        if reservation.suppressed or not reservation.allowed_channels:
+            logger.debug("Suppressing duplicate failure alert (%s)", reservation.incident_key)
+            self._record_failure_metric(ctx, "suppressed")
+            return False
+
+        title, message = format_failure_alert_message(
+            ctx,
+            action_url=self._safe_action_url(),
+            is_reminder=reservation.is_reminder,
+            suppressed_count=reservation.suppressed_count_before,
+        )
+        severity = "high" if route.severity == "normal" else route.severity
+        outcomes: dict[str, bool] = {}
+        try:
+            delivery_coro = self._deliver_operational_notification_per_channel(
+                reservation.allowed_channels,
+                severity,
+                title,
+                message,
+                client=client,
+            )
+            if media is not None:
+                outcomes = await self._with_viewing_guard(media, delivery_coro)
+            else:
+                outcomes = await delivery_coro
+        except Exception:
+            logger.warning("Failure alert delivery raised unexpectedly; preserving scrobbling.")
+            outcomes = {ch: False for ch in reservation.allowed_channels}
+        finally:
+            self.incident_store.finish_delivery(
+                reservation.incident_key,
+                reservation.token,
+                outcomes,
+                now=self._clock(),
+            )
+
+        succeeded_count = sum(1 for ok in outcomes.values() if ok)
+        if succeeded_count == len(reservation.allowed_channels) and succeeded_count > 0:
+            self._record_failure_metric(ctx, "sent")
+            return True
+        if succeeded_count > 0:
+            self._record_failure_metric(ctx, "partial")
+            return True
+        self._record_failure_metric(ctx, "failed")
+        return False
+
+    async def record_recovery(
+        self,
+        tracker: str,
+        account_scope: str,
+        operation_kind: str,
+        *,
+        client: Optional[httpx.AsyncClient] = None,
+    ) -> bool:
+        """Close matching open incidents on confirmed delivery and optionally notify."""
+        resolved = self.incident_store.record_recovery(tracker, account_scope, operation_kind, now=self._clock())
+        if not resolved:
+            return False
+        policy = self._preferences.failure_policy()
+        if not policy.master_enabled or not policy.incident_recovery_alerts:
+            return False
+        title, message = format_recovery_alert_message(
+            tracker,
+            account_scope,
+            operation_kind,
+            action_url=self._safe_action_url(),
+        )
+        delivered = await self.send_operational_notification(
+            "failure",
+            title,
+            message,
+            severity="normal",
+            client=client,
+        )
+        if delivered and self._metrics is not None and hasattr(self._metrics, "record_failure_alert"):
+            self._metrics.record_failure_alert(
+                str(resolved[0].get("category") or "operational"),
+                str(resolved[0].get("tracker") or tracker),
+                str(resolved[0].get("reason_code") or "unknown_failure"),
+                "recovered",
+            )
+        return delivered
 
     async def dispatch(
         self,

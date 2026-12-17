@@ -1091,6 +1091,8 @@ class DemoManager:
             "runtime": {
                 "app_name": "Omniscrobble",
                 "app_version": app_version,
+                "git_sha": None,
+                "git_sha_source": "unknown",
                 "python_version": "3.13.0",
                 "os_system": "Linux",
                 "os_machine": "x86_64",
@@ -1098,7 +1100,7 @@ class DemoManager:
                 "uptime": "4d 12h 18m",
             },
             "schema_versions": {
-                "queue_db": {"observed_version": 3, "current_version": 3, "status": "supported"},
+                "queue_db": {"observed_version": 4, "current_version": 4, "status": "supported"},
                 "incognito_db": {
                     "observed_version": 1,
                     "current_version": 1,
@@ -1106,6 +1108,11 @@ class DemoManager:
                     "coverage": "complete",
                     "viewing_held": False,
                     "global_pause_active": False,
+                },
+                "notification_incidents_db": {
+                    "observed_version": 1,
+                    "current_version": 1,
+                    "status": "supported",
                 },
                 "watch_lists_json": {"observed_version": 1, "current_version": 1, "status": "supported"},
                 "settings_json": {"observed_version": 1, "current_version": 1, "status": "supported"},
@@ -1126,6 +1133,12 @@ class DemoManager:
                 "thresholds": {"episode": 80.0, "movie": 90.0, "min_duration_seconds": 300},
                 "multi_server_mirroring": True,
                 "sync_collection": True,
+                "sync_collection_info": {
+                    "override": None,
+                    "environment": True,
+                    "effective": True,
+                    "source": "environment",
+                },
                 "webhook_secret_enabled": True,
                 "allow_open_admin": False,
                 "cookie_samesite": "lax",

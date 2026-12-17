@@ -56,4 +56,21 @@ host dependencies were unavailable. One duplicate mobile case was skipped
 because Chromium covers it. The suite still emits SQLite connection resource
 warnings on Python 3.14. The GitHub matrix is pending.
 
+## Failure Alert Settings
+
+`NotificationSettings` now includes `failure_alerts` (`FailureAlertSettings` in
+`app/services/settings_domains.py`) alongside legacy `notify_on_failure` and
+`notification_routes.failure`:
+
+- **Defaults & Migration**: Existing settings documents without `failure_alerts` inherit
+  category defaults (`watch_history: terminal_only`, `collection_quota: first_incident`,
+  `collection_failure: terminal_only`, `reconciliation: terminal_only`,
+  `cowatch: terminal_only`, `realtime_playback: off`), `transient_retry_alerts: false`,
+  `incident_reminder_24h: false`, `incident_recovery_alerts: false`, and empty narrowing
+  `tracker_overrides` (`inherit`) without altering saved routes or master flags.
+- **Validation & Precedence**: Partial updates deep-merge into existing `failure_alerts`,
+  invalid modes or unknown categories are ignored by `failure_alert_fields()` without
+  clobbering valid saved fields (consistent with `validate_fields()`), and tracker overrides
+  can only narrow (never widen) the resolved category policy.
+
 See [CQ-026 notification delivery](NOTIFICATION_DELIVERY.md) for notification routing and provider delivery.

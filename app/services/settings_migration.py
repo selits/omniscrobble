@@ -108,6 +108,18 @@ def migrate_settings(
         for event, route in overrides["notification_routes"].items():
             routes[event].update(route)
         overrides["notification_routes"] = routes
+    if "failure_alerts" in overrides:
+        base_fa = deepcopy(notification_defaults.get("failure_alerts", {}))
+        patch_fa = overrides["failure_alerts"]
+        if isinstance(patch_fa, dict):
+            if "categories" in patch_fa and isinstance(base_fa.get("categories"), dict):
+                base_fa["categories"].update(patch_fa["categories"])
+            if "tracker_overrides" in patch_fa and isinstance(base_fa.get("tracker_overrides"), dict):
+                base_fa["tracker_overrides"].update(patch_fa["tracker_overrides"])
+            for flag in ("transient_retry_alerts", "incident_reminder_24h", "incident_recovery_alerts"):
+                if flag in patch_fa:
+                    base_fa[flag] = patch_fa[flag]
+        overrides["failure_alerts"] = base_fa
     state["notifications"] = overrides
 
     state["logs"].update(validate_fields(LogArchiveSettings, document.get("logs")))

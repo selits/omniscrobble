@@ -137,6 +137,7 @@ def build_services(
     from app.services.log_manager import LogManager
     from app.services.loop_prevention import LoopPreventionManager
     from app.services.multi_tracker import MultiTrackerManager
+    from app.services.notification_incidents import NotificationIncidentStore
     from app.services.notifier import Notifier
     from app.services.playback_manager import PlaybackManager
     from app.services.queue_manager import QueueManager
@@ -194,13 +195,17 @@ def build_services(
             active_playback_guard=playback.admits_active_observation,
             realtime_playback_guard=playback.plex_realtime_is_current,
             anime_progress_guard=incognito.allows_anime_progress,
+            collection_enabled=settings.is_sync_collection_enabled,
+            collection_disabled_reason=settings.get_collection_disabled_reason,
         )
+        incident_store = NotificationIncidentStore(data / "notification_incidents.db", clock=clock)
         notifications = Notifier(
             config,
             settings=settings,
             clock=clock,
             transport_factory=transport_factory,
             viewing_guard=tracker_eligibility.live_viewing,
+            incident_store=incident_store,
         )
         letterboxd = LetterboxdClient(
             config,

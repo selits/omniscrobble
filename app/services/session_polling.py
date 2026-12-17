@@ -6,7 +6,7 @@ import logging
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from app.jellyfin_parser import _extract_provider_ids
 from app.media_identity import identifier, mapping, normalize_plex_rating_key
@@ -170,7 +170,16 @@ def parse_plex_polled_session(row: dict[str, Any], server_id: str) -> PolledSess
     guid_list: list[dict[str, str]] = (
         [item for item in guid_raw if isinstance(item, dict)] if isinstance(guid_raw, list) else []
     )
-    ids = parse_plex_ids(guid_list, str(row.get("guid") or ""))
+    modern_ids = parse_plex_ids(guid_list, "")
+    ids = modern_ids or parse_plex_ids([], str(row.get("guid") or ""))
+    plex_ids_scope: Literal["auto", "show", "episode"] = "auto"
+    plex_show_ids: dict[str, Any] = {}
+    if media_type == "episode":
+        if modern_ids:
+            plex_ids_scope = "episode"
+        elif ids:
+            plex_ids_scope = "show"
+            plex_show_ids = dict(ids)
     rating_key = normalize_plex_rating_key(row.get("ratingKey"))
 
     show_title: str | None = None
@@ -258,6 +267,8 @@ def parse_plex_polled_session(row: dict[str, Any], server_id: str) -> PolledSess
         poster_url=poster_url,
         backdrop_url=backdrop_url,
         ids=ids,
+        show_ids=plex_show_ids,
+        ids_scope=plex_ids_scope,
         raw_payload=raw_payload,
     )
     session_key = _build_session_key(
@@ -314,6 +325,11 @@ def parse_mediabrowser_polled_session(
     raw_provider_ids = item.get("ProviderIds")
     provider_ids: dict[str, Any] = raw_provider_ids if isinstance(raw_provider_ids, dict) else {}
     ids = _extract_provider_ids(provider_ids, item)
+    raw_series_ids = item.get("SeriesProviderIds")
+    mb_show_ids = (
+        _extract_provider_ids(raw_series_ids, {}) if item_type == "episode" and isinstance(raw_series_ids, dict) else {}
+    )
+    mb_ids_scope: Literal["auto", "show", "episode"] = "episode" if item_type == "episode" else "auto"
     item_id = str(item.get("Id") or "").strip() or None
 
     show_title: str | None = None
@@ -377,6 +393,8 @@ def parse_mediabrowser_polled_session(
         poster_url=poster_url,
         backdrop_url=backdrop_url,
         ids=ids,
+        show_ids=mb_show_ids,
+        ids_scope=mb_ids_scope,
         raw_payload=raw_payload,
     )
     session_key = _build_session_key(

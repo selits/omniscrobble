@@ -15,7 +15,12 @@ from app.clocks import Clock, resolve_clock
 from app.operations import TimeValue
 from app.services.atomic_writer import atomic_write_text
 from app.services.completion_policy import NATIVE_WATCH_THRESHOLD, CompletionPolicy
-from app.services.eligibility import blocked_media_send, media_file_path, send_with_eligibility
+from app.services.eligibility import (
+    EligibilityDecision,
+    blocked_media_send,
+    media_file_path,
+    send_with_eligibility,
+)
 from app.services.log_manager import sanitize_credentials
 from app.services.operation_conversion import ELIGIBILITY_MEDIA_KEY as ELIGIBILITY_MEDIA_KEY
 from app.services.operation_conversion import LegacyQueueOperation, from_queue_record, source_facts_from_media
@@ -34,7 +39,12 @@ try:
 except ImportError:
     from config import Config
     from plex_parser import ParsedMedia
-    from services.result_normalizer import RetryDisposition, delivery_outcome, trakt_history_result, trakt_rating_result
+    from services.result_normalizer import (
+        RetryDisposition,
+        delivery_outcome,
+        trakt_history_result,
+        trakt_rating_result,
+    )
     from trakt_client import TraktClient
 
 logger = logging.getLogger("queue_manager")
@@ -1222,13 +1232,34 @@ async def process_queue(
     simkl_client: Optional[Any] = None,
     eligibility_policy: Optional[Any] = None,
     settings_manager: Optional[Any] = None,
-    collection_enabled: bool = True,
+    collection_enabled: bool | Callable[[], bool] | None = None,
+    metrics_registry: Optional[Any] = None,
+    on_collection_recovered: Optional[Callable[[str, str], None]] = None,
 ) -> dict[str, int]:
     """Drain pending items from the offline queue and dispatch to their tracker."""
     succeeded = 0
     failed = 0
     processed = 0
     examined_ids: set[int] = set()
+
+    def is_collection_enabled() -> bool:
+        if callable(collection_enabled):
+            return bool(collection_enabled())
+        if isinstance(collection_enabled, bool):
+            return collection_enabled
+        if settings_manager is not None:
+            return bool(settings_manager.is_sync_collection_enabled())
+        if eligibility_policy is not None:
+            return bool(eligibility_policy.destination("trakt", "collection", "movie").eligible)
+        return False
+
+    def collection_source() -> str:
+        if settings_manager is not None:
+            try:
+                return str(settings_manager.get_sync_collection_info().get("source") or "unknown")
+            except Exception:
+                return "unknown"
+        return "policy" if eligibility_policy is not None else "unknown"
 
     while processed < max(0, max_items):
         pending = queue_mgr.claim_pending(limit=1, exclude_ids=examined_ids, on_expired=on_result)
@@ -1246,7 +1277,9 @@ async def process_queue(
         payload = cast(dict[str, Any], raw_payload) if payload_is_valid else {}
         eligibility_data = item.get(ELIGIBILITY_MEDIA_KEY)
 
-        if event_type == "sync_collection" and not collection_enabled:
+        if event_type == "sync_collection" and not is_collection_enabled():
+            if metrics_registry is not None:
+                metrics_registry.record_collection_policy("queue_drain", "blocked", collection_source())
             queue_mgr.release_claim(item_id)
             continue
 
@@ -1377,7 +1410,9 @@ async def process_queue(
             media_type = str(queued_media_type or simkl_media_type or "movie")
             decision = eligibility_policy.destination(tracker, capability, media_type)
             if not decision.eligible:
-                if decision.code == "tracker_paused":
+                if decision.code in {"tracker_paused", "collection_disabled"}:
+                    if decision.code == "collection_disabled" and metrics_registry is not None:
+                        metrics_registry.record_collection_policy("queue_drain", "blocked", collection_source())
                     queue_mgr.release_claim(item_id)
                     continue
                 queue_mgr.mark_failure(item_id, decision.reason, max_retries=1)
@@ -1498,9 +1533,21 @@ async def process_queue(
                     decision = queued_media_decision()
                     if not decision.eligible:
                         return decision
+                    if event_type == "sync_collection" and not is_collection_enabled():
+                        return EligibilityDecision(False, "Collection sync is disabled.", "collection_disabled")
                     return eligibility_policy.destination(tracker, capability, queued_media.media_type)
 
                 res = await send_with_eligibility(recheck_queue_delivery, request)
+            elif event_type == "sync_collection":
+
+                def recheck_collection_delivery():
+                    if not is_collection_enabled():
+                        return EligibilityDecision(False, "Collection sync is disabled.", "collection_disabled")
+                    if eligibility_policy is not None:
+                        return eligibility_policy.destination("trakt", "collection", "movie")
+                    return EligibilityDecision(True, "Allowed", "eligible")
+
+                res = await send_with_eligibility(recheck_collection_delivery, request)
             else:
                 res = await request
             if event_type == "sync_history":
@@ -1508,20 +1555,31 @@ async def process_queue(
             elif event_type == "sync_ratings":
                 res = trakt_rating_result(res)
             if res.get("send_blocked") is True:
+                if event_type == "sync_collection" and metrics_registry is not None:
+                    metrics_registry.record_collection_policy("queue_drain", "blocked", collection_source())
                 queue_mgr.release_claim(item_id)
                 report("queued", str(res.get("reason") or "Queued delivery is no longer eligible."))
                 processed -= 1
                 continue
+            if event_type == "sync_collection" and metrics_registry is not None:
+                metrics_registry.record_collection_policy("queue_drain", "attempted", collection_source())
 
             outcome = delivery_outcome(res, duplicate_sensitive=event_type in DUPLICATE_SENSITIVE_EVENT_TYPES)
             status = res.get("status")
             error_val = res.get("error")
             if outcome.legacy_state == "failed":
+                if event_type == "sync_collection" and metrics_registry is not None:
+                    metrics_registry.record_collection_policy("queue_drain", "failed", collection_source())
                 reason = str(error_val or res)
                 logger.warning(
                     "Queued event %s (%s) returned an error: %s", item_id, event_type, queue_mgr.sanitize_error(reason)
                 )
                 if outcome.retry != RetryDisposition.NONE:
+                    if res.get("retry_blocked") and event_type == "sync_collection":
+                        queue_mgr.release_claim(item_id)
+                        report("queued", str(res.get("retry_blocked")))
+                        processed -= 1
+                        continue
                     if outcome.retry == RetryDisposition.CONFIRM_HISTORY:
                         reason = "Outcome uncertain after transient tracker failure; retry may duplicate watch history."
                         queue_mgr.mark_failure(item_id, reason, max_retries=1)
@@ -1561,6 +1619,11 @@ async def process_queue(
                 queue_mgr.mark_success(item_id)
                 report("success")
                 succeeded += 1
+                if event_type == "sync_collection":
+                    if metrics_registry is not None:
+                        metrics_registry.record_collection_policy("queue_drain", "succeeded", collection_source())
+                    if on_collection_recovered is not None:
+                        on_collection_recovered("trakt", "primary" if is_primary_target else raw_username)
                 logger.info(f"Successfully processed queued event {item_id} ({event_type})")
 
         except Exception as e:

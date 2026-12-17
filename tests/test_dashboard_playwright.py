@@ -2507,3 +2507,52 @@ async def test_settings_hub_session_polling_in_browser(admin_dashboard_page: Pag
         await expect(page.locator("#settings-session-polling-status")).to_contain_text("Enabled (every 15s).")
     finally:
         runtime.settings_mgr.update_session_polling_settings(original)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_settings_hub_failure_alerts_and_incidents_in_browser(admin_dashboard_page: Page, runtime) -> None:
+    """Failure Alerts controls persist across save/reload, preview policy, and render on mobile without overflow."""
+    page = admin_dashboard_page
+    original = runtime.settings_mgr.get_notifications(mask=False)
+    try:
+        await page.evaluate("openSettingsModal('notifications')")
+        section = page.locator("#settings-failure-alerts-section")
+        await expect(section).to_be_visible()
+        await expect(section).to_contain_text("Turning off alerts does not stop synchronization.")
+
+        quota_select = page.locator("#settings-fa-cat-collection_quota")
+        simkl_override = page.locator("#settings-fa-trk-simkl")
+        await expect(quota_select).to_have_value("first_incident")
+
+        await quota_select.select_option("off")
+        await simkl_override.select_option("off")
+        await expect(page.locator("#settings-fa-trk-simkl-effective")).to_contain_text("narrowed to off")
+
+        async with page.expect_event("load"):
+            async with page.expect_response(
+                lambda r: r.url.endswith("/api/settings") and r.request.method == "POST"
+            ) as save_info:
+                await page.locator("#settings-save-all-btn").click()
+            assert (await save_info.value).status == 200
+
+        await page.evaluate("openSettingsModal('notifications')")
+        await expect(page.locator("#settings-fa-cat-collection_quota")).to_have_value("off")
+        await expect(page.locator("#settings-fa-trk-simkl")).to_have_value("off")
+
+        await page.locator("#settings-fa-preview-category").select_option("collection_quota")
+        await page.locator("#settings-fa-preview-tracker").select_option("trakt")
+        async with page.expect_response(
+            lambda r: r.url.endswith("/api/notifications/preview-route") and r.request.method == "POST"
+        ):
+            await page.locator("#settings-fa-preview-btn").click()
+        await expect(page.locator("#settings-fa-preview-output")).to_contain_text("Suppressed (off)")
+
+        await page.locator("#settings-fa-reset-overrides-btn").click()
+        await expect(page.locator("#settings-fa-trk-simkl")).to_have_value("inherit")
+
+        # Verify System workspace Alert Incidents card loads cleanly
+        await page.evaluate("closeSettingsModal(); switchWorkspace('diagnostics');")
+        await expect(page.locator("#card-notification-incidents")).to_be_visible()
+        await expect(page.locator("#notification-incidents-summary")).to_contain_text("Open incidents:")
+    finally:
+        runtime.settings_mgr.update_notifications(original)

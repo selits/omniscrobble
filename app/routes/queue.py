@@ -33,7 +33,7 @@ class ProcessQueue(Protocol):
         simkl_client: SimklClient,
         eligibility_policy: Any,
         settings_manager: SettingsManager,
-        collection_enabled: bool,
+        collection_enabled: bool | Callable[[], bool] | None,
     ) -> Awaitable[dict[str, int]]: ...
 
 
@@ -203,10 +203,8 @@ class QueueHandlers:
             return {"status": "ok", "result": {}, "pending_count": 0}
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        effective_collection_enabled = (
-            self.collection_enabled()
-            if callable(self.collection_enabled)
-            else self.settings_manager.is_sync_collection_enabled()
+        live_collection_enabled = (
+            self.settings_manager.is_sync_collection_enabled
             if self.collection_enabled is None
             else self.collection_enabled
         )
@@ -218,7 +216,7 @@ class QueueHandlers:
             simkl_client=self.simkl,
             eligibility_policy=self.eligibility_policy,
             settings_manager=self.settings_manager,
-            collection_enabled=effective_collection_enabled,
+            collection_enabled=live_collection_enabled,
         )
         return {"status": "ok", "result": res, "pending_count": self.queue_mgr.get_pending_count()}
 

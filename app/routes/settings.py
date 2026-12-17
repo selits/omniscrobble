@@ -71,6 +71,10 @@ class NotificationTestRequest(BaseModel):
 
 class NotificationRoutePreviewRequest(BaseModel):
     event: str
+    category: Optional[str] = None
+    tracker: Optional[str] = None
+    dry_run: bool = False
+    is_terminal: bool = True
 
     model_config = {"extra": "ignore"}
 
@@ -329,14 +333,116 @@ class SettingsHandlers:
         self, payload: NotificationRoutePreviewRequest, request: Request
     ) -> dict[str, Any]:
         """Send a sample alert through one saved event route without creating a media event."""
+        from app.services.failure_alerts import FailureAlertContext, format_failure_alert_message
+        from app.services.settings_domains import (
+            FAILURE_ALERT_CATEGORIES,
+            FAILURE_TRACKERS,
+            NOTIFICATION_ROUTE_EVENTS,
+        )
+
+        is_failure_policy_preview = payload.event == "failure" and (
+            payload.dry_run or payload.category is not None or payload.tracker is not None
+        )
         if request.query_params.get("demo") == "true":
+            if is_failure_policy_preview:
+                cat = payload.category if payload.category in FAILURE_ALERT_CATEGORIES else "watch_history"
+                trk = payload.tracker if payload.tracker in FAILURE_TRACKERS else "trakt"
+                return {
+                    "status": "success",
+                    "success": True,
+                    "dry_run": payload.dry_run,
+                    "preview": {
+                        "category": cat,
+                        "tracker": trk,
+                        "effective_mode": "first_incident" if cat == "collection_quota" else "terminal_only",
+                        "would_send": cat != "realtime_playback",
+                        "reason": "Demo policy preview.",
+                        "destinations": ["discord"],
+                        "severity": "normal",
+                        "cooldown_summary": "Demo mode policy evaluation.",
+                    },
+                    "message": "Demo failure policy evaluated.",
+                }
             return {"status": "success", "success": True, "message": "Demo route preview delivered."}
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        from app.services.settings_domains import NOTIFICATION_ROUTE_EVENTS
 
         if payload.event not in NOTIFICATION_ROUTE_EVENTS:
             raise HTTPException(status_code=400, detail="Unknown notification event")
+
+        if is_failure_policy_preview:
+            cat = payload.category or "watch_history"
+            if cat not in FAILURE_ALERT_CATEGORIES:
+                raise HTTPException(status_code=400, detail="Unknown failure alert category")
+            trk_raw = (payload.tracker or "trakt").lower().strip()
+            trk = "mal" if trk_raw == "myanimelist" else trk_raw
+            if trk not in FAILURE_TRACKERS:
+                raise HTTPException(status_code=400, detail="Unknown failure alert tracker")
+            preview = self.notifier.preview_failure_policy(
+                category=cat,
+                tracker=trk,
+                is_terminal=payload.is_terminal,
+            )
+            if payload.dry_run:
+                return {
+                    "status": "success",
+                    "success": bool(preview["would_send"]),
+                    "dry_run": True,
+                    "preview": preview,
+                    "message": preview["reason"],
+                }
+            if not preview["would_send"]:
+                return {
+                    "status": "warning",
+                    "success": False,
+                    "dry_run": False,
+                    "preview": preview,
+                    "message": f"Sample suppressed: {preview['reason']}",
+                }
+            sample_ctx = FailureAlertContext(
+                category=cat,  # type: ignore[arg-type]
+                tracker=trk,
+                tracker_label=trk.upper() if trk == "tmdb" else ("MyAnimeList" if trk == "mal" else trk.capitalize()),
+                account_scope="primary",
+                is_household=(cat == "cowatch"),
+                operation_kind=(
+                    "collection"
+                    if cat in {"collection_quota", "collection_failure"}
+                    else (
+                        "realtime_playback"
+                        if cat == "realtime_playback"
+                        else ("reconciliation" if cat == "reconciliation" else "watch_history")
+                    )
+                ),
+                reason_code="collection_limit_reached" if cat == "collection_quota" else "permanent",
+                outcome="failed",
+                retry_disposition="none" if payload.is_terminal else "automatic",
+                is_terminal=payload.is_terminal,
+                operation_id=None,
+                item_fingerprint="sample",
+                display_title="Sample Title",
+            )
+            title, message = format_failure_alert_message(
+                sample_ctx,
+                action_url=self.notifier._safe_action_url(),
+                is_sample=True,
+            )
+            delivered = await self.notifier.send_operational_notification(
+                "failure",
+                title,
+                message,
+                severity=preview["severity"],
+            )
+            return {
+                "status": "success" if delivered else "warning",
+                "success": delivered,
+                "dry_run": False,
+                "preview": preview,
+                "message": "Sample failure alert delivered."
+                if delivered
+                else "No configured selected channel accepted the sample.",
+            }
+
         delivered = await self.notifier.send_operational_notification(
             payload.event,
             f"Omniscrobble route preview: {payload.event.replace('_', ' ').title()}",
@@ -350,6 +456,31 @@ class SettingsHandlers:
             if delivered
             else "No configured selected channel accepted the route preview.",
         }
+
+    def get_notification_incidents_endpoint(self, request: Request) -> dict[str, Any]:
+        """List redacted failure-alert incident deduplication status for admins."""
+        if request.query_params.get("demo") == "true":
+            return {
+                "status": "success",
+                "open_count": 0,
+                "total_suppressed": 0,
+                "last_notified_at": None,
+                "incidents": [],
+                "store_status": "demo",
+            }
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        return {"status": "success", **self.notifier.incident_store.summary(limit=50)}
+
+    def reset_notification_incident_endpoint(self, incident_key: str, request: Request) -> dict[str, Any]:
+        """Resolve and reset one failure-alert incident so future occurrences can alert again."""
+        if request.query_params.get("demo") == "true":
+            return {"status": "success", "reset": True, "incident_key": incident_key}
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        if not self.notifier.incident_store.reset_incident(incident_key):
+            raise HTTPException(status_code=404, detail="Incident not found")
+        return {"status": "success", "reset": True, "incident_key": incident_key}
 
     async def trigger_weekly_digest_endpoint(self, request: Request) -> dict[str, Any]:
         """Trigger an immediate dispatch of the weekly activity digest."""
@@ -367,6 +498,8 @@ _ROUTES = (
     ("/api/settings", "update_settings_endpoint", ["POST"]),
     ("/api/notifications/test", "test_notification_endpoint", ["POST"]),
     ("/api/notifications/preview-route", "preview_notification_route_endpoint", ["POST"]),
+    ("/api/notifications/incidents", "get_notification_incidents_endpoint", ["GET"]),
+    ("/api/notifications/incidents/{incident_key}/reset", "reset_notification_incident_endpoint", ["POST"]),
     ("/api/notifications/digest", "trigger_weekly_digest_endpoint", ["POST"]),
     ("/api/settings/save-all", "save_all_settings_alias", ["POST"]),
     ("/api/settings/rules", "get_rules_endpoint", ["GET"]),

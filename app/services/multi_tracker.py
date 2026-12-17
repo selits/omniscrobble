@@ -69,6 +69,8 @@ class MultiTrackerManager:
         self.eligibility = eligibility_policy or EligibilityPolicy(
             media_filter=self.settings.is_media_allowed,
             tracker_enabled=lambda tracker: self.settings.is_tracker_enabled(tracker),
+            collection_enabled=self.settings.is_sync_collection_enabled,
+            collection_disabled_reason=self.settings.get_collection_disabled_reason,
         )
         self._notifier = notifier_service
         self.simkl_client = simkl_client or SimklClient(
@@ -293,7 +295,13 @@ class MultiTrackerManager:
                     err_msg = str(trakt_res.get("error", "Unknown Trakt error"))
                     self.task_factory(
                         self.notifier.send_failure_alert(
-                            media, "Trakt", err_msg, user=media.username, is_retryable=False
+                            media,
+                            "Trakt",
+                            err_msg,
+                            user=media.username,
+                            is_retryable=False,
+                            operation="watch_history" if is_completion else "realtime_playback",
+                            result=trakt_res,
                         )
                     )
             except Exception as e:
@@ -302,7 +310,15 @@ class MultiTrackerManager:
                 if is_completion:
                     results["trakt"]["interrupted"] = True
                 self.task_factory(
-                    self.notifier.send_failure_alert(media, "Trakt", str(e), user=media.username, is_retryable=False)
+                    self.notifier.send_failure_alert(
+                        media,
+                        "Trakt",
+                        str(e),
+                        user=media.username,
+                        is_retryable=False,
+                        operation="watch_history" if is_completion else "realtime_playback",
+                        result=results["trakt"],
+                    )
                 )
 
         # -------------------------------------------------------------
@@ -348,7 +364,13 @@ class MultiTrackerManager:
                     err_msg = str(simkl_res.get("error", "Simkl error"))
                     self.task_factory(
                         self.notifier.send_failure_alert(
-                            media, "Simkl", err_msg, user=media.username, is_retryable=False
+                            media,
+                            "Simkl",
+                            err_msg,
+                            user=media.username,
+                            is_retryable=False,
+                            operation="watch_history" if is_completion else "realtime_playback",
+                            result=simkl_res,
                         )
                     )
             except Exception as e:
@@ -357,7 +379,15 @@ class MultiTrackerManager:
                 if is_completion:
                     results["simkl"]["interrupted"] = True
                 self.task_factory(
-                    self.notifier.send_failure_alert(media, "Simkl", str(e), user=media.username, is_retryable=False)
+                    self.notifier.send_failure_alert(
+                        media,
+                        "Simkl",
+                        str(e),
+                        user=media.username,
+                        is_retryable=False,
+                        operation="watch_history" if is_completion else "realtime_playback",
+                        result=results["simkl"],
+                    )
                 )
 
         # -------------------------------------------------------------
@@ -457,7 +487,13 @@ class MultiTrackerManager:
                                 err_msg = str(ani_res.get("errors", "AniList error"))
                                 self.task_factory(
                                     self.notifier.send_failure_alert(
-                                        media, "AniList", err_msg, user=media.username, is_retryable=False
+                                        media,
+                                        "AniList",
+                                        err_msg,
+                                        user=media.username,
+                                        is_retryable=False,
+                                        operation="watch_history",
+                                        result=ani_res,
                                     )
                                 )
                         except Exception as e:
@@ -492,7 +528,13 @@ class MultiTrackerManager:
                                 err_msg = str(mal_res.get("error", "MAL error"))
                                 self.task_factory(
                                     self.notifier.send_failure_alert(
-                                        media, "MyAnimeList", err_msg, user=media.username, is_retryable=False
+                                        media,
+                                        "MyAnimeList",
+                                        err_msg,
+                                        user=media.username,
+                                        is_retryable=False,
+                                        operation="watch_history",
+                                        result=mal_res,
                                     )
                                 )
                         except Exception as e:
@@ -563,7 +605,16 @@ class MultiTrackerManager:
                     results["retryable_trackers"].append("trakt")
                     results["retry_payloads"]["trakt"] = history_payload
                 if not media._incognito_override_confirmed:
-                    self.task_factory(self.notifier.send_failure_alert(media, "Trakt", str(e), user=media.username))
+                    self.task_factory(
+                        self.notifier.send_failure_alert(
+                            media,
+                            "Trakt",
+                            str(e),
+                            user=media.username,
+                            operation="watch_history",
+                            result={"status": "error", "error": str(e), "interrupted": True},
+                        )
+                    )
 
         # 2. Simkl Sync History
         if (
@@ -594,7 +645,17 @@ class MultiTrackerManager:
                 if normalize_result({"error": str(e)}).retryable:
                     results["retryable_trackers"].append("simkl")
                 if not media._incognito_override_confirmed:
-                    self.task_factory(self.notifier.send_failure_alert(media, "Simkl", str(e), user=media.username))
+                    self.task_factory(
+                        self.notifier.send_failure_alert(
+                            media,
+                            "Simkl",
+                            str(e),
+                            user=media.username,
+                            operation="watch_history",
+                            result={"status": "error", "error": str(e), "interrupted": True},
+                            partial_success_trackers=tuple(results["synced_trackers"]),
+                        )
+                    )
 
         # 3. TMDb (Watchlist / History)
         if "tmdb" in targets and self.tmdb_client.is_configured() and media.ids.get("tmdb"):

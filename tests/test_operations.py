@@ -504,7 +504,14 @@ async def test_queue_dispatch_compatibility_preserves_exact_request_account_even
     simkl.is_enabled.return_value = simkl.is_authenticated.return_value = True
     simkl.sync_history = AsyncMock(return_value={"status": "success"})
     callback = Mock()
-    result = await queue_module.process_queue(client, queue, user_mgr=users, simkl_client=simkl, on_result=callback)
+    result = await queue_module.process_queue(
+        client,
+        queue,
+        user_mgr=users,
+        simkl_client=simkl,
+        on_result=callback,
+        collection_enabled=True,
+    )
     assert result == {"succeeded": 1, "failed": 0, "processed": 1}
     assert queue.get_item(item_id)["payload"] == payload == saved
     assert queue.get_item(item_id)["status"] == "completed"

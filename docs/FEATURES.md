@@ -281,14 +281,19 @@ All notification channels, event toggles, per-event channel destinations, severi
 Set the user-accessible Omniscrobble address in **Settings Hub → General → Server Access** or with `EXTERNAL_URL`. Token expiration notifications use this validated address for re-authorization actions. If it is missing, notifications explain how to re-authorize from Settings and omit the action URL; the app never substitutes its bind address or an untrusted request host.
 
 - **1-Click Test Buttons**: Verify delivery for Discord, Telegram, Ntfy, Pushover, Gotify, or Matrix with instant visual status feedback directly in the modal.
-- **Route Preview**: Review selected channels, severity, and applicable alert cooldowns before saving event preferences.
-- **Send Sample Through Route**: Send a labeled sample to the saved event destinations to verify the complete routing setup without creating a media activity record.
+- **Route Preview & Failure Policy Dry-Run**: Review selected channels, effective category/tracker mode, and incident suppression status before saving preferences or sending a labeled sample.
+- **Send Sample Through Route**: Send a labeled sample to the saved event destinations to verify the complete routing setup without creating a media activity record or mutating incident state.
 - **⚡ Send Digest Now**: Test and immediately trigger a full activity digest across active notification channels or in demo mode.
 - **Credential Privacy**: Webhook URLs, bot tokens, auth tokens, and user keys are shielded (`••••••••`) in UI inputs and API payloads. Channel test failures report an HTTP status or connection failure. Captured outgoing HTTP request logs redact the destination URL.
 
-### Alert Throttling & Cooldowns
+### Granular Failure Alerts & Persistent Incident Deduplication
 
-Repeated tracker failure alerts for the same title, tracker, and error prefix are suppressed for 30 minutes. Once a token expiry alert reaches any configured destination, that service has a separate 24-hour cooldown.
+In **Settings Hub → 🔔 Notifications → Failure Alerts**, failure notifications are classified by operational category (`watch_history`, `realtime_playback`, `collection_quota`, `collection_failure`, `reconciliation`, `cowatch`) so non-critical playback rejections do not flood channels while terminal watch-history failures remain actionable:
+
+- **Per-Category Delivery Modes**: Configure each category independently as `all` (immediate attempts within the 30-minute per-operation/channel cooldown), `terminal_only` (suppresses automatic transient retries unless **Transient Retry Alerts** is enabled), `first_incident` (once per incident across restarts until recovered or reset), or `off`.
+- **Narrowing Tracker Overrides**: Optional per-tracker overrides (`trakt`, `simkl`, `anilist`, `mal`, `tmdb`, `letterboxd`) can further restrict a category (e.g., silence Simkl realtime playback without suppressing Trakt watch history) without bypassing category `off` or master `NOTIFY_ON_FAILURE=false`.
+- **Incident Lifecycle & System Reset**: Open failure incidents persist in SQLite (`data/notification_incidents.db`) per `(tracker, account_scope, category, reason_code)`—with watch-history/rating/manual incidents scoped per operation—and track per-channel delivery atomically. Enable optional **24h Incident Reminders** or **Recovery Notifications**, or inspect/reset open incidents from the **System → Alert Incidents** card (`GET /api/notifications/incidents`, `POST /api/notifications/incidents/{incident_key}/reset`).
+- **Independent Operational Alerts**: Token expiration alerts keep an independent 24-hour per-service cooldown, and stalled-queue / backup failure alerts remain unaffected by tracker incident suppression.
 
 > 📖 For step-by-step bot setup and webhook creation, see [**Multi-Channel Notification Setup**](../CONFIGURATION.md#6-multi-channel-notification-setup) in `CONFIGURATION.md`.
 

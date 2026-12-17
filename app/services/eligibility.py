@@ -76,7 +76,12 @@ def blocked_media_send() -> dict[str, Any] | None:
     if check is not None:
         decision = check()
         if not decision.eligible:
-            return {"status": "skipped", "reason": decision.reason, "send_blocked": True}
+            return {
+                "status": "skipped",
+                "reason": decision.reason,
+                "code": decision.code,
+                "send_blocked": True,
+            }
     return None
 
 
@@ -108,6 +113,8 @@ class EligibilityPolicy:
         active_playback_guard: Callable[[ParsedMedia], bool] | None = None,
         realtime_playback_guard: Callable[[ParsedMedia], bool] | None = None,
         anime_progress_guard: Callable[[ParsedMedia, Mapping[str, Any]], bool] | None = None,
+        collection_enabled: Callable[[], bool] | None = None,
+        collection_disabled_reason: Callable[[], tuple[str, str]] | None = None,
     ):
         self._media_filter = media_filter
         self._tracker_enabled = tracker_enabled
@@ -120,6 +127,8 @@ class EligibilityPolicy:
         self._active_playback_guard = active_playback_guard
         self._realtime_playback_guard = realtime_playback_guard
         self._anime_progress_guard = anime_progress_guard
+        self._collection_enabled = collection_enabled
+        self._collection_disabled_reason = collection_disabled_reason
 
     @property
     def observation_guard_enabled(self) -> bool:
@@ -294,6 +303,11 @@ class EligibilityPolicy:
         reason = capability_skip_reason(key, capability, media_type)
         if reason:
             return EligibilityDecision(False, reason, "unsupported")
+        if capability == "collection" and self._collection_enabled is not None and not self._collection_enabled():
+            disabled_reason = "Collection sync is disabled."
+            if self._collection_disabled_reason is not None:
+                disabled_reason, _ = self._collection_disabled_reason()
+            return EligibilityDecision(False, disabled_reason, "collection_disabled")
         return EligibilityDecision(True, "Eligible for this tracker operation.", "eligible")
 
     @staticmethod
