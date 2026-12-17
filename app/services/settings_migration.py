@@ -7,12 +7,15 @@ from typing import Any
 from app.services.settings_domains import (
     BACKUP_SCHEDULE_INTERVAL_MAX_HOURS,
     BACKUP_SCHEDULE_INTERVAL_MIN_HOURS,
+    SESSION_POLLING_INTERVAL_MAX_SECONDS,
+    SESSION_POLLING_INTERVAL_MIN_SECONDS,
     AcquisitionSettings,
     BackupScheduleSettings,
     LogArchiveSettings,
     MediaRules,
     NotificationSettings,
     ReconciliationSettings,
+    SessionPollingSettings,
     notification_fields,
     toggle_settings,
     validate_credential,
@@ -56,6 +59,33 @@ def migrate_settings(
                 BACKUP_SCHEDULE_INTERVAL_MIN_HOURS, min(BACKUP_SCHEDULE_INTERVAL_MAX_HOURS, raw_interval)
             )
         state["backup_schedule"] = backup_schedule
+
+    if "session_polling" in state or isinstance(document.get("session_polling"), dict):
+        default_sp = state.get("session_polling") or {
+            "enabled": False,
+            "interval_seconds": 20,
+            "servers": {"plex": True, "jellyfin": True, "emby": True},
+        }
+        session_polling: dict[str, Any] = {
+            "enabled": bool(default_sp.get("enabled", False)),
+            "interval_seconds": int(default_sp.get("interval_seconds", 20)),
+            "servers": dict(default_sp.get("servers") or {"plex": True, "jellyfin": True, "emby": True}),
+        }
+        raw_doc_sp = document.get("session_polling")
+        raw_sp = validate_fields(SessionPollingSettings, raw_doc_sp)
+        if "enabled" in raw_sp and type(raw_sp["enabled"]) is bool:
+            session_polling["enabled"] = raw_sp["enabled"]
+        raw_sp_interval = raw_doc_sp.get("interval_seconds") if isinstance(raw_doc_sp, dict) else None
+        if isinstance(raw_sp_interval, int) and not isinstance(raw_sp_interval, bool):
+            session_polling["interval_seconds"] = max(
+                SESSION_POLLING_INTERVAL_MIN_SECONDS,
+                min(SESSION_POLLING_INTERVAL_MAX_SECONDS, raw_sp_interval),
+            )
+        if isinstance(raw_doc_sp, dict) and isinstance(raw_doc_sp.get("servers"), dict):
+            for srv, enabled in toggle_settings(raw_doc_sp.get("servers")).items():
+                if srv in session_polling["servers"]:
+                    session_polling["servers"][srv] = enabled
+        state["session_polling"] = session_polling
 
     credentials = document.get("credentials")
     if isinstance(credentials, dict):

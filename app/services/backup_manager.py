@@ -105,6 +105,7 @@ class BackupManager:
     max_uncompressed_bytes: int = MAX_BACKUP_UNCOMPRESSED_BYTES
     write_restored_file_fn: Callable[[Path, bytes], None] = write_restored_file
     backup_schedule_config_updated: asyncio.Event | None = None
+    session_polling_config_updated: asyncio.Event | None = None
     get_schedule_status: Callable[[], dict[str, Any]] | None = None
 
     def backup_target(self, name: str) -> Path:
@@ -701,6 +702,8 @@ class BackupManager:
             reload("logging", lambda: self.log_mgr.reconfigure_archive(**self.settings_mgr.get_log_archive_settings()))
             if self.backup_schedule_config_updated is not None:
                 self.backup_schedule_config_updated.set()
+            if self.session_polling_config_updated is not None:
+                self.session_polling_config_updated.set()
         for name in PRIMARY_TOKENS.keys() & restored:
             reload(name, partial(self.reload_restore_token, name))
 

@@ -328,6 +328,24 @@
                     window.loadBackupSnapshotStatus();
                 }
 
+                const sessionPolling = data.session_polling || {};
+                const pollingEnabled = document.getElementById('settings-session-polling-enabled');
+                const pollingInterval = document.getElementById('settings-session-polling-interval');
+                const pollingServers = sessionPolling.servers || {};
+                const pollingStatus = document.getElementById('settings-session-polling-status');
+                const intervalSeconds = sessionPolling.interval_seconds || 20;
+                if (pollingEnabled) pollingEnabled.checked = Boolean(sessionPolling.enabled);
+                if (pollingInterval) pollingInterval.value = String(intervalSeconds);
+                ['plex', 'jellyfin', 'emby'].forEach(srv => {
+                    const cb = document.getElementById(`settings-session-polling-${srv}`);
+                    if (cb) cb.checked = pollingServers[srv] !== undefined ? Boolean(pollingServers[srv]) : true;
+                });
+                if (pollingStatus) {
+                    pollingStatus.textContent = sessionPolling.enabled
+                        ? `Enabled (every ${intervalSeconds}s).`
+                        : 'Disabled (opt-in).';
+                }
+
                 // 1. Server Ingestion Listeners
                 const servers = data.servers || {};
                 ['plex', 'jellyfin', 'emby'].forEach(srv => {
@@ -754,6 +772,18 @@
                         enabled: Boolean(document.getElementById('settings-backup-schedule-enabled')?.checked),
                         interval_hours: parseInt(document.getElementById('settings-backup-schedule-interval')?.value, 10) || 24,
                     },
+                    session_polling: (() => {
+                        const parsedPollInterval = parseInt(document.getElementById('settings-session-polling-interval')?.value, 10);
+                        return {
+                            enabled: Boolean(document.getElementById('settings-session-polling-enabled')?.checked),
+                            interval_seconds: Math.max(5, Math.min(300, Number.isNaN(parsedPollInterval) ? 20 : parsedPollInterval)),
+                            servers: {
+                                plex: Boolean(document.getElementById('settings-session-polling-plex')?.checked),
+                                jellyfin: Boolean(document.getElementById('settings-session-polling-jellyfin')?.checked),
+                                emby: Boolean(document.getElementById('settings-session-polling-emby')?.checked),
+                            },
+                        };
+                    })(),
                     credentials: {
                         trakt: {
                             client_id: document.getElementById('settings-trakt-client-id')?.value.trim() || '',

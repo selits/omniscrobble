@@ -1,16 +1,18 @@
 """Base MediaBrowser (Jellyfin & Emby) REST API client for two-way library reconciliation."""
 
+import asyncio
 import logging
 from typing import Any, Optional
 
 import httpx
 
 from app.jellyfin_parser import _extract_provider_ids
-from app.media_identity import IdentityIndex, find_unique_media, match_identity
+from app.media_identity import IdentityIndex, find_unique_media, identifier, mapping, match_identity
 from app.services.eligibility import require_media_send
 from app.transports import TransportFactory, create_http_client
 
 logger = logging.getLogger("omniscrobble.mediabrowser_api")
+MEDIABROWSER_SESSION_READ_TIMEOUT = 5.0
 
 
 def _mediabrowser_items(response: httpx.Response, label: str) -> list[dict[str, Any]]:
@@ -56,6 +58,15 @@ class BaseMediaBrowserClient:
         self.product_name = "Jellyfin" if self.server_type == "jellyfin" else "Emby"
         self._external_client = client
         self._internal_client: Optional[httpx.AsyncClient] = None
+        self._session_server_id: str | None = None
+        self._session_connection: tuple[str, str] | None = None
+        self._session_read_lock = asyncio.Lock()
+
+    @property
+    def session_server_id(self) -> str | None:
+        if (self.base_url, self.token) == self._session_connection:
+            return self._session_server_id
+        return None
 
     def is_configured(self) -> bool:
         """Returns True if the server URL and token/API key are configured."""
@@ -177,6 +188,33 @@ class BaseMediaBrowserClient:
         except httpx.RequestError as exc:
             logger.error("Network error fetching %s library sections: %s", self.product_name, exc)
             raise RuntimeError(f"{self.product_name} libraries could not be read completely.") from exc
+
+    async def get_active_sessions(self) -> tuple[str, list[dict[str, Any]]]:
+        """Read the configured server's identity and raw /Sessions payload."""
+        async with asyncio.timeout(MEDIABROWSER_SESSION_READ_TIMEOUT), self._session_read_lock:
+            if not self.is_configured():
+                raise ValueError(f"{self.product_name} connection is unconfigured")
+            base_url = self.base_url
+            connection = (base_url, self.token)
+            headers = self._get_headers()
+            client = self.get_client()
+            server_id = self.session_server_id
+            if server_id is None:
+                response = await client.get(f"{base_url}/System/Info", headers=headers)
+                response.raise_for_status()
+                info = mapping(response.json())
+                server_id = identifier(info.get("Id"))
+                if not server_id:
+                    raise ValueError(f"{self.product_name} server identity is missing")
+            response = await client.get(f"{base_url}/Sessions", headers=headers)
+            response.raise_for_status()
+            rows = response.json()
+            if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+                raise ValueError(f"Invalid {self.product_name} sessions response")
+            if (self.base_url, self.token) != connection:
+                raise ValueError(f"{self.product_name} connection changed during session polling")
+            self._session_connection, self._session_server_id = connection, server_id
+        return server_id, rows
 
     async def get_movies(self, section_key: str) -> list[dict[str, Any]]:
         """Fetch all movies in a given library section."""

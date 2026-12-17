@@ -110,11 +110,25 @@ class NotificationSettings(TypedDict, total=False):
 
 BACKUP_SCHEDULE_INTERVAL_MIN_HOURS = 1
 BACKUP_SCHEDULE_INTERVAL_MAX_HOURS = 168
+SESSION_POLLING_INTERVAL_MIN_SECONDS = 5
+SESSION_POLLING_INTERVAL_MAX_SECONDS = 300
 
 
 class BackupScheduleSettings(TypedDict, total=False):
     enabled: bool
     interval_hours: int
+
+
+class SessionPollingServers(TypedDict, total=False):
+    plex: bool
+    jellyfin: bool
+    emby: bool
+
+
+class SessionPollingSettings(TypedDict, total=False):
+    enabled: bool
+    interval_seconds: int
+    servers: SessionPollingServers
 
 
 class LogArchiveSettings(TypedDict, total=False):

@@ -2458,3 +2458,52 @@ async def test_sse_disabled_in_demo_mode_in_browser(dashboard_page: Page) -> Non
             localStorage.removeItem('omniscrobble_auto_refresh');
             localStorage.removeItem('plex_trakt_auto_refresh');
         }""")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_settings_hub_session_polling_in_browser(admin_dashboard_page: Page, runtime) -> None:
+    """Settings Hub saves session polling fallback toggle, interval, and server selection."""
+    page = admin_dashboard_page
+    original = runtime.settings_mgr.get_session_polling_settings()
+    try:
+        await page.evaluate("openSettingsModal('servers')")
+
+        enabled_box = page.locator("#settings-session-polling-enabled")
+        interval_input = page.locator("#settings-session-polling-interval")
+        plex_box = page.locator("#settings-session-polling-plex")
+        jellyfin_box = page.locator("#settings-session-polling-jellyfin")
+        emby_box = page.locator("#settings-session-polling-emby")
+        status_el = page.locator("#settings-session-polling-status")
+
+        await expect(enabled_box).to_be_visible()
+        await expect(enabled_box).not_to_be_checked()
+        await expect(interval_input).to_have_value("20")
+        await expect(status_el).to_contain_text("Disabled")
+
+        await enabled_box.check()
+        await interval_input.fill("15")
+        await jellyfin_box.uncheck()
+        await expect(plex_box).to_be_checked()
+        await expect(emby_box).to_be_checked()
+
+        async with page.expect_event("load"):
+            async with page.expect_response(
+                lambda r: r.url.endswith("/api/settings") and r.request.method == "POST"
+            ) as save_info:
+                await page.locator("#settings-save-all-btn").click()
+            save_response = await save_info.value
+            assert save_response.status == 200
+
+        assert runtime.settings_mgr.get_session_polling_settings() == {
+            "enabled": True,
+            "interval_seconds": 15,
+            "servers": {"plex": True, "jellyfin": False, "emby": True},
+        }
+
+        await page.evaluate("openSettingsModal('servers')")
+        await expect(page.locator("#settings-session-polling-enabled")).to_be_checked()
+        await expect(page.locator("#settings-session-polling-interval")).to_have_value("15")
+        await expect(page.locator("#settings-session-polling-jellyfin")).not_to_be_checked()
+        await expect(page.locator("#settings-session-polling-status")).to_contain_text("Enabled (every 15s).")
+    finally:
+        runtime.settings_mgr.update_session_polling_settings(original)

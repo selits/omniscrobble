@@ -44,6 +44,7 @@ class SettingsUpdateRequest(BaseModel):
     rules: Optional[dict[str, Any]] = None
     notifications: Optional[dict[str, Any]] = None
     backup_schedule: Optional[dict[str, Any]] = None
+    session_polling: Optional[dict[str, Any]] = None
     logs: Optional[dict[str, int]] = None
     multi_server_mirroring: Optional[bool] = None
     sync_collection: Optional[StrictBool] = None
@@ -87,6 +88,11 @@ def _demo_settings_payload() -> dict[str, Any]:
         },
         "multi_server_mirroring": False,
         "backup_schedule": {"enabled": False, "interval_hours": 24},
+        "session_polling": {
+            "enabled": False,
+            "interval_seconds": 20,
+            "servers": {"plex": True, "jellyfin": True, "emby": True},
+        },
         "sync_collection": True,
         "sync_collection_info": {
             "override": None,
@@ -120,6 +126,7 @@ class SettingsHandlers:
     reverse_sync_mgr: ReverseSyncManager
     reverse_sync_config_updated: asyncio.Event
     backup_schedule_config_updated: asyncio.Event | None = None
+    session_polling_config_updated: asyncio.Event | None = None
     arr_bridge: ArrBridgeManager
     notifier: Notifier
     digest_mgr: DigestManager
@@ -222,6 +229,11 @@ class SettingsHandlers:
 
         if payload.backup_schedule is not None and self.backup_schedule_config_updated is not None:
             self.backup_schedule_config_updated.set()
+
+        if self.session_polling_config_updated is not None and (
+            payload.session_polling is not None or payload.reconciliation is not None or payload.servers is not None
+        ):
+            self.session_polling_config_updated.set()
 
         if payload.arr:
             arr_cfg = self.settings_mgr.get_arr_settings(mask=False)

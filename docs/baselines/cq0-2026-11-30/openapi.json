@@ -1687,6 +1687,18 @@
             ],
             "title": "Servers"
           },
+          "session_polling": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Polling"
+          },
           "sync_collection": {
             "anyOf": [
               {

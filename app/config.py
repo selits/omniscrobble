@@ -19,6 +19,8 @@ class Config:
     BACKUP_RETENTION_COUNT: int
     BACKUP_SCHEDULE_ENABLED: bool
     BACKUP_SCHEDULE_INTERVAL_HOURS: int
+    SESSION_POLLING_ENABLED: bool
+    SESSION_POLLING_INTERVAL: int
     LOG_ARCHIVE_MAX_TOTAL_BYTES: int
     LOG_ARCHIVE_MAX_FILE_BYTES: int
     LOG_ARCHIVE_MAX_BYTES: int
@@ -189,6 +191,12 @@ class Config:
             cls.BACKUP_SCHEDULE_INTERVAL_HOURS = max(1, min(168, int(raw_backup_interval)))
         except ValueError:
             cls.BACKUP_SCHEDULE_INTERVAL_HOURS = 24
+        cls.SESSION_POLLING_ENABLED = os.getenv("SESSION_POLLING_ENABLED", "false").lower() in ("true", "1", "yes")
+        raw_session_polling_interval = os.getenv("SESSION_POLLING_INTERVAL", "20").strip()
+        try:
+            cls.SESSION_POLLING_INTERVAL = max(5, min(300, int(raw_session_polling_interval)))
+        except ValueError:
+            cls.SESSION_POLLING_INTERVAL = 20
         cls.LOG_ARCHIVE_MAX_TOTAL_BYTES = 128 * 1024 * 1024
         cls.LOG_ARCHIVE_MAX_FILE_BYTES = 64 * 1024 * 1024
         cls.LOG_ARCHIVE_MAX_BYTES = max(1_048_576, min(67_108_864, int(os.getenv("LOG_ARCHIVE_MAX_BYTES", "10485760"))))
