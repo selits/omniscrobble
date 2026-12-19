@@ -16,6 +16,75 @@ from app.services.queue_manager import ELIGIBILITY_MEDIA_KEY, QueueManager, proc
 
 
 @pytest.mark.asyncio
+async def test_auth_waits_log_one_warning_per_tracker_and_interval(tmp_path, caplog):
+    now = 1000.0
+    queue = QueueManager(tmp_path / "auth_wait.db", clock=lambda: now)
+    for event_type in ("sync_ratings", "simkl_sync_history"):
+        for _ in range(3):
+            queue.enqueue(event_type, {})
+    trakt = MagicMock(spec=TraktClient)
+    trakt._reauth_required = True
+    simkl = MagicMock()
+    simkl.is_enabled.return_value = True
+    simkl.is_authenticated.return_value = False
+
+    for now in (1000.0, 1005.0, 1300.0):
+        assert await process_queue(trakt, queue, simkl_client=simkl) == {"processed": 0, "succeeded": 0, "failed": 0}
+
+    assert caplog.messages == [
+        "Offline queue: 3 item(s) waiting for Trakt authentication or reauthorization.",
+        "Offline queue: 3 item(s) waiting for Simkl authentication or reauthorization.",
+    ] * 2
+    assert queue.get_pending_count() == 6
+    assert all(item["retry_count"] == 0 for item in queue.get_pending())
+    trakt.sync_ratings.assert_not_called()
+    simkl.sync_history.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("has_client", [False, True])
+async def test_simkl_unavailable_notice_does_not_throttle_auth_warning(tmp_path, caplog, has_client):
+    queue = QueueManager(tmp_path / "simkl_wait.db", clock=lambda: 1000.0)
+    item_id = queue.enqueue("simkl_sync_history", {})
+    trakt = MagicMock(spec=TraktClient)
+    simkl = MagicMock()
+    simkl.is_enabled.return_value = False
+    simkl.is_authenticated.return_value = False
+    caplog.set_level("INFO", logger="queue_manager")
+
+    idle = {"processed": 0, "succeeded": 0, "failed": 0}
+    assert await process_queue(trakt, queue, simkl_client=simkl if has_client else None) == idle
+    assert await process_queue(trakt, queue, simkl_client=simkl if has_client else None) == idle
+    simkl.is_enabled.return_value = True
+    assert await process_queue(trakt, queue, simkl_client=simkl) == idle
+
+    assert [(record.levelname, record.getMessage()) for record in caplog.records if record.name == "queue_manager"] == [
+        ("INFO", "Offline queue: 1 item(s) waiting because Simkl is unavailable."),
+        ("WARNING", "Offline queue: 1 item(s) waiting for Simkl authentication or reauthorization."),
+    ]
+    assert queue.get_item(item_id)["status"] == "pending"
+    assert queue.get_item(item_id)["retry_count"] == 0
+    simkl.sync_history.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_queue_retry_warns_once_and_recovery_logs_a_summary(tmp_path, caplog):
+    queue = QueueManager(tmp_path / "retry_log.db")
+    item_id = queue.enqueue("sync_ratings", {"movies": [{"ids": {"trakt": 123}, "rating": 8}]})
+    tracker = MagicMock(spec=TraktClient)
+    tracker.sync_ratings = AsyncMock(side_effect=[{"status": 503, "error": "HTTP 503"}, {"added": {"movies": 1}}])
+    caplog.set_level("INFO", logger="queue_manager")
+
+    assert await process_queue(tracker, queue) == {"processed": 1, "succeeded": 0, "failed": 1}
+    assert queue.get_item(item_id)["status"] == "pending"
+    assert await process_queue(tracker, queue) == {"processed": 1, "succeeded": 1, "failed": 0}
+    assert caplog.messages == [
+        f"Queued event {item_id} (sync_ratings) returned a temporary error; queue status is pending: HTTP 503",
+        "Offline queue delivered 1 item(s).",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_queue_item_held_during_incognito_stays_held_after_resume(runtime):
     media = ParsedMedia(event="media.scrobble", username="viewer", media_type="movie", title="Private queue item")
     item_id = runtime.queue_mgr.enqueue("sync_history", {"movies": [{"ids": {"tmdb": 42}}]}, eligibility_media=media)

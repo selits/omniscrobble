@@ -1393,7 +1393,7 @@ class ProductionRuntime:
                     last_prune_time = now
 
                 if not self.queue_mgr._future_schema_version and self.queue_mgr.get_pending_count() > 0:
-                    self.logger.info("Background queue worker draining pending offline items...")
+                    self.logger.debug("Background queue worker draining pending offline items...")
                     await self.process_queue(
                         self.trakt,
                         self.queue_mgr,
