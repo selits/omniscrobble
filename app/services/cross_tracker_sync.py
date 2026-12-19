@@ -695,7 +695,7 @@ class CrossTrackerSyncManager:
                 allowed.append(item)
             else:
                 skipped += 1
-                logger.info("Cross-tracker action held by eligibility policy (%s).", decision.code)
+                logger.debug("Cross-tracker action held by eligibility policy (%s).", decision.code)
         if skipped:
             self._sync_progress["skipped"] = int(self._sync_progress.get("skipped", 0)) + skipped
             self._sync_progress["current"] += skipped

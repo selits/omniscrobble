@@ -52,6 +52,7 @@ logger = logging.getLogger("queue_manager")
 # always resolve Simkl history against the primary account.
 QUEUE_SCHEMA_VERSION = 4
 QUEUE_CLAIM_LEASE_SECONDS = 300
+_WAIT_LOG_INTERVAL_SECONDS = 300
 SIMKL_QUEUE_EVENT_TYPES = ("simkl_sync_history", "simkl_scrobble_stop")
 DUPLICATE_SENSITIVE_EVENT_TYPES = {"sync_history", "scrobble_stop", *SIMKL_QUEUE_EVENT_TYPES}
 _SOURCE_CONTEXT = "_source_context"
@@ -118,6 +119,7 @@ class QueueManager:
         self._future_schema_version: int | None = None
         self._active_deliveries = 0
         self._restore_in_progress = False
+        self._last_wait_log: dict[tuple[str, str], float] = {}
         self.next_worker_check_at: float | None = None
         self._on_change = on_change
         self.init_db()
@@ -125,6 +127,22 @@ class QueueManager:
     def _notify_change(self) -> None:
         if self._on_change is not None:
             self._on_change()
+
+    def _log_delivery_waits(self, waits: dict[tuple[str, str], int]) -> None:
+        if not waits:
+            return
+        now = self._clock()
+        for (tracker, reason), count in waits.items():
+            last_log = self._last_wait_log.get((tracker, reason))
+            if last_log is not None and 0 <= now - last_log < _WAIT_LOG_INTERVAL_SECONDS:
+                continue
+            self._last_wait_log[tracker, reason] = now
+            if reason == "unavailable":
+                logger.info("Offline queue: %d item(s) waiting because %s is unavailable.", count, tracker)
+            else:
+                logger.warning(
+                    "Offline queue: %d item(s) waiting for %s authentication or reauthorization.", count, tracker
+                )
 
     def _get_connection(self) -> sqlite3.Connection:
         if self._future_schema_version is not None:
@@ -365,7 +383,7 @@ class QueueManager:
             )
             conn.commit()
             item_id = cursor.lastrowid or 0
-        logger.info("%s %s queue operation (id: %s)", "Reserved" if in_flight else "Enqueued", event_type, item_id)
+        logger.debug("%s %s queue operation (id: %s)", "Reserved" if in_flight else "Enqueued", event_type, item_id)
         self._notify_change()
         return item_id
 
@@ -1241,6 +1259,7 @@ async def process_queue(
     failed = 0
     processed = 0
     examined_ids: set[int] = set()
+    delivery_waits: dict[tuple[str, str], int] = {}
 
     def is_collection_enabled() -> bool:
         if callable(collection_enabled):
@@ -1454,21 +1473,25 @@ async def process_queue(
         # Keep user-specific work pending until that profile is connected and
         # does not require reauthorization. Otherwise rejected credentials
         # burn retries or trigger repeated OAuth failures.
-        if is_simkl and (
-            active_simkl is None
-            or not active_simkl.is_enabled()
-            or not active_simkl.is_authenticated()
-            or getattr(active_simkl, "_reauth_required", False) is True
-        ):
-            logger.info("Queued Simkl event %s is waiting for Simkl authentication/reauthorization.", item_id)
-            queue_mgr.release_claim(item_id)
-            continue
+        if is_simkl:
+            wait_reason = None
+            if active_simkl is None or not active_simkl.is_enabled():
+                wait_reason = "unavailable"
+            elif not active_simkl.is_authenticated() or getattr(active_simkl, "_reauth_required", False) is True:
+                wait_reason = "authentication required"
+            if wait_reason is not None:
+                key = ("Simkl", wait_reason)
+                delivery_waits[key] = delivery_waits.get(key, 0) + 1
+                logger.debug("Queued Simkl event %s is waiting: %s.", item_id, wait_reason)
+                queue_mgr.release_claim(item_id)
+                continue
         if not is_simkl and (
             (user_mgr and not client.is_authenticated()) or getattr(client, "_reauth_required", False) is True
         ):
-            logger.info(
-                f"Queued event {item_id} ({event_type}) is waiting for Trakt "
-                f"authentication/reauthorization for @{username}."
+            key = ("Trakt", "authentication required")
+            delivery_waits[key] = delivery_waits.get(key, 0) + 1
+            logger.debug(
+                "Queued Trakt event %s (%s) is waiting for authentication or reauthorization.", item_id, event_type
             )
             queue_mgr.release_claim(item_id)
             continue
@@ -1571,9 +1594,6 @@ async def process_queue(
                 if event_type == "sync_collection" and metrics_registry is not None:
                     metrics_registry.record_collection_policy("queue_drain", "failed", collection_source())
                 reason = str(error_val or res)
-                logger.warning(
-                    "Queued event %s (%s) returned an error: %s", item_id, event_type, queue_mgr.sanitize_error(reason)
-                )
                 if outcome.retry != RetryDisposition.NONE:
                     if res.get("retry_blocked") and event_type == "sync_collection":
                         queue_mgr.release_claim(item_id)
@@ -1581,6 +1601,12 @@ async def process_queue(
                         processed -= 1
                         continue
                     if outcome.retry == RetryDisposition.CONFIRM_HISTORY:
+                        logger.warning(
+                            "Queued event %s (%s) requires history confirmation: %s",
+                            item_id,
+                            event_type,
+                            queue_mgr.sanitize_error(reason),
+                        )
                         reason = "Outcome uncertain after transient tracker failure; retry may duplicate watch history."
                         queue_mgr.mark_failure(item_id, reason, max_retries=1)
                         report("failed", reason)
@@ -1589,8 +1615,17 @@ async def process_queue(
                     queue_status = queue_mgr.mark_failure(item_id, reason, max_retries=5)
                     report("queued" if queue_status == "pending" else "failed", reason)
                     failed += 1
-                    logger.warning(f"Queued event {item_id} ({event_type}) failed temporarily")
+                    logger.warning(
+                        "Queued event %s (%s) returned a temporary error; queue status is %s: %s",
+                        item_id,
+                        event_type,
+                        queue_status,
+                        queue_mgr.sanitize_error(reason),
+                    )
                     break
+                logger.warning(
+                    "Queued event %s (%s) returned an error: %s", item_id, event_type, queue_mgr.sanitize_error(reason)
+                )
                 stored_error = (
                     f"HTTP {outcome.status_code}: {reason}"
                     if outcome.status_code in {401, 403} and _is_live_completion(event_type, eligibility_data)
@@ -1624,7 +1659,7 @@ async def process_queue(
                         metrics_registry.record_collection_policy("queue_drain", "succeeded", collection_source())
                     if on_collection_recovered is not None:
                         on_collection_recovered("trakt", "primary" if is_primary_target else raw_username)
-                logger.info(f"Successfully processed queued event {item_id} ({event_type})")
+                logger.debug("Successfully processed queued event %s (%s)", item_id, event_type)
 
         except Exception as e:
             logger.error("Error processing queued event %s: %s", item_id, queue_mgr.sanitize_error(str(e)))
@@ -1644,4 +1679,7 @@ async def process_queue(
         finally:
             queue_mgr._active_deliveries -= 1
 
+    queue_mgr._log_delivery_waits(delivery_waits)
+    if succeeded:
+        logger.info("Offline queue delivered %d item(s).", succeeded)
     return {"processed": processed, "succeeded": succeeded, "failed": failed}
