@@ -1364,6 +1364,7 @@ class PlaybackManager:
         allow_media: Callable[[ParsedMedia], bool],
         *,
         terminal: bool = False,
+        require_paused: bool = False,
         outcomes: Counter[str] | None = None,
         deferred_starts: list[tuple[PlexStartDelivery, ParsedMedia]] | None = None,
         diagnostics: dict[str, Any] | None = None,
@@ -1477,6 +1478,11 @@ class PlaybackManager:
                 if known_id and not terminal:
                     self._observe_plex_disappearance(session, now)
                     changed = True
+                continue
+            if require_paused and (
+                observation.state != "paused"
+                or measured_progress(observation.offset_ms, observation.duration_ms) is None
+            ):
                 continue
             if match_strategy is not None:
                 strategies[match_strategy] += 1

@@ -1864,12 +1864,15 @@ class ProductionRuntime:
         return read_failure is None
 
     async def _refresh_plex_terminal_progress(self, media: ParsedMedia) -> PlexTerminalProgress:
-        """Look up measured progress and reserve at most one deferred check per terminal event."""
+        """Look up measured progress and reserve a deferred check for unresolved completion events."""
         if not self.settings_mgr.is_server_enabled("plex") or not self.reverse_sync_mgr.plex.is_configured():
             return PlexTerminalProgress(media)
         candidate = self.playback_mgr.plex_terminal_poll_candidate(media, self.config.PLEX_ALLOWED_USERS)
         if candidate is None:
             return PlexTerminalProgress(media)
+        if media.event == "media.pause":
+            deadline = self.monotonic() + PLEX_PLAYBACK_READ_TIMEOUT
+            return PlexTerminalProgress(await self._lookup_plex_terminal_progress(media, candidate, deadline))
         deadline = media._plex_terminal_retry_deadline
         if deadline is not None:
             if self.monotonic() >= deadline:
@@ -1959,15 +1962,17 @@ class ProductionRuntime:
             return media
 
         # A concurrent poll can refresh the same slot while the terminal read waits for Plex.
+        paused = media.event == "media.pause"
         resolved = playback is not None and self.playback_mgr.apply_plex_poll(
-            *playback, [current], self._allows_plex_playback_poll, terminal=True
+            *playback, [current], self._allows_plex_playback_poll, terminal=True, require_paused=paused
         )
         if not self.playback_mgr.admits_active_observation(media):
             return None
         source = playback_source(media.server_type, media.username, media.player, media.device, media.raw_payload)
         missing = playback is None or (not playback[1] and playback[0] == source.reference.source.instance)
         concurrent_measurement = (
-            missing
+            not paused
+            and missing
             and current[1].get("_progress_source") == "plex_poll"
             and current[1].get("_progress_observed_at") != candidate[1].get("_progress_observed_at")
         )
@@ -1976,6 +1981,9 @@ class ProductionRuntime:
             terminal = media.model_copy(update={"view_offset_ms": None, "duration_ms": None, "progress": 0.0})
             self.logger.debug("Plex terminal lookup resolved a current measured playback position.")
             return self.playback_mgr.recover_progress(terminal, max_offset_age=PLEX_COMPLETION_OFFSET_MAX_AGE)
+
+        if paused:
+            return media
 
         if (
             playback is not None

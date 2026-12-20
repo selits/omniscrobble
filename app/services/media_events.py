@@ -1148,9 +1148,8 @@ class MediaEventProcessor:
         refreshed_from_plex = False
         if (
             self.refresh_plex_terminal_progress is not None
-            and endpoint_name == "webhook"
-            and parsed._live_webhook
-            and parsed.event in {"media.stop", "media.scrobble"}
+            and trace_plex_progress
+            and parsed.event in {"media.stop", "media.scrobble", "media.pause"}
             and (parsed.view_offset_ms is None or not parsed.duration_ms)
             and not parsed._playback_offset_rejected
             and allowed
@@ -1258,9 +1257,12 @@ class MediaEventProcessor:
         scrobble_payload = parsed.to_trakt_scrobble_payload()
         result: dict[str, Any] = {}
         action_taken = "none"
+        # A paused session snapshot supplies the resume position for the realtime request.
+        # Completion on pause still requires evidence from the webhook path.
+        pause_recovered_from_plex = event == "media.pause" and refreshed_from_plex
         completion = self.completion_policy.decide(
             parsed.media_type,
-            self._completion_progress_value(parsed),
+            None if pause_recovered_from_plex else self._completion_progress_value(parsed),
             corroborated_plex_watched=(parsed.event == "media.scrobble" and parsed._plex_corroborated_watched),
         )
         threshold = completion.required_threshold
@@ -1733,13 +1735,15 @@ class MediaEventProcessor:
             threshold_step = build_threshold_step(
                 event=event,
                 media_type=parsed.media_type,
-                progress=None if playback_media.realtime_progress_skip_reason else playback_media.progress,
+                progress=self._completion_progress_value(playback_media),
                 threshold=threshold,
                 scrobble_mode=self.config.SCROBBLE_MODE,
                 sync_collection=sync_collection_enabled,
                 sync_collection_detail=sync_collection_detail,
                 corroborated_plex_watched=(parsed.event == "media.scrobble" and parsed._plex_corroborated_watched),
             )
+            if pause_recovered_from_plex and self.config.SCROBBLE_MODE == "scrobble":
+                threshold_step = make_trace_step("threshold", "pass", "Plex session position used for realtime pause")
             if threshold_step:
                 trace.append(threshold_step)
             initial_delivery = self._tracker_delivery_from_result(result, action_taken)
