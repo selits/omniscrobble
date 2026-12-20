@@ -4411,13 +4411,31 @@ self.addEventListener('fetch', (event) => {{
         request: Request,
         force: bool = False,
         server: Optional[str] = None,
+        mode: Literal["server_to_trakt", "server_to_server"] = "server_to_trakt",
+        source_server: Optional[str] = None,
+        target_server: Optional[str] = None,
         cursor: Optional[int] = None,
         limit: Optional[int] = None,
     ):
-        """Scan and return discrepancies between media server and Trakt with optional chunked cursor pagination."""
+        """Scan and return discrepancies between media server and Trakt or between two media servers."""
+        norm_source: Optional[str] = None
+        norm_target: Optional[str] = None
+        if mode == "server_to_server":
+            from app.services.server_reconciliation import normalize_server_pair
+
+            try:
+                norm_source, norm_target = normalize_server_pair(source_server, target_server)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+
         is_demo = request.query_params.get("demo") == "true"
         if is_demo:
-            demo_diff = self.demo_mgr.get_demo_reconciliation()
+            if mode == "server_to_server":
+                demo_diff = self.demo_mgr.get_demo_server_to_server_reconciliation(
+                    norm_source or "plex", norm_target or "jellyfin"
+                )
+            else:
+                demo_diff = self.demo_mgr.get_demo_reconciliation()
             total_cnt = len(demo_diff)
             if cursor is not None or limit is not None:
                 c = max(0, cursor or 0)
@@ -4435,7 +4453,15 @@ self.addEventListener('fetch', (event) => {{
             return {"status": "ok", "diff": demo_diff, "count": total_cnt}
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        diff = await self.reverse_sync_mgr.scan_discrepancies(force=force, server=server)
+        scan_warnings: list[str] = []
+        diff = await self.reverse_sync_mgr.scan_discrepancies(
+            force=force,
+            server=server,
+            mode=mode,
+            source_server=norm_source,
+            target_server=norm_target,
+            warnings_out=scan_warnings,
+        )
         diff = [item for item in diff if self.reverse_sync_mgr.reconciliation_eligibility(item, server).eligible]
         total_cnt = len(diff)
         if cursor is not None or limit is not None:
@@ -4443,7 +4469,7 @@ self.addEventListener('fetch', (event) => {{
             lim = max(1, limit or 50)
             chunk = diff[c : c + lim]
             next_cursor = (c + lim) if (c + lim) < total_cnt else None
-            return {
+            response: dict[str, Any] = {
                 "status": "ok",
                 "diff": chunk,
                 "count": len(chunk),
@@ -4451,7 +4477,13 @@ self.addEventListener('fetch', (event) => {{
                 "cursor": next_cursor,
                 "has_more": next_cursor is not None,
             }
-        return {"status": "ok", "diff": diff, "count": total_cnt}
+            if scan_warnings:
+                response["scan_warnings"] = scan_warnings
+            return response
+        response = {"status": "ok", "diff": diff, "count": total_cnt}
+        if scan_warnings:
+            response["scan_warnings"] = scan_warnings
+        return response
 
     async def preview_reconciliation(self, payload: ReconcileRequest, request: Request):
         return await self.reconciliation_workflow_handlers.preview(payload, request)

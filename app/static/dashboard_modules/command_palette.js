@@ -410,6 +410,7 @@
             { label: 'View Live Logs', detail: 'Open server diagnostics', run: () => openLogsModal() },
             { label: 'Switch Theme', detail: 'Choose a dashboard palette', run: () => openThemeModal() },
             { label: 'Reconcile Trakt and Media Server', detail: 'Scan library watch history', run: () => { switchWorkspace('trackers'); openReconcileModal(); } },
+            { label: 'Direct Server-to-Server Reconciliation', detail: 'Sync watched history between Plex, Jellyfin, and Emby', run: () => { switchWorkspace('trackers'); openReconcileModal(true, null, 'server_to_server'); } },
             { label: 'Add Media with Sonarr or Radarr', detail: 'Search the acquisition catalog', run: () => openAddArrModal() },
             { label: 'Webhook Inspector', detail: 'Inspect recent incoming events', run: () => openWebhookDebuggerModal() },
             ...Object.entries({ operations: 'Operations', 'watch-lists': 'Watch Lists', trackers: 'Trackers & Hub', automation: 'Automation', analytics: 'Analytics', diagnostics: 'System' }).map(([id, label]) => ({ label: `Go to ${label}`, detail: 'Switch dashboard workspace', run: () => switchWorkspace(id) }))

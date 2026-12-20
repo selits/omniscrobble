@@ -1100,12 +1100,6 @@
       "count": 1
     },
     {
-      "fingerprint": "357e87a94b3bcd226f3302eaf884734870e4ad89440510699675d6dee69d517c",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
       "fingerprint": "36220baac40fb69fd8ed507bcaada4aaf20950de98b3b71d2a6c97b3212e0632",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
@@ -1839,12 +1833,6 @@
     },
     {
       "fingerprint": "d236e60f9ba07114ff390907fb8716b6805a9c61f644b4361de12b9b16f7e392",
-      "path": "scripts/generate_static_demo.py",
-      "code": "E501",
-      "count": 1
-    },
-    {
-      "fingerprint": "d2cff9a4d2d83b51f557115af55f879925e4a94a8375d5ddca26fb9a45966ba3",
       "path": "scripts/generate_static_demo.py",
       "code": "E501",
       "count": 1

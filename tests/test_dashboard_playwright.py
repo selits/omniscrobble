@@ -1554,6 +1554,115 @@ async def test_reconciliation_preview_confirmation_applies_preview_id(admin_dash
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_reconciliation_modal_server_to_server_preview_and_apply(admin_dashboard_page: Page) -> None:
+    """Direct Server <-> Server reconciliation switches pairs, previews, and applies."""
+    page = admin_dashboard_page
+    preview_requested = asyncio.Event()
+    apply_requested = asyncio.Event()
+    diff_urls: list[str] = []
+    preview_payload: dict = {}
+    apply_payload: dict = {}
+
+    async def stub_diff(route: Route) -> None:
+        diff_urls.append(route.request.url)
+        await route.fulfill(
+            status=200,
+            content_type="application/json",
+            body="""{
+            "diff": [{
+                "id": "s2s:jellyfin:plex:movie:jellyfin:plex-10",
+                "mode": "server_to_server",
+                "server": "plex",
+                "source_server": "jellyfin",
+                "target_server": "plex",
+                "origin_server": "jellyfin",
+                "destination_server": "plex",
+                "direction": "source_to_target",
+                "title": "Dune: Part Two",
+                "year": 2024,
+                "type": "movie",
+                "status": "source_only",
+                "source_watched": true,
+                "target_watched": false,
+                "action_recommended": "mark_plex_watched",
+                "matched_by": ["imdb", "tmdb"]
+            }]
+        }""",
+        )
+
+    async def stub_preview(route: Route) -> None:
+        preview_requested.set()
+        preview_payload.update(route.request.post_data_json)
+        await route.fulfill(
+            status=200,
+            content_type="application/json",
+            body="""{
+            "preview_id": "s2s-preview-99",
+            "mode": "server_to_server",
+            "source_server": "jellyfin",
+            "target_server": "plex",
+            "total": 1,
+            "actions": {"mark_plex_watched": 1},
+            "warnings": [],
+            "items": []
+        }""",
+        )
+
+    async def stub_apply(route: Route) -> None:
+        apply_requested.set()
+        apply_payload.update(route.request.post_data_json)
+        await route.fulfill(
+            status=200,
+            content_type="application/json",
+            body="""{"reconciled": 1, "failed": 0, "results": []}""",
+        )
+
+    async def accept_confirmation(dialog) -> None:
+        await dialog.accept()
+
+    page_errors: list[str] = []
+    page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+    await page.route("**/api/sync/diff**", stub_diff)
+    await page.route("**/api/sync/reconcile/preview", stub_preview)
+    await page.route("**/api/sync/reconcile", stub_apply)
+    page.on("dialog", accept_confirmation)
+
+    await page.locator("#tab-trackers").click()
+    await page.evaluate("openReconcileModal(true)")
+    await page.locator("#reconcile-modal").wait_for(state="visible")
+    await page.locator("#recon-mode-btn-server").click()
+    await page.locator("#recon-s2s-controls").wait_for(state="visible")
+    await page.locator("#recon-swap-servers-btn").click()
+    await page.get_by_text("Dune: Part Two (2024)").wait_for()
+    await page.locator("#recon-s2s-controls").get_by_role("button", name="⚙️ Server Settings").click()
+    await page.locator("#reconcile-settings-modal").wait_for(state="visible")
+    await page.evaluate("closeReconcileSettingsModal()")
+    await page.locator("#reconcile-settings-modal").wait_for(state="hidden")
+    await page.get_by_role("button", name="⚡ Reconcile All").click()
+
+    await asyncio.wait_for(preview_requested.wait(), timeout=5)
+    await asyncio.wait_for(apply_requested.wait(), timeout=5)
+
+    assert page_errors == []
+    assert any("mode=server_to_server&source_server=plex&target_server=jellyfin" in u for u in diff_urls)
+    assert any("mode=server_to_server&source_server=jellyfin&target_server=plex" in u for u in diff_urls)
+    assert preview_payload == {
+        "mode": "server_to_server",
+        "source_server": "jellyfin",
+        "target_server": "plex",
+        "direction": "all",
+    }
+    assert apply_payload == {
+        "preview_id": "s2s-preview-99",
+        "mode": "server_to_server",
+        "source_server": "jellyfin",
+        "target_server": "plex",
+        "direction": "all",
+    }
+    await page.get_by_text("Reconciliation completed: 1 succeeded, 0 failed.").wait_for()
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_cross_tracker_modal_shows_tmdb_match_and_source(admin_dashboard_page: Page) -> None:
     """Expose exact TMDb matching and the selected source of truth in the diff UI."""
     page = admin_dashboard_page

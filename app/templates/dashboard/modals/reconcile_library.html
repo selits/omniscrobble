@@ -9,31 +9,64 @@
                     <span id="reconcile-count-badge" class="u-background-bg-surface u-border-1px-solid-334155 u-color-accent-color u-padding-2px-8px u-border-radius-9999px u-font-size-11px u-font-weight-600">Loading...</span>
                 </div>
                 <div class="u-display-flex u-gap-8px u-align-items-center">
-                    <button onclick="fetchDiscrepancies(true)" class="btn-sm u-background-bg-surface u-border-1px-solid-475569" title="Rescan media server and Trakt">🔄 Rescan</button>
+                    <button id="reconcile-rescan-btn" onclick="fetchDiscrepancies(true)" class="btn-sm u-background-bg-surface u-border-1px-solid-475569" title="Rescan library discrepancies">🔄 Rescan</button>
                     <button onclick="closeReconcileModal()" class="u-background-none u-border-none u-color-text-muted u-font-size-20px u-cursor-pointer">&times;</button>
                 </div>
             </div>
-            <p class="u-color-text-muted u-font-size-13px u-margin-0-0-14px u-line-height-1-4">
-                Select items to synchronize between your media server and Trakt. Echo webhooks are suppressed automatically during reconciliation.
+            <p id="reconcile-modal-subtitle" class="u-color-text-muted u-font-size-13px u-margin-0-0-14px u-line-height-1-4">
+                Select items to synchronize between your media server and Trakt, or directly between Plex, Jellyfin, and Emby. Echo webhooks are suppressed automatically during reconciliation.
             </p>
 
-            <!-- Media Server Switcher -->
-            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-12px u-flex-wrap-wrap u-gap-8px">
-                <div class="u-display-flex u-align-items-center u-gap-6px">
+            <!-- Reconciliation Mode Switcher -->
+            <div class="u-display-flex u-align-items-center u-gap-8px u-margin-bottom-10px u-flex-wrap-wrap">
+                <span class="u-font-size-12px u-color-text-muted u-font-weight-600">Mode:</span>
+                <button type="button" id="recon-mode-btn-trakt" class="btn-sm u-background-accent-color u-color-fff u-font-weight-600 u-padding-4px-10px u-font-size-12px" onclick="switchReconcileMode('server_to_trakt')">☁️ Server &harr; Trakt</button>
+                <button type="button" id="recon-mode-btn-server" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-font-size-12px" onclick="switchReconcileMode('server_to_server')">🖥️ Server &harr; Server</button>
+            </div>
+
+            <!-- Media Server Switcher (Server <-> Trakt) -->
+            <div id="recon-trakt-controls" class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-12px u-flex-wrap-wrap u-gap-8px">
+                <div class="u-display-flex u-align-items-center u-gap-6px u-flex-wrap-wrap">
                     <span class="u-font-size-12px u-color-text-muted u-font-weight-600">Media Server:</span>
                     <button type="button" id="recon-srv-btn-plex" class="btn-sm recon-srv-btn u-background-accent-color u-color-fff u-font-weight-600 u-padding-4px-10px u-font-size-12px" onclick="switchReconcileServer('plex')">🎬 Plex</button>
                     <button type="button" id="recon-srv-btn-jellyfin" class="btn-sm recon-srv-btn u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-font-size-12px" onclick="switchReconcileServer('jellyfin')">🟣 Jellyfin</button>
                     <button type="button" id="recon-srv-btn-emby" class="btn-sm recon-srv-btn u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-font-size-12px" onclick="switchReconcileServer('emby')">🟢 Emby</button>
                 </div>
-                <button type="button" onclick="openReconcileSettingsModal(activeReconcileServer)" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-font-size-12px u-padding-4px-10px">⚙️ Server Settings</button>
+                <button type="button" onclick="openActiveReconcileSettings()" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-font-size-12px u-padding-4px-10px">⚙️ Server Settings</button>
+            </div>
+
+            <!-- Direct Pair Switcher (Server <-> Server) -->
+            <div id="recon-s2s-controls" class="u-display-none u-justify-content-space-between u-align-items-center u-margin-bottom-12px u-flex-wrap-wrap u-gap-8px">
+                <div class="u-display-flex u-align-items-center u-gap-6px u-flex-wrap-wrap">
+                    <label for="recon-source-select" class="u-font-size-12px u-color-text-muted u-font-weight-600">Source:</label>
+                    <select id="recon-source-select" aria-label="Source media server" onchange="onReconcileServerPairChange('source')" class="account-role-select u-font-size-12px u-padding-4px-10px">
+                        <option value="plex" selected>Plex</option>
+                        <option value="jellyfin">Jellyfin</option>
+                        <option value="emby">Emby</option>
+                    </select>
+                    <button type="button" id="recon-swap-servers-btn" onclick="swapReconcileServers()" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-font-size-12px" title="Swap source and target servers" aria-label="Swap source and target servers">⇄</button>
+                    <label for="recon-target-select" class="u-font-size-12px u-color-text-muted u-font-weight-600">Target:</label>
+                    <select id="recon-target-select" aria-label="Target media server" onchange="onReconcileServerPairChange('target')" class="account-role-select u-font-size-12px u-padding-4px-10px">
+                        <option value="plex">Plex</option>
+                        <option value="jellyfin" selected>Jellyfin</option>
+                        <option value="emby">Emby</option>
+                    </select>
+                    <label for="recon-s2s-direction-select" class="u-font-size-12px u-color-text-muted u-font-weight-600">Direction:</label>
+                    <select id="recon-s2s-direction-select" aria-label="Direct reconciliation direction" onchange="onReconcileS2SDirectionChange()" class="account-role-select u-font-size-12px u-padding-4px-10px">
+                        <option value="all" selected>Two-Way</option>
+                        <option value="source_to_target">Source &rarr; Target</option>
+                        <option value="target_to_source">Target &rarr; Source</option>
+                    </select>
+                </div>
+                <button type="button" onclick="openActiveReconcileSettings()" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-font-size-12px u-padding-4px-10px">⚙️ Server Settings</button>
             </div>
 
             <!-- Filter tabs -->
             <div class="u-display-flex u-gap-8px u-margin-bottom-12px u-flex-wrap-wrap">
-                <button type="button" class="btn-sm reconcile-tab u-background-accent-color u-color-fff" onclick="filterReconcile('all', this)">All (<span id="count-all">0</span>)</button>
-                <button type="button" class="btn-sm reconcile-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterReconcile('trakt_only', this)">Tracker Only &bull; Mark <span id="label-filter-dest">Server</span> (<span id="count-trakt">0</span>)</button>
-                <button type="button" class="btn-sm reconcile-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterReconcile('server_only', this)"><span id="label-filter-src">Server</span> Only &bull; Push Tracker (<span id="count-plex">0</span>)</button>
-                <button type="button" class="btn-sm reconcile-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterReconcile('rating_mismatch', this)">Ratings (<span id="count-ratings">0</span>)</button>
+                <button type="button" id="recon-tab-all" class="btn-sm reconcile-tab u-background-accent-color u-color-fff" onclick="filterReconcile('all', this)">All (<span id="count-all">0</span>)</button>
+                <button type="button" id="recon-tab-left" class="btn-sm reconcile-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterReconcile('trakt_only', this)"><span id="recon-tab-left-text">Tracker Only &bull; Mark <span id="label-filter-dest">Server</span></span> (<span id="count-trakt">0</span>)</button>
+                <button type="button" id="recon-tab-right" class="btn-sm reconcile-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterReconcile('server_only', this)"><span id="recon-tab-right-text"><span id="label-filter-src">Server</span> Only &bull; Push Tracker</span> (<span id="count-plex">0</span>)</button>
+                <button type="button" id="recon-tab-ratings" class="btn-sm reconcile-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterReconcile('rating_mismatch', this)">Ratings (<span id="count-ratings">0</span>)</button>
             </div>
 
             <!-- Reconciliation Progress Banner -->
@@ -56,7 +89,7 @@
                             <th>Media Item</th>
                             <th>Type</th>
                             <th id="reconcile-server-col-header">Plex Server</th>
-                            <th>Trakt Profile</th>
+                            <th id="reconcile-right-col-header">Trakt Profile</th>
                             <th>Action</th>
                         </tr>
                     </thead>
@@ -71,7 +104,7 @@
                 <div class="u-font-size-12px u-color-text-muted">
                     <span id="reconcile-selected-count">0</span> items selected
                 </div>
-                <div class="u-display-flex u-gap-8px">
+                <div class="u-display-flex u-gap-8px u-flex-wrap-wrap">
                     <button type="button" onclick="closeReconcileModal()" class="btn-sm u-background-334155 u-color-text-heading">Cancel</button>
                     <button type="button" id="reconcile-selected-btn" onclick="executeSelectedReconcile()" class="btn-sm u-background-accent-color u-color-fff u-font-weight-600" disabled>⚡ Sync Selected</button>
                     <button type="button" id="reconcile-all-btn" onclick="executeAllReconcile()" class="btn-sm u-background-10b981 u-color-fff u-font-weight-600">⚡ Reconcile All</button>

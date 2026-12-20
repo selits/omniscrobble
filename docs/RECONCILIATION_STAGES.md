@@ -43,6 +43,24 @@ account and session of each individual watch.
   do not reconstruct prior play counts, original watch timestamps, or resume
   positions. Policy can only use duration, library, and path metadata supplied
   with a discrepancy.
+- **Media server to media server (`mode="server_to_server"`).** Direct Plex,
+  Jellyfin, and Emby reconciliation runs without Trakt authentication or enabled
+  cloud trackers. Movies match strictly by IMDb, TMDb, or TVDB ID; episodes
+  match strictly by series IMDb/TMDb/TVDB ID (or episode ID) plus season and
+  episode coordinates. Title-only rows, conflicting external IDs, and duplicate
+  copies on either server are skipped as ambiguous. Watched discrepancies take
+  precedence over rating mismatches, and reconciliation never clears a watched
+  flag on either server. When both servers carry different ratings, the source
+  server wins (`target → source` applies only when the source is unrated).
+  Jellyfin and Emby operate on each server's configured or default single user
+  account (not per-household profiles), and `set_user_rating` confirms numeric
+  `Rating`/`UserRating` persistence in HTTP 200 responses (or accepts HTTP 204)
+  rather than falling back to binary likes or reporting silent no-ops as
+  succeeded. `_reconciliation_media` passes `show_year` and `show_ids` into
+  `EligibilityPolicy` for both Server–Trakt and Server–server modes. Preview,
+  apply, `EligibilityPolicy`, Incognito holds, and destination
+  `LoopPreventionManager` echo suppression follow the same write-boundary
+  recheck contract as Server–Trakt mode.
 - **Server matching.** Movies use IMDb or TMDb IDs, or a unique title and
   release year. Episodes need known numbering and a series match. The
   provider-specific reads keep episode and series IDs separate.

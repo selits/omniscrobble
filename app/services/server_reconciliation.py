@@ -1,11 +1,132 @@
 """Compare normalized media-server records with Trakt watched state and ratings."""
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.media_identity import IdentityIndex, MatchIdentity, catalog_runtime_ms, episode_numbers, match_identity
+from app.media_identity import (
+    IdentityIndex,
+    MatchIdentity,
+    catalog_runtime_ms,
+    episode_numbers,
+    mapping,
+    match_identity,
+    provider_identifier,
+)
 
 Record = dict[str, Any]
+
+SUPPORTED_MEDIA_SERVERS: tuple[str, ...] = ("plex", "jellyfin", "emby")
+CANONICAL_PROVIDERS: tuple[str, ...] = ("imdb", "tmdb", "tvdb")
+
+
+def normalize_server_pair(source_server: str | None, target_server: str | None) -> tuple[str, str]:
+    """Validate and normalize a distinct pair of supported media servers."""
+    source = (source_server or "").strip().lower()
+    target = (target_server or "").strip().lower()
+    if source not in SUPPORTED_MEDIA_SERVERS:
+        raise ValueError(f"Unsupported source server: '{source_server or ''}'. Must be one of plex, jellyfin, emby.")
+    if target not in SUPPORTED_MEDIA_SERVERS:
+        raise ValueError(f"Unsupported target server: '{target_server or ''}'. Must be one of plex, jellyfin, emby.")
+    if source == target:
+        raise ValueError("Source and target media servers must be different.")
+    return source, target
+
+
+def _canonical_ids(raw: object) -> dict[str, str]:
+    raw_map = {str(key).strip().lower(): value for key, value in mapping(raw).items()}
+    return {
+        provider: normalized
+        for provider in CANONICAL_PROVIDERS
+        if (normalized := provider_identifier(provider, raw_map.get(provider))) is not None
+    }
+
+
+@dataclass(frozen=True)
+class CanonicalMediaKey:
+    """Strict external-GUID comparison key with explicit namespace separation."""
+
+    kind: str
+    item_ids: dict[str, str]
+    series_ids: dict[str, str]
+    coordinates: tuple[int, int] | None = None
+
+    @property
+    def usable(self) -> bool:
+        if self.kind == "movie":
+            return bool(self.item_ids)
+        return self.coordinates is not None and bool(self.series_ids or self.item_ids)
+
+    def keys(self) -> list[tuple[object, ...]]:
+        if self.kind == "movie":
+            return [("movie", None, "item", provider, value) for provider, value in self.item_ids.items()]
+        series_keys: list[tuple[object, ...]] = [
+            ("episode", self.coordinates, "series", provider, value) for provider, value in self.series_ids.items()
+        ]
+        item_keys: list[tuple[object, ...]] = [
+            ("episode", self.coordinates, "item", provider, value) for provider, value in self.item_ids.items()
+        ]
+        return series_keys + item_keys
+
+    def conflicts_with(self, other: "CanonicalMediaKey") -> bool:
+        item_conflict = any(
+            value != other.item_ids[provider] for provider, value in self.item_ids.items() if provider in other.item_ids
+        )
+        series_conflict = any(
+            value != other.series_ids[provider]
+            for provider, value in self.series_ids.items()
+            if provider in other.series_ids
+        )
+        return item_conflict or series_conflict
+
+    def shared_providers(self, other: "CanonicalMediaKey") -> list[str]:
+        shared: set[str] = set()
+        for provider, value in self.item_ids.items():
+            if other.item_ids.get(provider) == value:
+                shared.add(provider)
+        for provider, value in self.series_ids.items():
+            if other.series_ids.get(provider) == value:
+                shared.add(provider)
+        return sorted(shared)
+
+
+def canonical_row_key(kind: str, row: Record) -> CanonicalMediaKey:
+    """Build a strict canonical key for a movie or episode row without title fallback."""
+    if kind == "movie":
+        return CanonicalMediaKey("movie", _canonical_ids(row.get("ids")), {}, None)
+    coords = episode_numbers(row.get("season"), row.get("episode"))
+    return CanonicalMediaKey("episode", _canonical_ids(row.get("ids")), _canonical_ids(row.get("series_ids")), coords)
+
+
+class StrictCanonicalIndex:
+    """Matches rows strictly by canonical external GUIDs; skips absent or ambiguous copies."""
+
+    def __init__(self) -> None:
+        self._records: list[tuple[CanonicalMediaKey, Record]] = []
+        self._keys: dict[tuple[object, ...], set[int]] = {}
+
+    def add(self, key: CanonicalMediaKey, row: Record) -> None:
+        if not key.usable:
+            return
+        index = len(self._records)
+        self._records.append((key, row))
+        for lookup_key in key.keys():
+            self._keys.setdefault(lookup_key, set()).add(index)
+
+    def match(self, key: CanonicalMediaKey) -> tuple[CanonicalMediaKey | None, Record | None, bool]:
+        if not key.usable:
+            return None, None, True
+        possible: set[int] = set()
+        for lookup_key in key.keys():
+            possible.update(self._keys.get(lookup_key, ()))
+        if not possible:
+            return None, None, False
+        if len(possible) > 1:
+            return None, None, True
+        cand_key, cand_row = self._records[possible.pop()]
+        if key.conflicts_with(cand_key):
+            return None, None, True
+        return cand_key, cand_row, False
 
 
 def movie_identity(item: Record) -> MatchIdentity:
@@ -183,3 +304,147 @@ def trakt_rating_payload(item: Record, rating: float) -> Record:
             ],
         }
     return {"episodes": [{"rating": round(rating), "ids": item.get("ids")}]}
+
+
+def _parse_rating(value: object) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        parsed = float(value)
+    elif isinstance(value, str):
+        token = value.strip()
+        if not token:
+            return None
+        try:
+            parsed = float(token)
+        except ValueError:
+            return None
+    else:
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def compare_media_servers(
+    source_server: str,
+    target_server: str,
+    source_movies: list[Record],
+    target_movies: list[Record],
+    source_episodes: list[Record],
+    target_episodes: list[Record],
+    *,
+    ratings: bool,
+) -> list[Record]:
+    """Compare two media servers strictly by canonical external GUIDs without clearing watched state."""
+    source, target = normalize_server_pair(source_server, target_server)
+    discrepancies: list[Record] = []
+
+    for kind, src_rows, tgt_rows in (
+        ("movie", source_movies, target_movies),
+        ("episode", source_episodes, target_episodes),
+    ):
+        tgt_index = StrictCanonicalIndex()
+        for tgt_row in tgt_rows:
+            tgt_index.add(canonical_row_key(kind, tgt_row), tgt_row)
+
+        matched_by_target_key: dict[str, list[tuple[CanonicalMediaKey, Record, CanonicalMediaKey, Record]]] = {}
+        for src_row in src_rows:
+            src_key = canonical_row_key(kind, src_row)
+            tgt_key, matched_row, ambiguous = tgt_index.match(src_key)
+            if ambiguous or tgt_key is None or matched_row is None:
+                continue
+            target_rk = str(matched_row.get("rating_key") or "")
+            if not target_rk:
+                continue
+            matched_by_target_key.setdefault(target_rk, []).append((src_key, src_row, tgt_key, matched_row))
+
+        for target_rk, pairs in matched_by_target_key.items():
+            if len(pairs) != 1:
+                continue
+            src_key, src_row, tgt_key, tgt_row = pairs[0]
+            src_watched = bool(src_row.get("is_watched", False))
+            tgt_watched = bool(tgt_row.get("is_watched", False))
+            src_rating = _parse_rating(src_row.get("user_rating"))
+            tgt_rating = _parse_rating(tgt_row.get("user_rating"))
+
+            rating_to_apply: float | None = None
+            if src_watched and not tgt_watched:
+                status = "source_only"
+                flow_direction = "source_to_target"
+                origin, dest = source, target
+                origin_row, dest_row = src_row, tgt_row
+                action = f"mark_{target}_watched"
+            elif tgt_watched and not src_watched:
+                status = "target_only"
+                flow_direction = "target_to_source"
+                origin, dest = target, source
+                origin_row, dest_row = tgt_row, src_row
+                action = f"mark_{source}_watched"
+            elif (
+                ratings
+                and src_rating is not None
+                and (tgt_rating is None or round(float(src_rating)) != round(float(tgt_rating)))
+            ):
+                status = "rating_mismatch"
+                flow_direction = "source_to_target"
+                origin, dest = source, target
+                origin_row, dest_row = src_row, tgt_row
+                action = f"sync_rating_to_{target}"
+                rating_to_apply = float(src_rating)
+            elif ratings and tgt_rating is not None and src_rating is None:
+                status = "rating_mismatch"
+                flow_direction = "target_to_source"
+                origin, dest = target, source
+                origin_row, dest_row = tgt_row, src_row
+                action = f"sync_rating_to_{source}"
+                rating_to_apply = float(tgt_rating)
+            else:
+                continue
+
+            dest_rating_key = str(dest_row.get("rating_key") or "")
+            origin_rating_key = str(origin_row.get("rating_key") or "")
+            if not dest_rating_key:
+                continue
+
+            merged_ids = {**tgt_key.item_ids, **src_key.item_ids}
+            merged_series_ids = {**tgt_key.series_ids, **src_key.series_ids}
+            record: Record = {
+                "id": f"s2s:{source}:{target}:{kind}:{origin}:{dest_rating_key}",
+                "mode": "server_to_server",
+                "server": dest,
+                "source_server": source,
+                "target_server": target,
+                "origin_server": origin,
+                "destination_server": dest,
+                "direction": flow_direction,
+                "type": kind,
+                "title": origin_row.get("title") or dest_row.get("title") or "",
+                "series_title": (origin_row.get("series_title") or dest_row.get("series_title"))
+                if kind == "episode"
+                else None,
+                "season": src_key.coordinates[0] if src_key.coordinates else None,
+                "episode": src_key.coordinates[1] if src_key.coordinates else None,
+                "year": origin_row.get("year") or dest_row.get("year"),
+                "rating_key": dest_rating_key,
+                "origin_rating_key": origin_rating_key,
+                "source_rating_key": str(src_row.get("rating_key") or ""),
+                "target_rating_key": target_rk,
+                "ids": merged_ids,
+                "status": status,
+                "source_watched": src_watched,
+                "target_watched": tgt_watched,
+                "source_rating": src_rating,
+                "target_rating": tgt_rating,
+                "rating_to_apply": rating_to_apply,
+                "action_recommended": action,
+                "watched_at": origin_row.get("last_viewed_at"),
+                "match_confidence": "high",
+                "matched_by": src_key.shared_providers(tgt_key),
+            }
+            if merged_series_ids:
+                record["series_ids"] = merged_series_ids
+            for opt_key in ("series_year", "library_section_title", "duration_ms", "file_path"):
+                if origin_row.get(opt_key) is not None:
+                    record[opt_key] = origin_row[opt_key]
+            discrepancies.append(record)
+
+    return discrepancies

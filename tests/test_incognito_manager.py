@@ -1329,3 +1329,122 @@ def test_reopen_closed_confirmed_decision_handles_clock_skew_and_merges_canonica
     assert reopened.started_at is not None and reopened.ended_at is not None
     assert reopened.started_at <= reopened.ended_at
     assert ("tmdb", "888") in reopened.canonical_ids
+
+
+def test_saved_series_exclusion_matches_episode_show_ids_and_allows_other_series(incognito):
+    manager, clock = incognito
+    t0 = clock.now
+    manager.activate_pause("global", None, duration_seconds=60)
+    saved = manager.decide_viewing(
+        PlaybackSessionIdentity("plex", "srv", "acct", "series-priv-1", player_id="Player"),
+        owner_id="owner",
+        started_at=t0,
+        ended_at=t0 + 100,
+        media_type="series",
+        canonical_ids={"tvdb": "371980"},
+    )
+    assert saved.decision == "private"
+    clock.now = t0 + 101
+    # Timestamp inside the excluded session (t0..t0+100) but strictly after the 60s pause expired
+    probe_ts = t0 + 70
+
+    matching_ep = ParsedMedia(
+        event="reconciliation",
+        username="",
+        media_type="episode",
+        title="Ep 1",
+        show_title="Private Show",
+        season=1,
+        episode=1,
+        ids={},
+        show_ids={"tvdb": "371980"},
+    )
+    other_ep = ParsedMedia(
+        event="reconciliation",
+        username="",
+        media_type="episode",
+        title="Ep 1",
+        show_title="Public Show",
+        season=1,
+        episode=1,
+        ids={},
+        show_ids={"tvdb": "111222"},
+    )
+    unknown_ep = ParsedMedia(
+        event="reconciliation",
+        username="",
+        media_type="episode",
+        title="Ep 1",
+        show_title="Unknown Show",
+        season=1,
+        episode=1,
+        ids={},
+        show_ids={},
+    )
+    assert not manager.allows_saved_media(matching_ep, probe_ts)
+    assert manager.allows_saved_media(other_ep, probe_ts)
+    assert not manager.allows_saved_media(unknown_ep, probe_ts)
+
+
+def test_saved_episode_series_id_exclusion_matches_same_episode_and_allows_other(incognito):
+    manager, clock = incognito
+    t0 = clock.now
+    manager.activate_pause("global", None, duration_seconds=60)
+    saved = manager.decide_viewing(
+        PlaybackSessionIdentity("plex", "srv", "acct", "ep-priv-1", player_id="Player"),
+        owner_id="owner",
+        started_at=t0,
+        ended_at=t0 + 100,
+        media_type="episode",
+        canonical_ids={"series:tvdb": "371980"},
+        season_number=1,
+        episode_number=1,
+    )
+    assert saved.decision == "private"
+    clock.now = t0 + 101
+    probe_ts = t0 + 70
+
+    same_ep = ParsedMedia(
+        event="reconciliation",
+        username="",
+        media_type="episode",
+        title="Ep 1",
+        season=1,
+        episode=1,
+        ids={},
+        show_ids={"tvdb": "371980"},
+    )
+    other_coord = ParsedMedia(
+        event="reconciliation",
+        username="",
+        media_type="episode",
+        title="Ep 2",
+        season=1,
+        episode=2,
+        ids={},
+        show_ids={"tvdb": "371980"},
+    )
+    other_show = ParsedMedia(
+        event="reconciliation",
+        username="",
+        media_type="episode",
+        title="Ep 1",
+        season=1,
+        episode=1,
+        ids={},
+        show_ids={"tvdb": "111222"},
+    )
+    no_ids = ParsedMedia(
+        event="reconciliation",
+        username="",
+        media_type="episode",
+        title="Ep 1",
+        season=1,
+        episode=1,
+        ids={},
+        show_ids={},
+    )
+    assert not manager.allows_saved_media(same_ep, probe_ts)
+    assert manager.allows_saved_media(other_coord, probe_ts)
+    assert manager.allows_saved_media(other_show, probe_ts)
+    assert not manager.allows_saved_media(no_ids, probe_ts)

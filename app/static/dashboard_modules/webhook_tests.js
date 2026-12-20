@@ -3,7 +3,7 @@
         import { openUnlockModal } from './core.js';
         import { loadHouseholdRules } from './cowatch.js';
         import { openLogsModal } from './diagnostics.js';
-        import { openSettingsModal } from './settings.js';
+        import { openReconcileSettingsModal, openSettingsModal } from './settings.js';
         import { closeAllModals, closeModal, confirmAction, openModal, registerModal, syncSelectionState } from './ui.js';
 
         registerModal('test-modal');
@@ -624,10 +624,184 @@
         }
 
         // Two-Way Library Reconciliation Logic
+        let activeReconcileMode = 'server_to_trakt';
         let activeReconcileServer = 'plex';
+        let activeReconcileSource = 'plex';
+        let activeReconcileTarget = 'jellyfin';
+        let activeReconcileS2SDirection = 'all';
         let reconcileDiffItems = [];
+        let reconcileScanWarnings = [];
+        let reconcileFetchSeq = 0;
         let reconcileActiveFilter = 'all';
         let reconcileSelectedIds = new Set();
+
+        function openActiveReconcileSettings() {
+            const srv = activeReconcileMode === 'server_to_server' ? activeReconcileSource : activeReconcileServer;
+            openReconcileSettingsModal(srv);
+        }
+
+        function resetReconcileSelectionUI() {
+            reconcileSelectedIds.clear();
+            const selectAll = document.getElementById('reconcile-select-all');
+            if (selectAll) selectAll.checked = false;
+            updateSelectedCount();
+        }
+
+        function setReconcileFilterTabUI(filterType, tabBtn) {
+            reconcileActiveFilter = filterType;
+            document.querySelectorAll('.reconcile-tab').forEach(b => {
+                b.style.background = 'var(--bg-surface)';
+                b.style.color = 'var(--text-heading)';
+                b.style.border = '1px solid var(--border-color)';
+            });
+            if (tabBtn) {
+                tabBtn.style.background = 'var(--accent-color)';
+                tabBtn.style.color = 'var(--accent-text)';
+                tabBtn.style.border = 'none';
+            }
+        }
+
+        function serverDisplayName(srv) {
+            if (srv === 'jellyfin') return 'Jellyfin';
+            if (srv === 'emby') return 'Emby';
+            return 'Plex';
+        }
+
+        function setModeButtonStyle(btn, active) {
+            if (!btn) return;
+            if (active) {
+                btn.style.background = 'var(--accent-color)';
+                btn.style.color = 'var(--accent-text)';
+                btn.style.fontWeight = '600';
+                btn.style.borderColor = 'transparent';
+            } else {
+                btn.style.background = 'var(--bg-surface)';
+                btn.style.border = '1px solid var(--border-color)';
+                btn.style.color = 'var(--text-heading)';
+                btn.style.fontWeight = 'normal';
+            }
+        }
+
+        function updateReconcileModeUI() {
+            const isS2S = activeReconcileMode === 'server_to_server';
+            const traktBtn = document.getElementById('recon-mode-btn-trakt');
+            const serverBtn = document.getElementById('recon-mode-btn-server');
+            setModeButtonStyle(traktBtn, !isS2S);
+            setModeButtonStyle(serverBtn, isS2S);
+
+            const traktControls = document.getElementById('recon-trakt-controls');
+            const s2sControls = document.getElementById('recon-s2s-controls');
+            if (traktControls) traktControls.style.display = isS2S ? 'none' : 'flex';
+            if (s2sControls) s2sControls.style.display = isS2S ? 'flex' : 'none';
+
+            const srcSel = document.getElementById('recon-source-select');
+            const tgtSel = document.getElementById('recon-target-select');
+            const dirSel = document.getElementById('recon-s2s-direction-select');
+            if (srcSel) srcSel.value = activeReconcileSource;
+            if (tgtSel) tgtSel.value = activeReconcileTarget;
+            if (dirSel) {
+                dirSel.value = activeReconcileS2SDirection;
+                const srcName = serverDisplayName(activeReconcileSource);
+                const tgtName = serverDisplayName(activeReconcileTarget);
+                if (dirSel.options[1]) dirSel.options[1].text = `${srcName} → ${tgtName}`;
+                if (dirSel.options[2]) dirSel.options[2].text = `${tgtName} → ${srcName}`;
+            }
+
+            const subtitle = document.getElementById('reconcile-modal-subtitle');
+            const rescanBtn = document.getElementById('reconcile-rescan-btn');
+            const leftHeader = document.getElementById('reconcile-server-col-header');
+            const rightHeader = document.getElementById('reconcile-right-col-header');
+            const leftTabText = document.getElementById('recon-tab-left-text');
+            const rightTabText = document.getElementById('recon-tab-right-text');
+
+            if (isS2S) {
+                const srcName = serverDisplayName(activeReconcileSource);
+                const tgtName = serverDisplayName(activeReconcileTarget);
+                if (subtitle) {
+                    subtitle.innerText = `Direct synchronization between ${srcName} and ${tgtName} using strict canonical external IDs (IMDb, TMDB, TVDB). Echo webhooks are suppressed automatically.`;
+                }
+                if (rescanBtn) rescanBtn.title = `Rescan ${srcName} and ${tgtName}`;
+                if (leftHeader) leftHeader.innerText = `${srcName} (Source)`;
+                if (rightHeader) rightHeader.innerText = `${tgtName} (Target)`;
+                if (leftTabText) {
+                    leftTabText.innerHTML = `${escapeHtml(srcName)} Only &bull; Mark ${escapeHtml(tgtName)}`;
+                }
+                if (rightTabText) {
+                    rightTabText.innerHTML = `${escapeHtml(tgtName)} Only &bull; Mark ${escapeHtml(srcName)}`;
+                }
+            } else {
+                const srvName = serverDisplayName(activeReconcileServer);
+                if (subtitle) {
+                    subtitle.innerText = 'Select items to synchronize between your media server and Trakt, or directly between Plex, Jellyfin, and Emby. Echo webhooks are suppressed automatically during reconciliation.';
+                }
+                if (rescanBtn) rescanBtn.title = `Rescan ${srvName} and Trakt`;
+                if (leftHeader) leftHeader.innerText = `${srvName} Server`;
+                if (rightHeader) rightHeader.innerText = 'Trakt Profile';
+                if (leftTabText) {
+                    leftTabText.innerHTML = `Tracker Only &bull; Mark <span id="label-filter-dest">${escapeHtml(srvName)}</span>`;
+                }
+                if (rightTabText) {
+                    rightTabText.innerHTML = `<span id="label-filter-src">${escapeHtml(srvName)}</span> Only &bull; Push Tracker`;
+                }
+            }
+        }
+
+        function switchReconcileMode(mode) {
+            const nextMode = mode === 'server_to_server' ? 'server_to_server' : 'server_to_trakt';
+            activeReconcileMode = nextMode;
+            reconcileDiffItems = [];
+            reconcileScanWarnings = [];
+            resetReconcileSelectionUI();
+            setReconcileFilterTabUI('all', document.getElementById('recon-tab-all'));
+            updateReconcileModeUI();
+            fetchDiscrepancies(true);
+        }
+
+        function onReconcileServerPairChange(changedSide) {
+            const srcSel = document.getElementById('recon-source-select');
+            const tgtSel = document.getElementById('recon-target-select');
+            if (!srcSel || !tgtSel) return;
+            const prevSrc = activeReconcileSource;
+            const prevTgt = activeReconcileTarget;
+            let nextSrc = srcSel.value || 'plex';
+            let nextTgt = tgtSel.value || 'jellyfin';
+            if (nextSrc === nextTgt) {
+                const servers = ['plex', 'jellyfin', 'emby'];
+                if (changedSide === 'source') {
+                    nextTgt = prevSrc !== nextSrc ? prevSrc : servers.find(s => s !== nextSrc) || 'jellyfin';
+                } else {
+                    nextSrc = prevTgt !== nextTgt ? prevTgt : servers.find(s => s !== nextTgt) || 'plex';
+                }
+            }
+            activeReconcileSource = nextSrc;
+            activeReconcileTarget = nextTgt;
+            reconcileDiffItems = [];
+            reconcileScanWarnings = [];
+            resetReconcileSelectionUI();
+            setReconcileFilterTabUI('all', document.getElementById('recon-tab-all'));
+            updateReconcileModeUI();
+            fetchDiscrepancies(true);
+        }
+
+        function swapReconcileServers() {
+            const prevSrc = activeReconcileSource;
+            activeReconcileSource = activeReconcileTarget;
+            activeReconcileTarget = prevSrc;
+            reconcileDiffItems = [];
+            reconcileScanWarnings = [];
+            resetReconcileSelectionUI();
+            setReconcileFilterTabUI('all', document.getElementById('recon-tab-all'));
+            updateReconcileModeUI();
+            fetchDiscrepancies(true);
+        }
+
+        function onReconcileS2SDirectionChange() {
+            const dirSel = document.getElementById('recon-s2s-direction-select');
+            activeReconcileS2SDirection = dirSel ? (dirSel.value || 'all') : 'all';
+            resetReconcileSelectionUI();
+            updateReconcileCounts();
+            renderDiscrepanciesTable();
+        }
 
         function switchReconcileServer(srv) {
             activeReconcileServer = srv;
@@ -648,9 +822,9 @@
                 }
             });
 
-            const srvDisplayName = srv === 'plex' ? 'Plex' : srv === 'jellyfin' ? 'Jellyfin' : 'Emby';
+            const srvDisplayName = serverDisplayName(srv);
             const colHeader = document.getElementById('reconcile-server-col-header');
-            if (colHeader) colHeader.innerText = `${srvDisplayName} Server`;
+            if (colHeader && activeReconcileMode !== 'server_to_server') colHeader.innerText = `${srvDisplayName} Server`;
 
             const labelDest = document.getElementById('label-filter-dest');
             if (labelDest) labelDest.innerText = srvDisplayName;
@@ -661,9 +835,21 @@
             fetchDiscrepancies(false, srv);
         }
 
-        function openReconcileModal(force = false, server = null) {
+        function openReconcileModal(force = false, server = null, mode = null) {
             if (!openModal('reconcile-modal')) return;
-            if (server && ['plex', 'jellyfin', 'emby'].includes(String(server).toLowerCase())) {
+            const prevMode = activeReconcileMode;
+            if (mode === 'server_to_server' || mode === 'server_to_trakt') {
+                activeReconcileMode = mode;
+            } else if (server) {
+                activeReconcileMode = 'server_to_trakt';
+            }
+            if (activeReconcileMode !== prevMode) {
+                setReconcileFilterTabUI('all', document.getElementById('recon-tab-all'));
+            }
+            updateReconcileModeUI();
+            if (activeReconcileMode === 'server_to_server') {
+                fetchDiscrepancies(force);
+            } else if (server && ['plex', 'jellyfin', 'emby'].includes(String(server).toLowerCase())) {
                 switchReconcileServer(String(server).toLowerCase());
             } else {
                 fetchDiscrepancies(force, activeReconcileServer);
@@ -675,43 +861,96 @@
         }
 
         async function fetchDiscrepancies(force = false, srv = null) {
+            const seq = ++reconcileFetchSeq;
+            const isS2S = activeReconcileMode === 'server_to_server';
             const targetSrv = srv || activeReconcileServer || 'plex';
             const tbody = document.getElementById('reconcile-tbody');
             const badge = document.getElementById('reconcile-count-badge');
+            reconcileDiffItems = [];
+            reconcileScanWarnings = [];
+            resetReconcileSelectionUI();
             if (tbody) {
-                tbody.innerHTML = `<tr><td colspan="6" class="u-text-align-center u-padding-24px u-color-accent-color">Scanning ${targetSrv.toUpperCase()} & Trakt libraries...</td></tr>`;
+                const scanTargetLabel = isS2S
+                    ? `${serverDisplayName(activeReconcileSource).toUpperCase()} & ${serverDisplayName(activeReconcileTarget).toUpperCase()}`
+                    : `${targetSrv.toUpperCase()} & Trakt`;
+                tbody.innerHTML = `<tr><td colspan="6" class="u-text-align-center u-padding-24px u-color-accent-color">Scanning ${escapeHtml(scanTargetLabel)} libraries...</td></tr>`;
             }
             if (badge) badge.innerText = 'Scanning...';
 
             try {
                 const base = isDemo ? '/api/sync/diff?demo=true' : '/api/sync/diff';
                 const sep = base.includes('?') ? '&' : '?';
-                const url = `${base}${sep}server=${targetSrv}${force ? '&force=true' : ''}`;
+                const url = isS2S
+                    ? `${base}${sep}mode=server_to_server&source_server=${encodeURIComponent(activeReconcileSource)}&target_server=${encodeURIComponent(activeReconcileTarget)}${force ? '&force=true' : ''}`
+                    : `${base}${sep}server=${targetSrv}${force ? '&force=true' : ''}`;
                 const res = await apiFetch(url);
+                if (seq !== reconcileFetchSeq) return;
                 if (res.ok) {
                     const data = await res.json();
+                    if (seq !== reconcileFetchSeq) return;
                     reconcileDiffItems = data.diff || [];
-                    reconcileSelectedIds.clear();
+                    reconcileScanWarnings = data.scan_warnings || [];
+                    resetReconcileSelectionUI();
                     updateReconcileCounts();
                     renderDiscrepanciesTable();
                     const cardBadge = document.getElementById('reconcile-diff-badge');
-                    if (cardBadge) cardBadge.innerText = reconcileDiffItems.length;
+                    if (cardBadge && !isS2S) cardBadge.innerText = reconcileDiffItems.length;
                 } else {
                     const err = await res.json();
+                    if (seq !== reconcileFetchSeq) return;
+                    reconcileScanWarnings = [];
                     if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="u-text-align-center u-padding-24px u-color-ef4444">Failed to scan discrepancies: ${escapeHtml(err.detail || 'Error')}</td></tr>`;
                     if (badge) badge.innerText = 'Error';
                 }
             } catch (e) {
+                if (seq !== reconcileFetchSeq) return;
+                reconcileScanWarnings = [];
                 if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="u-text-align-center u-padding-24px u-color-ef4444">Error connecting to server: ${escapeHtml(e.message)}</td></tr>`;
                 if (badge) badge.innerText = 'Error';
             }
         }
 
+        function getScopedDiffItems() {
+            if (activeReconcileMode !== 'server_to_server' || activeReconcileS2SDirection === 'all') {
+                return reconcileDiffItems;
+            }
+            return reconcileDiffItems.filter(i => i.direction === activeReconcileS2SDirection);
+        }
+
+        function getFilteredDiffItems() {
+            const scoped = getScopedDiffItems();
+            if (activeReconcileMode === 'server_to_server') {
+                if (reconcileActiveFilter === 'trakt_only') {
+                    return scoped.filter(i => i.status === 'source_only');
+                }
+                if (reconcileActiveFilter === 'server_only') {
+                    return scoped.filter(i => i.status === 'target_only');
+                }
+                if (reconcileActiveFilter !== 'all') {
+                    return scoped.filter(i => i.status === reconcileActiveFilter);
+                }
+                return scoped;
+            }
+            if (reconcileActiveFilter === 'server_only') {
+                return scoped.filter(i => i.status === 'plex_only' || i.status === 'jellyfin_only' || i.status === 'emby_only' || i.status === 'server_only');
+            }
+            if (reconcileActiveFilter !== 'all') {
+                return scoped.filter(i => i.status === reconcileActiveFilter);
+            }
+            return scoped;
+        }
+
         function updateReconcileCounts() {
-            const allCount = reconcileDiffItems.length;
-            const traktCount = reconcileDiffItems.filter(i => i.status === 'trakt_only').length;
-            const srvCount = reconcileDiffItems.filter(i => i.status === 'plex_only' || i.status === 'jellyfin_only' || i.status === 'emby_only' || i.status === 'server_only').length;
-            const ratingCount = reconcileDiffItems.filter(i => i.status === 'rating_mismatch').length;
+            const scoped = getScopedDiffItems();
+            const isS2S = activeReconcileMode === 'server_to_server';
+            const allCount = scoped.length;
+            const leftCount = isS2S
+                ? scoped.filter(i => i.status === 'source_only').length
+                : scoped.filter(i => i.status === 'trakt_only').length;
+            const rightCount = isS2S
+                ? scoped.filter(i => i.status === 'target_only').length
+                : scoped.filter(i => i.status === 'plex_only' || i.status === 'jellyfin_only' || i.status === 'emby_only' || i.status === 'server_only').length;
+            const ratingCount = scoped.filter(i => i.status === 'rating_mismatch').length;
 
             const cAll = document.getElementById('count-all');
             const cTrakt = document.getElementById('count-trakt');
@@ -720,24 +959,14 @@
             const badge = document.getElementById('reconcile-count-badge');
 
             if (cAll) cAll.innerText = allCount;
-            if (cTrakt) cTrakt.innerText = traktCount;
-            if (cPlex) cPlex.innerText = srvCount;
+            if (cTrakt) cTrakt.innerText = leftCount;
+            if (cPlex) cPlex.innerText = rightCount;
             if (cRatings) cRatings.innerText = ratingCount;
             if (badge) badge.innerText = `${allCount} Discrepanc${allCount === 1 ? 'y' : 'ies'}`;
         }
 
         function filterReconcile(filterType, tabBtn) {
-            reconcileActiveFilter = filterType;
-            document.querySelectorAll('.reconcile-tab').forEach(b => {
-                b.style.background = 'var(--bg-surface)';
-                b.style.color = 'var(--text-heading)';
-                b.style.border = '1px solid var(--border-color)';
-            });
-            if (tabBtn) {
-                tabBtn.style.background = 'var(--accent-color)';
-                tabBtn.style.color = 'var(--accent-text)';
-                tabBtn.style.border = 'none';
-            }
+            setReconcileFilterTabUI(filterType, tabBtn);
             renderDiscrepanciesTable();
         }
 
@@ -745,15 +974,21 @@
             const tbody = document.getElementById('reconcile-tbody');
             if (!tbody) return;
 
-            let items = reconcileDiffItems;
-            if (reconcileActiveFilter === 'server_only') {
-                items = items.filter(i => i.status === 'plex_only' || i.status === 'jellyfin_only' || i.status === 'emby_only' || i.status === 'server_only');
-            } else if (reconcileActiveFilter !== 'all') {
-                items = items.filter(i => i.status === reconcileActiveFilter);
-            }
+            const isS2S = activeReconcileMode === 'server_to_server';
+            const items = getFilteredDiffItems();
 
             if (items.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="6" class="u-text-align-center u-padding-28px u-color-10b981 u-font-weight-500">✓ In sync! No discrepancies found in this category.</td></tr>';
+                const unconfiguredServers = reconcileScanWarnings
+                    .filter(w => w.endsWith('_unconfigured'))
+                    .map(w => serverDisplayName(w.replace('_unconfigured', '')));
+                const scanFailed = reconcileScanWarnings.some(w => w.startsWith('scan_failed:'));
+                if (scanFailed) {
+                    tbody.innerHTML = '<tr><td colspan="6" class="u-text-align-center u-padding-28px u-color-ef4444 u-font-weight-500">Failed to scan one or more media servers. Check server connectivity and try rescanning.</td></tr>';
+                } else if (unconfiguredServers.length > 0) {
+                    tbody.innerHTML = `<tr><td colspan="6" class="u-text-align-center u-padding-28px u-color-f59e0b u-font-weight-500">⚠️ Configure direct API credentials for ${escapeHtml(unconfiguredServers.join(' and '))} in Server Settings to run direct reconciliation.</td></tr>`;
+                } else {
+                    tbody.innerHTML = '<tr><td colspan="6" class="u-text-align-center u-padding-28px u-color-10b981 u-font-weight-500">✓ In sync! No discrepancies found in this category.</td></tr>';
+                }
                 updateSelectedCount();
                 return;
             }
@@ -764,31 +999,46 @@
                 const titleStr = escapeHtml(item.type === 'episode'
                     ? `${item.series_title} S${String(item.season).padStart(2, '0')}E${String(item.episode).padStart(2, '0')} • ${item.title}`
                     : `${item.title} (${item.year || 'N/A'})`);
+                const matchedByHtml = (isS2S && Array.isArray(item.matched_by) && item.matched_by.length)
+                    ? ` <span class="u-background-bg-page u-color-text-muted u-padding-1px-5px u-border-radius-4px u-font-size-10px">${escapeHtml(item.matched_by.join('+').toUpperCase())}</span>`
+                    : '';
 
-                const srvWatched = item.server_watched !== undefined ? item.server_watched : item.plex_watched;
-                const srvRating = item.server_rating !== undefined ? item.server_rating : item.plex_rating;
+                const leftWatched = isS2S
+                    ? Boolean(item.source_watched)
+                    : (item.server_watched !== undefined ? item.server_watched : item.plex_watched);
+                const leftRating = isS2S
+                    ? item.source_rating
+                    : (item.server_rating !== undefined ? item.server_rating : item.plex_rating);
 
-                let srvStatusHtml = srvWatched
+                let leftStatusHtml = leftWatched
                     ? '<span class="u-color-10b981 u-font-weight-600">✓ Watched</span>'
                     : '<span class="u-color-text-muted">Unwatched</span>';
-                if (srvRating !== null && srvRating !== undefined) {
-                    srvStatusHtml += ` <span class="u-background-bg-surface u-border-1px-solid-var-border-color u-color-facc15 u-padding-1px-5px u-border-radius-4px u-font-size-11px">★ ${escapeHtml(srvRating)}</span>`;
+                if (leftRating !== null && leftRating !== undefined) {
+                    leftStatusHtml += ` <span class="u-background-bg-surface u-border-1px-solid-var-border-color u-color-facc15 u-padding-1px-5px u-border-radius-4px u-font-size-11px">★ ${escapeHtml(leftRating)}</span>`;
                 }
 
-                let traktStatusHtml = item.trakt_watched
+                const rightWatched = isS2S ? Boolean(item.target_watched) : Boolean(item.trakt_watched);
+                const rightRating = isS2S ? item.target_rating : item.trakt_rating;
+
+                let rightStatusHtml = rightWatched
                     ? '<span class="u-color-10b981 u-font-weight-600">✓ Watched</span>'
                     : '<span class="u-color-text-muted">Unwatched</span>';
-                if (item.trakt_rating !== null && item.trakt_rating !== undefined) {
-                    traktStatusHtml += ` <span class="u-background-bg-surface u-border-1px-solid-var-border-color u-color-facc15 u-padding-1px-5px u-border-radius-4px u-font-size-11px">★ ${escapeHtml(item.trakt_rating)}</span>`;
+                if (rightRating !== null && rightRating !== undefined) {
+                    rightStatusHtml += ` <span class="u-background-bg-surface u-border-1px-solid-var-border-color u-color-facc15 u-padding-1px-5px u-border-radius-4px u-font-size-11px">★ ${escapeHtml(rightRating)}</span>`;
                 }
 
-                const itemSrvName = (item.server || activeReconcileServer || 'Plex');
-                const capSrv = escapeHtml(itemSrvName.charAt(0).toUpperCase() + itemSrvName.slice(1));
+                const itemSrvName = isS2S
+                    ? (item.destination_server || item.server || activeReconcileTarget)
+                    : (item.server || activeReconcileServer || 'Plex');
+                const capSrv = escapeHtml(serverDisplayName(String(itemSrvName).toLowerCase()));
                 let actionBadge;
                 if (item.action_recommended && item.action_recommended.startsWith('mark_')) {
                     actionBadge = `<span class="u-background-065f46 u-color-a7f3d0 u-border-1px-solid-059669 u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">&rarr; Mark ${capSrv}</span>`;
                 } else if (item.action_recommended === 'sync_to_trakt') {
                     actionBadge = '<span class="u-background-1e3a8a u-color-93c5fd u-border-1px-solid-var-accent-color u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">&rarr; Push Trakt</span>';
+                } else if (isS2S && item.action_recommended && item.action_recommended.startsWith('sync_rating_to_')) {
+                    const ratingVal = item.rating_to_apply !== null && item.rating_to_apply !== undefined ? ` ★ ${escapeHtml(item.rating_to_apply)}` : '';
+                    actionBadge = `<span class="u-background-78350f u-color-fde68a u-border-1px-solid-d97706 u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">&rarr; Rate ${capSrv}${ratingVal}</span>`;
                 } else {
                     actionBadge = '<span class="u-background-78350f u-color-fde68a u-border-1px-solid-d97706 u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Sync Rating</span>';
                 }
@@ -798,10 +1048,10 @@
                     <td class="u-text-align-center u-padding-10px-14px">
                         <input type="checkbox" class="reconcile-item-cb" data-id="${escapeHtml(String(item.id ?? ''))}" ${isChecked ? 'checked' : ''} onchange="onReconcileItemCheckboxChange(this)" />
                     </td>
-                    <td class="u-padding-10px-14px u-color-text-main u-font-weight-500 u-font-size-13px">${titleStr}</td>
+                    <td class="u-padding-10px-14px u-color-text-main u-font-weight-500 u-font-size-13px">${titleStr}${matchedByHtml}</td>
                     <td class="u-padding-10px-14px"><span class="u-background-bg-page u-color-93c5fd u-padding-2px-6px u-border-radius-4px u-font-size-11px u-text-transform-uppercase">${escapeHtml(item.type)}</span></td>
-                    <td class="u-padding-10px-14px u-font-size-13px">${srvStatusHtml}</td>
-                    <td class="u-padding-10px-14px u-font-size-13px">${traktStatusHtml}</td>
+                    <td class="u-padding-10px-14px u-font-size-13px">${leftStatusHtml}</td>
+                    <td class="u-padding-10px-14px u-font-size-13px">${rightStatusHtml}</td>
                     <td class="u-padding-10px-14px">${actionBadge}</td>
                 </tr>
                 `;
@@ -813,12 +1063,7 @@
 
         function toggleSelectAllReconcile(masterCb) {
             const isChecked = masterCb.checked;
-            let items = reconcileDiffItems;
-            if (reconcileActiveFilter === 'server_only') {
-                items = items.filter(i => i.status === 'plex_only' || i.status === 'jellyfin_only' || i.status === 'emby_only' || i.status === 'server_only');
-            } else if (reconcileActiveFilter !== 'all') {
-                items = items.filter(i => i.status === reconcileActiveFilter);
-            }
+            const items = getFilteredDiffItems();
             items.forEach(item => {
                 if (isChecked) reconcileSelectedIds.add(item.id);
                 else reconcileSelectedIds.delete(item.id);
@@ -834,8 +1079,11 @@
         }
 
         function updateSelectedCount() {
+            const totalCount = activeReconcileMode === 'server_to_server'
+                ? getScopedDiffItems().length
+                : reconcileDiffItems.length;
             syncSelectionState({
-                totalCount: reconcileDiffItems.length,
+                totalCount,
                 selectedIds: reconcileSelectedIds,
                 countElementId: 'reconcile-selected-count',
                 actionButtonId: 'reconcile-selected-btn',
@@ -846,15 +1094,42 @@
         async function executeSelectedReconcile() {
             const ids = Array.from(reconcileSelectedIds);
             if (ids.length === 0) return;
+            if (activeReconcileMode === 'server_to_server') {
+                await runReconciliation({
+                    item_ids: ids,
+                    mode: 'server_to_server',
+                    source_server: activeReconcileSource,
+                    target_server: activeReconcileTarget,
+                    direction: activeReconcileS2SDirection,
+                });
+                return;
+            }
             await runReconciliation({ item_ids: ids, server: activeReconcileServer });
         }
 
         async function executeAllReconcile() {
+            if (activeReconcileMode === 'server_to_server') {
+                const scoped = getScopedDiffItems();
+                if (scoped.length === 0) {
+                    alert('No discrepancies to reconcile.');
+                    return;
+                }
+                const srcName = serverDisplayName(activeReconcileSource);
+                const tgtName = serverDisplayName(activeReconcileTarget);
+                if (!confirmAction(`Reconcile all ${scoped.length} discrepancies between ${srcName} and ${tgtName}?`)) return;
+                await runReconciliation({
+                    mode: 'server_to_server',
+                    source_server: activeReconcileSource,
+                    target_server: activeReconcileTarget,
+                    direction: activeReconcileS2SDirection,
+                });
+                return;
+            }
             if (reconcileDiffItems.length === 0) {
                 alert('No discrepancies to reconcile.');
                 return;
             }
-            const srvDisplayName = activeReconcileServer.charAt(0).toUpperCase() + activeReconcileServer.slice(1);
+            const srvDisplayName = serverDisplayName(activeReconcileServer);
             if (!confirmAction(`Reconcile all ${reconcileDiffItems.length} discrepancies between ${srvDisplayName} and Trakt?`)) return;
             await runReconciliation({ direction: 'all', server: activeReconcileServer });
         }
@@ -915,7 +1190,10 @@
             const allBtn = document.getElementById('reconcile-all-btn');
 
             if (pBox) pBox.style.display = 'block';
-            if (pBar) pBar.style.width = '10%';
+            if (pBar) {
+                pBar.style.background = 'var(--accent-color)';
+                pBar.style.width = '10%';
+            }
             if (pMsg) pMsg.innerText = 'Starting reconciliation...';
             if (pStats) pStats.innerText = 'Processing';
             if (syncBtn) syncBtn.disabled = true;
@@ -944,10 +1222,21 @@
                     return;
                 }
                 const url = isDemo ? '/api/sync/reconcile?demo=true' : '/api/sync/reconcile';
+                const demoItemIds = (isDemo && payload.item_ids) ? { item_ids: payload.item_ids } : {};
+                const applyBody = payload.mode === 'server_to_server'
+                    ? {
+                        preview_id: preview.preview_id,
+                        mode: 'server_to_server',
+                        source_server: payload.source_server,
+                        target_server: payload.target_server,
+                        direction: payload.direction || 'all',
+                        ...demoItemIds,
+                    }
+                    : { preview_id: preview.preview_id, server: payload.server, ...demoItemIds };
                 const res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ preview_id: preview.preview_id, server: payload.server }),
+                    body: JSON.stringify(applyBody),
                 });
                 if (res.ok) {
                     const data = await res.json();
@@ -956,7 +1245,10 @@
                     if (pStats) pStats.innerText = '100%';
                     setTimeout(async () => {
                         if (pBox) pBox.style.display = 'none';
-                        await fetchDiscrepancies(false);
+                        const modal = document.getElementById('reconcile-modal');
+                        if (modal && getComputedStyle(modal).display !== 'none') {
+                            await fetchDiscrepancies(false);
+                        }
                     }, 2000);
                 } else {
                     const err = await res.json();
@@ -968,6 +1260,7 @@
                 if (pBar) pBar.style.background = 'var(--status-error)';
             } finally {
                 if (allBtn) allBtn.disabled = false;
+                updateSelectedCount();
             }
         }
 
@@ -988,6 +1281,9 @@
             initAppearance,
             moveDashboardCard,
             onReconcileItemCheckboxChange,
+            onReconcileS2SDirectionChange,
+            onReconcileServerPairChange,
+            openActiveReconcileSettings,
             openReconcileModal,
             openShortcutsModal,
             openTestWebhookModal,
@@ -1005,6 +1301,8 @@
             setTextSize,
             setTheme,
             submitTestWebhook,
+            swapReconcileServers,
+            switchReconcileMode,
             switchReconcileServer,
             switchWebhookTab,
             toggleCowatchMovies,

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import math
 from typing import Any, Optional
 
 import httpx
@@ -409,13 +410,39 @@ class BaseMediaBrowserClient:
         try:
             require_media_send()
             resp = await client.post(url, headers=self._get_headers(), params=params)
-            if resp.status_code in (200, 204):
+            if resp.status_code == 204:
                 return True
-            # Fallback for Jellyfin favorites/likes
-            likes_val = "true" if float(rating_10) >= 6.0 else "false"
-            require_media_send()
-            resp2 = await client.post(url, headers=self._get_headers(), params={"likes": likes_val})
-            return resp2.status_code in (200, 204)
+            if resp.status_code == 200:
+                body: Any = None
+                if resp.content:
+                    try:
+                        body = resp.json()
+                    except ValueError:
+                        body = None
+                persisted: Any = None
+                if isinstance(body, dict):
+                    user_data = body.get("UserData") if isinstance(body.get("UserData"), dict) else {}
+                    for container in (body, user_data):
+                        for key in ("Rating", "UserRating"):
+                            if container.get(key) is not None:
+                                persisted = container.get(key)
+                                break
+                        if persisted is not None:
+                            break
+                if (
+                    isinstance(persisted, (int, float))
+                    and not isinstance(persisted, bool)
+                    and math.isfinite(float(persisted))
+                    and round(float(persisted)) == round(float(rating_10))
+                ):
+                    return True
+                logger.warning(
+                    "%s did not persist numeric user rating for item %s (API response lacked confirmed Rating)",
+                    self.product_name,
+                    rating_key,
+                )
+                return False
+            return False
         except httpx.RequestError as exc:
             logger.error("Failed to set rating for item %s on %s: %s", rating_key, self.product_name, exc)
             return False
