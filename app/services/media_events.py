@@ -212,7 +212,13 @@ class MediaEventProcessor:
             and 400 <= outcome.status_code < 500
         )
 
-    def _has_secondary_completion_destination(self) -> bool:
+    def _has_secondary_completion_destination(self, media: ParsedMedia) -> bool:
+        if (
+            media.media_type == "movie"
+            and self.multi_tracker.letterboxd_client.is_enabled()
+            and self.multi_tracker.eligibility.execution(media, "letterboxd", "history").eligible
+        ):
+            return True
         return any(
             self.settings_mgr.is_tracker_enabled(tracker) and client.is_enabled() and client.is_authenticated()
             for tracker, client in (
@@ -243,7 +249,12 @@ class MediaEventProcessor:
 
     def _trakt_skip(self, parsed: ParsedMedia, capability: str) -> dict[str, Any] | None:
         decision = self.multi_tracker.eligibility.execution(parsed, "trakt", capability)
-        return None if decision.eligible else {"status": "skipped", "reason": decision.reason}
+        if decision.eligible:
+            return None
+        result: dict[str, Any] = {"status": "skipped", "reason": decision.reason}
+        if decision.code == "tracker_paused":
+            result["trackers"] = []
+        return result
 
     def _collection_threshold_snapshot(self) -> tuple[bool, str | None]:
         info = self.settings_mgr.get_sync_collection_info()
@@ -449,22 +460,26 @@ class MediaEventProcessor:
                 "progress": parsed.progress,
                 "threshold": threshold,
             }
+        route_queue_username = parsed.username
+        try:
+            active_client = self.user_mgr.get_client(parsed.username)
+        except ValueError:
+            active_client = self.trakt
+        if not active_client.is_authenticated():
+            active_client = self.trakt
+            route_queue_username = "default"
+        if active_client is self.trakt:
+            route_queue_username = "default"
+
         requested_trackers = [str(item).lower() for item in evaluation.get("trackers", [])]
         profiles = [str(item).strip() for item in evaluation.get("profiles", []) if str(item).strip()]
         aliases = {"myanimelist": "mal"}
         requested_trackers = list(dict.fromkeys(aliases.get(item, item) for item in requested_trackers))
-        selected = [tracker for tracker in requested_trackers if self.settings_mgr.is_tracker_enabled(tracker)]
-        disabled_trackers = [tracker for tracker in requested_trackers if tracker not in selected]
+        selected = self.multi_tracker.active_targets(requested_trackers, active_client)
         profiles = list(
             dict.fromkeys(profile for profile in profiles if profile.lower() != (parsed.username or "").lower())
         )
         result: dict[str, Any] = {"status": "success", "automation": evaluation, "trackers": [], "skipped": {}}
-        result["skipped"].update(
-            {
-                tracker: {"status": "skipped", "reason": "Tracker is paused in global settings."}
-                for tracker in disabled_trackers
-            }
-        )
         action_taken = "automation_route"
         playback_media = parsed
         started_session = None
@@ -500,17 +515,6 @@ class MediaEventProcessor:
                 )
             )
 
-        route_queue_username = parsed.username
-        try:
-            active_client = self.user_mgr.get_client(parsed.username)
-        except ValueError:
-            active_client = self.trakt
-        if not active_client.is_authenticated():
-            active_client = self.trakt
-            route_queue_username = "default"
-        if active_client is self.trakt:
-            route_queue_username = "default"
-
         if event in {"media.play", "media.resume"}:
             action_taken = "scrobble_start"
             if self.playback_mgr.is_scrobbled(parsed) or self.playback_mgr.is_completion_in_flight(parsed):
@@ -540,7 +544,8 @@ class MediaEventProcessor:
                 )
         elif event in {"media.stop", "media.scrobble"}:
             ends_playback = self._completion_ends_playback(parsed)
-            if completion.eligible and not self.playback_mgr.claim_completion(parsed):
+            has_completion_destination = bool(selected or profiles)
+            if completion.eligible and has_completion_destination and not self.playback_mgr.claim_completion(parsed):
                 if ends_playback:
                     self.playback_mgr.stop_playback(parsed)
                 return {
@@ -556,7 +561,11 @@ class MediaEventProcessor:
                     "rule": evaluation.get("matched_rule"),
                 }
             action = "scrobble" if event == "media.scrobble" else "stop"
-            if not ends_playback and self.multi_tracker.eligibility.live_viewing(parsed).eligible:
+            if (
+                has_completion_destination
+                and not ends_playback
+                and self.multi_tracker.eligibility.live_viewing(parsed).eligible
+            ):
                 self.playback_mgr.mark_scrobbled(parsed)
             action_taken = (
                 "mark_watched"
@@ -674,7 +683,8 @@ class MediaEventProcessor:
                     "reason": simkl_retry.reason,
                 }
             if (
-                not released_rejection
+                has_completion_destination
+                and not released_rejection
                 and (event == "media.scrobble" or (action == "stop" and parsed.progress >= threshold))
             ) and self.multi_tracker.eligibility.live_viewing(parsed).eligible:
                 self.record_watch_stat(parsed)
@@ -802,16 +812,10 @@ class MediaEventProcessor:
                 "status": "pending_review",
                 "reason": f"No live route adapter exists for event '{event}'.",
                 "automation": evaluation,
+                "trackers": [],
             }
             action_taken = "pending_review"
 
-        if disabled_trackers:
-            result.setdefault("skipped", {}).update(
-                {
-                    tracker: {"status": "skipped", "reason": "Tracker is paused in global settings."}
-                    for tracker in disabled_trackers
-                }
-            )
         if not result.get("automation"):
             result["automation"] = evaluation
         threshold = self.completion_policy.decide(
@@ -1034,10 +1038,12 @@ class MediaEventProcessor:
                     media_filter_detail=bypass_reason,
                     include_incognito=False,
                 )
-                bypass_trace.append(make_trace_step("delivery", "skip", "trakt: skipped"))
+                bypass_trace.append(make_trace_step("delivery", "skip", bypass_reason))
                 self._publish_trace(bypass_trace)
                 self._record_request(endpoint_name, 200)
-                self.log_event(parsed, "bypassed", {"reason": bypass_reason}, decision_trace=bypass_trace)
+                self.log_event(
+                    parsed, "bypassed", {"reason": bypass_reason, "trackers": []}, decision_trace=bypass_trace
+                )
                 return {"status": "ignored", "reason": bypass_reason}
 
         trace = build_base_trace(source=source_label)
@@ -1215,7 +1221,7 @@ class MediaEventProcessor:
             event_id = self.log_event(
                 parsed,
                 action,
-                {"status": status, "reason": reason},
+                {"status": status, "reason": reason, "trackers": []},
                 rule_evaluation=rule_evaluation,
                 review_payload=review_payload,
                 review_evidence=ReviewEvidence.capture(parsed, endpoint_name) if review_payload else None,
@@ -1239,7 +1245,15 @@ class MediaEventProcessor:
         if active_client is self.trakt:
             queue_username = "default"
 
-        if self.settings_mgr.is_tracker_enabled("trakt") and not active_client.is_authenticated():
+        states = self.multi_tracker.tracker_states(active_client)
+        secondary_destination = any(states[tracker] == "active" for tracker in ("simkl", "anilist", "mal")) or (
+            parsed.media_type == "movie" and states["letterboxd"] == "active"
+        )
+        if (
+            self.settings_mgr.is_tracker_enabled("trakt")
+            and states["trakt"] == "unconfigured"
+            and not secondary_destination
+        ):
             self.logger.warning(
                 (
                     "Trakt is not authenticated for user '"
@@ -1271,10 +1285,17 @@ class MediaEventProcessor:
         rejected_completion: int | None = None
         completed_writes: set[str] = set()
 
+        def skip_trakt(delivery_media: ParsedMedia, capability: str) -> dict[str, Any] | None:
+            if (skipped := self._trakt_skip(delivery_media, capability)) is not None:
+                return skipped
+            if states["trakt"] == "unconfigured":
+                return {"status": "skipped", "reason": "Trakt is not authenticated.", "trackers": []}
+            return None
+
         async def send_trakt_write(
             event_type: str, capability: str, payload: dict[str, Any], *, delivery_media: ParsedMedia = parsed
         ) -> dict[str, Any]:
-            skipped = self._trakt_skip(delivery_media, capability)
+            skipped = skip_trakt(delivery_media, capability)
             if skipped is not None:
                 completed_writes.add(event_type)
                 return skipped
@@ -1298,7 +1319,7 @@ class MediaEventProcessor:
                 watched_at=watched_at,
                 source_service=source_service,
             )
-            skipped = self._trakt_skip(parsed, "history")
+            skipped = skip_trakt(parsed, "history")
             if skipped is not None:
                 return skipped
             completion_payload = (
@@ -1720,7 +1741,7 @@ class MediaEventProcessor:
                 if (
                     cowatch_targets_to_sync
                     or self.settings_mgr.is_multi_server_mirroring_enabled()
-                    or self._has_secondary_completion_destination()
+                    or self._has_secondary_completion_destination(parsed)
                 ):
                     queued_item_ids.append(rejected_completion)
                     if self.multi_tracker.eligibility.live_viewing(parsed).eligible:
@@ -1730,6 +1751,8 @@ class MediaEventProcessor:
                     self.playback_mgr.release_rejected_completion(parsed)
                     released_rejection = True
 
+            if states["trakt"] != "active":
+                result.setdefault("trackers", [])
             self._prepare_retry_status(result, queued_item_ids)
             sync_collection_enabled, sync_collection_detail = self._collection_threshold_snapshot()
             threshold_step = build_threshold_step(

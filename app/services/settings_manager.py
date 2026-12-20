@@ -76,9 +76,10 @@ class SettingsManager:
                 "anilist": True,
                 "mal": True,
                 "tmdb": True,
-                "letterboxd": True,
+                "letterboxd": getattr(config, "LETTERBOXD_ENABLED", True),
             },
             "credentials": default_credentials(self.config),
+            "letterboxd_local_diary": False,
             "reconciliation": default_reconciliation(self.config),
             "arr": default_arr(self.config),
             "rules": default_rules(self.config),
@@ -229,11 +230,14 @@ class SettingsManager:
         return self.get_all_settings()
 
     def is_tracker_enabled(self, tracker: str) -> bool:
-        """Checks if synchronization to the given tracker is currently active."""
+        """Return the saved enablement preference independently of configuration."""
         key = str(tracker).strip().lower()
         if key in ("myanimelist", "mal"):
             key = "mal"
         return self._settings["trackers"].get(key, True)
+
+    def is_letterboxd_local_diary_enabled(self) -> bool:
+        return bool(self._settings["letterboxd_local_diary"])
 
     @persisted_mutation("_settings", RuntimeError)
     def set_tracker_enabled(self, tracker: str, enabled: bool) -> dict[str, Any]:
@@ -714,6 +718,7 @@ class SettingsManager:
         return {
             "servers": dict(self._settings["servers"]),
             "trackers": dict(self._settings["trackers"]),
+            "letterboxd_local_diary": self.is_letterboxd_local_diary_enabled(),
             "credentials": {
                 t: self.get_tracker_credentials(t, mask=mask_token)
                 for t in ("trakt", "simkl", "tmdb", "anilist", "mal", "letterboxd")
@@ -876,6 +881,8 @@ class SettingsManager:
         """Update any subset of settings and persist to disk."""
         self._settings["servers"].update(toggle_settings(data.get("servers")))
         self._settings["trackers"].update(toggle_settings(data.get("trackers"), trackers=True))
+        if (local_diary := validate_toggle(data.get("letterboxd_local_diary"))) is not None:
+            self._settings["letterboxd_local_diary"] = local_diary
 
         if "credentials" in data and isinstance(data["credentials"], dict):
             for trk, creds in data["credentials"].items():

@@ -14,7 +14,7 @@
                             <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-display-flex u-align-items-center u-gap-6px">
                                 <span>🔴</span> Trakt.tv (Universal)
                             </div>
-                            <span id="settings-trk-status-trakt" class="u-font-size-11px u-color-10b981 u-font-weight-600">● Connected</span>
+                            <span id="settings-trk-status-trakt" class="u-font-size-11px u-color-text-muted u-font-weight-600">● Unconfigured</span>
                         </div>
                         <p class="u-font-size-12px u-color-text-muted u-margin-0-0-10px">Primary scrobbling target for watch history, playback sessions, and ratings.</p>
                         <div class="u-display-grid u-grid-template-columns-1fr-1fr u-gap-8px u-margin-bottom-10px">
@@ -34,7 +34,7 @@
                         </div>
                         <div class="u-display-flex u-gap-8px u-flex-wrap-wrap u-align-items-center">
                             <a href="/auth" class="btn-sm u-background-ed1c24 u-color-fff u-text-decoration-none u-font-weight-600 u-padding-6px-12px">🔑 Link Trakt Account</a>
-                            <button type="button" id="settings-trk-toggle-btn-trakt" onclick="toggleTrackerFromSettings('trakt')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Pause</button>
+                            <button type="button" id="settings-trk-toggle-btn-trakt" onclick="toggleTrackerFromSettings('trakt')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Configure</button>
                             <button type="button" onclick="disconnectTrakt(this)" class="btn-sm u-background-7f1d1d u-border-1px-solid-ef4444 u-color-fee2e2 u-padding-6px-12px">Disconnect</button>
                         </div>
                         <div class="u-margin-top-12px u-padding-top-12px u-border-top-1px-solid-1e293b">
@@ -59,7 +59,7 @@
                             <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-display-flex u-align-items-center u-gap-6px">
                                 <span>🔵</span> Simkl (Universal)
                             </div>
-                            <span id="settings-trk-status-simkl" class="u-font-size-11px u-color-text-muted">Not Configured</span>
+                            <span id="settings-trk-status-simkl" class="u-font-size-11px u-color-text-muted">● Unconfigured</span>
                         </div>
                         <p class="u-font-size-12px u-color-text-muted u-margin-0-0-10px">Simultaneous dual-scrobbling and cross-tracker library reconciliation across Movies, Shows, and Anime.</p>
                         <div class="u-display-grid u-grid-template-columns-1fr-1fr u-gap-8px u-margin-bottom-10px">
@@ -77,7 +77,7 @@
                         </div>
                         <div class="u-display-flex u-gap-8px u-flex-wrap-wrap u-align-items-center">
                             <button type="button" onclick="saveSimklCredsAndStartPin()" class="btn-sm u-background-accent-color u-color-fff u-font-weight-600 u-padding-6px-14px">💾 Save &amp; Link Simkl (PIN Flow)</button>
-                            <button type="button" id="settings-trk-toggle-btn-simkl" onclick="toggleTrackerFromSettings('simkl')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Pause</button>
+                            <button type="button" id="settings-trk-toggle-btn-simkl" onclick="toggleTrackerFromSettings('simkl')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Configure</button>
                             <button type="button" onclick="disconnectSimkl()" class="btn-sm u-background-7f1d1d u-border-1px-solid-ef4444 u-color-fee2e2 u-padding-6px-12px">Disconnect</button>
                         </div>
                     </div>
@@ -88,7 +88,7 @@
                             <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-display-flex u-align-items-center u-gap-6px">
                                 <span>🟡</span> The Movie Database (TMDb - Universal)
                             </div>
-                            <span id="settings-trk-status-tmdb" class="u-font-size-11px u-color-text-muted">Not Configured</span>
+                            <span id="settings-trk-status-tmdb" class="u-font-size-11px u-color-text-muted">● Unconfigured</span>
                         </div>
                         <p class="u-font-size-12px u-color-text-muted u-margin-0-0-10px">Synchronizes personal TMDb watchlist, favorites, and 1–10 star ratings via v3/v4 APIs.</p>
                         <div class="u-display-grid u-grid-template-columns-1fr-1fr u-gap-8px u-margin-bottom-8px">
@@ -112,7 +112,7 @@
                             </div>
                         </div>
                         <div class="u-display-flex u-gap-8px u-flex-wrap-wrap u-align-items-center">
-                            <button type="button" id="settings-trk-toggle-btn-tmdb" onclick="toggleTrackerFromSettings('tmdb')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Pause</button>
+                            <button type="button" id="settings-trk-toggle-btn-tmdb" onclick="toggleTrackerFromSettings('tmdb')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Configure</button>
                         </div>
                     </div>
 
@@ -122,7 +122,7 @@
                             <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-display-flex u-align-items-center u-gap-6px">
                                 <span>🔷</span> AniList (Anime Engine)
                             </div>
-                            <span id="settings-trk-status-anilist" class="u-font-size-11px u-color-text-muted">Not Configured</span>
+                            <span id="settings-trk-status-anilist" class="u-font-size-11px u-color-text-muted">● Unconfigured</span>
                         </div>
                         <p class="u-font-size-12px u-color-text-muted u-margin-0-0-10px">Auto-scrobbles detected anime episodes and synchronizes scores via AniList GraphQL API.</p>
                         <div class="u-margin-bottom-10px">
@@ -134,7 +134,7 @@
                         </div>
                         <div class="u-display-flex u-gap-8px u-flex-wrap-wrap u-align-items-center">
                             <button type="button" onclick="saveAniListFromSettings()" class="btn-sm u-background-02a9ff u-color-fff u-font-weight-600 u-padding-6px-14px">⚡ Save &amp; Connect AniList</button>
-                            <button type="button" id="settings-trk-toggle-btn-anilist" onclick="toggleTrackerFromSettings('anilist')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Pause</button>
+                            <button type="button" id="settings-trk-toggle-btn-anilist" onclick="toggleTrackerFromSettings('anilist')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Configure</button>
                             <button type="button" onclick="disconnectAnilist()" class="btn-sm u-background-7f1d1d u-border-1px-solid-ef4444 u-color-fee2e2 u-padding-6px-12px">Disconnect</button>
                         </div>
                     </div>
@@ -145,7 +145,7 @@
                             <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-display-flex u-align-items-center u-gap-6px">
                                 <span>🟦</span> MyAnimeList (Anime Engine)
                             </div>
-                            <span id="settings-trk-status-mal" class="u-font-size-11px u-color-text-muted">Not Configured</span>
+                            <span id="settings-trk-status-mal" class="u-font-size-11px u-color-text-muted">● Unconfigured</span>
                         </div>
                         <p class="u-font-size-12px u-color-text-muted u-margin-0-0-10px">Scrobbles anime episodes and synchronizes scores via MyAnimeList REST API v2.</p>
                         <div class="u-display-grid u-grid-template-columns-1fr-1fr u-gap-8px u-margin-bottom-8px">
@@ -170,7 +170,7 @@
                         </div>
                         <div class="u-display-flex u-gap-8px u-flex-wrap-wrap u-align-items-center">
                             <button type="button" onclick="saveMalFromSettings()" class="btn-sm u-background-2e51a2 u-color-fff u-font-weight-600 u-padding-6px-14px">🎌 Save &amp; Connect MAL</button>
-                            <button type="button" id="settings-trk-toggle-btn-mal" onclick="toggleTrackerFromSettings('mal')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Pause</button>
+                            <button type="button" id="settings-trk-toggle-btn-mal" onclick="toggleTrackerFromSettings('mal')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Configure</button>
                             <button type="button" onclick="disconnectMal()" class="btn-sm u-background-7f1d1d u-border-1px-solid-ef4444 u-color-fee2e2 u-padding-6px-12px">Disconnect</button>
                         </div>
                     </div>
@@ -181,16 +181,19 @@
                             <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-display-flex u-align-items-center u-gap-6px">
                                 <span>🟢</span> Letterboxd (Social Film Diary)
                             </div>
-                            <span id="settings-trk-status-letterboxd" class="u-font-size-11px u-color-text-muted">Not Configured</span>
+                            <span id="settings-trk-status-letterboxd" class="u-font-size-11px u-color-text-muted">● Unconfigured</span>
                         </div>
                         <p class="u-font-size-12px u-color-text-muted u-margin-0-0-10px">Logs completed movies and ratings into your persistent diary. Generates 1-click RFC-4180 CSV export files ready for import at letterboxd.com/import.</p>
                         <div class="u-margin-bottom-10px">
                             <label class="u-display-block u-font-size-11px u-color-text-muted u-margin-bottom-4px">Letterboxd Username</label>
                             <input type="text" id="settings-letterboxd-username" placeholder="Letterboxd profile username" class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
                         </div>
+                        <label class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-8px">
+                            <input type="checkbox" id="settings-letterboxd-local-diary" /> Enable local diary without a username
+                        </label>
                         <div class="u-display-flex u-gap-8px u-flex-wrap-wrap u-align-items-center">
                             <a href="/api/letterboxd/export" class="btn-sm u-background-00e054 u-color-0f172a u-text-decoration-none u-font-weight-600 u-padding-6px-14px">📥 1-Click Export CSV</a>
-                            <button type="button" id="settings-trk-toggle-btn-letterboxd" onclick="toggleTrackerFromSettings('letterboxd')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Pause</button>
+                            <button type="button" id="settings-trk-toggle-btn-letterboxd" onclick="toggleTrackerFromSettings('letterboxd')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Configure</button>
                         </div>
                     </div>
                 </div>

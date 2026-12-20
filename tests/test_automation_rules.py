@@ -119,6 +119,7 @@ async def test_live_suppress_rule_holds_event_before_tracker_dispatch(tmp_path, 
 async def test_live_route_rule_uses_selected_trackers_and_records_precedence(tmp_path, monkeypatch, runtime):
     from unittest.mock import AsyncMock
 
+    monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
     manager = AutomationRulesManager(tmp_path / "route-rules.json")
     manager.replace_rules(
         [

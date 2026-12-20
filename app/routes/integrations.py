@@ -357,7 +357,8 @@ class TrackerDiagnosticsHandlers:
         if not self.is_admin_request(request):
             return project_connection_status(self.multi_tracker.get_public_status()["tmdb"])
         status = await self.tmdb.check_connection()
-        status["enabled"] = self.settings_mgr.is_tracker_enabled("tmdb")
+        status["state"] = self.multi_tracker.tracker_states()["tmdb"]
+        status["enabled"] = status["state"] == "active"
         return status
 
     async def get_letterboxd_status(self, request: Request):
@@ -368,7 +369,7 @@ class TrackerDiagnosticsHandlers:
         if self.refresh_expired_diary_snapshot is not None:
             self.refresh_expired_diary_snapshot()
         status = await self.letterboxd.check_connection()
-        status["enabled"] = self.settings_mgr.is_tracker_enabled("letterboxd")
+        status["state"] = self.multi_tracker.tracker_states()["letterboxd"]
         return status
 
     async def export_letterboxd_csv(self, request: Request):

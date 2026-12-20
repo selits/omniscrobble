@@ -58,7 +58,7 @@ Omniscrobble is developed in an active daily homelab environment. The matrix bel
 | | **TMDb** | Watchlist & Star Rating Sync (API v3/v4) | 🧪 **Community Beta** (Unit-tested to TMDb spec; mock-verified; not live-tested) |
 | **Anime Trackers** | **AniList** | Dedicated GraphQL Anime Scrobble & List Synchronization | 🧪 **Community Beta** (Unit-tested to GraphQL spec with mock fixtures) |
 | | **MyAnimeList** | REST v2 Anime Scrobble & Rating Synchronization | 🧪 **Community Beta** (Unit-tested to REST spec with mock fixtures) |
-| **Social Diaries** | **Letterboxd** | Automated CSV Diary Exporter & Watched History Sync | 🧪 **Community Beta** (Unit-tested CSV format; awaiting live import verification) |
+| **Social Diaries** | **Letterboxd** | Opt-in local film diary and CSV export | 🧪 **Community Beta** (Unit-tested CSV format; awaiting live import verification) |
 | **Automation Stack** | **Sonarr & Radarr** | Trakt Watchlist Auto-Grab, Download & Collection Sync, Co-Watch Autocomplete | ✅ **Verified** (Maintainer daily driver; live production) |
 
 > [!IMPORTANT]

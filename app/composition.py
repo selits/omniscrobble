@@ -175,6 +175,12 @@ def build_services(
         anilist = AniListClient(config, settings=settings, crypto=crypto, transport_factory=transport_factory)
         mal = MyAnimeListClient(config, settings=settings, crypto=crypto, transport_factory=transport_factory)
         tmdb = TMDbClient(config, transport_factory=transport_factory, sleep=sleep)
+        tmdb_credentials = settings.get_tracker_credentials("tmdb", mask=False)
+        tmdb.update_credentials(
+            api_key=tmdb_credentials["api_key"],
+            access_token=tmdb_credentials["access_token"],
+            session_id=tmdb_credentials["session_id"],
+        )
 
         def admit_observation(media: ParsedMedia, entrypoint: str) -> bool:
             if not is_viewing_observation(media.event):
@@ -212,6 +218,7 @@ def build_services(
             diary_file=config.LETTERBOXD_DIARY_FILE,
             clock=clock,
             eligibility_policy=tracker_eligibility,
+            settings=settings,
         )
         resolver = AnimeResolver(config, anilist_client=anilist, mal_client=mal, transport_factory=transport_factory)
         loops = LoopPreventionManager(clock=clock)
@@ -294,6 +301,7 @@ def build_services(
             anime_resolver=resolver,
             multi_tracker=MultiTrackerManager(
                 config,
+                trakt_client=trakt,
                 simkl_client=simkl,
                 anilist_client=anilist,
                 mal_client=mal,

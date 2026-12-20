@@ -496,7 +496,7 @@ OVERSEERR_ENABLED=true
 
 > 🧪 **Community Beta** — Implemented to Letterboxd CSV import spec; unit-tested; awaiting live user import validation.
 
-Because Letterboxd does not provide an open public write API for free tiers, Omniscrobble automatically builds and updates a local Letterboxd-compatible diary (`data/letterboxd_diary.json`). You can export this diary as a standard CSV file directly from the dashboard or API (`/api/letterboxd/export`) and import it into Letterboxd.
+When enabled, Omniscrobble saves completed movies and ratings in a local Letterboxd-compatible diary (`data/letterboxd_diary.json`). Use the dashboard or `/api/letterboxd/export` to download a CSV and import it into Letterboxd. Existing entries remain available for export in every tracker state, subject to the current media and privacy rules.
 
 The cloud sync worker writes `data/exports/letterboxd_diary.csv`. Omniscrobble
 refreshes an existing snapshot at startup, after a backup restore, and when
@@ -504,7 +504,7 @@ an admin saves rules or tracker settings through the dashboard. Each download
 evaluates the current rules. Previously downloaded or imported copies retain
 the contents they had at export time.
 
-1. Configure in `.env`:
+1. In **Settings Hub → Trackers → Letterboxd**, save a username or select **Enable local diary without a username**. You can also configure a username in `.env`.
 
    ```ini
    LETTERBOXD_ENABLED=true
@@ -524,7 +524,7 @@ Sync your watch history, watchlist, and star ratings directly with TMDb.
 
 1. Sign in to [The Movie Database (TMDb)](https://www.themoviedb.org).
 2. Go to **Settings &rarr; API** and request a Developer API key.
-3. Generate a User Session ID (via v3/v4 authentication) or API Read Access Token (v4).
+3. Generate a User Session ID for account rating and watchlist sync. The optional v4 API Read Access Token supplies application credentials. It still requires a user session for account writes.
 4. Configure in `.env` (or configure via **Settings Hub ⚙️ &rarr; Trackers**):
 
    ```ini
@@ -790,7 +790,7 @@ URL, token notifications provide manual instructions and omit action links.
 | **`TMDB_API_KEY`** | `""` | String | **Yes** | The Movie Database (TMDb) v3 API key. |
 | **`TMDB_SESSION_ID`** | `""` | String | **Yes** | TMDb authenticated user session ID for ratings and scrobbles. |
 | **`TMDB_READ_ACCESS_TOKEN`** | `""` | String | **Yes** | TMDb v4 API Read Access Token (Bearer). |
-| **`LETTERBOXD_ENABLED`** | `true` | Boolean | **Yes** | Enables automated Letterboxd diary accumulation and RFC-4180 CSV exports. |
+| **`LETTERBOXD_ENABLED`** | `true` | Boolean | **Yes** | Default pause preference for a configured Letterboxd diary. Configuration requires a username or explicit dashboard opt-in. |
 | **`LETTERBOXD_USERNAME`** | `""` | String | **Yes** | Letterboxd account username. |
 | **`CO_WATCH_USER`** | `""` | String | **Yes** | Target partner Trakt username for dual-syncing watched media. |
 | **`CO_WATCH_SHOWS`** | `""` | String (CSV) | **Yes** | Whitelist of TV show titles eligible for dual-sync. |

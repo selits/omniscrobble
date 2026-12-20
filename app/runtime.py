@@ -2362,14 +2362,11 @@ class ProductionRuntime:
         *,
         prepared_simkl: PreparedSimklCompletion | None = None,
     ):
-        """Dispatch playback scrobble and rating events asynchronously to Simkl, AniList, and MyAnimeList."""
+        """Dispatch live events asynchronously to the secondary trackers and local diary."""
+        states = self.multi_tracker.tracker_states()
         media_eligibility = self.multi_tracker.eligibility.media(parsed)
         if not media_eligibility.eligible:
-            skipped = {
-                tracker: "skipped"
-                for tracker in ("simkl", "anilist", "mal")
-                if self.settings_mgr.is_tracker_enabled(tracker)
-            }
+            skipped = {tracker: "skipped" for tracker in ("simkl", "anilist", "mal") if states[tracker] == "active"}
             reasons = {tracker: {"reason": media_eligibility.reason} for tracker in skipped}
             if event_id and skipped:
                 self.update_event_tracker_delivery(event_id, skipped, reasons)
@@ -2377,7 +2374,7 @@ class ProductionRuntime:
 
         delivery: dict[str, str] = {}
         delivery_results: dict[str, Any] = {}
-        if self.settings_mgr.is_tracker_enabled("simkl") and self.simkl.is_enabled() and self.simkl.is_authenticated():
+        if states["simkl"] == "active" and self.simkl.is_enabled():
             simkl_result = await self.execute_simkl_scrobble(
                 parsed, action_taken, event, event_id=event_id, prepared=prepared_simkl
             )
@@ -2386,14 +2383,8 @@ class ProductionRuntime:
                 delivery["simkl"] = self._tracker_result_state(simkl_result)
                 delivery_results["simkl"] = simkl_result
 
-        ani_active = (
-            self.settings_mgr.is_tracker_enabled("anilist")
-            and self.anilist.is_enabled()
-            and self.anilist.is_authenticated()
-        )
-        mal_active = (
-            self.settings_mgr.is_tracker_enabled("mal") and self.mal.is_enabled() and self.mal.is_authenticated()
-        )
+        ani_active = states["anilist"] == "active"
+        mal_active = states["mal"] == "active"
         threshold_completion = self.multi_tracker.completion_policy.decide(
             parsed.media_type,
             None if parsed.realtime_progress_skip_reason is not None else progress,
@@ -2405,6 +2396,25 @@ class ProductionRuntime:
             or (event == "media.scrobble" and threshold_completion)
             or (action_taken == "scrobble_stop" and threshold_completion)
         )
+        if (
+            parsed.media_type == "movie"
+            and (anime_action or action_taken == "mark_watched")
+            and self.letterboxd.is_enabled()
+        ):
+            policy = self.multi_tracker.eligibility
+            diary_decision = (
+                policy.viewing_write_for_rating(parsed, "letterboxd")
+                if event == "media.rate"
+                else policy.execution(parsed, "letterboxd", "history")
+            )
+            if diary_decision.eligible:
+                try:
+                    rating = int(parsed.rating or 10) if event == "media.rate" else parsed.rating
+                    result = await self.multi_tracker.write_letterboxd_entry(parsed, rating)
+                except Exception as exc:
+                    result = {"status": "error", "reason": str(exc)}
+                delivery["letterboxd"] = self._tracker_result_state(result)
+                delivery_results["letterboxd"] = result
         if ani_active or mal_active:
             if not anime_action:
                 for key, active in (("anilist", ani_active), ("mal", mal_active)):
@@ -3591,6 +3601,7 @@ self.addEventListener('fetch', (event) => {{
             simkl=self.simkl,
             anilist=self.anilist,
             mal=self.mal,
+            tmdb=self.tmdb,
             scrobble_stats=self.scrobble_stats,
             events_file=self.EVENTS_FILE,
             stats_file=self.STATS_FILE,
@@ -4783,6 +4794,8 @@ self.addEventListener('fetch', (event) => {{
             trakt=self.trakt,
             simkl=self.simkl,
             mal=self.mal,
+            tmdb=self.tmdb,
+            tracker_states=self.multi_tracker.tracker_states,
             user_mgr=self.user_mgr,
             log_mgr=self.log_mgr,
             reverse_sync_mgr=self.reverse_sync_mgr,

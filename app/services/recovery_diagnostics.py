@@ -1238,8 +1238,7 @@ class RecoveryDiagnostics:
         tmdb_client = self.trackers.tmdb
         letterboxd_client = self.trackers.letterboxd
 
-        letterboxd_auth_fn = getattr(letterboxd_client, "is_authenticated", None)
-        letterboxd_authenticated = bool(callable(letterboxd_auth_fn) and letterboxd_auth_fn())
+        letterboxd_configured = letterboxd_client.is_configured()
         trackers_summary: dict[str, Any] = {
             "trakt": summarize_oauth(
                 trakt_client,
@@ -1276,10 +1275,10 @@ class RecoveryDiagnostics:
                 ),
             ),
             "letterboxd": {
-                "enabled": bool(self.settings_mgr.is_tracker_enabled("letterboxd")),
-                "configured": letterboxd_authenticated,
-                "authenticated": letterboxd_authenticated,
-                "status": "healthy" if letterboxd_authenticated else "unconfigured",
+                "enabled": letterboxd_configured and self.settings_mgr.is_tracker_enabled("letterboxd"),
+                "configured": letterboxd_configured,
+                "authenticated": False,
+                "status": "healthy" if letterboxd_configured else "unconfigured",
                 "days_remaining": None,
                 "needs_reauth": False,
             },
@@ -1752,8 +1751,7 @@ class RecoveryDiagnostics:
                     server: bool(self.settings_mgr.is_server_enabled(server)) for server in ("plex", "jellyfin", "emby")
                 },
                 "trackers": {
-                    tracker: bool(self.settings_mgr.is_tracker_enabled(tracker))
-                    for tracker in ("trakt", "simkl", "anilist", "mal", "tmdb", "letterboxd")
+                    tracker: state == "active" for tracker, state in self.multi_tracker.tracker_states().items()
                 },
                 "scrobble_mode": str(self.config.SCROBBLE_MODE),
                 "thresholds": {

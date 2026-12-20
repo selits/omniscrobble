@@ -221,7 +221,8 @@ async def test_live_trakt_writes_respect_pause_without_queueing(events, monkeypa
     assert response["action"] == action
     result = response["result"]
     outcomes = [result["scrobble"]] if action == "mark_watched" else [result]
-    assert all(row == {"status": "skipped", "reason": "Tracker is paused in global settings."} for row in outcomes)
+    assert all(row["status"] == "skipped" for row in outcomes)
+    assert all(row["reason"] == "Tracker is paused in global settings." for row in outcomes)
     for method in (
         "scrobble_start",
         "scrobble_pause",
@@ -552,7 +553,7 @@ async def test_paused_destination_cannot_be_reenabled_by_an_explicit_automation_
     monkeypatch.setattr(p.multi_tracker, "dispatch_scrobble", dispatch)
     result = await p.execute_automation_route(media(), evaluation, "webhook")
     assert result["status"] == "skipped"
-    assert result["result"]["skipped"]["trakt"]["status"] == "skipped"
+    assert result["result"]["skipped"] == {}
     dispatch.assert_not_awaited()
     assert not events.owner.pending_tasks
 

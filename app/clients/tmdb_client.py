@@ -47,6 +47,7 @@ class TMDbClient:
         self.access_token = access_token or getattr(config, "TMDB_READ_ACCESS_TOKEN", getattr(config, "TMDB_ACCESS_TOKEN", "")) or ""
         self.session_id = session_id or getattr(config, "TMDB_SESSION_ID", "") or ""
         self.account_id = account_id or getattr(config, "TMDB_ACCOUNT_ID", "") or ""
+        self.account_generation = 0
         self._transport = transport
         self._external_client = client
         self._internal_client: Optional[httpx.AsyncClient] = None
@@ -65,8 +66,15 @@ class TMDbClient:
         return bool(self.access_token or self.api_key)
 
     def is_authenticated(self) -> bool:
-        """Return True if user session or authenticated access token is configured."""
-        return bool(self.access_token or (self.api_key and self.session_id))
+        """Return whether the account endpoints have a user session and application credentials."""
+        return self.is_configured() and bool(self.session_id)
+
+    def update_credentials(self, *, api_key: str, access_token: str, session_id: str) -> None:
+        credentials = (api_key, access_token, session_id)
+        if credentials != (self.api_key, self.access_token, self.session_id):
+            self.api_key, self.access_token, self.session_id = credentials
+            self.account_id = ""
+            self.account_generation += 1
 
     def _get_headers(self) -> dict[str, str]:
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
@@ -95,12 +103,14 @@ class TMDbClient:
             }
 
         client = self.get_client()
+        generation = self.account_generation
         try:
-            # If session is present, check account details
-            if self.session_id or self.access_token:
+            if self.is_authenticated():
                 url = f"{self.BASE_URL}/account"
                 params = self._get_params()
                 resp = await client.get(url, headers=self._get_headers(), params=params)
+                if generation != self.account_generation:
+                    return {"status": "error", "message": "TMDb credentials changed during account lookup."}
                 if resp.status_code == 200:
                     data = resp.json()
                     username = data.get("username", "user")
@@ -123,10 +133,10 @@ class TMDbClient:
                 return {
                     "name": "TMDb",
                     "configured": True,
-                    "authenticated": bool(self.session_id or self.access_token),
+                    "authenticated": False,
                     "enabled": True,
-                    "status": "connected_readonly" if not self.session_id else "connected",
-                    "message": "API key valid (read-only without session)",
+                    "status": "connected_readonly",
+                    "message": "Application credentials are valid. A user session is required for account access.",
                 }
             return {
                 "name": "TMDb",
@@ -164,8 +174,8 @@ class TMDbClient:
             season: Optional TV season number (for episode ratings)
             episode: Optional TV episode number (for episode ratings)
         """
-        if not self.is_configured():
-            return {"status": "error", "message": "TMDb not configured"}
+        if not self.is_authenticated():
+            return {"status": "error", "message": "TMDb account authentication is required to write ratings."}
 
         # TMDb rating is 0.5 - 10.0 in steps of 0.5
         val = max(0.5, min(10.0, float(rating)))
@@ -204,6 +214,7 @@ class TMDbClient:
             raise ValueError("TMDb rated items support only movie and tv media types")
         if not self.is_authenticated():
             raise RuntimeError("TMDb account authentication is required to read personal ratings")
+        generation = self.account_generation
         if not self.account_id:
             account = await self.check_connection()
             if account.get("status") != "connected" or not self.account_id:
@@ -219,8 +230,12 @@ class TMDbClient:
         while page <= page_limit:
             if page > 1:
                 await self._sleep(0.05)
+            if generation != self.account_generation:
+                raise RuntimeError("TMDb credentials changed during the ratings scan.")
             url = f"{self.BASE_URL}/account/{self.account_id}/rated/{endpoint}"
             response = await client.get(url, headers=self._get_headers(), params={**self._get_params(), "page": page})
+            if generation != self.account_generation:
+                raise RuntimeError("TMDb credentials changed during the ratings scan.")
             if response.status_code != 200:
                 raise RuntimeError(f"TMDb rated {media_type} request failed with HTTP {response.status_code}")
             data = response.json()
@@ -259,16 +274,11 @@ class TMDbClient:
 
     async def sync_watchlist(self, media_type: str, tmdb_id: int | str, watchlist: bool = True) -> dict[str, Any]:
         """Add or remove an item from the user's TMDb Watchlist."""
-        if not self.is_configured():
-            return {"status": "error", "message": "TMDb not configured"}
-
-        account_id = self.account_id or "account_id"
-        endpoint_type = "tv" if media_type in ("show", "tv", "episode") else "movie"
-        url = f"{self.BASE_URL}/account/{account_id}/watchlist"
-        client = self.get_client()
+        if not self.is_authenticated():
+            return {"status": "error", "message": "TMDb account authentication is required to update the watchlist."}
 
         payload = {
-            "media_type": endpoint_type,
+            "media_type": "tv" if media_type in ("show", "tv", "episode") else "movie",
             "media_id": int(tmdb_id),
             "watchlist": watchlist,
         }
@@ -276,8 +286,14 @@ class TMDbClient:
         try:
             if denied := blocked_media_send():
                 return denied
-            resp = await client.post(
-                url,
+            if not self.account_id:
+                account = await self.check_connection()
+                if account.get("status") != "connected" or not self.account_id:
+                    return {"status": "error", "message": "Unable to resolve the current TMDb account."}
+                if denied := blocked_media_send():
+                    return denied
+            resp = await self.get_client().post(
+                f"{self.BASE_URL}/account/{self.account_id}/watchlist",
                 headers=self._get_headers(),
                 params=self._get_params(),
                 json=payload,

@@ -184,10 +184,10 @@ def render_multi_tracker_hub_card(view: MultiTrackerHubView) -> str:
         if not item.enabled and (item.authenticated or item.configured):
             t_badge = (
                 '<span class="u-background-bg-surface u-border-1px-solid-475569 '
-                "u-color-text-muted u-padding-2px-8px u-border-radius-4px "
+                "u-color-fde047 u-padding-2px-8px u-border-radius-4px "
                 'u-font-size-11px u-font-weight-600">⏸ Paused</span>'
             )
-        elif item.authenticated:
+        elif item.authenticated or item.configured:
             active_trackers_count += 1
             u_suffix = f" (@{esc(item.display_user)})" if item.display_user else ""
             t_badge = (
@@ -195,17 +195,10 @@ def render_multi_tracker_hub_card(view: MultiTrackerHubView) -> str:
                 "u-color-a7f3d0 u-padding-2px-8px u-border-radius-4px "
                 f'u-font-size-11px u-font-weight-600">● Active{u_suffix}</span>'
             )
-        elif item.configured:
-            active_trackers_count += 1
-            t_badge = (
-                '<span class="u-background-bg-surface u-border-1px-solid-eab308 '
-                "u-color-fde047 u-padding-2px-8px u-border-radius-4px "
-                'u-font-size-11px u-font-weight-600">● Ready</span>'
-            )
         else:
             t_badge = (
                 '<span class="u-background-bg-surface u-border-1px-solid-334155 '
-                'u-color-text-muted u-padding-2px-8px u-border-radius-4px u-font-size-11px">● Optional</span>'
+                'u-color-text-muted u-padding-2px-8px u-border-radius-4px u-font-size-11px">● Unconfigured</span>'
             )
 
         tm_id = esc(item.id)

@@ -129,7 +129,7 @@ def default_credentials(config: type[Config]) -> dict[str, dict[str, str]]:
         },
         "tmdb": {
             "api_key": getattr(config, "TMDB_API_KEY", "") or "",
-            "access_token": getattr(config, "TMDB_ACCESS_TOKEN", "") or "",
+            "access_token": getattr(config, "TMDB_READ_ACCESS_TOKEN", "") or getattr(config, "TMDB_ACCESS_TOKEN", ""),
             "session_id": getattr(config, "TMDB_SESSION_ID", "") or "",
         },
         "letterboxd": {

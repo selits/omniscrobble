@@ -213,6 +213,10 @@ async def test_complete_http_apps_isolate_dispatch_credentials_history_metrics_s
             "anyOf": [{"type": "string"}, {"type": "null"}],
             "title": "Scan Id",
         }
+        expected_openapi["components"]["schemas"]["SettingsUpdateRequest"]["properties"]["letterboxd_local_diary"] = {
+            "anyOf": [{"type": "boolean"}, {"type": "null"}],
+            "title": "Letterboxd Local Diary",
+        }
         assert one.openapi() == two.openapi() == expected_openapi
         async with (
             httpx.AsyncClient(

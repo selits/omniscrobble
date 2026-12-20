@@ -14,6 +14,7 @@ from app.plex_parser import ParsedMedia
 from app.services.incognito_manager import PlaybackSessionIdentity
 from tests.helpers import (
     _ensure_servers_enabled_for_tests,  # noqa: F401
+    drain_runtime_tasks,
     make_async_test_client,
 )
 
@@ -66,6 +67,80 @@ async def test_tmdb_client_operations(monkeypatch, runtime):
     assert res_r_e["rating"] == 10.0
 
     await client.close()
+
+
+@pytest.mark.asyncio
+async def test_tmdb_requires_session_for_dispatch_and_resolves_changed_account(runtime, monkeypatch):
+    requests = []
+
+    def transport(request):
+        path, session = request.url.path, request.url.params.get("session_id")
+        requests.append((request.method, path, session))
+        if path == "/3/account":
+            return httpx.Response(200, json={"id": 101 if session == "first-session" else 202})
+        assert path == "/3/account/202/watchlist" and session == "second-session"
+        return httpx.Response(201, json={"status_code": 1})
+
+    async with (
+        make_async_test_client(runtime.app) as client,
+        httpx.AsyncClient(transport=httpx.MockTransport(transport)) as tmdb_http,
+    ):
+        monkeypatch.setattr(runtime.tmdb, "get_client", lambda: tmdb_http)
+
+        async def save(credentials, state):
+            response = await client.post("/api/settings", json={"credentials": {"tmdb": credentials}})
+            assert response.status_code == 200
+            assert response.json()["settings"]["tracker_states"]["tmdb"] == state
+
+        await save({"api_key": "fixture-app-key", "access_token": "fixture-read-token"}, "unconfigured")
+        movie = ParsedMedia(
+            event="media.rate", username="fixture-viewer", media_type="movie", title="Fixture movie", ids={"tmdb": 42}
+        )
+        result = await runtime.multi_tracker.dispatch_rating(movie, runtime.trakt, 8, ["tmdb"])
+        assert result["status"] == "skipped" and result["trackers"] == []
+        assert (await runtime.tmdb.sync_rating("movie", 42, 8))["status"] == "error"
+        assert (await runtime.tmdb.sync_watchlist("movie", 42))["status"] == "error"
+        assert requests == []
+
+        await save({"session_id": "first-session"}, "active")
+        assert (await runtime.tmdb.check_connection())["account_id"] == "101"
+        await save({"session_id": "second-session"}, "active")
+        assert not runtime.tmdb.account_id
+        assert (await runtime.tmdb.sync_watchlist("movie", 42))["status"] == "success"
+        assert requests == [
+            ("GET", "/3/account", "first-session"),
+            ("GET", "/3/account", "second-session"),
+            ("POST", "/3/account/202/watchlist", "second-session"),
+        ]
+
+
+@pytest.mark.asyncio
+async def test_tmdb_discards_account_lookup_after_credentials_change():
+    from app.clients.tmdb_client import TMDbClient
+
+    started = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def transport(request):
+        assert request.url.path == "/3/account"
+        if request.url.params["session_id"] == "first-session":
+            started.set()
+            await finish.wait()
+            return httpx.Response(200, json={"id": 101})
+        return httpx.Response(200, json={"id": 202})
+
+    client = TMDbClient(api_key="fixture-app-key", session_id="first-session", transport=httpx.MockTransport(transport))
+    try:
+        async with asyncio.TaskGroup() as tasks:
+            old_lookup = tasks.create_task(client.check_connection())
+            await started.wait()
+            client.update_credentials(api_key="fixture-app-key", access_token="", session_id="second-session")
+            assert (await client.check_connection())["account_id"] == "202"
+            finish.set()
+        assert old_lookup.result()["status"] == "error"
+        assert client.account_id == "202"
+    finally:
+        await client.close()
 
 
 @pytest.mark.asyncio
@@ -204,6 +279,7 @@ async def test_multi_tracker_categorized_status_and_capabilities(tmp_path, monke
 async def test_tracker_capability_skip_reason_is_recorded_in_delivery_details(runtime):
     from app.services.multi_tracker import MultiTrackerManager
 
+    runtime.settings_mgr.update_all_settings({"letterboxd_local_diary": True})
     manager = MultiTrackerManager(
         config=runtime.Config, settings=runtime.settings_mgr, notifier_service=runtime.notifier
     )
@@ -270,6 +346,7 @@ async def test_cloud_tracker_api_endpoints(runtime):
 
 @pytest.mark.asyncio
 async def test_letterboxd_download_feed_and_snapshot_use_current_row_eligibility(runtime, offline_anime_resolution):
+    runtime.settings_mgr.update_all_settings({"letterboxd_local_diary": True})
     runtime.settings_mgr.set_tracker_enabled("letterboxd", True)
     film = ParsedMedia(
         event="media.scrobble", media_type="movie", title="Example Film", year=2024, username="viewer",
@@ -303,9 +380,8 @@ async def test_letterboxd_download_feed_and_snapshot_use_current_row_eligibility
             assert downloaded.status_code == 200
             assert "no-store" in downloaded.headers["Cache-Control"]
             rows = list(csv.DictReader(io.StringIO(downloaded.text)))
-            assert [row["Title"] for row in rows] == (["Example Film"] if enabled else [])
-            if enabled:
-                assert rows[0]["Rating10"] == "" and rows[0]["Rewatch"] == "No"
+            assert [row["Title"] for row in rows] == ["Example Film"]
+            assert rows[0]["Rating10"] == "" and rows[0]["Rewatch"] == "No"
             feed = await client.get("/api/letterboxd/diary")
             assert [row["title"] for row in feed.json()] == [row["Title"] for row in rows]
             assert "source-id" not in feed.text
@@ -317,7 +393,107 @@ async def test_letterboxd_download_feed_and_snapshot_use_current_row_eligibility
 
 
 @pytest.mark.asyncio
+async def test_letterboxd_state_controls_new_delivery_and_preserves_history(runtime, monkeypatch):
+    from app.services.settings_manager import SettingsManager
+
+    monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
+    monkeypatch.setattr(runtime.trakt, "scrobble_stop", AsyncMock(return_value={"action": "scrobble"}))
+    monkeypatch.setattr(runtime.simkl, "is_authenticated", lambda: True)
+    runtime.settings_mgr.update_tracker_credentials("simkl", {"client_id": "fixture-simkl-client"})
+    monkeypatch.setattr(runtime.config, "SCROBBLE_MODE", "scrobble")
+    monkeypatch.setattr(runtime, "execute_simkl_scrobble", AsyncMock(return_value={"status": "success"}))
+
+    async def complete(title):
+        media = ParsedMedia(
+            event="media.scrobble", media_type="movie", title=title, username="fixture-viewer",
+            progress=100, view_offset_ms=5_400_000, duration_ms=5_400_000,
+        )
+        assert (await runtime.process_media_event(media))["action"] == "mark_watched"
+        await drain_runtime_tasks(runtime)
+        return runtime.recent_events[0]
+
+    async with make_async_test_client(runtime.app) as client:
+        settings = (await client.get("/api/settings")).json()["settings"]
+        assert settings["tracker_states"] == {
+            "trakt": "active", "simkl": "active", "tmdb": "unconfigured", "anilist": "unconfigured",
+            "mal": "unconfigured", "letterboxd": "unconfigured",
+        }
+        assert "letterboxd" not in (await complete("Unconfigured Film"))["tracker_delivery"]
+        assert not runtime.letterboxd.data_file.exists()
+
+        async def save(data, state):
+            response = await client.post("/api/settings", json=data)
+            assert response.status_code == 200
+            assert response.json()["settings"]["tracker_states"]["letterboxd"] == state
+
+        await save({"credentials": {"letterboxd": {"username": "fixture-diary"}}}, "active")
+        old = await complete("Saved Film")
+        assert old["tracker_delivery"]["letterboxd"] == "success"
+        await save({"trackers": {"letterboxd": False}}, "paused")
+        assert "letterboxd" not in (await complete("Paused Film"))["tracker_delivery"]
+        assert "Saved Film" in (await client.get("/api/letterboxd/export")).text
+
+        reloaded = SettingsManager(runtime.config, settings_file=runtime.settings_mgr.settings_file)
+        assert not reloaded.is_tracker_enabled("letterboxd")
+        assert reloaded.get_tracker_credentials("letterboxd")["username"] == "fixture-diary"
+
+        await save({"trackers": {"letterboxd": True}}, "active")
+        await save({"credentials": {"letterboxd": {"clear_username": True}}}, "unconfigured")
+        assert "Saved Film" in (await client.get("/api/letterboxd/export")).text
+        assert old["tracker_delivery"]["letterboxd"] == "success"
+        bundle = (await client.get("/api/diagnostics/bundle")).json()
+        assert bundle["feature_flags"]["trackers"]["letterboxd"] is False
+        assert any(
+            outcome["tracker"] == "letterboxd" and outcome["outcome"] == "success"
+            for outcome in bundle["delivery_summary"]["recent_outcomes"]
+        )
+
+        await save({"letterboxd_local_diary": True}, "active")
+        await save({"trackers": {"trakt": False}}, "active")
+        opted_in = (await complete("Opted In Film"))["tracker_delivery"]
+        assert opted_in["letterboxd"] == "success"
+        assert "trakt" not in opted_in
+        assert runtime.letterboxd.username == ""
+
+
+@pytest.mark.asyncio
+async def test_letterboxd_route_can_retry_after_configuring_diary(runtime, offline_anime_resolution):
+    film = ParsedMedia(
+        event="media.scrobble", media_type="movie", title="Route fixture", username="fixture-viewer",
+        progress=100, view_offset_ms=5_400_000, duration_ms=5_400_000,
+    )
+    evaluation = {"decision": "route", "trackers": ["letterboxd"], "reason": "Fixture route"}
+
+    first = await runtime.execute_automation_route(film, evaluation, "webhook")
+    assert first["status"] == "skipped"
+    assert runtime.recent_events[0]["tracker_delivery"] == {}
+    assert runtime.letterboxd.get_entries() == []
+
+    runtime.settings_mgr.update_all_settings({"letterboxd_local_diary": True})
+    second = await runtime.execute_automation_route(film, evaluation, "webhook")
+    assert second["status"] == "success"
+    assert runtime.recent_events[0]["tracker_delivery"] == {"letterboxd": "success"}
+    assert [entry["title"] for entry in runtime.letterboxd.get_entries()] == ["Route fixture"]
+
+
+@pytest.mark.parametrize("decision, status", [("suppress", "ignored"), ("review", "pending_review")])
+@pytest.mark.asyncio
+async def test_automation_without_tracker_attempt_has_no_activity_badge(runtime, monkeypatch, decision, status):
+    monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: False)
+    monkeypatch.setattr(
+        runtime.automation_rules_mgr, "evaluate", lambda _: {"decision": decision, "reason": "Fixture rule"}
+    )
+    media = ParsedMedia(event="media.play", media_type="movie", title="Trace fixture", username="fixture-viewer")
+
+    assert (await runtime.process_media_event(media))["status"] == status
+    entry = runtime.recent_events[0]
+    assert entry["tracker_delivery"] == entry["tracker_delivery_details"] == {}
+    assert next(step for step in entry["decision_trace"] if step["gate"] == "delivery")["detail"] == "Fixture rule"
+
+
+@pytest.mark.asyncio
 async def test_restored_letterboxd_provenance_applies_to_open_client(runtime, tmp_path):
+    runtime.settings_mgr.update_all_settings({"letterboxd_local_diary": True})
     runtime.settings_mgr.set_tracker_enabled("letterboxd", True)
     runtime.settings_mgr.update_rules_settings({"ignore_libraries": ["Private"]})
     runtime.letterboxd.data_file = tmp_path / "owned-diary.json"
@@ -384,7 +560,7 @@ async def test_cloud_tracker_security_and_privacy(monkeypatch, tmp_path, runtime
     assert len(res_diary_demo.json()) >= 1
 
     # 2. Non-admin privacy masking for usernames across tracker status endpoints
-    runtime.letterboxd.username = "letterboxd_cinephile"
+    runtime.settings_mgr.update_tracker_credentials("letterboxd", {"username": "letterboxd_cinephile"})
 
     # Non-admin status view masks usernames
     res_lb_masked = await client.get("/api/letterboxd/status")

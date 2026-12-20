@@ -13,7 +13,7 @@ import json
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator, Optional
+from typing import TYPE_CHECKING, Any, Iterator, Optional
 
 from app.clocks import Clock, resolve_clock
 from app.plex_parser import ParsedMedia
@@ -25,6 +25,9 @@ try:
     from app.config import Config
 except ImportError:
     from config import Config
+
+if TYPE_CHECKING:
+    from app.services.settings_manager import SettingsManager
 
 logger = logging.getLogger("omniscrobble.letterboxd_client")
 _SOURCE_CONTEXT = "_source_context"
@@ -61,11 +64,13 @@ class LetterboxdClient:
         *,
         clock: Clock | None = None,
         eligibility_policy: EligibilityPolicy | None = None,
+        settings: SettingsManager | None = None,
     ):
         self._clock = resolve_clock(clock)
         self.config = config
         self.eligibility_policy = eligibility_policy
-        self.username = username or getattr(config, "LETTERBOXD_USERNAME", "") or ""
+        self._settings = settings
+        self._username = username
         base_dir = getattr(config, "DATA_DIR", getattr(config, "BASE_DIR", Path(".")) / "data")
         self.data_file = diary_file or data_file or (Path(base_dir) / "letterboxd_diary.json")
         self._entries: list[dict[str, Any]] = []
@@ -88,25 +93,36 @@ class LetterboxdClient:
         self._entries = entries
 
     def is_enabled(self) -> bool:
-        return True
+        enabled = (
+            self._settings.is_tracker_enabled("letterboxd")
+            if self._settings is not None
+            else getattr(self.config, "LETTERBOXD_ENABLED", True)
+        )
+        return self.is_configured() and enabled
+
+    @property
+    def username(self) -> str:
+        if self._settings is not None:
+            return str(self._settings.get_tracker_credentials("letterboxd")["username"])
+        return (self._username or getattr(self.config, "LETTERBOXD_USERNAME", "") or "").strip()
 
     def is_configured(self) -> bool:
-        return True  # Diary logging works out of the box with or without username
+        return bool(self.username or (self._settings and self._settings.is_letterboxd_local_diary_enabled()))
 
     async def check_connection(self) -> dict[str, Any]:
         """Return Letterboxd diary status and export metrics."""
         count = sum(1 for _ in self._admitted_entries())
-        uname = self.username or "local_diary"
+        configured = self.is_configured()
         return {
             "name": "Letterboxd",
-            "configured": True,
-            "authenticated": bool(self.username),
-            "enabled": True,
-            "status": "connected",
-            "username": uname,
-            "user": uname,
+            "configured": configured,
+            "authenticated": False,
+            "enabled": self.is_enabled(),
+            "status": "connected" if configured else "unconfigured",
+            "username": self.username,
+            "user": self.username,
             "diary_count": count,
-            "message": f"Diary ready ({count} films logged for @{uname})",
+            "message": f"Local diary has {count} films available for CSV export.",
         }
 
     async def log_movie_entry(
@@ -125,6 +141,8 @@ class LetterboxdClient:
         source_service: str | None = None,
     ) -> dict[str, Any]:
         """Record a completed film in the Letterboxd Diary."""
+        if not self.is_enabled():
+            return {"status": "skipped", "reason": "Letterboxd diary logging is inactive."}
         if not title:
             return {"status": "ignored", "reason": "Missing title"}
 
@@ -257,8 +275,6 @@ class LetterboxdClient:
                     library_section_title=library if isinstance(library, str) else None,
                     file_path=path if isinstance(path, str) else None,
                 )
-                if not self.eligibility_policy.destination("letterboxd", "history", "movie").eligible:
-                    continue
                 # Every Letterboxd diary row exports a dated watch entry, even
                 # when originally created by a rating event.
                 diary_source = {**source, "original_event": "letterboxd.export"}
