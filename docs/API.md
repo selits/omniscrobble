@@ -185,6 +185,11 @@ automation review retains its existing rule override.
 An explicit zero with a valid duration follows each tracker's usual playback
 rules.
 
+If an eligible pause still lacks a measured position, the webhook can wait up
+to five seconds for a Plex lookup. A matched paused session with a measured
+offset and duration can supply the position for realtime pause delivery.
+Completion on pause still uses the webhook's evidence.
+
 When an offsetless Plex webhook or matched API observation supplies a
 different runtime, the previous position is cleared from the viewing.
 Completion can resume from a new measurement with a matching position and

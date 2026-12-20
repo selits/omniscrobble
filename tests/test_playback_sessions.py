@@ -1475,6 +1475,107 @@ async def test_plex_realtime_routes_require_a_measured_position(
         assert not runtime.playback_mgr.get_active_sessions()
 
 
+@pytest.mark.parametrize("routed", [False, True], ids=["default", "automation"])
+@pytest.mark.parametrize(
+    ("event", "state", "offset", "expected"),
+    [
+        ("pause", "paused", 400_000, 10.0),
+        ("pause", "paused", 3_840_000, 96.0),
+        ("pause", "paused", 0, None),
+        ("pause", "paused", 20_000, None),
+        ("pause", "paused", None, None),
+        ("pause", "playing", 400_000, None),
+        ("stop", "paused", 400_000, 10.0),
+        ("stop", "paused", 3_199_600, None),
+    ],
+    ids=[
+        "pause-measured",
+        "pause-above-threshold",
+        "pause-zero",
+        "pause-sub-one",
+        "pause-unmeasured",
+        "pause-still-playing",
+        "stop-measured",
+        "stop-rounds-to-80",
+    ],
+)
+@pytest.mark.asyncio
+async def test_plex_offsetless_transition_checks_current_position(
+    tmp_path, plex_movie_event, routed, event, state, offset, expected
+):
+    from app.application import create_production_app
+    from tests.test_runtime_isolation import make_config
+
+    config = make_config(tmp_path, "offsetless-pause")
+    config.SCROBBLE_MODE = "scrobble"
+    config.PLEX_ALLOWED_USERS = ["fixture-viewer"]
+    config.PLEX_URL = "https://plex.example.test"
+    config.PLEX_TOKEN = "fixture-plex-token"
+    config.TRAKT_API_URL = "https://trakt.example.test"
+    trakt_requests = []
+    transition_started = False
+    runtime_ms = 4_000_000
+    now = 1_700_000_000.0
+
+    def transport(request):
+        path = request.url.path
+        if request.url.host == "plex.example.test":
+            if path == "/identity":
+                return httpx.Response(200, json={"MediaContainer": {"machineIdentifier": "fixture-server"}})
+            assert path == "/status/sessions"
+            row = plex_session_row(offset if transition_started else 0, state if transition_started else "playing")
+            if transition_started:
+                row["duration"] = runtime_ms
+            return httpx.Response(200, json={"MediaContainer": {"Metadata": [row]}})
+
+        assert request.url.host == "trakt.example.test" and request.method == "POST"
+        assert request.headers["Authorization"] == "Bearer fixture-trakt-token"
+        trakt_requests.append((path, json.loads(request.content).get("progress")))
+        return httpx.Response(201, json={"action": "start" if path.endswith("/start") else "pause"})
+
+    app = create_production_app(
+        config, version="fixture", clock=lambda: now, monotonic=lambda: now,
+        transport_factory=lambda: httpx.MockTransport(transport),
+    )
+    runtime = app.state.runtime
+    runtime.settings_mgr.set_server_enabled("plex", True)
+    runtime.settings_mgr.set_tracker_enabled("trakt", True)
+    runtime.trakt.save_tokens(
+        {"access_token": "fixture-trakt-token", "created_at": int(now), "expires_in": 604_800}
+    )
+    if routed:
+        runtime.automation_rules_mgr.evaluate = lambda _: {
+            "decision": "route", "trackers": ["trakt"], "reason": "Fixture route",
+        }
+
+    try:
+        async with make_async_test_client(app, headers={"x-webhook-secret": config.WEBHOOK_SECRET}) as client:
+            await client.post("/webhook", json=plex_movie_event("play"))
+            await drain_runtime_tasks(runtime)
+            assert trakt_requests == [("/scrobble/start", 0.0)]
+
+            transition_started = True
+            now += 5
+            payload = plex_movie_event(event)
+            payload["Metadata"]["duration"] = runtime_ms
+            response = await client.post("/webhook", json=payload)
+            await drain_runtime_tasks(runtime)
+            assert response.json()["action"] == ("scrobble_pause" if event == "pause" else "playback_stopped")
+            activity = runtime.recent_events[0]
+            trace = next(step for step in activity["decision_trace"] if step["gate"] == "progress")
+
+        if expected is None:
+            assert trakt_requests == [("/scrobble/start", 0.0)]
+            assert activity["tracker_delivery"]["trakt"] == "skipped"
+        else:
+            assert trakt_requests == [("/scrobble/start", 0.0), (f"/scrobble/{event}", expected)]
+            assert activity["tracker_delivery"]["trakt"] == "success"
+            assert trace["source"] == "plex_poll"
+            assert trace["accepted_percent"] == f"{expected:.1f}"
+    finally:
+        await runtime.aclose()
+
+
 @pytest.mark.parametrize(
     ("event", "follow_up", "completes", "expected_polls"),
     [
@@ -1804,7 +1905,8 @@ async def test_stale_progress_incident_across_application_restarts(tmp_path, ple
         if path == "/sync/history" or (path == "/scrobble/stop" and payload["progress"] >= 80)
     ]
     assert watched == (["/scrobble/stop"] if authority == "threshold" else [])
-    assert polls == 2
+    # A pause checks the current position only while the viewing is still unscrobbled.
+    assert polls == (2 if authority == "threshold" else 3)
 
 
 @pytest.mark.parametrize("stop_offset_ms", [None, 0], ids=["missing", "zero"])
