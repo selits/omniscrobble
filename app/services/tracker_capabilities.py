@@ -121,6 +121,8 @@ def project_connection_status(status: Mapping[str, Any]) -> dict[str, Any]:
     public_states = ("connected", "unchecked", "unconfigured", "not_authenticated", "expired", "invalid_token", "error")
     if status.get("status") in public_states:
         summary["status"] = status["status"]
+    if status.get("state") in ("unconfigured", "paused", "active"):
+        summary["state"] = status["state"]
     return summary
 
 

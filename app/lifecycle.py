@@ -351,40 +351,9 @@ class ApplicationLifecycle:
                 session_polling.get("interval_seconds", 20),
                 ",".join(polling_servers) or "none",
             )
-        if services.trackers.simkl.is_enabled():
-            if services.trackers.simkl.is_authenticated():
-                self.logger.info(
-                    "Startup Diagnostics: Simkl multi-tracker connected (@%s).",
-                    services.trackers.simkl.user_name or "user",
-                )
-            else:
-                self.logger.info(
-                    "Startup Diagnostics: Simkl multi-tracker enabled (visit /auth/simkl to link account)."
-                )
-        if services.trackers.anilist.is_enabled():
-            if services.trackers.anilist.is_authenticated():
-                self.logger.info(
-                    "Startup Diagnostics: AniList anime tracker connected (@%s).",
-                    services.trackers.anilist.user_name or "user",
-                )
-            else:
-                self.logger.info(
-                    "Startup Diagnostics: AniList anime tracker enabled (visit /auth/anilist to link account)."
-                )
-        if services.trackers.mal.is_enabled():
-            if services.trackers.mal.is_authenticated():
-                self.logger.info(
-                    "Startup Diagnostics: MyAnimeList anime tracker connected (@%s).",
-                    services.trackers.mal.user_name or "user",
-                )
-            else:
-                self.logger.info(
-                    "Startup Diagnostics: MyAnimeList anime tracker enabled (visit /auth/mal to link account)."
-                )
-        if services.trackers.tmdb.is_configured():
-            self.logger.info("Startup Diagnostics: TMDb universal tracker configured (v3/v4 sync enabled).")
-        if services.trackers.letterboxd.is_configured():
+        for tracker, state in services.multi_tracker.tracker_states().items():
             self.logger.info(
-                "Startup Diagnostics: Letterboxd diary store active (@%s).",
-                services.trackers.letterboxd.username or "user",
+                "Startup Diagnostics: %s tracker %s.",
+                tracker,
+                "inactive (not configured)" if state == "unconfigured" else state,
             )

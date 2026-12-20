@@ -36,6 +36,7 @@ from app.services.tracker_capabilities import TRACKER_REGISTRY, capability_skip_
 from app.transports import TransportFactory
 
 logger = logging.getLogger("omniscrobble.multi_tracker")
+NO_ACTIVE_TRACKERS_REASON = "No selected tracker is configured and active."
 
 
 class MultiTrackerManager:
@@ -52,6 +53,7 @@ class MultiTrackerManager:
         anime_resolver: Optional[AnimeResolver] = None,
         *,
         settings=None,
+        trakt_client: TraktClient | None = None,
         eligibility_policy: EligibilityPolicy | None = None,
         notifier_service=None,
         task_factory=None,
@@ -65,6 +67,7 @@ class MultiTrackerManager:
         self.config = config
         self.task_factory = task_factory or asyncio.create_task
         self._settings = settings
+        self.trakt_client = trakt_client
         self._completion_policy = CompletionPolicy(settings or self.settings, fallback_config=config)
         self.eligibility = eligibility_policy or EligibilityPolicy(
             media_filter=self.settings.is_media_allowed,
@@ -85,6 +88,7 @@ class MultiTrackerManager:
             config=config,
             clock=self._clock,
             eligibility_policy=self.eligibility,
+            settings=settings,
         )
         self.anime_resolver = anime_resolver or AnimeResolver(
             config=config,
@@ -131,6 +135,19 @@ class MultiTrackerManager:
             skipped[tracker] = {"status": "skipped", "reason": decision.reason}
         return decision.eligible
 
+    async def write_letterboxd_entry(
+        self, media: ParsedMedia, rating: int | None, *, source_service: str | None = None
+    ) -> dict[str, Any]:
+        return await self.letterboxd_client.log_movie_entry(
+            title=media.title,
+            year=media.year,
+            rating=rating,
+            imdb_id=media.ids.get("imdb"),
+            tmdb_id=media.ids.get("tmdb"),
+            eligibility_media=media,
+            source_service=source_service,
+        )
+
     async def dispatch_scrobble(
         self,
         action: str,
@@ -153,10 +170,7 @@ class MultiTrackerManager:
         if not media_decision.eligible:
             return {"status": "skipped", "reason": media_decision.reason, "trackers": [], "skipped": {}}
 
-        all_target_keys = ["trakt", "simkl", "tmdb", "anilist", "mal", "letterboxd"]
-        targets = [t.lower() for t in (selected_trackers if selected_trackers is not None else all_target_keys)]
-        if "myanimelist" in targets and "mal" not in targets:
-            targets.append("mal")
+        targets = self.active_targets(selected_trackers, trakt_client)
 
         completion = self.completion_policy.decide(
             media.media_type,
@@ -184,6 +198,8 @@ class MultiTrackerManager:
             "is_anime": False,
             "skipped": {},
         }
+        if not targets:
+            return {**results, "status": "skipped", "reason": NO_ACTIVE_TRACKERS_REASON}
 
         skip_reason = None
         if action == "scrobble" and not completion.eligible:
@@ -402,21 +418,14 @@ class MultiTrackerManager:
             ):
                 results["trackers"].append("letterboxd")
                 try:
-                    lb_res = await self.letterboxd_client.log_movie_entry(
-                        title=media.title,
-                        year=media.year,
-                        rating=media.rating,
-                        imdb_id=media.ids.get("imdb"),
-                        tmdb_id=media.ids.get("tmdb"),
-                        eligibility_media=media,
-                    )
+                    lb_res = await self.write_letterboxd_entry(media, media.rating)
                     results["letterboxd"] = lb_res
                 except Exception as e:
                     logger.error("Letterboxd diary dispatch failed: %s", e)
                     results["letterboxd"] = {"status": "error", "error": str(e)}
 
             # B. TMDb (Watchlist Sync on Completion)
-            if "tmdb" in targets and self.tmdb_client.is_configured() and media.ids.get("tmdb"):
+            if "tmdb" in targets and self.tmdb_client.is_authenticated() and media.ids.get("tmdb"):
                 tmdb_decision = self.eligibility.viewing_triggered(media, "tmdb", "watchlist")
                 if not tmdb_decision.eligible:
                     results["skipped"]["tmdb"] = {"status": "skipped", "reason": tmdb_decision.reason}
@@ -557,10 +566,7 @@ class MultiTrackerManager:
         media_decision = self.eligibility.media(media)
         if not media_decision.eligible:
             return {"status": "skipped", "reason": media_decision.reason, "trackers": [], "skipped": {}}
-        all_target_keys = ["trakt", "simkl", "tmdb", "anilist", "mal", "letterboxd"]
-        targets = [t.lower() for t in (selected_trackers if selected_trackers is not None else all_target_keys)]
-        if "myanimelist" in targets and "mal" not in targets:
-            targets.append("mal")
+        targets = self.active_targets(selected_trackers, trakt_client)
 
         results: dict[str, Any] = {
             "status": "success",
@@ -570,6 +576,8 @@ class MultiTrackerManager:
             "tracker_error_codes": {},
             "retry_payloads": {},
         }
+        if not targets:
+            return {**results, "status": "skipped", "reason": NO_ACTIVE_TRACKERS_REASON}
 
         watched_at_ts = watched_at or datetime.fromtimestamp(self._clock(), timezone.utc).isoformat()
 
@@ -658,7 +666,7 @@ class MultiTrackerManager:
                     )
 
         # 3. TMDb (Watchlist / History)
-        if "tmdb" in targets and self.tmdb_client.is_configured() and media.ids.get("tmdb"):
+        if "tmdb" in targets and self.tmdb_client.is_authenticated() and media.ids.get("tmdb"):
             tmdb_decision = self.eligibility.viewing_triggered(media, "tmdb", "watchlist")
             if not tmdb_decision.eligible:
                 results.setdefault("skipped", {})["tmdb"] = {"status": "skipped", "reason": tmdb_decision.reason}
@@ -690,18 +698,13 @@ class MultiTrackerManager:
             and self.eligibility.execution(media, "letterboxd", "history").eligible
         ):
             try:
-                lb_res = await self.letterboxd_client.log_movie_entry(
-                    title=media.title,
-                    year=media.year,
-                    rating=media.rating,
-                    imdb_id=media.ids.get("imdb"),
-                    tmdb_id=media.ids.get("tmdb"),
-                    eligibility_media=media,
+                lb_res = await self.write_letterboxd_entry(
+                    media, media.rating,
                     source_service="dashboard" if media.event == "manual.scrobble" else None,
                 )
-                if isinstance(lb_res, dict) and lb_res.get("status") == "error":
+                if lb_res.get("status") == "error":
                     results["errors"]["letterboxd"] = lb_res.get("error", "Letterboxd error")
-                else:
+                elif normalize_result(lb_res).state == "success":
                     results["synced_trackers"].append("letterboxd")
             except Exception as e:
                 results["errors"]["letterboxd"] = str(e)
@@ -796,10 +799,7 @@ class MultiTrackerManager:
         media_decision = self.eligibility.media(media)
         if not media_decision.eligible:
             return {"status": "skipped", "reason": media_decision.reason, "trackers": [], "skipped": {}}
-        all_target_keys = ["trakt", "simkl", "tmdb", "anilist", "mal", "letterboxd"]
-        targets = [t.lower() for t in (selected_trackers if selected_trackers is not None else all_target_keys)]
-        if "myanimelist" in targets and "mal" not in targets:
-            targets.append("mal")
+        targets = self.active_targets(selected_trackers, trakt_client)
 
         results: dict[str, Any] = {
             "action": "rate",
@@ -814,6 +814,8 @@ class MultiTrackerManager:
             "is_anime": False,
             "skipped": {},
         }
+        if not targets:
+            return {**results, "status": "skipped", "reason": NO_ACTIVE_TRACKERS_REASON}
 
         for target in targets:
             reason = self.capability_skip_reason(target, "ratings", media.media_type)
@@ -866,7 +868,7 @@ class MultiTrackerManager:
         if (
             "tmdb" in targets
             and self._write_allowed(media, "tmdb", "ratings", results["skipped"])
-            and self.tmdb_client.is_configured()
+            and self.tmdb_client.is_authenticated()
             and media.ids.get("tmdb")
         ):
             results["trackers"].append("tmdb")
@@ -889,14 +891,7 @@ class MultiTrackerManager:
             else:
                 results["trackers"].append("letterboxd")
                 try:
-                    lb_res = await self.letterboxd_client.log_movie_entry(
-                        title=media.title,
-                        year=media.year,
-                        rating=rating,
-                        imdb_id=media.ids.get("imdb"),
-                        tmdb_id=media.ids.get("tmdb"),
-                        eligibility_media=media,
-                    )
+                    lb_res = await self.write_letterboxd_entry(media, rating)
                     results["letterboxd"] = lb_res
                 except Exception as e:
                     logger.error("Letterboxd rating dispatch failed: %s", e)
@@ -1059,119 +1054,72 @@ class MultiTrackerManager:
 
         return results
 
-    def get_public_status(self) -> dict[str, Any]:
-        """Show local tracker configuration without validating credentials upstream."""
-        trackers = {
-            key: {**metadata, "enabled": self.settings.is_tracker_enabled("mal" if key == "myanimelist" else key)}
-            for key, metadata in TRACKER_REGISTRY.items()
-        }
-        for tracker, configured in {
-            "trakt": bool(self.settings.get_tracker_credentials("trakt").get("client_id")),
-            "simkl": bool(self.simkl_client.effective_client_id),
-            "tmdb": self.tmdb_client.is_configured(),
+    def tracker_states(self, trakt_client: TraktClient | None = None) -> dict[str, str]:
+        """Resolve local configuration and the saved pause preference without network calls."""
+        trakt = trakt_client if trakt_client is not None else self.trakt_client
+        simkl_configured = self.simkl_client.is_authenticated() and (
+            self.simkl_client.is_enabled()
+            if self.settings.is_tracker_enabled("simkl")
+            else bool(self.simkl_client.effective_client_id)
+        )
+        configured = {
+            "trakt": bool(trakt and trakt.is_authenticated()),
+            "simkl": simkl_configured,
+            "tmdb": self.tmdb_client.is_authenticated(),
             "anilist": self.anilist_client.is_authenticated(),
-            "myanimelist": self.mal_client.is_authenticated(),
+            "mal": self.mal_client.is_authenticated(),
             "letterboxd": self.letterboxd_client.is_configured(),
-        }.items():
-            trackers[tracker].update(configured=configured, status="unchecked" if configured else "unconfigured")
-        return project_tracker_status({
-            "trackers": trackers,
+        }
+        return {
+            tracker: (
+                "unconfigured" if not ready else "active" if self.settings.is_tracker_enabled(tracker) else "paused"
+            )
+            for tracker, ready in configured.items()
+        }
+
+    def active_targets(self, selected: list[str] | None, trakt_client: TraktClient) -> list[str]:
+        states = self.tracker_states(trakt_client)
+        keys = states if selected is None else selected
+        normalized = ("mal" if key.lower() == "myanimelist" else key.lower() for key in keys)
+        return list(dict.fromkeys(key for key in normalized if states.get(key) == "active"))
+
+    def _tracker_status(self, connections: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        states = self.tracker_states()
+        trackers = {}
+        for tracker, metadata in TRACKER_REGISTRY.items():
+            state = states["mal" if tracker == "myanimelist" else tracker]
+            trackers[tracker] = {
+                **metadata,
+                "status": "unconfigured" if state == "unconfigured" else "unchecked",
+                **connections.get(tracker, {}),
+                "configured": state != "unconfigured",
+                "enabled": state == "active",
+                "state": state,
+            }
+        return {
             "categories": {
                 category: [key for key, info in trackers.items() if info["category"] == category]
                 for category in ("universal", "anime", "social_diary")
             },
-            "active_trackers": [],
-        })
+            "active_trackers": [key for key, info in trackers.items() if info["state"] == "active"],
+            "trackers": trackers,
+            **trackers,
+        }
+
+    def get_public_status(self) -> dict[str, Any]:
+        """Show local tracker configuration without validating credentials upstream."""
+        return project_tracker_status(self._tracker_status({}))
 
     async def get_status(self) -> dict[str, Any]:
         """Return connectivity, authentication, and categorization diagnostics for all trackers."""
-        simkl_status = await self.simkl_client.check_connection()
-        anilist_status = await self.anilist_client.check_connection()
-        mal_status = await self.mal_client.check_connection()
-        tmdb_status = await self.tmdb_client.check_connection()
-        lb_status = await self.letterboxd_client.check_connection()
-
-        active = []
-        if self.settings.is_tracker_enabled("trakt"):
-            active.append("trakt")
-        if (
-            self.settings.is_tracker_enabled("simkl")
-            and simkl_status.get("authenticated")
-            and simkl_status.get("enabled")
-        ):
-            active.append("simkl")
-        if self.settings.is_tracker_enabled("tmdb") and tmdb_status.get("configured") and tmdb_status.get("enabled"):
-            active.append("tmdb")
-        if (
-            self.settings.is_tracker_enabled("anilist")
-            and anilist_status.get("authenticated")
-            and anilist_status.get("enabled")
-        ):
-            active.append("anilist")
-        if self.settings.is_tracker_enabled("mal") and mal_status.get("authenticated") and mal_status.get("enabled"):
-            active.append("myanimelist")
-        if self.settings.is_tracker_enabled("letterboxd") and lb_status.get("configured"):
-            active.append("letterboxd")
-
-        trakt_cid = getattr(self.config, "TRAKT_CLIENT_ID", "")
-        if not trakt_cid:
-            try:
-                trakt_cid = self.settings.get_tracker_credentials("trakt", mask=False).get("client_id", "")
-            except Exception:
-                pass
-
-        trackers_dict = {
-            "trakt": {
-                **TRACKER_REGISTRY["trakt"],
-                "configured": bool(trakt_cid),
-                "authenticated": bool(trakt_cid),
-                "enabled": self.settings.is_tracker_enabled("trakt"),
-            },
-            "simkl": {
-                **TRACKER_REGISTRY["simkl"],
-                **simkl_status,
-                "enabled": self.settings.is_tracker_enabled("simkl") and simkl_status.get("enabled", True),
-            },
-            "tmdb": {
-                **TRACKER_REGISTRY["tmdb"],
-                **tmdb_status,
-                "enabled": self.settings.is_tracker_enabled("tmdb"),
-            },
-            "anilist": {
-                **TRACKER_REGISTRY["anilist"],
-                **anilist_status,
-                "enabled": self.settings.is_tracker_enabled("anilist") and anilist_status.get("enabled", True),
-            },
-            "myanimelist": {
-                **TRACKER_REGISTRY["myanimelist"],
-                **mal_status,
-                "enabled": self.settings.is_tracker_enabled("mal") and mal_status.get("enabled", True),
-            },
-            "letterboxd": {
-                **TRACKER_REGISTRY["letterboxd"],
-                **lb_status,
-                "enabled": self.settings.is_tracker_enabled("letterboxd"),
-            },
-        }
-
-        categories = {
-            "universal": ["trakt", "simkl", "tmdb"],
-            "anime": ["anilist", "myanimelist"],
-            "social_diary": ["letterboxd"],
-        }
-
-        return {
-            "categories": categories,
-            "active_trackers": active,
-            "trackers": trackers_dict,
-            # Backwards compatibility top-level tracker keys
-            "trakt": trackers_dict["trakt"],
-            "simkl": trackers_dict["simkl"],
-            "tmdb": trackers_dict["tmdb"],
-            "anilist": trackers_dict["anilist"],
-            "myanimelist": trackers_dict["myanimelist"],
-            "letterboxd": trackers_dict["letterboxd"],
-        }
+        return self._tracker_status({
+            "trakt": {"authenticated": bool(self.trakt_client and self.trakt_client.is_authenticated())},
+            "simkl": await self.simkl_client.check_connection(),
+            "anilist": await self.anilist_client.check_connection(),
+            "myanimelist": await self.mal_client.check_connection(),
+            "tmdb": await self.tmdb_client.check_connection(),
+            "letterboxd": await self.letterboxd_client.check_connection(),
+        })
 
     async def close(self) -> None:
         """Close underlying client sessions."""

@@ -123,9 +123,7 @@ class ActivityDeliveryManager:
         skipped = result.get("skipped") if isinstance(result.get("skipped"), dict) else {}
         for tracker in skipped:
             delivery[aliases.get(str(tracker).lower(), str(tracker).lower())] = "skipped"
-        if delivery or (
-            isinstance(result.get("trackers"), list) and result.get("status") not in {"ignored", "skipped"}
-        ):
+        if delivery or isinstance(result.get("trackers"), list):
             return delivery
         if action in {"bypassed", "none"} or result.get("status") in {"ignored", "skipped"}:
             delivery["trakt"] = "skipped"

@@ -2288,165 +2288,37 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                 if (embyUserInput) embyUserInput.value = recon.emby_user_id || '';
 
                 // 3. Trackers & Scrobblers
-                const trackers = data.trackers || {};
-                const creds = data.credentials || {};
-
-                // Trakt
-                const traktCreds = creds.trakt || {};
-                const traktIdInput = document.getElementById('settings-trakt-client-id');
-                const traktSecretInput = document.getElementById('settings-trakt-client-secret');
-                if (traktIdInput) traktIdInput.value = traktCreds.client_id || '';
-                if (traktSecretInput) traktSecretInput.value = traktCreds.masked_client_secret || '';
-
-                const traktEnabled = Boolean(trackers.trakt);
-                const traktStatus = document.getElementById('settings-trk-status-trakt');
-                const traktToggleBtn = document.getElementById('settings-trk-toggle-btn-trakt');
-                if (traktStatus) {
-                    traktStatus.textContent = traktEnabled ? '● Connected' : '● Paused';
-                    traktStatus.style.color = traktEnabled ? 'var(--status-playing)' : 'var(--status-paused)';
-                }
-                if (traktToggleBtn) {
-                    traktToggleBtn.textContent = traktEnabled ? 'Pause' : 'Resume';
-                    traktToggleBtn.style.color = traktEnabled ? 'var(--text-heading)' : 'var(--status-success-text)';
-                }
-
-                // Simkl
-                const simklCreds = creds.simkl || {};
-                const simklIdInput = document.getElementById('settings-simkl-client-id');
-                const simklSecretInput = document.getElementById('settings-simkl-client-secret');
-                if (simklIdInput) simklIdInput.value = simklCreds.client_id || '';
-                if (simklSecretInput) simklSecretInput.value = simklCreds.masked_client_secret || '';
-
-                const simklStatus = document.getElementById('settings-trk-status-simkl');
-                const simklToggleBtn = document.getElementById('settings-trk-toggle-btn-simkl');
-                const simklHasCreds = Boolean(simklCreds.client_id || simklCreds.has_credentials);
-                const simklActive = Boolean(trackers.simkl && simklHasCreds);
-                if (simklStatus) {
-                    if (simklActive) {
-                        simklStatus.textContent = '● Active';
-                        simklStatus.style.color = 'var(--status-playing)';
-                    } else if (simklHasCreds) {
-                        simklStatus.textContent = '● Paused';
-                        simklStatus.style.color = 'var(--status-paused)';
-                    } else {
-                        simklStatus.textContent = 'Not Configured';
-                        simklStatus.style.color = 'var(--text-muted)';
+                const credentials = data.credentials || {};
+                const trackerInputs = {
+                    trakt: { 'client-id': 'client_id', 'client-secret': 'masked_client_secret' },
+                    simkl: { 'client-id': 'client_id', 'client-secret': 'masked_client_secret' },
+                    tmdb: { 'api-key': 'masked_api_key', 'session-id': 'masked_session_id', 'access-token': 'masked_access_token' },
+                    anilist: { token: 'masked_access_token' },
+                    mal: { 'client-id': 'client_id', 'client-secret': 'masked_client_secret', token: 'masked_access_token' },
+                    letterboxd: { username: 'username' },
+                };
+                const trackerLabels = { active: 'Active', paused: 'Paused', unconfigured: 'Unconfigured' };
+                const trackerColors = { active: 'var(--status-playing)', paused: 'var(--status-paused)', unconfigured: 'var(--text-muted)' };
+                Object.entries(trackerInputs).forEach(([tracker, fields]) => {
+                    const trackerCredentials = credentials[tracker] || {};
+                    Object.entries(fields).forEach(([suffix, field]) => {
+                        const input = document.getElementById(`settings-${tracker}-${suffix}`);
+                        if (input) input.value = trackerCredentials[field] || '';
+                    });
+                    const state = data.tracker_states?.[tracker] || 'unconfigured';
+                    const status = document.getElementById(`settings-trk-status-${tracker}`);
+                    if (status) {
+                        status.textContent = `● ${trackerLabels[state]}`;
+                        status.style.color = trackerColors[state];
                     }
-                }
-                if (simklToggleBtn) {
-                    simklToggleBtn.textContent = trackers.simkl ? 'Pause' : 'Resume';
-                    simklToggleBtn.style.color = trackers.simkl ? 'var(--text-heading)' : 'var(--status-success-text)';
-                }
-
-                // AniList
-                const aniCreds = creds.anilist || {};
-                const aniTokenInput = document.getElementById('settings-anilist-token');
-                if (aniTokenInput) aniTokenInput.value = aniCreds.masked_access_token || '';
-
-                const aniStatus = document.getElementById('settings-trk-status-anilist');
-                const aniToggleBtn = document.getElementById('settings-trk-toggle-btn-anilist');
-                const aniHasCreds = Boolean(aniCreds.has_credentials);
-                const aniActive = Boolean(trackers.anilist && aniHasCreds);
-                if (aniStatus) {
-                    if (aniActive) {
-                        aniStatus.textContent = '● Connected';
-                        aniStatus.style.color = 'var(--status-playing)';
-                    } else if (aniHasCreds) {
-                        aniStatus.textContent = '● Paused';
-                        aniStatus.style.color = 'var(--status-paused)';
-                    } else {
-                        aniStatus.textContent = 'Not Configured';
-                        aniStatus.style.color = 'var(--text-muted)';
+                    const button = document.getElementById(`settings-trk-toggle-btn-${tracker}`);
+                    if (button) {
+                        button.textContent = state === 'active' ? 'Pause' : state === 'paused' ? 'Resume' : 'Configure';
+                        button.style.color = state === 'paused' ? 'var(--status-success-text)' : 'var(--text-heading)';
                     }
-                }
-                if (aniToggleBtn) {
-                    aniToggleBtn.textContent = trackers.anilist ? 'Pause' : 'Resume';
-                    aniToggleBtn.style.color = trackers.anilist ? 'var(--text-heading)' : 'var(--status-success-text)';
-                }
-
-                // MyAnimeList (MAL)
-                const malCreds = creds.mal || {};
-                const malIdInput = document.getElementById('settings-mal-client-id');
-                const malSecretInput = document.getElementById('settings-mal-client-secret');
-                const malTokenInput = document.getElementById('settings-mal-token');
-                if (malIdInput) malIdInput.value = malCreds.client_id || '';
-                if (malSecretInput) malSecretInput.value = malCreds.masked_client_secret || '';
-                if (malTokenInput) malTokenInput.value = malCreds.masked_access_token || '';
-
-                const malStatus = document.getElementById('settings-trk-status-mal');
-                const malToggleBtn = document.getElementById('settings-trk-toggle-btn-mal');
-                const malHasCreds = Boolean(malCreds.has_credentials || malCreds.client_id);
-                const malActive = Boolean(trackers.mal && malHasCreds);
-                if (malStatus) {
-                    if (malActive) {
-                        malStatus.textContent = '● Connected';
-                        malStatus.style.color = 'var(--status-playing)';
-                    } else if (malHasCreds) {
-                        malStatus.textContent = '● Paused';
-                        malStatus.style.color = 'var(--status-paused)';
-                    } else {
-                        malStatus.textContent = 'Not Configured';
-                        malStatus.style.color = 'var(--text-muted)';
-                    }
-                }
-                if (malToggleBtn) {
-                    malToggleBtn.textContent = trackers.mal ? 'Pause' : 'Resume';
-                    malToggleBtn.style.color = trackers.mal ? 'var(--text-heading)' : 'var(--status-success-text)';
-                }
-
-                // TMDb
-                const tmdbCreds = creds.tmdb || {};
-                const tmdbApiKeyInput = document.getElementById('settings-tmdb-api-key');
-                const tmdbSessionInput = document.getElementById('settings-tmdb-session-id');
-                const tmdbTokenInput = document.getElementById('settings-tmdb-access-token');
-                if (tmdbApiKeyInput) tmdbApiKeyInput.value = tmdbCreds.masked_api_key || tmdbCreds.api_key || '';
-                if (tmdbSessionInput) tmdbSessionInput.value = tmdbCreds.masked_session_id || tmdbCreds.session_id || '';
-                if (tmdbTokenInput) tmdbTokenInput.value = tmdbCreds.masked_access_token || tmdbCreds.access_token || '';
-                const tmdbStatus = document.getElementById('settings-trk-status-tmdb');
-                const tmdbToggleBtn = document.getElementById('settings-trk-toggle-btn-tmdb');
-                const tmdbHasCreds = Boolean(tmdbCreds.api_key || tmdbCreds.access_token || tmdbCreds.has_credentials);
-                const tmdbActive = Boolean(trackers.tmdb && tmdbHasCreds);
-                if (tmdbStatus) {
-                    if (tmdbActive) {
-                        tmdbStatus.textContent = '● Active';
-                        tmdbStatus.style.color = 'var(--status-playing)';
-                    } else if (tmdbHasCreds) {
-                        tmdbStatus.textContent = '● Paused';
-                        tmdbStatus.style.color = 'var(--status-paused)';
-                    } else {
-                        tmdbStatus.textContent = 'Not Configured';
-                        tmdbStatus.style.color = 'var(--text-muted)';
-                    }
-                }
-                if (tmdbToggleBtn) {
-                    tmdbToggleBtn.textContent = trackers.tmdb ? 'Pause' : 'Resume';
-                    tmdbToggleBtn.style.color = trackers.tmdb ? 'var(--text-heading)' : 'var(--status-success-text)';
-                }
-
-                // Letterboxd
-                const lbCreds = creds.letterboxd || {};
-                const lbUserInput = document.getElementById('settings-letterboxd-username');
-                if (lbUserInput) lbUserInput.value = lbCreds.username || '';
-                const lbStatus = document.getElementById('settings-trk-status-letterboxd');
-                const lbToggleBtn = document.getElementById('settings-trk-toggle-btn-letterboxd');
-                const lbHasCreds = Boolean(lbCreds.username);
-                const lbActive = Boolean(trackers.letterboxd && lbHasCreds);
-                if (lbStatus) {
-                    if (lbActive) {
-                        lbStatus.textContent = '● Active';
-                        lbStatus.style.color = 'var(--status-playing)';
-                    } else if (lbHasCreds) {
-                        lbStatus.textContent = '● Paused';
-                        lbStatus.style.color = 'var(--status-paused)';
-                    } else {
-                        lbStatus.textContent = 'Not Configured';
-                        lbStatus.style.color = 'var(--text-muted)';
-                    }
-                }
-                if (lbToggleBtn) {
-                    lbToggleBtn.textContent = trackers.letterboxd ? 'Pause' : 'Resume';
-                    lbToggleBtn.style.color = trackers.letterboxd ? 'var(--text-heading)' : 'var(--status-success-text)';
-                }
+                });
+                const localDiary = document.getElementById('settings-letterboxd-local-diary');
+                if (localDiary) localDiary.checked = Boolean(data.letterboxd_local_diary);
 
                 // 4. Automation & Arrs
                 const reconTypeSelect = document.getElementById('settings-recon-server-type');
@@ -2702,6 +2574,7 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                             },
                         };
                     })(),
+                    letterboxd_local_diary: Boolean(document.getElementById('settings-letterboxd-local-diary')?.checked),
                     credentials: {
                         trakt: {
                             client_id: document.getElementById('settings-trakt-client-id')?.value.trim() || '',
@@ -3444,6 +3317,11 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
         async function toggleTrackerFromSettings(trk) {
             if (!isAdmin && !isDemo) {
                 openUnlockModal();
+                return;
+            }
+            if (currentSettingsData?.tracker_states?.[trk] === 'unconfigured') {
+                const suffix = { anilist: 'token', tmdb: 'api-key', letterboxd: 'username' }[trk] || 'client-id';
+                document.getElementById(`settings-${trk}-${suffix}`)?.focus();
                 return;
             }
             const currentStatus = currentSettingsData?.trackers?.[trk] ?? true;
@@ -4436,7 +4314,9 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                 const label = labels[String(tracker).toLowerCase()];
                 const state = states[String(status).toLowerCase()];
                 if (!label || !state) return '';
-                const title = `${label}: ${state[1]}`;
+                const description = label === 'LBD' && state[2] === 'success'
+                    ? 'Saved to local Letterboxd CSV diary' : state[1];
+                const title = `${label}: ${description}`;
                 return `<span class="tracker-delivery-badge tracker-delivery-${state[2]}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${label} ${state[0]}</span>`;
             }).join('');
             return badges ? `<span class="tracker-delivery-badges" aria-label="Tracker delivery">${badges}</span>` : '';

@@ -996,6 +996,7 @@ async def test_plex_link_rejects_boolean_account_id(
 
 @pytest.mark.asyncio
 async def test_letterboxd_connection_count_excludes_incognito_held_entries(runtime: ProductionRuntime) -> None:
+    runtime.settings_mgr.update_all_settings({"letterboxd_local_diary": True})
     runtime.settings_mgr.set_tracker_enabled("letterboxd", True)
     private_id = PlaybackSessionIdentity("jellyfin", "srv", "acct", "private-lb", native_item_id="item-42")
     private_dec = runtime.incognito_mgr.decide_viewing(
@@ -1042,6 +1043,7 @@ async def test_letterboxd_connection_count_excludes_incognito_held_entries(runti
 async def test_letterboxd_disclosure_endpoints_do_not_open_write_transactions(
     runtime: ProductionRuntime, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    runtime.settings_mgr.update_all_settings({"letterboxd_local_diary": True})
     runtime.settings_mgr.set_tracker_enabled("letterboxd", True)
     unseen_media = ParsedMedia(
         event="media.scrobble",

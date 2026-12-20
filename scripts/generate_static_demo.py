@@ -942,7 +942,12 @@ def generate_static_demo(output_dir: Path = None) -> Path:
             }},
             settings: {{
                 servers: {{ plex: true, jellyfin: false, emby: false }},
-                trackers: {{ trakt: true, simkl: true, anilist: true, mal: true }},
+                trackers: {{ trakt: true, simkl: true, anilist: true, mal: true, tmdb: true, letterboxd: true }},
+                tracker_states: {{
+                    trakt: 'active', simkl: 'active', anilist: 'active', mal: 'active',
+                    tmdb: 'unconfigured', letterboxd: 'active'
+                }},
+                letterboxd_local_diary: true,
                 credentials: {{
                     simkl: {{ client_id: "demo_simkl_id", client_secret: "••••••••s1m1", masked_client_secret: "••••••••s1m1", has_credentials: true }},
                     anilist: {{ access_token: "••••••••an1l", masked_access_token: "••••••••an1l", has_credentials: true }},
@@ -1353,6 +1358,10 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                 if (clientState.settings && clientState.settings[cat]) {{
                     clientState.settings[cat][k] = en;
                 }}
+                if (cat === 'tracker' && clientState.settings.tracker_states[k] !== 'unconfigured') {{
+                    clientState.settings.trackers[k] = en;
+                    clientState.settings.tracker_states[k] = en ? 'active' : 'paused';
+                }}
                 return jsonResp({{ status: 'ok', category: cat, key: k, enabled: en }});
             }}
 
@@ -1361,12 +1370,20 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                     const body = init.body ? JSON.parse(init.body) : {{}};
                     if (body.servers) Object.assign(clientState.settings.servers, body.servers);
                     if (body.trackers) Object.assign(clientState.settings.trackers, body.trackers);
+                    if (typeof body.letterboxd_local_diary === 'boolean') {{
+                        clientState.settings.letterboxd_local_diary = body.letterboxd_local_diary;
+                    }}
                     if (body.credentials) {{
                         for (const trk in body.credentials) {{
                             if (!clientState.settings.credentials[trk]) clientState.settings.credentials[trk] = {{}};
                             Object.assign(clientState.settings.credentials[trk], body.credentials[trk]);
                         }}
                     }}
+                    const settings = clientState.settings;
+                    const diaryConfigured = settings.letterboxd_local_diary
+                        || Boolean(settings.credentials.letterboxd?.username);
+                    settings.tracker_states.letterboxd = diaryConfigured
+                        ? (settings.trackers.letterboxd ? 'active' : 'paused') : 'unconfigured';
                     if (body.reconciliation) Object.assign(clientState.settings.reconciliation, body.reconciliation);
                     if (body.arr) Object.assign(clientState.settings.arr, body.arr);
                     if (body.notifications) Object.assign(clientState.settings.notifications, body.notifications);

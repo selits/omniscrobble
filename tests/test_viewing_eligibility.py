@@ -37,6 +37,7 @@ async def test_saved_queue_and_diary_hold_the_private_item_on_a_reused_session_i
     privacy = runtime.incognito_mgr
     now = 1_800_000_000.0
     monkeypatch.setattr(privacy, "_clock", lambda: now)
+    runtime.settings_mgr.update_all_settings({"letterboxd_local_diary": True})
     runtime.settings_mgr.set_tracker_enabled("letterboxd", True)
 
     def viewing(item_id: int) -> ParsedMedia:
@@ -89,6 +90,7 @@ async def test_saved_watch_times_hold_expired_pause_rows_and_preserve_earlier_di
     now = datetime(2026, 1, 2, 12, tzinfo=timezone.utc).timestamp()
     monkeypatch.setattr(privacy, "_clock", lambda: now)
     runtime.settings_mgr.set_server_enabled("plex", True)
+    runtime.settings_mgr.update_all_settings({"letterboxd_local_diary": True})
     runtime.settings_mgr.set_tracker_enabled("letterboxd", True)
     runtime.settings_mgr.update_rules_settings({"min_duration_seconds": 0})
     privacy.activate_pause("global", duration_seconds=60)
@@ -132,6 +134,7 @@ async def test_global_pause_invalidates_existing_letterboxd_snapshot(runtime, mo
     privacy = runtime.incognito_mgr
     now = 1_800_000_000.0
     monkeypatch.setattr(privacy, "_clock", lambda: now)
+    runtime.settings_mgr.update_all_settings({"letterboxd_local_diary": True})
     runtime.settings_mgr.set_tracker_enabled("letterboxd", True)
     media = ParsedMedia(
         event="media.play",
@@ -270,6 +273,7 @@ async def test_scoped_viewing_guard_holds_replay_and_diary_without_conflating_re
         original.queue.enqueue("sync_history", payload, eligibility_media=film(session)) for session in sessions
     ]
     for day, session in enumerate(sessions, 1):
+        original.settings.update_all_settings({"letterboxd_local_diary": True})
         await original.trackers.letterboxd.log_movie_entry(
             "Same Film", watched_date=f"2026-12-0{day}", tmdb_id=42, eligibility_media=film(session)
         )
@@ -731,6 +735,7 @@ async def test_ratings_do_not_write_letterboxd_watch_diary_during_pause(runtime,
     now = 1_800_000_000.0
     monkeypatch.setattr(runtime.incognito_mgr, "_clock", lambda: now)
     monkeypatch.setattr(runtime.letterboxd, "_clock", lambda: now)
+    runtime.settings_mgr.update_all_settings({"letterboxd_local_diary": True})
     runtime.settings_mgr.set_tracker_enabled("letterboxd", True)
 
     movie_rating = ParsedMedia(
@@ -787,6 +792,7 @@ async def test_timed_pause_automatic_expiry_refreshes_on_disk_letterboxd_snapsho
     now = datetime(2026, 6, 1, 12, 0, 0, tzinfo=timezone.utc).timestamp()
     monkeypatch.setattr(runtime.incognito_mgr, "_clock", lambda: now)
     monkeypatch.setattr(runtime.letterboxd, "_clock", lambda: now)
+    runtime.settings_mgr.update_all_settings({"letterboxd_local_diary": True})
     runtime.settings_mgr.set_tracker_enabled("letterboxd", True)
 
     older = ParsedMedia(
@@ -842,6 +848,7 @@ async def test_timed_pause_automatic_expiry_refreshes_on_disk_letterboxd_snapsho
 
 @pytest.mark.asyncio
 async def test_restore_backup_invalidates_stale_letterboxd_snapshot_on_refresh_failure(runtime, monkeypatch):
+    runtime.settings_mgr.update_all_settings({"letterboxd_local_diary": True})
     runtime.settings_mgr.set_tracker_enabled("letterboxd", True)
     snapshot = runtime.cloud_sync_mgr.exports_dir / "letterboxd_diary.csv"
     snapshot.write_text("Title\nPre-Restore Stale Film\n", encoding="utf-8")
@@ -865,6 +872,7 @@ async def test_restore_backup_invalidates_stale_letterboxd_snapshot_on_refresh_f
 
 @pytest.mark.asyncio
 async def test_restore_backup_invalidates_snapshot_even_when_queue_restore_is_busy(runtime, monkeypatch):
+    runtime.settings_mgr.update_all_settings({"letterboxd_local_diary": True})
     runtime.settings_mgr.set_tracker_enabled("letterboxd", True)
     snapshot = runtime.cloud_sync_mgr.exports_dir / "letterboxd_diary.csv"
     snapshot.write_text("Title\nPrevious export\n", encoding="utf-8")
@@ -949,6 +957,7 @@ async def test_viewing_completion_blocks_tmdb_anime_lookup_and_mirror_lookup_dur
     monkeypatch.setattr(runtime.incognito_mgr, "_clock", lambda: now)
     runtime.settings_mgr.set_tracker_enabled("tmdb", True)
     runtime.settings_mgr.set_tracker_enabled("anilist", True)
+    monkeypatch.setattr(runtime.anilist, "is_authenticated", lambda: True)
     runtime.tmdb.api_key = "synthetic-tmdb-key"
     runtime.tmdb.session_id = "synthetic-tmdb-session"
     runtime.tmdb.account_id = "12345"

@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from app.clients.letterboxd_client import LetterboxdClient
     from app.clients.mal_client import MyAnimeListClient
     from app.clients.simkl_client import SimklClient
+    from app.clients.tmdb_client import TMDbClient
     from app.clients.trakt_client import TraktClient
     from app.config import Config
     from app.services.arr_bridge import ArrBridgeManager
@@ -89,6 +90,7 @@ class BackupManager:
     simkl: SimklClient
     anilist: AniListClient
     mal: MyAnimeListClient
+    tmdb: TMDbClient
     scrobble_stats: dict[str, int]
     events_file: Path
     stats_file: Path
@@ -594,6 +596,12 @@ class BackupManager:
         for tracker, client in (("trakt", self.trakt), ("simkl", self.simkl), ("mal", self.mal)):
             credentials = self.settings_mgr.get_tracker_credentials(tracker, mask=False)
             client.update_credentials(client_id=credentials["client_id"], client_secret=credentials["client_secret"])
+        tmdb_credentials = self.settings_mgr.get_tracker_credentials("tmdb", mask=False)
+        self.tmdb.update_credentials(
+            api_key=tmdb_credentials["api_key"],
+            access_token=tmdb_credentials["access_token"],
+            session_id=tmdb_credentials["session_id"],
+        )
 
     def reload_restore_reconciliation(self) -> None:
         reconciliation = self.settings_mgr.get_reconciliation_settings(mask_token=False)

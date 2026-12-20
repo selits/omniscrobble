@@ -245,6 +245,7 @@ class CrossTrackerSyncManager:
             getattr(self.simkl, "base_url", None),
             getattr(self.simkl, "effective_client_id", None),
             id(self.tmdb),
+            getattr(self.tmdb, "account_generation", None),
             getattr(self.tmdb, "api_key", None),
             getattr(self.tmdb, "access_token", None),
             getattr(self.tmdb, "session_id", None),

@@ -60,6 +60,8 @@ def handlers(events, tmp_path, monkeypatch):
         trakt=services.trackers.trakt,
         simkl=services.trackers.simkl,
         mal=services.trackers.mal,
+        tmdb=services.trackers.tmdb,
+        tracker_states=services.multi_tracker.tracker_states,
         user_mgr=services.users,
         playback_mgr=services.playback,
         cowatch_mgr=services.household,

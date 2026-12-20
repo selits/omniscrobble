@@ -718,7 +718,9 @@ async def test_webhook_filter_dispatch_and_queue_retry_end_to_end(tmp_path, monk
             assert event["media_payload"]["ids"]["imdb"] == "tt1234567"
             assert event["tracker_delivery"]["trakt"] == "queued"
             assert test_queue.get_event_queue_state(event_id) == "queued"
-            assert [row["event_id"] for row in test_queue.get_pending(limit=10)] == [event_id]
+            assert [
+                row["event_id"] for row in test_queue.get_pending(limit=10) if row["event_type"] != "simkl_sync_history"
+            ] == [event_id]
             await asyncio.wait_for(dispatch_finished.wait(), timeout=2)
             simkl_stop.assert_not_awaited()
             simkl_history.assert_awaited_once()

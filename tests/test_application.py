@@ -459,7 +459,7 @@ async def test_legacy_composition_tracks_workers_and_cleans_up_on_exit(monkeypat
                 runtime.settings_mgr, "get_reconciliation_settings", lambda **kwargs: {"sync_on_startup": True}
             )
             scoped_patch.setattr(runtime.reverse_sync_mgr, "run_startup_sync", wait)
-            scoped_patch.setattr(runtime.simkl, "is_enabled", fail_startup)
+            scoped_patch.setattr(runtime.multi_tracker, "tracker_states", fail_startup)
         elif failure == "close":
             closers[0].side_effect = RuntimeError("lifespan interrupted")
         elif failure == "worker":

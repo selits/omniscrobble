@@ -221,7 +221,11 @@ async def test_multi_tracker_manager_dispatch(offline_anime_resolution, runtime)
     mock_simkl.sync_ratings.return_value = {"result": "ok"}
 
     mt_mgr = MultiTrackerManager(
-        simkl_client=mock_simkl, config=runtime.Config, settings=runtime.settings_mgr, notifier_service=runtime.notifier
+        simkl_client=mock_simkl,
+        config=runtime.Config,
+        settings=runtime.settings_mgr,
+        notifier_service=runtime.notifier,
+        trakt_client=mock_trakt,
     )
 
     status = await mt_mgr.get_status()

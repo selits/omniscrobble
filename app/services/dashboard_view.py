@@ -616,7 +616,9 @@ class DashboardViewBuilder:
         else:
             trakt_configured = bool(auth_status and self.settings_mgr.is_tracker_enabled("trakt"))
             simkl_configured = bool(simkl_auth and self.settings_mgr.is_tracker_enabled("simkl"))
-            tmdb_configured = bool(self.trackers.tmdb.is_configured() and self.settings_mgr.is_tracker_enabled("tmdb"))
+            tmdb_configured = bool(
+                self.trackers.tmdb.is_authenticated() and self.settings_mgr.is_tracker_enabled("tmdb")
+            )
             anilist_configured = bool(ani_auth and self.settings_mgr.is_tracker_enabled("anilist"))
             mal_configured = bool(mal_auth and self.settings_mgr.is_tracker_enabled("mal"))
             letterboxd_configured = bool(

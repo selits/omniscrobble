@@ -123,6 +123,8 @@ def render_tracker_delivery_badges(delivery: Mapping[str, Any] | None) -> str:
         if key not in _TRACKER_LABELS or not state:
             continue
         icon, description, state_class = state
+        if key == "letterboxd" and state_class == "success":
+            description = "Saved to local Letterboxd CSV diary"
         title = esc(f"{_TRACKER_LABELS[key]}: {description}")
         badges.append(
             f'<span class="tracker-delivery-badge tracker-delivery-{state_class}" '

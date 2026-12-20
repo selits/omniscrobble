@@ -1889,6 +1889,7 @@ async def test_local_backup_snapshot_retention(tmp_path, runtime):
 
 @pytest.mark.asyncio
 async def test_rule_update_replaces_existing_letterboxd_snapshot(runtime):
+    runtime.settings_mgr.update_all_settings({"letterboxd_local_diary": True})
     runtime.settings_mgr.set_tracker_enabled("letterboxd", True)
     for title, library in [("Allowed Film", "Shared"), ("Excluded Film", "Private")]:
         media = ParsedMedia(
@@ -2265,7 +2266,7 @@ async def test_read_endpoint_auth_and_tmdb_public_summary(runtime, monkeypatch):
         }
 
     monkeypatch.setattr(runtime.tmdb, "check_connection", fake_tmdb_check)
-    monkeypatch.setattr(runtime.tmdb, "is_configured", lambda: True)
+    monkeypatch.setattr(runtime.tmdb, "is_authenticated", lambda: True)
     client = make_async_test_client(runtime.app)
 
     assert (await client.get("/api/settings/rules")).status_code == 401
@@ -2278,7 +2279,7 @@ async def test_read_endpoint_auth_and_tmdb_public_summary(runtime, monkeypatch):
     tmdb_public = await client.get("/api/tmdb/status")
     assert tmdb_public.status_code == 200
     public_body = tmdb_public.json()
-    assert public_body == {"configured": True, "enabled": True, "status": "unchecked"}
+    assert public_body == {"configured": True, "enabled": True, "status": "unchecked", "state": "active"}
 
     tmdb_admin = await client.get("/api/tmdb/status", headers=auth_headers)
     assert tmdb_admin.status_code == 200

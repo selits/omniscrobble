@@ -17,6 +17,7 @@ from app.services.url_resolver import ExternalUrlError, normalize_external_url
 if TYPE_CHECKING:
     from app.clients.mal_client import MyAnimeListClient
     from app.clients.simkl_client import SimklClient
+    from app.clients.tmdb_client import TMDbClient
     from app.clients.trakt_client import TraktClient
     from app.config import Config
     from app.services.arr_bridge import ArrBridgeManager
@@ -38,6 +39,7 @@ class SettingsUpdateRequest(BaseModel):
     external_url: Optional[str] = None
     servers: Optional[dict[str, bool]] = None
     trackers: Optional[dict[str, bool]] = None
+    letterboxd_local_diary: Optional[bool] = None
     credentials: Optional[dict[str, dict[str, Any]]] = None
     reconciliation: Optional[dict[str, Any]] = None
     arr: Optional[dict[str, Any]] = None
@@ -90,6 +92,15 @@ def _demo_settings_payload() -> dict[str, Any]:
             "tmdb": False,
             "letterboxd": True,
         },
+        "tracker_states": {
+            "trakt": "active",
+            "simkl": "active",
+            "anilist": "active",
+            "mal": "active",
+            "tmdb": "unconfigured",
+            "letterboxd": "active",
+        },
+        "letterboxd_local_diary": True,
         "multi_server_mirroring": False,
         "backup_schedule": {"enabled": False, "interval_hours": 24},
         "session_polling": {
@@ -125,6 +136,8 @@ class SettingsHandlers:
     trakt: TraktClient
     simkl: SimklClient
     mal: MyAnimeListClient
+    tmdb: TMDbClient
+    tracker_states: Callable[[], dict[str, str]]
     user_mgr: UserClientManager
     log_mgr: LogManager
     reverse_sync_mgr: ReverseSyncManager
@@ -157,6 +170,7 @@ class SettingsHandlers:
             }
         else:
             all_s["notification_profiles"] = list(self.config.PLEX_ALLOWED_USERS or [])
+            all_s["tracker_states"] = self.tracker_states()
         return {
             "status": "success",
             "settings": all_s,
@@ -205,6 +219,13 @@ class SettingsHandlers:
                 self.mal.update_credentials(
                     client_id=mal_creds.get("client_id"), client_secret=mal_creds.get("client_secret")
                 )
+            if "tmdb" in payload.credentials:
+                tmdb_creds = self.settings_mgr.get_tracker_credentials("tmdb", mask=False)
+                self.tmdb.update_credentials(
+                    api_key=tmdb_creds["api_key"],
+                    access_token=tmdb_creds["access_token"],
+                    session_id=tmdb_creds["session_id"],
+                )
 
         if payload.logs is not None:
             try:
@@ -251,6 +272,7 @@ class SettingsHandlers:
             )
             self.invalidate_arr_acquisition_config_cache()
 
+        updated["tracker_states"] = self.tracker_states()
         return {"status": "success", "settings": updated}
 
     def save_all_settings_alias(self, payload: SettingsUpdateRequest, request: Request) -> dict[str, Any]:
@@ -294,6 +316,7 @@ class SettingsHandlers:
             raise HTTPException(status_code=400, detail=f"Invalid category '{payload.category}'")
 
         self.arr_bridge.invalidate_public_status()
+        updated["tracker_states"] = self.tracker_states()
         return {"status": "success", "category": cat, "key": k, "enabled": payload.enabled, "settings": updated}
 
     async def test_notification_endpoint(

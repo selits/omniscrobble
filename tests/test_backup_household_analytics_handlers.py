@@ -86,6 +86,7 @@ def _make_backup_manager(events, tmp_path, **overrides) -> BackupManager:  # noq
         "simkl": services.trackers.simkl,
         "anilist": services.trackers.anilist,
         "mal": services.trackers.mal,
+        "tmdb": services.trackers.tmdb,
         "scrobble_stats": {"total": 1},
         "events_file": tmp_path / "events.json",
         "stats_file": tmp_path / "stats.json",

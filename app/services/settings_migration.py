@@ -37,6 +37,8 @@ def migrate_settings(
     for tracker_name, enabled in toggle_settings(document.get("trackers"), trackers=True).items():
         if tracker_name in state["trackers"]:
             state["trackers"][tracker_name] = enabled
+    if (local_diary := validate_toggle(document.get("letterboxd_local_diary"))) is not None:
+        state["letterboxd_local_diary"] = local_diary
     for key, domain in (
         ("reconciliation", ReconciliationSettings),
         ("arr", AcquisitionSettings),

@@ -301,7 +301,9 @@
                 const label = labels[String(tracker).toLowerCase()];
                 const state = states[String(status).toLowerCase()];
                 if (!label || !state) return '';
-                const title = `${label}: ${state[1]}`;
+                const description = label === 'LBD' && state[2] === 'success'
+                    ? 'Saved to local Letterboxd CSV diary' : state[1];
+                const title = `${label}: ${description}`;
                 return `<span class="tracker-delivery-badge tracker-delivery-${state[2]}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${label} ${state[0]}</span>`;
             }).join('');
             return badges ? `<span class="tracker-delivery-badges" aria-label="Tracker delivery">${badges}</span>` : '';
