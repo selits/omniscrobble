@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from app.services.connection_target import connection_target
 from app.services.reverse_sync_manager import reconciliation_direction_matches
+from app.services.server_reconciliation import normalize_server_pair
 
 if TYPE_CHECKING:
     from app.services.dashboard_auth_manager import DashboardPrincipal
@@ -23,6 +24,9 @@ class ReconcileRequest(BaseModel):
     direction: str = "all"
     server: Optional[str] = None
     preview_id: Optional[str] = None
+    mode: Literal["server_to_trakt", "server_to_server"] = "server_to_trakt"
+    source_server: Optional[str] = None
+    target_server: Optional[str] = None
 
 
 class ReconcileSettingsRequest(BaseModel):
@@ -196,9 +200,22 @@ class ReconciliationWorkflowHandlers:
         is_demo = request.query_params.get("demo") == "true"
         if not is_demo and not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        source_server: Optional[str] = None
+        target_server: Optional[str] = None
+        if payload.mode == "server_to_server":
+            try:
+                source_server, target_server = normalize_server_pair(payload.source_server, payload.target_server)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
         try:
             diff = await self.reverse_sync_mgr.scan_discrepancies(
-                force=True, demo=is_demo, server=payload.server, require_fresh=not is_demo
+                force=True,
+                demo=is_demo,
+                server=payload.server,
+                mode=payload.mode,
+                source_server=source_server,
+                target_server=target_server,
+                require_fresh=not is_demo,
             )
         except Exception as exc:
             raise HTTPException(status_code=502, detail="Could not read the complete reconciliation snapshot.") from exc
@@ -209,7 +226,7 @@ class ReconciliationWorkflowHandlers:
         for item in diff:
             if selected and item.get("id") not in selected:
                 continue
-            if not reconciliation_direction_matches(item.get("action_recommended", ""), payload.direction):
+            if not reconciliation_direction_matches(item.get("action_recommended", ""), payload.direction, item=item):
                 continue
             if not is_demo:
                 decision = self.reverse_sync_mgr.reconciliation_eligibility(item, payload.server)
@@ -220,10 +237,14 @@ class ReconciliationWorkflowHandlers:
                         unresolved.append({"id": item.get("id"), "title": item.get("title"), "reason": decision.reason})
                     continue
             candidate = deepcopy(item)
-            if not candidate.get("server") and payload.server:
+            if not candidate.get("server") and payload.server and payload.mode != "server_to_server":
                 candidate["server"] = payload.server
             ids = candidate.get("ids") or {}
-            stable_ids = any(str(ids.get(key) or "").strip() for key in ("imdb", "tmdb", "tvdb"))
+            series_ids = candidate.get("series_ids") or {}
+            stable_ids = any(str(ids.get(key) or "").strip() for key in ("imdb", "tmdb", "tvdb")) or (
+                payload.mode == "server_to_server"
+                and any(str(series_ids.get(key) or "").strip() for key in ("imdb", "tmdb", "tvdb"))
+            )
             candidate["match_confidence"] = "high" if stable_ids else "title-based"
             if not stable_ids:
                 warnings.append({
@@ -242,17 +263,33 @@ class ReconciliationWorkflowHandlers:
                 oldest_key = min(self.previews, key=lambda k: self.previews[k]["created"])
                 self.previews.pop(oldest_key, None)
             self.previews[preview_id] = {
-                "created": now, "items": proposed, "demo": False,
-                "generation": self.reverse_sync_mgr._scan_generation, "server": payload.server,
+                "created": now,
+                "items": proposed,
+                "demo": False,
+                "generation": self.reverse_sync_mgr._scan_generation,
+                "server": payload.server,
+                "mode": payload.mode,
+                "source_server": source_server,
+                "target_server": target_server,
+                "direction": payload.direction,
             }
         action_counts: dict[str, int] = {}
         for item in proposed:
             action = item.get("action_recommended", "unknown")
             action_counts[action] = action_counts.get(action, 0) + 1
         return {
-            "preview_id": preview_id, "server": payload.server, "direction": payload.direction,
-            "total": len(proposed), "actions": action_counts, "items": proposed, "warnings": warnings,
-            "unresolved": unresolved, "created_at": datetime.datetime.now(timezone.utc).isoformat(),
+            "preview_id": preview_id,
+            "mode": payload.mode,
+            "server": payload.server,
+            "source_server": source_server,
+            "target_server": target_server,
+            "direction": payload.direction,
+            "total": len(proposed),
+            "actions": action_counts,
+            "items": proposed,
+            "warnings": warnings,
+            "unresolved": unresolved,
+            "created_at": datetime.datetime.now(timezone.utc).isoformat(),
             "expires_in_seconds": 600,
         }
 
@@ -260,7 +297,22 @@ class ReconciliationWorkflowHandlers:
         """Execute two-way reconciliation, optionally applying a retained preview."""
         is_demo = request.query_params.get("demo") == "true"
         if is_demo:
-            return await self.reverse_sync_mgr.execute_reconciliation(demo=True, server=payload.server)
+            source_server: Optional[str] = None
+            target_server: Optional[str] = None
+            if payload.mode == "server_to_server":
+                try:
+                    source_server, target_server = normalize_server_pair(payload.source_server, payload.target_server)
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+            return await self.reverse_sync_mgr.execute_reconciliation(
+                item_ids=payload.item_ids,
+                direction=payload.direction,
+                demo=True,
+                server=payload.server,
+                mode=payload.mode,
+                source_server=source_server,
+                target_server=target_server,
+            )
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         preview = None
@@ -268,19 +320,61 @@ class ReconciliationWorkflowHandlers:
             preview = self.previews.pop(payload.preview_id, None)
             if not preview or preview["demo"] or time.monotonic() - preview["created"] > 600:
                 raise HTTPException(status_code=409, detail="Reconciliation preview expired or was already applied. Run a new preview.")
-            if preview["generation"] != self.reverse_sync_mgr._scan_generation or (
-                payload.server is not None and payload.server != preview["server"]
+            preview_mode = preview.get("mode", "server_to_trakt")
+            fields_set = payload.model_fields_set
+            mode_mismatch = "mode" in fields_set and payload.mode != preview_mode
+            direction_mismatch = "direction" in fields_set and payload.direction != preview.get("direction", "all")
+            if preview_mode == "server_to_server":
+                pair_mismatch = (
+                    payload.source_server is not None
+                    and payload.source_server.strip().lower() != preview["source_server"]
+                ) or (
+                    payload.target_server is not None
+                    and payload.target_server.strip().lower() != preview["target_server"]
+                )
+            else:
+                pair_mismatch = (
+                    payload.source_server is not None
+                    or payload.target_server is not None
+                    or (payload.server is not None and payload.server != preview["server"])
+                )
+            if (
+                preview["generation"] != self.reverse_sync_mgr._scan_generation
+                or mode_mismatch
+                or direction_mismatch
+                or pair_mismatch
             ):
                 raise HTTPException(
                     status_code=409, detail="Reconciliation preview is no longer current. Run a new preview."
                 )
+        else:
+            source_server = None
+            target_server = None
+            if payload.mode == "server_to_server":
+                try:
+                    source_server, target_server = normalize_server_pair(payload.source_server, payload.target_server)
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
         if self.cloud_sync_mgr.sync_mutex.locked():
             raise HTTPException(status_code=409, detail="A cloud or reconciliation sync is already in progress")
         async with self.cloud_sync_mgr.sync_mutex:
+            if preview:
+                return await self.reverse_sync_mgr.execute_reconciliation(
+                    item_ids=payload.item_ids,
+                    direction=preview.get("direction", payload.direction),
+                    server=preview["server"],
+                    preview_items=preview["items"],
+                    mode=preview.get("mode", "server_to_trakt"),
+                    source_server=preview.get("source_server"),
+                    target_server=preview.get("target_server"),
+                )
             return await self.reverse_sync_mgr.execute_reconciliation(
-                item_ids=payload.item_ids, direction=payload.direction,
-                server=preview["server"] if preview else payload.server,
-                preview_items=preview["items"] if preview else None,
+                item_ids=payload.item_ids,
+                direction=payload.direction,
+                server=payload.server,
+                mode=payload.mode,
+                source_server=source_server,
+                target_server=target_server,
             )
 
     async def get_progress(self, request: Request):

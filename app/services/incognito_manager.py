@@ -1441,7 +1441,9 @@ class IncognitoManager:
         coarse_day = isinstance(occurred_at, str) and bool(_DATE_ONLY.fullmatch(occurred_at.strip()))
         media_type = self._saved_media_type(getattr(media, "media_type", None))
         identifiers = self._catalog_identifiers(getattr(media, "ids", ()))
-        series_identifiers = self._catalog_identifiers(getattr(media, "series_ids", ()))
+        series_identifiers = self._catalog_identifiers(
+            getattr(media, "series_ids", None) or getattr(media, "show_ids", ())
+        )
         season = getattr(media, "season", None)
         episode = getattr(media, "episode", None)
         for row in rows:
@@ -1476,6 +1478,22 @@ class IncognitoManager:
                         if provider.startswith("series:")
                     }
                 )
+            elif media_type == "episode" and saved_type == "episode":
+                saved_series_identifiers = self._catalog_identifiers(
+                    {
+                        provider.removeprefix("series:"): value
+                        for provider, value in saved_ids.items()
+                        if isinstance(provider, str) and provider.startswith("series:")
+                    }
+                )
+                if saved_series_identifiers:
+                    saved_identifiers = saved_identifiers | {
+                        (f"series:{provider}", value) for provider, value in saved_series_identifiers
+                    }
+                if series_identifiers:
+                    comparable_identifiers = identifiers | {
+                        (f"series:{provider}", value) for provider, value in series_identifiers
+                    }
             shared_providers = {provider for provider, _ in comparable_identifiers} & {
                 provider for provider, _ in saved_identifiers
             }

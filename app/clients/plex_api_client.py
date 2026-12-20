@@ -60,6 +60,7 @@ class PlexApiClient:
         transport_factory: TransportFactory | None = None,
     ):
         self._transport_factory = transport_factory
+        self.server_type = "plex"
         self.base_url = (base_url if base_url is not None else Config.PLEX_URL).rstrip("/")
         self.token = token if token is not None else Config.PLEX_TOKEN
         self._external_client = client

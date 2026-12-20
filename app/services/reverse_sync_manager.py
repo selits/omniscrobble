@@ -30,7 +30,13 @@ from app.services.result_normalizer import (
     trakt_history_result,
     trakt_rating_result,
 )
-from app.services.server_reconciliation import TraktLibrary, trakt_history_payload, trakt_rating_payload
+from app.services.server_reconciliation import (
+    TraktLibrary,
+    compare_media_servers,
+    normalize_server_pair,
+    trakt_history_payload,
+    trakt_rating_payload,
+)
 from app.transports import TransportFactory
 
 logger = logging.getLogger("omniscrobble.reverse_sync")
@@ -38,8 +44,10 @@ logger = logging.getLogger("omniscrobble.reverse_sync")
 _TRAKT_ACTIONS = {"sync_to_trakt", "sync_rating_to_trakt"}
 
 
-def reconciliation_direction_matches(action: str, direction: str) -> bool:
+def reconciliation_direction_matches(action: str, direction: str, *, item: dict[str, Any] | None = None) -> bool:
     """Use the same direction filter in preview and apply."""
+    if direction in ("source_to_target", "target_to_source"):
+        return item is not None and item.get("direction") == direction
     if direction in ("trakt_to_plex", "trakt_to_server"):
         return action not in _TRAKT_ACTIONS and action.startswith(("mark_", "sync_rating_to_"))
     if direction in ("plex_to_trakt", "server_to_trakt"):
@@ -108,6 +116,7 @@ class ReverseSyncManager:
         self._last_scan_time: Optional[float] = None
         self._last_sync_time: Optional[float] = None
         self._last_diff: list[dict[str, Any]] = []
+        self._last_s2s_diff: list[dict[str, Any]] = []
         self._last_scan_warnings: list[str] = []
         self._scan_generation = 0
 
@@ -174,14 +183,20 @@ class ReverseSyncManager:
         media_type = str(item.get("media_type") or item.get("type") or "movie").lower()
         if media_type not in {"movie", "episode", "show"}:
             media_type = "movie"
+        rating_key = (
+            identifier(item.get("origin_rating_key") or item.get("rating_key"))
+            if item.get("mode") == "server_to_server"
+            else identifier(item.get("rating_key"))
+        )
         return ParsedMedia(
             event="reconciliation",
             username="",
             media_type=media_type,
-            rating_key=identifier(item.get("rating_key")),
+            rating_key=rating_key,
             server_type=server,
             title=str(item.get("title") or ""),
             show_title=item.get("series_title"),
+            show_year=item.get("series_year"),
             year=item.get("year"),
             season=item.get("season"),
             episode=item.get("episode"),
@@ -189,6 +204,7 @@ class ReverseSyncManager:
             duration_ms=item.get("duration_ms"),
             file_path=item.get("file_path"),
             ids=dict(item.get("ids") or {}),
+            show_ids=dict(item.get("series_ids") or {}),
         )
 
     def update_config(
@@ -206,6 +222,7 @@ class ReverseSyncManager:
         """Dynamically reconfigure media server credentials in-memory."""
         self._scan_generation += 1
         self._last_diff = []
+        self._last_s2s_diff = []
         self._last_scan_warnings = []
         if plex_url is not None:
             self.plex.base_url = plex_url.rstrip("/")
@@ -298,6 +315,14 @@ class ReverseSyncManager:
         any_server_cfg = self.plex.is_configured() or self.jellyfin.is_configured() or self.emby.is_configured()
         return any_server_cfg and self.get_trakt().is_authenticated()
 
+    def is_server_to_server_configured(self, source_server: str, target_server: str) -> bool:
+        """Return True if both distinct media servers are configured (independent of Trakt)."""
+        try:
+            source, target = normalize_server_pair(source_server, target_server)
+        except ValueError:
+            return False
+        return self.get_server_client(source).is_configured() and self.get_server_client(target).is_configured()
+
     async def get_status(self, demo: bool = False, server: Optional[str] = None) -> dict[str, Any]:
         """Return real-time operational status and diagnostics."""
         recon = self.settings.get_reconciliation_settings(mask_token=True)
@@ -322,6 +347,7 @@ class ReverseSyncManager:
                     "emby": {"configured": True, "connected": True},
                 },
                 "trakt_authenticated": True,
+                "server_to_server_ready": True,
                 "is_scanning": False,
                 "is_syncing": False,
                 "last_scan_time": self._last_scan_time or (self._clock() - 3600),
@@ -371,6 +397,7 @@ class ReverseSyncManager:
                 name: {"configured": value, "connected": connected[name]} for name, value in configured.items()
             },
             "trakt_authenticated": trakt_auth,
+            "server_to_server_ready": sum(1 for v in configured.values() if v) >= 2,
             "is_scanning": self._is_scanning,
             "is_syncing": self._is_syncing,
             "last_scan_time": self._last_scan_time,
@@ -386,15 +413,127 @@ class ReverseSyncManager:
             summary["sync_progress"] = self._sync_progress
         return summary
 
+    def _sync_ratings_enabled(self) -> bool:
+        recon = self.settings.get_reconciliation_settings(mask_token=False)
+        return bool(recon.get("sync_ratings", self.config.REVERSE_SYNC_RATINGS))
+
+    async def _read_server_library(self, client: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Read all movie and episode rows from a media server library."""
+        movies: list[dict[str, Any]] = []
+        episodes: list[dict[str, Any]] = []
+        for section in await client.get_library_sections():
+            section_type = section.get("type")
+            if section_type == "movie":
+                rows = await client.get_movies(section["key"])
+                movies.extend(
+                    {**row, "library_section_title": row.get("library_section_title") or section.get("title")}
+                    for row in rows
+                )
+            elif section_type == "show":
+                rows = await client.get_episodes(section["key"])
+                episodes.extend(
+                    {**row, "library_section_title": row.get("library_section_title") or section.get("title")}
+                    for row in rows
+                )
+        return movies, episodes
+
     async def scan_discrepancies(
         self,
         force: bool = False,
         demo: bool = False,
         server: Optional[str] = None,
         *,
+        mode: Literal["server_to_trakt", "server_to_server"] = "server_to_trakt",
+        source_server: Optional[str] = None,
+        target_server: Optional[str] = None,
         require_fresh: bool = False,
+        warnings_out: list[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Scan media server and Trakt to identify watched and rating discrepancies."""
+        """Scan media server and Trakt—or two distinct media servers—to identify discrepancies."""
+        scan_warnings: list[str] = []
+
+        def _publish_warnings() -> None:
+            self._last_scan_warnings = list(scan_warnings)
+            if warnings_out is not None:
+                warnings_out.extend(scan_warnings)
+
+        if mode == "server_to_server":
+            source, target = normalize_server_pair(source_server, target_server)
+            if demo:
+                return self.demo_mgr.get_demo_server_to_server_reconciliation(source, target)
+
+            if self._is_syncing:
+                raise RuntimeError("Reconciliation is already in progress.")
+
+            self._last_scan_warnings = []
+            source_client = self.get_server_client(source)
+            target_client = self.get_server_client(target)
+            missing = [
+                srv for srv, cli in ((source, source_client), (target, target_client)) if not cli.is_configured()
+            ]
+            if missing:
+                for srv in missing:
+                    scan_warnings.append(f"{srv}_unconfigured")
+                    logger.warning("Direct server reconciliation aborted: %s API not configured.", srv.capitalize())
+                _publish_warnings()
+                self._last_s2s_diff = []
+                self._scan_generation += 1
+                if require_fresh:
+                    raise RuntimeError(
+                        f"Both {source.capitalize()} and {target.capitalize()} "
+                        "must be configured for direct reconciliation."
+                    )
+                return []
+
+            async with self._lock:
+                if self._is_syncing:
+                    raise RuntimeError("Reconciliation is already in progress.")
+                self._is_scanning = True
+                self._scan_generation += 1
+                generation = self._scan_generation
+                self._last_s2s_diff = []
+                try:
+                    logger.info(
+                        "Starting direct library reconciliation scan between %s and %s...",
+                        source.capitalize(),
+                        target.capitalize(),
+                    )
+                    src_movies, src_episodes = await self._read_server_library(source_client)
+                    tgt_movies, tgt_episodes = await self._read_server_library(target_client)
+                    diff = compare_media_servers(
+                        source,
+                        target,
+                        src_movies,
+                        tgt_movies,
+                        src_episodes,
+                        tgt_episodes,
+                        ratings=self._sync_ratings_enabled(),
+                    )
+                    if generation != self._scan_generation:
+                        raise RuntimeError("Server settings changed during reconciliation. Scan again.")
+                    _publish_warnings()
+                    self._last_s2s_diff = diff
+                    self._last_scan_time = self._clock()
+                    logger.info(
+                        "Direct %s ↔ %s reconciliation scan complete: discovered %d discrepancies.",
+                        source.capitalize(),
+                        target.capitalize(),
+                        len(diff),
+                    )
+                    return diff
+                except Exception as exc:
+                    self._last_s2s_diff = []
+                    scan_warnings.append(f"scan_failed:{type(exc).__name__}")
+                    _publish_warnings()
+                    logger.error(
+                        "Direct server reconciliation snapshot failed; cached actions were invalidated: %s", exc
+                    )
+                    if require_fresh:
+                        raise
+                    return []
+                finally:
+                    self._is_scanning = False
+
         if demo:
             return self.demo_mgr.get_demo_reconciliation()
 
@@ -434,7 +573,7 @@ class ReverseSyncManager:
                 logger.info("Starting library reconciliation scan between %s and Trakt...", server_name.capitalize())
                 diff: list[dict[str, Any]] = []
 
-                library = await self._load_trakt_library(trakt_client)
+                library = await self._load_trakt_library(trakt_client, warnings_out=scan_warnings)
                 for section in await client.get_library_sections():
                     if section["type"] == "movie":
                         kind, rows = "movie", await client.get_movies(section["key"])
@@ -451,18 +590,20 @@ class ReverseSyncManager:
                             server_name,
                             kind,
                             source_rows,
-                            ratings=self.config.REVERSE_SYNC_RATINGS and not self._last_scan_warnings,
+                            ratings=self._sync_ratings_enabled() and not scan_warnings,
                         )
                     )
 
                 if generation != self._scan_generation:
                     raise RuntimeError("Server settings changed during reconciliation. Scan again.")
+                _publish_warnings()
                 self._last_diff = diff
                 self._last_scan_time = self._clock()
                 logger.info("Library reconciliation scan complete: discovered %d discrepancies.", len(diff))
                 return diff
             except Exception as exc:
                 self._last_diff = []
+                _publish_warnings()
                 logger.error("Reverse sync snapshot failed; cached actions were invalidated: %s", exc)
                 if require_fresh:
                     raise
@@ -470,12 +611,15 @@ class ReverseSyncManager:
             finally:
                 self._is_scanning = False
 
-    async def _load_trakt_library(self, client: TraktClient) -> TraktLibrary:
+    async def _load_trakt_library(
+        self, client: TraktClient, *, warnings_out: list[str] | None = None
+    ) -> TraktLibrary:
         library = TraktLibrary()
         library.add_history(await client.get_watched_movies(), await client.get_watched_shows())
-        if self.config.REVERSE_SYNC_RATINGS:
+        if self._sync_ratings_enabled():
             ratings_reader = getattr(client, "get_ratings_for_reconciliation", None)
             legacy_reader_overridden = "get_ratings" in getattr(client, "__dict__", {})
+            target_warnings = warnings_out if warnings_out is not None else self._last_scan_warnings
             for media_type, add_ratings in (
                 ("movies", library.add_movie_ratings),
                 ("episodes", library.add_episode_ratings),
@@ -493,7 +637,7 @@ class ReverseSyncManager:
                         rows = await client.get_ratings(media_type)
                         rejected = 0
                     if rejected:
-                        self._last_scan_warnings.append(f"trakt_{media_type}_ratings_unusable_rows:{rejected}")
+                        target_warnings.append(f"trakt_{media_type}_ratings_unusable_rows:{rejected}")
                 else:
                     rows = await client.get_ratings(media_type)
                 add_ratings(rows)
@@ -504,6 +648,39 @@ class ReverseSyncManager:
     ) -> EligibilityDecision:
         """Apply the same current destination and media checks to preview and execution."""
         action = item.get("action_recommended", "")
+        if item.get("mode") == "server_to_server":
+            origin_server = str(item.get("origin_server") or item.get("source_server") or "plex").strip().lower()
+            dest_server = str(
+                item.get("destination_server") or item.get("server") or item.get("target_server") or "jellyfin"
+            ).strip().lower()
+            media = self._reconciliation_media(item, origin_server)
+            viewing = action.startswith("mark_") and action.endswith("_watched")
+            if viewing:
+                decision = self.eligibility.saved_viewing(
+                    media, occurred_at=item.get("watched_at") or item.get("last_watched_at") or item.get("viewed_at")
+                )
+                if not decision.eligible:
+                    return decision
+            if not self.settings.is_server_enabled(dest_server):
+                return EligibilityDecision(
+                    False, f"{dest_server.capitalize()} is disabled in server settings.", "server_disabled"
+                )
+            if viewing:
+                if automatic and self._active_viewing is not None:
+                    dest_media = media.model_copy(
+                        update={"server_type": dest_server, "rating_key": identifier(item.get("rating_key"))}
+                    )
+                    for active_srv, active_media in ((origin_server, media), (dest_server, dest_media)):
+                        instance = self.plex.playback_server_id if active_srv == "plex" else None
+                        if self._active_viewing(active_media, instance):
+                            return EligibilityDecision(
+                                False,
+                                "Watched update deferred while playback or delivery is active.",
+                                "playback_active",
+                            )
+                return decision
+            return self.eligibility.media(media)
+
         item_server = item.get("server") or server or "plex"
         media = self._reconciliation_media(item, item_server)
         viewing = action == "sync_to_trakt" or (action.startswith("mark_") and action.endswith("_watched"))
@@ -561,10 +738,45 @@ class ReverseSyncManager:
         server: Optional[str] = None,
         preview_items: Optional[list[dict[str, Any]]] = None,
         *,
+        mode: Literal["server_to_trakt", "server_to_server"] = "server_to_trakt",
+        source_server: Optional[str] = None,
+        target_server: Optional[str] = None,
         trigger: Literal["manual", "startup", "periodic", "cloud"] = "manual",
     ) -> dict[str, Any]:
         """Execute reconciliation actions for selected or all discrepancies."""
+        if mode == "server_to_server":
+            norm_source, norm_target = normalize_server_pair(source_server, target_server)
+        else:
+            norm_source = source_server.strip().lower() if source_server else None
+            norm_target = target_server.strip().lower() if target_server else None
+
         if demo:
+            if mode == "server_to_server":
+                demo_rows = self.demo_mgr.get_demo_server_to_server_reconciliation(
+                    norm_source or "plex", norm_target or "jellyfin"
+                )
+                selected_demo = [
+                    {
+                        "id": row["id"],
+                        "action": row["action_recommended"],
+                        "status": "success",
+                        "origin_server": row["origin_server"],
+                        "destination_server": row["destination_server"],
+                    }
+                    for row in demo_rows
+                    if reconciliation_direction_matches(row.get("action_recommended", ""), direction, item=row)
+                    and (not item_ids or row["id"] in item_ids)
+                ]
+                return {
+                    "status": "success",
+                    "mode": "server_to_server",
+                    "source_server": norm_source,
+                    "target_server": norm_target,
+                    "total": len(selected_demo),
+                    "reconciled": len(selected_demo),
+                    "failed": 0,
+                    "items": selected_demo,
+                }
             return {
                 "status": "success",
                 "total": 4,
@@ -581,21 +793,34 @@ class ReverseSyncManager:
         if self._is_syncing or self._is_scanning:
             return {"status": "in_progress", "message": "Reconciliation already in progress"}
 
+        source_cache = self._last_s2s_diff if mode == "server_to_server" else self._last_diff
         target_items = []
         if preview_items is not None:
             target_items = list(preview_items)
         elif item_ids:
             target_set = set(item_ids)
-            target_items = [item for item in self._last_diff if item["id"] in target_set]
+            target_items = [item for item in source_cache if item["id"] in target_set]
         else:
-            target_items = list(self._last_diff)
+            target_items = list(source_cache)
 
         discovered = len(target_items)
-        target_items = [
-            item for item in target_items
-            if reconciliation_direction_matches(item.get("action_recommended", ""), direction)
-            and (not server or not item.get("server") or item["server"] == server.strip().lower())
-        ]
+        if mode == "server_to_server":
+            target_items = [
+                item
+                for item in target_items
+                if item.get("mode") == "server_to_server"
+                and item.get("source_server") == norm_source
+                and item.get("target_server") == norm_target
+                and reconciliation_direction_matches(item.get("action_recommended", ""), direction, item=item)
+            ]
+        else:
+            target_items = [
+                item
+                for item in target_items
+                if item.get("mode", "server_to_trakt") == "server_to_trakt"
+                and reconciliation_direction_matches(item.get("action_recommended", ""), direction, item=item)
+                and (not server or not item.get("server") or item["server"] == server.strip().lower())
+            ]
 
         started_at = self._clock()
         self._is_syncing = True
@@ -614,23 +839,25 @@ class ReverseSyncManager:
         }
         self._notify_progress()
 
-        reconciled_items: dict[tuple[str, str], dict[str, Any]] = {}
-        uncertain_history: set[tuple[str, str]] = set()
+        reconciled_items: dict[tuple[str, str, str], dict[str, Any]] = {}
+        uncertain_history: set[tuple[str, str, str]] = set()
         item_results: list[dict[str, Any]] = []
         status = "failed"
         automatic = trigger != "manual"
         generation = self._scan_generation
 
-        def item_key(item: dict[str, Any]) -> tuple[str, str]:
-            return (item.get("server") or server or "plex", item.get("id", ""))
+        def item_key(item: dict[str, Any]) -> tuple[str, str, str]:
+            dest = item.get("destination_server") or item.get("server") or server or "plex"
+            return (str(item.get("mode") or "server_to_trakt"), str(dest), str(item.get("id") or ""))
 
         try:
-            trakt_client = self.get_trakt() if target_items else None
+            needs_trakt = any(item.get("action_recommended") in _TRAKT_ACTIONS for item in target_items)
+            trakt_client = self.get_trakt() if needs_trakt else None
             for item in target_items:
                 self._sync_progress["current"] += 1
                 action = item.get("action_recommended", "")
                 rating_key = item.get("rating_key", "")
-                item_server = item.get("server") or server or "plex"
+                item_server = item.get("destination_server") or item.get("server") or server or "plex"
                 client = self.get_server_client(item_server)
                 success = False
 
@@ -654,7 +881,7 @@ class ReverseSyncManager:
                     for key, _ in echo_keys(item_server, rating_key, item.get("ids")):
                         self.loop_prevention.ignore(key, ttl=180.0)
 
-                def check_watched_send() -> EligibilityDecision:
+                def check_echo_send() -> EligibilityDecision:
                     current = check()
                     if current.eligible:
                         ignore_echo()
@@ -663,12 +890,17 @@ class ReverseSyncManager:
                 try:
                     tracker_result = None
                     if action.startswith("mark_") and action.endswith("_watched"):
-                        success = await send_with_eligibility(check_watched_send, client.mark_as_watched(rating_key))
+                        success = await send_with_eligibility(check_echo_send, client.mark_as_watched(rating_key))
                     elif action.startswith("sync_rating_to_") and action not in _TRAKT_ACTIONS:
-                        val = item.get("trakt_rating")
+                        val = (
+                            item.get("rating_to_apply")
+                            if item.get("mode") == "server_to_server"
+                            else item.get("trakt_rating")
+                        )
                         if val is not None:
-                            ignore_echo()
-                            success = await send_with_eligibility(check, client.set_user_rating(rating_key, float(val)))
+                            success = await send_with_eligibility(
+                                check_echo_send, client.set_user_rating(rating_key, float(val))
+                            )
                         else:
                             success = False
                     elif action == "sync_to_trakt" and trakt_client is not None:
@@ -752,10 +984,18 @@ class ReverseSyncManager:
         finally:
             if uncertain_history:
                 self._scan_generation += 1
-            self._last_diff = [
-                item for item in self._last_diff
-                if reconciled_items.get(item_key(item)) != item and item_key(item) not in uncertain_history
-            ]
+            if mode == "server_to_server":
+                self._last_s2s_diff = [
+                    item
+                    for item in self._last_s2s_diff
+                    if reconciled_items.get(item_key(item)) != item and item_key(item) not in uncertain_history
+                ]
+            else:
+                self._last_diff = [
+                    item
+                    for item in self._last_diff
+                    if reconciled_items.get(item_key(item)) != item and item_key(item) not in uncertain_history
+                ]
             finished_at = self._clock()
             progress = self._sync_progress
             progress.update(
@@ -772,13 +1012,19 @@ class ReverseSyncManager:
                 self._last_sync_time = finished_at
             self._notify_progress()
             direction_label = (
-                "trakt_to_server" if direction in {"trakt_to_server", "trakt_to_plex"}
-                else "server_to_trakt" if direction in {"server_to_trakt", "plex_to_trakt"}
+                "source_to_target"
+                if direction == "source_to_target"
+                else "target_to_source"
+                if direction == "target_to_source"
+                else "trakt_to_server"
+                if direction in {"trakt_to_server", "trakt_to_plex"}
+                else "server_to_trakt"
+                if direction in {"server_to_trakt", "plex_to_trakt"}
                 else "all"
             )
             logger.info(
                 "Server reconciliation %s: trigger=%s direction=%s discovered=%d selected=%d "
-                "reconciled=%d skipped=%d failed=%d remaining=%d elapsed_seconds=%.3f",
+                "reconciled=%d skipped=%d failed=%d remaining=%d elapsed_seconds=%.3f mode=%s",
                 status,
                 trigger,
                 direction_label,
@@ -789,6 +1035,7 @@ class ReverseSyncManager:
                 progress["failed"],
                 progress["remaining"],
                 progress["elapsed_seconds"],
+                mode,
             )
             self._is_syncing = False
 

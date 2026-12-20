@@ -1157,6 +1157,15 @@
             ],
             "title": "Item Ids"
           },
+          "mode": {
+            "default": "server_to_trakt",
+            "enum": [
+              "server_to_trakt",
+              "server_to_server"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
           "preview_id": {
             "anyOf": [
               {
@@ -1178,6 +1187,28 @@
               }
             ],
             "title": "Server"
+          },
+          "source_server": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Server"
+          },
+          "target_server": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Server"
           }
         },
         "title": "ReconcileRequest",
@@ -6394,7 +6425,7 @@
     },
     "/api/sync/diff": {
       "get": {
-        "description": "Scan and return discrepancies between media server and Trakt with optional chunked cursor pagination.",
+        "description": "Scan and return discrepancies between media server and Trakt or between two media servers.",
         "operationId": "get_sync_diff_api_sync_diff_get",
         "parameters": [
           {
@@ -6421,6 +6452,52 @@
                 }
               ],
               "title": "Server"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "default": "server_to_trakt",
+              "enum": [
+                "server_to_trakt",
+                "server_to_server"
+              ],
+              "title": "Mode",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_server",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Server"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_server",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Server"
             }
           },
           {

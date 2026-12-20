@@ -49,6 +49,7 @@ def generate_static_demo(output_dir: Path = None) -> Path:
     demo_logs = demo_mgr.get_demo_logs(lines=60)
     demo_stats = demo_mgr.get_demo_stats()
     demo_reconciliation = demo_mgr.get_demo_reconciliation()
+    demo_s2s_reconciliation = demo_mgr.get_demo_server_to_server_reconciliation("plex", "jellyfin")
     demo_diagnostics_bundle = demo_mgr.get_demo_diagnostics_bundle(app_version=APP_VERSION)
     sonarr_catalog = demo_mgr.SONARR_CATALOG
 
@@ -314,7 +315,8 @@ def generate_static_demo(output_dir: Path = None) -> Path:
             </div>
         </div>
         <p style="color:#94a3b8;font-size:13px;margin-bottom:16px;line-height:1.5;">
-            Bi-directional sync matches watched history and ratings between your media server and Trakt with automatic echo-loop suppression.
+            Bi-directional sync matches watched history and ratings between your media server and Trakt
+            &mdash; or directly between Plex, Jellyfin, and Emby &mdash; with automatic echo-loop suppression.
         </p>
         <div style="background:#0f172a;border:1px solid #334155;border-radius:8px;padding:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
             <div>
@@ -893,6 +895,7 @@ def generate_static_demo(output_dir: Path = None) -> Path:
         const initialDevices = {json.dumps(demo_devices)};
         const initialEvents = {json.dumps(demo_events)};
         const initialReconciliation = {json.dumps(demo_reconciliation)};
+        const initialS2SReconciliation = {json.dumps(demo_s2s_reconciliation)};
         const initialCrossDiff = {json.dumps(demo_mgr.get_demo_cross_tracker_diff())};
         const sonarrCatalog = {json.dumps(sonarr_catalog)};
         const demoLogs = {json.dumps(demo_logs)};
@@ -908,6 +911,8 @@ def generate_static_demo(output_dir: Path = None) -> Path:
             devices: [...initialDevices],
             events: [...initialEvents],
             reconciliation: [...initialReconciliation],
+            s2sReconciliation: {{}},
+            reconcilePreviews: {{}},
             crossDiff: [...initialCrossDiff],
             debugWebhooks: [...demoDebugWebhooks],
             analyticsSummary: {{...demoAnalyticsSummary}},
@@ -1489,6 +1494,50 @@ def generate_static_demo(output_dir: Path = None) -> Path:
             }}
 
             // 12. Two-Way Library Reconciliation Endpoints
+            const getDemoS2SDiff = (rawSrc, rawTgt) => {{
+                const valid = ['plex', 'jellyfin', 'emby'];
+                const src = valid.includes(String(rawSrc || '').toLowerCase())
+                    ? String(rawSrc).toLowerCase() : 'plex';
+                const tgtCand = String(rawTgt || '').toLowerCase();
+                const tgt = (valid.includes(tgtCand) && tgtCand !== src)
+                    ? tgtCand : (src === 'jellyfin' ? 'plex' : 'jellyfin');
+                const key = `${{src}}:${{tgt}}`;
+                if (!clientState.s2sReconciliation[key]) {{
+                    clientState.s2sReconciliation[key] = initialS2SReconciliation.map(item => {{
+                        const origin = item.origin_server === 'jellyfin' ? tgt : src;
+                        const dest = item.destination_server === 'jellyfin' ? tgt : src;
+                        const origAction = item.action_recommended || '';
+                        const action = origAction.startsWith('sync_rating_to_')
+                            ? `sync_rating_to_${{dest}}` : `mark_${{dest}}_watched`;
+                        return {{
+                            ...item,
+                            id: `s2s:${{src}}:${{tgt}}:${{item.type}}:${{origin}}:${{item.rating_key}}`,
+                            server: dest,
+                            source_server: src,
+                            target_server: tgt,
+                            origin_server: origin,
+                            destination_server: dest,
+                            action_recommended: action,
+                        }};
+                    }});
+                }}
+                return {{ key, src, tgt, items: clientState.s2sReconciliation[key] }};
+            }};
+            const reconDirMatches = (item, direction) => {{
+                const dir = String(direction || 'all');
+                if (dir === 'source_to_target' || dir === 'target_to_source') {{
+                    return item.direction === dir;
+                }}
+                const action = item.action_recommended || '';
+                if (dir === 'trakt_to_server' || dir === 'trakt_to_plex') {{
+                    return action !== 'sync_rating_to_trakt'
+                        && (action.startsWith('mark_') || action.startsWith('sync_rating_to_'));
+                }}
+                if (dir === 'server_to_trakt' || dir === 'plex_to_trakt') {{
+                    return action === 'sync_to_trakt' || action === 'sync_rating_to_trakt';
+                }}
+                return true;
+            }};
             if (path.endsWith('/api/sync/status')) {{
                 const s = clientState.reconcile_settings;
                 return jsonResp({{
@@ -1501,6 +1550,7 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                     emby_configured: Boolean(s.emby_url && (s.emby_token || s.has_emby_token)),
                     emby_connected: true,
                     trakt_authenticated: true,
+                    server_to_server_ready: true,
                     diff_count: clientState.reconciliation.length,
                     interval_minutes: s.interval_minutes,
                     sync_on_startup: s.sync_on_startup,
@@ -1508,20 +1558,96 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                 }});
             }}
             if (path.endsWith('/api/sync/diff')) {{
-                return jsonResp({{ status: 'ok', diff: clientState.reconciliation, count: clientState.reconciliation.length }});
+                if (url.searchParams.get('mode') === 'server_to_server') {{
+                    const pair = getDemoS2SDiff(
+                        url.searchParams.get('source_server'),
+                        url.searchParams.get('target_server')
+                    );
+                    return jsonResp({{ status: 'ok', diff: pair.items, count: pair.items.length }});
+                }}
+                return jsonResp({{
+                    status: 'ok', diff: clientState.reconciliation, count: clientState.reconciliation.length
+                }});
+            }}
+            if (path.endsWith('/api/sync/reconcile/preview')) {{
+                const body = init.body ? JSON.parse(init.body) : {{}};
+                const mode = body.mode === 'server_to_server' ? 'server_to_server' : 'server_to_trakt';
+                const direction = body.direction || 'all';
+                const selected = Array.isArray(body.item_ids) && body.item_ids.length
+                    ? new Set(body.item_ids) : null;
+                let sourceItems = clientState.reconciliation;
+                let src = null;
+                let tgt = null;
+                if (mode === 'server_to_server') {{
+                    const pair = getDemoS2SDiff(body.source_server, body.target_server);
+                    sourceItems = pair.items;
+                    src = pair.src;
+                    tgt = pair.tgt;
+                }}
+                const items = sourceItems.filter(item =>
+                    (!selected || selected.has(item.id)) && reconDirMatches(item, direction)
+                );
+                const actions = {{}};
+                items.forEach(item => {{
+                    const a = item.action_recommended || 'unknown';
+                    actions[a] = (actions[a] || 0) + 1;
+                }});
+                const previewId = `demo-preview-${{Date.now()}}-${{Math.random().toString(36).slice(2, 8)}}`;
+                clientState.reconcilePreviews[previewId] = {{
+                    mode, source_server: src, target_server: tgt, items,
+                }};
+                return jsonResp({{
+                    preview_id: previewId, mode, source_server: src, target_server: tgt,
+                    direction, total: items.length, actions, items, warnings: [], unresolved: []
+                }});
             }}
             if (path.endsWith('/api/sync/reconcile')) {{
                 const body = init.body ? JSON.parse(init.body) : {{}};
-                let count = clientState.reconciliation.length;
-                if (body.item_ids && Array.isArray(body.item_ids)) {{
-                    clientState.reconciliation = clientState.reconciliation.filter(i => !body.item_ids.includes(i.id));
-                    count = body.item_ids.length;
-                }} else {{
-                    clientState.reconciliation = [];
+                const savedPreview = body.preview_id
+                    ? clientState.reconcilePreviews[body.preview_id] : null;
+                if (savedPreview) delete clientState.reconcilePreviews[body.preview_id];
+                const mode = savedPreview
+                    ? savedPreview.mode
+                    : (body.mode === 'server_to_server' ? 'server_to_server' : 'server_to_trakt');
+                const direction = body.direction || 'all';
+                let targetItems = [];
+                if (mode === 'server_to_server') {{
+                    const srcReq = savedPreview ? savedPreview.source_server : body.source_server;
+                    const tgtReq = savedPreview ? savedPreview.target_server : body.target_server;
+                    const pair = getDemoS2SDiff(srcReq, tgtReq);
+                    if (savedPreview) {{
+                        targetItems = savedPreview.items;
+                    }} else if (body.item_ids && Array.isArray(body.item_ids)) {{
+                        const sel = new Set(body.item_ids);
+                        targetItems = pair.items.filter(i => sel.has(i.id) && reconDirMatches(i, direction));
+                    }} else {{
+                        targetItems = pair.items.filter(i => reconDirMatches(i, direction));
+                    }}
+                    const done = new Set(targetItems.map(i => i.id));
+                    clientState.s2sReconciliation[pair.key] = pair.items.filter(i => !done.has(i.id));
+                    return jsonResp({{
+                        status: 'success', mode, source_server: pair.src, target_server: pair.tgt,
+                        total: targetItems.length, reconciled: targetItems.length, failed: 0, items: []
+                    }});
                 }}
+                if (savedPreview) {{
+                    targetItems = savedPreview.items;
+                }} else if (body.item_ids && Array.isArray(body.item_ids)) {{
+                    const sel = new Set(body.item_ids);
+                    targetItems = clientState.reconciliation.filter(
+                        i => sel.has(i.id) && reconDirMatches(i, direction)
+                    );
+                }} else {{
+                    targetItems = clientState.reconciliation.filter(i => reconDirMatches(i, direction));
+                }}
+                const done = new Set(targetItems.map(i => i.id));
+                clientState.reconciliation = clientState.reconciliation.filter(i => !done.has(i.id));
                 const badge = document.getElementById('reconcile-diff-badge');
                 if (badge) badge.innerText = clientState.reconciliation.length;
-                return jsonResp({{ status: 'success', total: count, reconciled: count, failed: 0, items: [] }});
+                return jsonResp({{
+                    status: 'success', mode, total: targetItems.length,
+                    reconciled: targetItems.length, failed: 0, items: []
+                }});
             }}
             if (path.endsWith('/api/sync/progress')) {{
                 return jsonResp({{ in_progress: false, status: 'idle', total: 0, current: 0, success: 0, failed: 0 }});

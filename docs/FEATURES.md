@@ -80,7 +80,7 @@ CO_WATCH_PLAYERS=Living Room Apple TV, Shield TV Pro, LG OLED C2
 
 ## 2. Two-Way Synchronization & Multi-Server Reconciliation
 
-Standard scrobbling is one-directional (Media Server $\to$ Trakt). Omniscrobble features a bi-directional reconciliation engine that bridges your media server libraries (**Plex**, **Jellyfin**, **Emby**) with your Trakt and Simkl cloud history.
+Standard scrobbling is one-directional (Media Server $\to$ Trakt). Omniscrobble features a bi-directional reconciliation engine that bridges your media server libraries (**Plex**, **Jellyfin**, **Emby**) with your Trakt and Simkl cloud history—or synchronizes watched state and star ratings directly between two media servers (**Plex $\leftrightarrow$ Jellyfin / Emby**) even when Trakt is paused or unconfigured.
 
 ### Supported Platforms & Status
 
@@ -98,6 +98,7 @@ The reconciliation workspace supports two-way Trakt/TMDb rating updates for movi
 
 For a conflicting Trakt–Simkl movie rating, the **Rating conflict policy** control supports manual selection, preferring Trakt, preferring Simkl, or choosing the newest rating when both `rated_at` timestamps are available. Bulk apply under manual selection leaves conflict pairs untouched. The engine rejects applying both opposite actions for the same conflict. Missing or equal timestamps stop the newest policy and require a source preference or manual choice.
 
+- **Direct Server-to-Server Reconciliation (`mode="server_to_server"`)**: Compare and synchronize watched state and ratings directly between **Plex**, **Jellyfin**, and **Emby** inside the Two-Way Library Reconciliation modal without requiring Trakt as an intermediary. Matches strictly by canonical external GUIDs (`imdb`, `tmdb`, `tvdb`, plus season/episode coordinates), skips ambiguous or title-only entries, suppresses echo webhooks automatically, honors `EligibilityPolicy` / Incognito exclusions, and never clears source watched flags. Supports Two-Way, `Source → Target`, and `Target → Source` direction filters.
 - **Intelligent GUID Matching**: Compares Trakt cloud history against your libraries via IMDb, TMDb, and TVDb IDs, detecting discrepancies:
   - `Trakt Only`: Watched on Trakt but unwatched on the media server.
   - `Server Only`: Watched on the media server but unrecorded on Trakt.
@@ -647,7 +648,7 @@ Administrators can download backups, preview an archive before restoring it, cre
 
 ## 20. Reconciliation Preview and Approval
 
-Library reconciliation now scans and presents proposed watched-history and rating actions before applying them. The preview reports action counts and flags entries without IMDb, TMDB, or TVDB IDs for review. Reconciliation uses provider IDs or a unique title and release year with the episode coordinates when applicable. The preview lists actions blocked by media filters or disabled destinations separately. Applying from the dashboard uses the reviewed snapshot and checks current rules again before each write. [Reconciliation stages](RECONCILIATION_STAGES.md).
+Library reconciliation now scans and presents proposed watched-history and rating actions before applying them, both in **Server $\leftrightarrow$ Trakt** mode and direct **Server $\leftrightarrow$ Server** (`Plex ↔ Jellyfin / Emby`) mode. The preview reports action counts and flags entries without IMDb, TMDB, or TVDB IDs for review (direct server-to-server reconciliation requires canonical external GUIDs and skips title-only or ambiguous copies). The preview lists actions blocked by media filters, Incognito protections, or disabled destinations separately. Applying from the dashboard uses the reviewed snapshot and checks current rules again before each write. [Reconciliation stages](RECONCILIATION_STAGES.md).
 
 ## 21. Tracker Capability Registry
 
