@@ -1,5 +1,29 @@
 # Release Notes
 
+## v4.2.0 (2026-12-21)
+
+### Added
+
+- **Real-Time SSE Dashboard Push (#123):** Scoped `EventBus` streaming live updates to the dashboard with automatic 30s polling fallback.
+- **Opt-In Session Polling Fallback (#124):** Poll active Plex, Jellyfin, and Emby sessions to catch missed or dropped webhooks.
+- **Direct Server-to-Server Reconciliation (#136):** Compare and synchronize watched history and ratings directly between configured media servers.
+- **1-Click Fix Match & Re-send Modal (#139):** Admin-only activity row action to correct metadata, choose failed/skipped trackers, adjust watched timestamps, and re-send in place without duplicating events.
+- **`ROOT_PATH` Subpath Support & Confirmed Trakt Delivery Logging (#137):** Subpath-safe URLs, manifest, service worker, and cookie scoping plus explicit confirmed Trakt delivery logging.
+- **DevEx, CI Quality Gate & Agent Skills (#140):** Unified `scripts/check_ci_quality.sh` wired into CI, split fast `pre-commit` / full `pre-push` hooks, automatic `docs/assets/dashboard.js` mirroring, `scripts/update_openapi_baseline.py`, read-only `scripts/smoke_check.py`, modernized `AGENTS.md`, and `.agents/skills/` (`documentation-verification`, `local-code-review`, `release-cut`).
+
+### Changed
+
+- **Unified Tracker State & Opt-In Letterboxd Diary (#135):** Consolidated tracker state handling and made Letterboxd local diary opt-in.
+- **Reduced Log Noise (#133):** Quieted noisy cross-tracker and offline queue log messages.
+- **Dependency Updates (#132):** Consolidated Dependabot updates and bumped Ruff baseline to `0.17.7`.
+
+### Fixed
+
+- **Collection Policy, Simkl ID Scoping & Incident-Aware Failure Alerts (#125):** Enforced live collection policy, scoped Simkl IDs properly, and added incident-aware failure notifications.
+- **Plex Pause Progress Recovery (#134):** Recovered missing Plex pause progress before Trakt delivery.
+- **Incognito Visibility Fix (#137):** Ensured Incognito viewing visibility boundaries are preserved correctly.
+- **Episode Air-Year Leakage (#138):** Stopped falling back from `show_year` to episode `media.year` across Simkl, Jellyfin/Emby parsers, session polling, and anime resolution.
+
 ## v4.1.0 (2026-12-16)
 
 ### Added
