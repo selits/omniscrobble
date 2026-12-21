@@ -883,3 +883,42 @@ async def test_dashboard_renders_anime_tracking_card_and_modals(runtime):
     assert "openMalModal" in html
     assert "submitAnilistToken" in html
     assert "submitMalToken" in html
+
+
+@pytest.mark.asyncio
+async def test_anime_resolver_episode_does_not_use_episode_air_year(tmp_path, runtime):
+    """Episode air year must not leak into AniList search year when show_year is absent."""
+    mock_anilist = MagicMock()
+    mock_anilist.search_anime = AsyncMock(
+        return_value={
+            "id": 154587,
+            "idMal": 52991,
+            "title_preferred": "Sousou no Frieren",
+            "format": "TV",
+            "episodes": 28,
+        }
+    )
+    resolver = AnimeResolver(
+        anilist_client=mock_anilist,
+        cache_file=tmp_path / "episode_year_cache.json",
+        config=runtime.Config,
+    )
+
+    ep_without_show_year = ParsedMedia(
+        event="media.scrobble",
+        username="viewer",
+        media_type="episode",
+        title="The End of the World",
+        show_title="Frieren: Beyond Journey's End",
+        season=1,
+        episode=17,
+        year=2024,
+        progress=100.0,
+    )
+    await resolver.resolve(ep_without_show_year)
+    mock_anilist.search_anime.assert_awaited_once_with("Frieren: Beyond Journey's End", year=None)
+
+    mock_anilist.search_anime.reset_mock()
+    ep_with_show_year = ep_without_show_year.model_copy(update={"show_year": 2023})
+    await resolver.resolve(ep_with_show_year)
+    mock_anilist.search_anime.assert_awaited_once_with("Frieren: Beyond Journey's End", year=2023)

@@ -343,7 +343,7 @@ def parse_mediabrowser_polled_session(
         raw_show = str(item.get("SeriesName") or "").strip()
         clean_show, parsed_show_year = _split_title_year(raw_show)
         show_title = clean_show or raw_show
-        show_year = _safe_int(item.get("SeriesProductionYear")) or parsed_show_year or year
+        show_year = _safe_int(item.get("SeriesProductionYear")) or parsed_show_year
         season = _safe_int(item.get("ParentIndexNumber"))
         episode = _safe_int(item.get("IndexNumber"))
     else:

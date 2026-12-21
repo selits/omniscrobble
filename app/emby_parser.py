@@ -112,8 +112,12 @@ def parse_emby_webhook(
                 episode = int(episode_val)
             except (ValueError, TypeError):
                 pass
-        if year:
-            show_year = year
+        series_year_val = item.get("SeriesProductionYear")
+        if series_year_val:
+            try:
+                show_year = int(series_year_val)
+            except (ValueError, TypeError):
+                pass
 
     # Resolve external IDs
     provider_ids = item.get("ProviderIds") if isinstance(item.get("ProviderIds"), dict) else {}

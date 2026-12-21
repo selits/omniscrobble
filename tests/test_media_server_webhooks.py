@@ -82,7 +82,15 @@ async def test_jellyfin_parser_and_webhook(runtime):
     assert parsed_ep.show_title == "Succession"
     assert parsed_ep.season == 4
     assert parsed_ep.episode == 3
+    assert parsed_ep.year == 2023
+    assert parsed_ep.show_year is None
     assert abs(parsed_ep.progress - 85.0) < 0.1
+
+    jf_ep_with_series_year = {**jf_ep_payload, "SeriesProductionYear": 2018}
+    parsed_ep_series_year = parse_jellyfin_webhook(jf_ep_with_series_year)
+    assert parsed_ep_series_year is not None
+    assert parsed_ep_series_year.year == 2023
+    assert parsed_ep_series_year.show_year == 2018
 
     with (
         patch.object(runtime.trakt, "is_authenticated", return_value=True),
@@ -206,6 +214,17 @@ async def test_emby_parser_and_webhook(runtime):
     assert parsed_ep.season == 1
     assert parsed_ep.episode == 1
     assert parsed_ep.show_title == "Breaking Bad"
+    assert parsed_ep.year == 2008
+    assert parsed_ep.show_year is None
+
+    emby_ep_with_series_year = {
+        **emby_ep_payload,
+        "Item": {**emby_ep_payload["Item"], "ProductionYear": 2009, "SeriesProductionYear": 2008},
+    }
+    parsed_ep_series_year = parse_emby_webhook(emby_ep_with_series_year)
+    assert parsed_ep_series_year is not None
+    assert parsed_ep_series_year.year == 2009
+    assert parsed_ep_series_year.show_year == 2008
 
     with (
         patch.object(runtime.trakt, "is_authenticated", return_value=True),

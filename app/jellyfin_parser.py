@@ -189,8 +189,12 @@ def parse_jellyfin_webhook(
                 episode = int(episode_val)
             except (ValueError, TypeError):
                 pass
-        if year:
-            show_year = year
+        series_year_val = item.get("SeriesProductionYear") or payload.get("SeriesProductionYear")
+        if series_year_val:
+            try:
+                show_year = int(series_year_val)
+            except (ValueError, TypeError):
+                pass
 
     # Resolve external IDs
     provider_ids = (

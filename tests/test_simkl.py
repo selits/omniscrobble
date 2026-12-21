@@ -520,7 +520,7 @@ def test_simkl_client_payload_builder(runtime):
         show_title="Severance",
         season=1,
         episode=9,
-        year=2022,
+        show_year=2022,
         username="test_user",
         ids={"tvdb": "371980", "imdb": "tt11280740"},
     )
