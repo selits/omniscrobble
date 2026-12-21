@@ -1,8 +1,7 @@
         import { fetchEvents, loadQueueInspector } from './activity.js';
         import { appUrl, isDemo } from './api.js';
-        import { refreshIncognitoSessions, refreshIncognitoStatus } from './incognito.js';
+        import { refreshIncognitoModalData, refreshIncognitoStatus } from './incognito.js';
         import { fetchPlayback } from './playback.js';
-        import { isModalOpen } from './ui.js';
 
         let streamEnabled = false;
         let eventSource = null;
@@ -124,9 +123,7 @@
             source.addEventListener('incognito', () => {
                 scheduleChannel('incognito', async () => {
                     await refreshIncognitoStatus();
-                    if (isModalOpen('incognito-modal')) {
-                        await refreshIncognitoSessions();
-                    }
+                    refreshIncognitoModalData();
                 });
             });
             source.addEventListener('queue', () => {

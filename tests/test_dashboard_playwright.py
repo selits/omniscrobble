@@ -2779,3 +2779,85 @@ async def test_activity_fix_match_modal_in_browser(admin_dashboard_page: Page, r
         await page.unroute("**/api/scrobble/manual**")
         runtime.recent_events.clear()
         runtime.recent_events.extend(original_events)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_incognito_v2_tabs_custom_duration_rules_and_schedules(
+    admin_dashboard_page: Page, runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify Incognito V2 custom duration, permanent rules, recurring schedules, and 320px layout."""
+    from unittest.mock import AsyncMock
+
+    page = admin_dashboard_page
+    monkeypatch.setattr(
+        runtime.trakt,
+        "search_media",
+        AsyncMock(
+            return_value=[
+                {
+                    "type": "show",
+                    "show": {
+                        "title": "Breaking Bad",
+                        "year": 2008,
+                        "ids": {"imdb": "tt0903747", "tmdb": 1396},
+                    },
+                }
+            ]
+        ),
+    )
+    monkeypatch.setattr(runtime.anilist, "search_anime", AsyncMock(return_value=None))
+
+    await page.set_viewport_size({"width": 320, "height": 740})
+    await page.locator("#incognito-status-button").click()
+    dialog = page.get_by_role("dialog", name="Incognito", exact=True)
+    await expect(dialog).to_be_visible()
+
+    # Custom duration pause (90 min) & resume
+    await dialog.get_by_label("Pause duration").select_option("custom")
+    await expect(page.locator("#incognito-custom-minutes")).to_be_visible()
+    await page.locator("#incognito-custom-minutes").fill("90")
+    async with page.expect_response("**/api/incognito/enable") as enable_resp:
+        await dialog.get_by_role("button", name="Pause tracking").click()
+    assert (await enable_resp.value).status == 200
+    await expect(page.locator("#incognito-current-status")).to_contain_text("remaining")
+    bounds = await dialog.bounding_box()
+    assert bounds is not None and bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= 320
+
+    await dialog.get_by_role("button", name="Resume tracking").click()
+    await expect(page.locator("#incognito-current-status")).to_have_text("Global tracking is active.")
+
+    # Exclusions tab: search, create series rule, pause/resume, delete
+    await page.locator("#incognito-tab-exclusions").click()
+    await expect(page.locator("#incognito-pane-exclusions")).to_be_visible()
+    bounds = await dialog.bounding_box()
+    assert bounds is not None and bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= 320
+
+    await page.locator("#incognito-search-input").fill("Breaking Bad")
+    await page.locator("#incognito-search-button").click()
+    exclude_btn = page.locator("#incognito-search-results button:has-text('Exclude entire series')")
+    await expect(exclude_btn).to_be_visible()
+    await exclude_btn.click()
+    await expect(page.locator("#incognito-rules-list")).to_contain_text("Breaking Bad (2008)")
+    await expect(page.locator("#incognito-tab-exclusions")).to_have_text("Exclusions (1)")
+
+    await page.locator("#incognito-rules-list button:has-text('Pause rule')").click()
+    await page.locator("#incognito-show-inactive").check()
+    await expect(page.locator("#incognito-rules-list button:has-text('Resume rule')")).to_be_visible()
+    await page.locator("#incognito-rules-list button:has-text('Remove')").click()
+    await expect(page.locator("#incognito-rules-list")).to_contain_text("No saved exclusion rules yet.")
+
+    # Schedules tab: overnight window preview, create, toggle, delete
+    await page.locator("#incognito-tab-schedules").click()
+    await expect(page.locator("#incognito-pane-schedules")).to_be_visible()
+    bounds = await dialog.bounding_box()
+    assert bounds is not None and bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= 320
+
+    await expect(page.locator("#incognito-sched-preview")).to_contain_text("Overnight window")
+    await page.locator("#incognito-sched-name").fill("Late Night")
+    await page.locator("#incognito-sched-tz").fill("UTC")
+    await page.locator("#incognito-sched-create-button").click()
+    await expect(page.locator("#incognito-schedules-list")).to_contain_text("Late Night")
+    await page.locator("#incognito-schedules-list button:has-text('Disable')").click()
+    await expect(page.locator("#incognito-schedules-list button:has-text('Enable')")).to_be_visible()
+    await page.locator("#incognito-schedules-list button:has-text('Delete')").click()
+    await expect(page.locator("#incognito-schedules-list")).to_contain_text("No recurring schedules configured.")
