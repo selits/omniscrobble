@@ -65,3 +65,52 @@ def test_bundler_compiles_backward_and_forward_function_imports(tmp_path: Path) 
     assert "const ping = (...__args) => __omniExports['./b.js'].ping(...__args);" in output
     assert "const { callPing: invoke } = __require('./a.js');" in output
     assert "window.OmniscrobbleModules = Object.freeze(__omniExports);" in output
+
+
+def test_sync_bundle_writes_and_checks_both_outputs(tmp_path: Path) -> None:
+    module_dir = tmp_path / "modules"
+    module_dir.mkdir()
+    (module_dir / "a.js").write_text("export function hello() { return 'ok'; }\n", encoding="utf-8")
+    output = tmp_path / "app" / "static" / "dashboard.js"
+    docs_output = tmp_path / "docs" / "assets" / "dashboard.js"
+
+    assert (
+        bundler.sync_bundle(
+            output=output, docs_output=docs_output, check=False, module_dir=module_dir, modules=("a.js",)
+        )
+        == 0
+    )
+    assert output.is_file() and docs_output.is_file()
+    assert output.read_text(encoding="utf-8") == docs_output.read_text(encoding="utf-8")
+
+    assert (
+        bundler.sync_bundle(
+            output=output, docs_output=docs_output, check=True, module_dir=module_dir, modules=("a.js",)
+        )
+        == 0
+    )
+
+    docs_output.write_text("// stale mirror\n", encoding="utf-8")
+    assert (
+        bundler.sync_bundle(
+            output=output, docs_output=docs_output, check=True, module_dir=module_dir, modules=("a.js",)
+        )
+        == 1
+    )
+
+    docs_output.unlink()
+    assert (
+        bundler.sync_bundle(
+            output=output, docs_output=docs_output, check=True, module_dir=module_dir, modules=("a.js",)
+        )
+        == 1
+    )
+
+    bundler.sync_bundle(output=output, docs_output=docs_output, check=False, module_dir=module_dir, modules=("a.js",))
+    output.write_text("// stale app bundle\n", encoding="utf-8")
+    assert (
+        bundler.sync_bundle(
+            output=output, docs_output=docs_output, check=True, module_dir=module_dir, modules=("a.js",)
+        )
+        == 1
+    )

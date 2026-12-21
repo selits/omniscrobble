@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MODULE_DIR = ROOT / "app" / "static" / "dashboard_modules"
 OUTPUT = ROOT / "app" / "static" / "dashboard.js"
+DOCS_OUTPUT = ROOT / "docs" / "assets" / "dashboard.js"
 MODULES = (
     "api.js",
     "ui.js",
@@ -277,20 +278,51 @@ def build_bundle(module_dir: Path = MODULE_DIR, modules: tuple[str, ...] = MODUL
     return "\n".join(sections)
 
 
+def sync_bundle(
+    output: Path = OUTPUT,
+    docs_output: Path = DOCS_OUTPUT,
+    *,
+    check: bool = False,
+    module_dir: Path = MODULE_DIR,
+    modules: tuple[str, ...] = MODULES,
+) -> int:
+    """Build or verify both the app bundle and the GitHub Pages mirror."""
+    bundle = build_bundle(module_dir=module_dir, modules=modules)
+    targets = (output, docs_output)
+    if check:
+        stale = [target for target in targets if not target.is_file() or target.read_text(encoding="utf-8") != bundle]
+        if stale:
+            stale_display = ", ".join(_display_path(path) for path in stale)
+            print(
+                f"Dashboard JavaScript bundle is out of date ({stale_display}); run scripts/build_dashboard_bundle.py"
+            )
+            return 1
+        print("Dashboard JavaScript bundle and docs mirror are up to date.")
+        return 0
+    for target in targets:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(bundle, encoding="utf-8")
+    target_display = " and ".join(_display_path(path) for path in targets)
+    print(f"Bundled {len(modules)} dashboard modules into {target_display}")
+    return 0
+
+
+def _display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="Fail if the browser bundle is out of date")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Fail if the browser bundle or docs mirror is out of date",
+    )
     args = parser.parse_args()
-    bundle = build_bundle()
-    if args.check:
-        if not OUTPUT.is_file() or OUTPUT.read_text(encoding="utf-8") != bundle:
-            print("Dashboard JavaScript bundle is out of date; run scripts/build_dashboard_bundle.py")
-            return 1
-        print("Dashboard JavaScript bundle is up to date.")
-        return 0
-    OUTPUT.write_text(bundle, encoding="utf-8")
-    print(f"Bundled {len(MODULES)} dashboard modules into {OUTPUT.relative_to(ROOT)}")
-    return 0
+    return sync_bundle(check=args.check)
 
 
 if __name__ == "__main__":

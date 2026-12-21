@@ -15,7 +15,7 @@ This is the canonical instruction file for all autonomous and pair-programming a
   - Always use generic documentation placeholders: `<your-server-ip-or-domain>`, `<PORT>`, `your_trakt_client_id_here`.
   - Personal setup guides and credentials belong in the user's local Obsidian vault, **not** in this repository.
 - **Sensitive Files & State Isolation:**
-  - Never track `.env`, `*.env`, `trakt_tokens.json`, or anything in the `data/` directory (`data/settings.json`, `data/stats.json`, `data/events.json`, `data/playback_sessions.json`, `data/anime_cache.json`, `data/tokens/*.json`, `data/queue.db`, `data/incognito.db`, `data/.incognito.db.initialized`, `data/cowatch_shows.json`, `data/cowatch_settings.json`).
+  - Never track `.env`, `*.env`, `trakt_tokens.json`, or anything in the `data/` directory (`data/settings.json`, `data/stats.json`, `data/events.json`, `data/playback_sessions.json`, `data/anime_cache.json`, `data/tokens/*.json`, `data/queue.db`, `data/incognito.db`, `data/.incognito.db.initialized`, `data/notification_incidents.db`, `data/cowatch_shows.json`, `data/cowatch_settings.json`).
   - Always verify `.gitignore` before adding new files.
 - **Dashboard & Screenshot Privacy Shielding:**
   - Non-admin dashboard views must shield private information: mask Plex usernames (`mask_username`), partner accounts (`@●●●●●●●●`), server ports, hostnames, and webhook secret tokens.
@@ -34,10 +34,19 @@ This is the canonical instruction file for all autonomous and pair-programming a
 - **Workflow & Quality Gate:**
   - Create a new branch branched from up-to-date `main`.
   - Develop changes and verify all unit tests pass (`.venv/bin/pytest`).
-  - Before committing or pushing Python changes, run both `ruff format --check` commands from the **Check gradual Python quality gate** step in `.github/workflows/ci.yml`. Use the workflow's file lists and rerun the checks after final edits. `scripts/check_quality.py` checks lint diagnostics. Run the formatter checks separately.
+  - Before committing or pushing changes, run `./scripts/check_ci_quality.sh` — the single local/CI quality gate invoked by `.github/workflows/ci.yml` (`scripts/check_quality.py`, both `ruff format --check` lists, `mypy`, `scripts/build_dashboard_bundle.py --check`, `npm run lint:js`, and `./scripts/lint_markdown.sh`). Rerun it after final edits.
+  - When changing API request/response schemas, regenerate the contract baseline with `.venv/bin/python scripts/update_openapi_baseline.py` (never patch `docs/baselines/cq0-2026-11-30/openapi.json` inline inside tests).
+  - Install the split git hooks with:
+
+    ```bash
+    cp scripts/pre-commit-hook.sh .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+    cp scripts/pre-push-hook.sh .git/hooks/pre-push && chmod +x .git/hooks/pre-push
+    ```
+
   - Only merge into `main` after verification is complete.
-- **Static Demo Synchronization (`docs/index.html`):**
-  - Whenever modifying `app/templates/dashboard.html` or `app/services/demo_manager.py`, always run `.venv/bin/python scripts/generate_static_demo.py` so the live GitHub Pages preview remains in sync.
+- **Dashboard Bundle & Static Demo Synchronization (`app/static/dashboard.js`, `docs/assets/dashboard.js`, `docs/index.html`):**
+  - Whenever modifying `app/static/dashboard_modules/*.js`, run `.venv/bin/python scripts/build_dashboard_bundle.py` (automatically writes and verifies both `app/static/dashboard.js` and the GitHub Pages mirror `docs/assets/dashboard.js`).
+  - Whenever modifying `app/templates/dashboard.html`, `app/templates/dashboard/{cards,modals}/*.html`, `app/static/dashboard_modules/*.js`, or `app/services/demo_manager.py`, always run `.venv/bin/python scripts/generate_static_demo.py` so the live GitHub Pages preview remains in sync.
 - **Documentation & Architecture Synchronization (MANDATORY BEFORE COMMITS):**
   - Before proposing any commit or pushing, ALWAYS verify and update project documentation:
     - Audit `docs/API.md` for any new, modified, or removed REST or webhook endpoints and update high-level endpoint count metrics in `README.md` and `docs/ARCHITECTURE.md`.
@@ -103,10 +112,17 @@ This is the canonical instruction file for all autonomous and pair-programming a
 - **Offline Queue Integration (`queue_manager.py`):**
   - All external synchronization calls to Trakt (`sync_history`, `sync_ratings`, `sync_collection`, `sync_watchlist`) must handle transient errors via `is_temporary_error()` and call `queue_mgr.enqueue(...)`.
   - Any new event type must have a corresponding execution branch in `queue_manager.py:process_queue()`.
-- **Watch Together & Multi-User Engine (`cowatch_manager.py`, `user_manager.py`):**
+- **Watch Together & Multi-User Engine (`household_manager.py`, `user_manager.py`):**
   - Multi-user tokens must be stored in isolated files (`data/tokens/{username}_tokens.json`).
   - `.env` `CO_WATCH_SHOWS` entries must automatically merge with dynamic dashboard entries in `data/cowatch_shows.json` on startup without overwriting.
   - Always return structured eligibility tuples `(eligible: bool, reason: str)` from `check_cowatch_eligibility()` for transparent activity logs.
+- **Episode Metadata Scoping:**
+  - Never fall back from `show_year` to episode `media.year` when `media_type == "episode"` (air years frequently differ from show premiere years and break catalog matching).
+  - Never leak episode-scoped `ids` into `shows[].ids`; respect `ids_scope` (`"auto"`, `"show"`, `"episode"`) across parsers, anime resolution, session polling, and tracker clients.
+- **`ROOT_PATH` Subpath Safety:**
+  - Route browser requests through `apiFetch` / `appUrl()` rather than raw root-relative paths.
+  - Prefix template URLs with `{{ROOT_PATH}}` and verify zero unexpanded placeholders remain in rendered HTML or `sw.js`.
+  - Scope auth cookies to `ROOT_PATH or "/"` so subpath deployments stay isolated behind reverse proxies.
 - **Media Server Ingestion Defaults (`settings_manager.py`):**
   - All media server webhook listeners (`Plex`, `Jellyfin`, `Emby`) MUST be **disabled by default** on clean installations.
   - Upgrades must detect and preserve existing active servers without activating unused ones.
@@ -124,7 +140,7 @@ This is the canonical instruction file for all autonomous and pair-programming a
   - Webhook endpoints must support `Config.WEBHOOK_SECRET` via query parameter `?token=` or header `x-webhook-secret`.
   - Limit media scrobbling to `Config.PLEX_ALLOWED_USERS` when configured.
 - **UI & Mobile Responsiveness Conventions:**
-  - All dashboard templates (`app/templates/dashboard.html`, `app/templates/auth.html`) must remain fully responsive on mobile screens (`@media (max-width: 640px)`).
+  - All dashboard templates (`app/templates/dashboard.html`, `app/templates/dashboard/{cards,modals}/*.html`, `app/templates/auth.html`) and modular frontend scripts (`app/static/dashboard_modules/*.js`) must remain fully responsive on mobile screens (`@media (max-width: 640px)`).
   - Use fluid layouts, touch scrolling (`-webkit-overflow-scrolling: touch`), and touch-friendly button targets.
 - **Uvicorn File-Watching Safety:**
   - Do not enable `reload=True` in production or default environments. Saving tokens to disk must not cause Uvicorn to reboot and drop active requests.
