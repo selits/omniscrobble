@@ -9,18 +9,91 @@ import math
 import os
 import sqlite3
 import threading
-from collections.abc import Iterator
+import uuid
+from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 logger = logging.getLogger("incognito_store")
-INCOGNITO_SCHEMA_VERSION = 1
+INCOGNITO_SCHEMA_VERSION = 2
+ALLOWED_CANONICAL_PROVIDERS = frozenset({"imdb", "tmdb", "tvdb", "anilist", "mal"})
+ALLOWED_EXCLUSION_MEDIA_KINDS = frozenset({"movie", "series", "episode"})
+MAX_EXCLUSION_LABEL_LENGTH = 160
 NONEMPTY_PAUSE_SQL = """(pause.expires_at IS NULL OR pause.expires_at > pause.started_at)
                        AND (pause.resumed_at IS NULL OR pause.resumed_at > pause.started_at)"""
 _INVALID_SNAPSHOT = "Incognito protection backup failed validation."
 _PAUSE_COLUMNS = ("pause_id", "scope", "owner_id", "started_at", "expires_at", "resumed_at", "updated_at")
+_EXCLUSION_RULE_COLUMNS = (
+    "rule_id",
+    "scope",
+    "owner_username",
+    "media_kind",
+    "canonical_ids_json",
+    "season",
+    "episode",
+    "label",
+    "active",
+    "created_at",
+    "deactivated_at",
+)
+_PAUSE_SCHEDULE_COLUMNS = (
+    "schedule_id",
+    "scope",
+    "owner_username",
+    "name",
+    "days_mask",
+    "start_minute",
+    "end_minute",
+    "timezone",
+    "active",
+    "created_at",
+    "updated_at",
+)
+_V2_TABLES_SQL = """
+CREATE TABLE IF NOT EXISTS exclusion_rules (
+    rule_id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL CHECK (scope IN ('global', 'personal')),
+    owner_username TEXT NOT NULL,
+    media_kind TEXT NOT NULL CHECK (media_kind IN ('movie', 'series', 'episode')),
+    canonical_ids_json TEXT NOT NULL,
+    season INTEGER,
+    episode INTEGER,
+    label TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at REAL NOT NULL,
+    deactivated_at REAL,
+    CHECK ((scope = 'global' AND owner_username = '') OR
+           (scope = 'personal' AND owner_username != '')),
+    CHECK ((media_kind = 'episode' AND season IS NOT NULL AND season >= 0
+            AND episode IS NOT NULL AND episode >= 0)
+           OR (media_kind != 'episode' AND season IS NULL AND episode IS NULL)),
+    CHECK (deactivated_at IS NULL OR deactivated_at >= created_at)
+);
+CREATE INDEX IF NOT EXISTS idx_incognito_rules_scope_active
+    ON exclusion_rules(scope, owner_username, active, media_kind);
+CREATE TABLE IF NOT EXISTS pause_schedules (
+    schedule_id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL CHECK (scope IN ('global', 'personal')),
+    owner_username TEXT NOT NULL,
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0 AND length(name) <= 64),
+    days_mask INTEGER NOT NULL CHECK (days_mask >= 1 AND days_mask <= 127),
+    start_minute INTEGER NOT NULL CHECK (start_minute >= 0 AND start_minute <= 1439),
+    end_minute INTEGER NOT NULL CHECK (end_minute >= 0 AND end_minute <= 1439),
+    timezone TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    CHECK ((scope = 'global' AND owner_username = '') OR
+           (scope = 'personal' AND owner_username != '')),
+    CHECK (start_minute != end_minute),
+    CHECK (updated_at >= created_at)
+);
+CREATE INDEX IF NOT EXISTS idx_incognito_schedules_scope_active
+    ON pause_schedules(scope, owner_username, active);
+"""
 _DECISION_COLUMNS = (
     "decision_id",
     "identity_key",
@@ -49,6 +122,96 @@ _DECISION_COLUMNS = (
 
 def confirmed_session_key(service: str, server: str, account: str, session: str) -> str:
     return hashlib.sha256("\x1f".join(("session", service, server, account, session)).encode()).hexdigest()
+
+
+def normalize_canonical_ids(raw: Mapping[str, Any]) -> dict[str, str]:
+    """Validate and normalize canonical media IDs for permanent exclusion rules."""
+    if not isinstance(raw, Mapping):
+        raise ValueError("canonical_ids must be a mapping.")
+    normalized: dict[str, str] = {}
+    for key, value in raw.items():
+        if not isinstance(key, str):
+            raise ValueError("Canonical ID provider must be a string.")
+        provider = key.strip().lower()
+        if provider not in ALLOWED_CANONICAL_PROVIDERS:
+            raise ValueError(f"Unsupported canonical ID provider: {provider!r}")
+        if value is None or isinstance(value, bool):
+            continue
+        if isinstance(value, int):
+            text = str(value)
+        elif isinstance(value, str):
+            text = value.strip()
+        else:
+            raise ValueError(f"Invalid value for canonical ID provider {provider!r}.")
+        if not text:
+            continue
+        normalized[provider] = text
+    if not normalized:
+        raise ValueError("At least one valid canonical ID is required.")
+    return dict(sorted(normalized.items()))
+
+
+def validate_timezone(tz_name: str) -> str:
+    """Validate and return an IANA timezone name via zoneinfo.ZoneInfo."""
+    if not isinstance(tz_name, str):
+        raise ValueError("Timezone must be a string.")
+    cleaned = tz_name.strip()
+    if not cleaned:
+        raise ValueError("Timezone is required.")
+    try:
+        ZoneInfo(cleaned)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError(f"Invalid IANA timezone: {cleaned!r}") from exc
+    return cleaned
+
+
+def _normalize_scope_owner(scope: str, owner_username: str | None) -> tuple[str, str]:
+    cleaned_scope = scope.strip().lower() if isinstance(scope, str) else ""
+    if cleaned_scope == "global":
+        if owner_username is not None and owner_username.strip() != "":
+            raise ValueError("Global scope must not specify an owner username.")
+        return "global", ""
+    if cleaned_scope == "personal":
+        if not isinstance(owner_username, str) or not owner_username.strip():
+            raise ValueError("Personal scope requires a non-empty owner username.")
+        return "personal", owner_username.strip().lower()
+    raise ValueError(f"Invalid scope: {scope!r}")
+
+
+def _validate_schedule_window(name: str, days_mask: int, start_minute: int, end_minute: int) -> str:
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Schedule name is required.")
+    cleaned_name = name.strip()
+    if len(cleaned_name) > 64:
+        raise ValueError("Schedule name must be 64 characters or fewer.")
+    if type(days_mask) is not int or not (1 <= days_mask <= 127):
+        raise ValueError("days_mask must be an integer between 1 and 127.")
+    if type(start_minute) is not int or not (0 <= start_minute <= 1439):
+        raise ValueError("start_minute must be an integer between 0 and 1439.")
+    if type(end_minute) is not int or not (0 <= end_minute <= 1439):
+        raise ValueError("end_minute must be an integer between 0 and 1439.")
+    if start_minute == end_minute:
+        raise ValueError("Schedule start_minute and end_minute must differ.")
+    return cleaned_name
+
+
+def _validate_timestamp(value: float, label: str = "timestamp") -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        raise ValueError(f"Invalid {label}.")
+    return float(value)
+
+
+def _row_to_exclusion_rule(row: sqlite3.Row) -> dict[str, Any]:
+    data = dict(row)
+    data["canonical_ids"] = json.loads(data["canonical_ids_json"])
+    data["active"] = bool(data["active"])
+    return data
+
+
+def _row_to_pause_schedule(row: sqlite3.Row) -> dict[str, Any]:
+    data = dict(row)
+    data["active"] = bool(data["active"])
+    return data
 
 
 class IncognitoStoreError(RuntimeError):
@@ -170,6 +333,8 @@ class IncognitoStore:
             return
         if version == 0 and not initialized:
             self._create_schema()
+        elif version == 1:
+            self._migrate_v1_to_v2()
         # A versioned database with missing metadata is not a fresh store.
         with self.read_transaction() as connection:
             coverage = connection.execute("SELECT value FROM store_meta WHERE key='protection_coverage'").fetchone()
@@ -177,8 +342,39 @@ class IncognitoStore:
                 raise IncognitoStoreError("Incognito protection coverage is unavailable.")
             connection.execute("SELECT 1 FROM pauses LIMIT 1").fetchone()
             connection.execute("SELECT 1 FROM session_decisions LIMIT 1").fetchone()
+            connection.execute("SELECT 1 FROM exclusion_rules LIMIT 1").fetchone()
+            connection.execute("SELECT 1 FROM pause_schedules LIMIT 1").fetchone()
         self._secure_files()
         self._record_initialization()
+
+    def _migrate_v1_to_v2(self) -> None:
+        """Upgrade a schema v1 store to v2 while preserving all existing rows."""
+        uri = self.db_path.absolute().as_uri()
+        with closing(sqlite3.connect(f"{uri}?mode=rw", uri=True, timeout=10.0)) as connection:
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.execute("PRAGMA synchronous=FULL")
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+                if version == INCOGNITO_SCHEMA_VERSION:
+                    connection.rollback()
+                    return
+                if version != 1:
+                    raise IncognitoStoreError("Unexpected Incognito schema version during migration.")
+                coverage = connection.execute("SELECT value FROM store_meta WHERE key='protection_coverage'").fetchone()
+                if coverage is None or coverage[0] not in {"complete", "incomplete"}:
+                    raise IncognitoStoreError("Incognito protection coverage is unavailable.")
+                connection.execute("SELECT 1 FROM pauses LIMIT 1").fetchone()
+                connection.execute("SELECT 1 FROM session_decisions LIMIT 1").fetchone()
+                for statement in _V2_TABLES_SQL.split(";"):
+                    cleaned = statement.strip()
+                    if cleaned:
+                        connection.execute(cleaned)
+                connection.execute(f"PRAGMA user_version = {INCOGNITO_SCHEMA_VERSION}")
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
 
     def _create_schema(self) -> None:
         uri = self.db_path.absolute().as_uri()
@@ -239,6 +435,7 @@ class IncognitoStore:
                     value TEXT NOT NULL
                 );
                 INSERT OR IGNORE INTO store_meta(key, value) VALUES ('protection_coverage', 'complete');
+                {_V2_TABLES_SQL}
                 PRAGMA user_version = {INCOGNITO_SCHEMA_VERSION};
                 COMMIT;
                 """
@@ -380,8 +577,84 @@ class IncognitoStore:
                 raise ValueError(_INVALID_SNAPSHOT)
 
     @staticmethod
-    def read_snapshot(content: bytes) -> tuple[str, list[sqlite3.Row], list[sqlite3.Row]]:
-        """Read a versioned backup without touching the live protection store."""
+    def _validate_v2_snapshot_rows(rule_rows: list[sqlite3.Row], schedule_rows: list[sqlite3.Row]) -> None:
+        def timestamp(value: object) -> bool:
+            return (
+                not isinstance(value, bool) and isinstance(value, (float, int)) and math.isfinite(value) and value >= 0
+            )
+
+        def identifier(value: object) -> bool:
+            return isinstance(value, str) and bool(value.strip())
+
+        for row in rule_rows:
+            scope = row["scope"]
+            owner = row["owner_username"]
+            kind = row["media_kind"]
+            season = row["season"]
+            episode = row["episode"]
+            active = row["active"]
+            created = row["created_at"]
+            deactivated = row["deactivated_at"]
+            try:
+                raw_ids = json.loads(row["canonical_ids_json"])
+                normalized_ids = normalize_canonical_ids(raw_ids)
+                expected_ids_json = json.dumps(normalized_ids, sort_keys=True, separators=(",", ":"))
+            except (TypeError, ValueError) as exc:
+                raise ValueError(_INVALID_SNAPSHOT) from exc
+            if (
+                not identifier(row["rule_id"])
+                or scope not in {"global", "personal"}
+                or (owner != "" if scope == "global" else not identifier(owner) or owner != owner.strip().lower())
+                or kind not in ALLOWED_EXCLUSION_MEDIA_KINDS
+                or row["canonical_ids_json"] != expected_ids_json
+                or not isinstance(row["label"], str)
+                or len(row["label"]) > MAX_EXCLUSION_LABEL_LENGTH
+                or type(active) is not int
+                or active not in {0, 1}
+                or (active == 1 and deactivated is not None)
+                or not timestamp(created)
+                or (deactivated is not None and (not timestamp(deactivated) or deactivated < created))
+                or (
+                    kind == "episode"
+                    and (type(season) is not int or season < 0 or type(episode) is not int or episode < 0)
+                )
+                or (kind != "episode" and (season is not None or episode is not None))
+            ):
+                raise ValueError(_INVALID_SNAPSHOT)
+
+        for row in schedule_rows:
+            scope = row["scope"]
+            owner = row["owner_username"]
+            active = row["active"]
+            created = row["created_at"]
+            updated = row["updated_at"]
+            try:
+                _validate_schedule_window(row["name"], row["days_mask"], row["start_minute"], row["end_minute"])
+                validate_timezone(row["timezone"])
+            except ValueError as exc:
+                raise ValueError(_INVALID_SNAPSHOT) from exc
+            if (
+                not identifier(row["schedule_id"])
+                or scope not in {"global", "personal"}
+                or (owner != "" if scope == "global" else not identifier(owner) or owner != owner.strip().lower())
+                or type(active) is not int
+                or active not in {0, 1}
+                or not timestamp(created)
+                or not timestamp(updated)
+                or updated < created
+            ):
+                raise ValueError(_INVALID_SNAPSHOT)
+
+        for rows, column in ((rule_rows, "rule_id"), (schedule_rows, "schedule_id")):
+            keys = [row[column] for row in rows if row[column] is not None]
+            if len(keys) != len(set(keys)):
+                raise ValueError(_INVALID_SNAPSHOT)
+
+    @staticmethod
+    def _read_snapshot_full(
+        content: bytes,
+    ) -> tuple[str, list[sqlite3.Row], list[sqlite3.Row], list[sqlite3.Row], list[sqlite3.Row]]:
+        """Read a schema v1 or v2 backup without touching the live protection store."""
         with TemporaryDirectory() as directory:
             snapshot = Path(directory) / "incognito.db"
             try:
@@ -393,14 +666,15 @@ class IncognitoStore:
                     tables = {
                         row[0] for row in source.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
                     }
+                    base_tables = {"pauses", "session_decisions", "store_meta"}
                     if (
                         integrity != "ok"
-                        or version != INCOGNITO_SCHEMA_VERSION
-                        or not {
-                            "pauses",
-                            "session_decisions",
-                            "store_meta",
-                        }.issubset(tables)
+                        or version not in {1, INCOGNITO_SCHEMA_VERSION}
+                        or not base_tables.issubset(tables)
+                    ):
+                        raise ValueError(_INVALID_SNAPSHOT)
+                    if version == INCOGNITO_SCHEMA_VERSION and not {"exclusion_rules", "pause_schedules"}.issubset(
+                        tables
                     ):
                         raise ValueError(_INVALID_SNAPSHOT)
                     coverage_row = source.execute(
@@ -414,8 +688,27 @@ class IncognitoStore:
                         f"SELECT {', '.join(_DECISION_COLUMNS)} FROM session_decisions"
                     ).fetchall()
                     IncognitoStore._validate_snapshot_rows(pause_rows, decision_rows)
+                    if version == INCOGNITO_SCHEMA_VERSION:
+                        rule_rows = source.execute(
+                            f"SELECT {', '.join(_EXCLUSION_RULE_COLUMNS)} FROM exclusion_rules"
+                        ).fetchall()
+                        schedule_rows = source.execute(
+                            f"SELECT {', '.join(_PAUSE_SCHEDULE_COLUMNS)} FROM pause_schedules"
+                        ).fetchall()
+                        IncognitoStore._validate_v2_snapshot_rows(rule_rows, schedule_rows)
+                    else:
+                        rule_rows = []
+                        schedule_rows = []
             except (sqlite3.Error, OSError) as error:
                 raise ValueError(_INVALID_SNAPSHOT) from error
+        return source_coverage, pause_rows, decision_rows, rule_rows, schedule_rows
+
+    @staticmethod
+    def read_snapshot(content: bytes) -> tuple[str, list[sqlite3.Row], list[sqlite3.Row]]:
+        """Read a versioned backup without touching the live protection store."""
+        source_coverage, pause_rows, decision_rows, _rule_rows, _schedule_rows = IncognitoStore._read_snapshot_full(
+            content
+        )
         return source_coverage, pause_rows, decision_rows
 
     @staticmethod
@@ -433,7 +726,7 @@ class IncognitoStore:
 
     def restore_snapshot(self, content: bytes) -> dict[str, str]:
         """Union protections and return changed keys for restored activity."""
-        source_coverage, pause_rows, decision_rows = self.read_snapshot(content)
+        source_coverage, pause_rows, decision_rows, rule_rows, schedule_rows = self._read_snapshot_full(content)
         restored_keys: dict[str, str] = {}
         with self.transaction() as connection:
             target_coverage = connection.execute(
@@ -539,7 +832,288 @@ class IncognitoStore:
                          ))
                    )"""
             )
+            self._merge_restored_exclusion_rules(connection, rule_rows)
+            self._merge_restored_pause_schedules(connection, schedule_rows)
         return restored_keys
+
+    @staticmethod
+    def _merge_restored_exclusion_rules(connection: sqlite3.Connection, rule_rows: list[sqlite3.Row]) -> None:
+        immutable = ("scope", "owner_username", "media_kind", "canonical_ids_json", "season", "episode")
+        placeholders = ", ".join("?" for _ in _EXCLUSION_RULE_COLUMNS)
+        cols = ", ".join(_EXCLUSION_RULE_COLUMNS)
+        for row in rule_rows:
+            existing = connection.execute("SELECT * FROM exclusion_rules WHERE rule_id=?", (row["rule_id"],)).fetchone()
+            if existing is None:
+                connection.execute(
+                    f"INSERT INTO exclusion_rules ({cols}) VALUES ({placeholders})",
+                    tuple(row[name] for name in _EXCLUSION_RULE_COLUMNS),
+                )
+            elif any(existing[name] != row[name] for name in immutable):
+                raise ValueError(_INVALID_SNAPSHOT)
+            elif int(existing["active"]) == 1 or int(row["active"]) == 1:
+                connection.execute(
+                    "UPDATE exclusion_rules SET active=1, deactivated_at=NULL WHERE rule_id=?",
+                    (row["rule_id"],),
+                )
+            else:
+                deactivated_candidates = [
+                    float(val) for val in (existing["deactivated_at"], row["deactivated_at"]) if val is not None
+                ]
+                merged_deactivated = max(deactivated_candidates) if deactivated_candidates else None
+                connection.execute(
+                    "UPDATE exclusion_rules SET active=0, deactivated_at=? WHERE rule_id=?",
+                    (merged_deactivated, row["rule_id"]),
+                )
+
+    @staticmethod
+    def _merge_restored_pause_schedules(connection: sqlite3.Connection, schedule_rows: list[sqlite3.Row]) -> None:
+        placeholders = ", ".join("?" for _ in _PAUSE_SCHEDULE_COLUMNS)
+        cols = ", ".join(_PAUSE_SCHEDULE_COLUMNS)
+        for row in schedule_rows:
+            existing = connection.execute(
+                "SELECT * FROM pause_schedules WHERE schedule_id=?", (row["schedule_id"],)
+            ).fetchone()
+            if existing is None:
+                connection.execute(
+                    f"INSERT INTO pause_schedules ({cols}) VALUES ({placeholders})",
+                    tuple(row[name] for name in _PAUSE_SCHEDULE_COLUMNS),
+                )
+            elif existing["scope"] != row["scope"] or existing["owner_username"] != row["owner_username"]:
+                raise ValueError(_INVALID_SNAPSHOT)
+            else:
+                merged_active = 1 if (int(existing["active"]) == 1 or int(row["active"]) == 1) else 0
+                winner = row if float(row["updated_at"]) > float(existing["updated_at"]) else existing
+                connection.execute(
+                    """UPDATE pause_schedules
+                       SET name=?, days_mask=?, start_minute=?, end_minute=?, timezone=?, active=?, updated_at=?
+                       WHERE schedule_id=?""",
+                    (
+                        winner["name"],
+                        winner["days_mask"],
+                        winner["start_minute"],
+                        winner["end_minute"],
+                        winner["timezone"],
+                        merged_active,
+                        max(float(existing["updated_at"]), float(row["updated_at"])),
+                        row["schedule_id"],
+                    ),
+                )
+
+    def create_exclusion_rule(
+        self,
+        scope: str,
+        owner_username: str | None,
+        media_kind: str,
+        canonical_ids: Mapping[str, Any],
+        *,
+        season: int | None = None,
+        episode: int | None = None,
+        label: str = "",
+        now: float,
+        rule_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Insert a permanent exclusion rule with normalized canonical IDs."""
+        norm_scope, norm_owner = _normalize_scope_owner(scope, owner_username)
+        norm_kind = media_kind.strip().lower() if isinstance(media_kind, str) else ""
+        if norm_kind not in ALLOWED_EXCLUSION_MEDIA_KINDS:
+            raise ValueError(f"Invalid media_kind: {media_kind!r}")
+        if norm_kind == "episode":
+            if type(season) is not int or season < 0 or type(episode) is not int or episode < 0:
+                raise ValueError("Episode exclusion rules require non-negative integer season and episode.")
+        elif season is not None or episode is not None:
+            raise ValueError("Only episode exclusion rules may specify season or episode.")
+        norm_ids = normalize_canonical_ids(canonical_ids)
+        ids_json = json.dumps(norm_ids, sort_keys=True, separators=(",", ":"))
+        clean_label = label.strip() if isinstance(label, str) else ""
+        if len(clean_label) > MAX_EXCLUSION_LABEL_LENGTH:
+            raise ValueError(f"Exclusion rule label must be {MAX_EXCLUSION_LABEL_LENGTH} characters or fewer.")
+        created_at = _validate_timestamp(now, "now")
+        assigned_id = (
+            rule_id.strip() if isinstance(rule_id, str) and rule_id.strip() else f"inc_rule_{uuid.uuid4().hex[:16]}"
+        )
+        with self.transaction() as connection:
+            connection.execute(
+                f"INSERT INTO exclusion_rules ({', '.join(_EXCLUSION_RULE_COLUMNS)}) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, NULL)",
+                (assigned_id, norm_scope, norm_owner, norm_kind, ids_json, season, episode, clean_label, created_at),
+            )
+            row = connection.execute("SELECT * FROM exclusion_rules WHERE rule_id=?", (assigned_id,)).fetchone()
+        return _row_to_exclusion_rule(row)
+
+    def get_exclusion_rule(self, rule_id: str) -> dict[str, Any] | None:
+        with self.read_transaction() as connection:
+            row = connection.execute("SELECT * FROM exclusion_rules WHERE rule_id=?", (rule_id,)).fetchone()
+        return _row_to_exclusion_rule(row) if row is not None else None
+
+    def list_exclusion_rules(
+        self,
+        *,
+        scope: str | None = None,
+        owner_username: str | None = None,
+        include_inactive: bool = False,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if scope is not None:
+            norm_scope, norm_owner = _normalize_scope_owner(scope, owner_username)
+            clauses.append("scope=? AND owner_username=?")
+            params.extend((norm_scope, norm_owner))
+        elif owner_username is not None:
+            clauses.append("owner_username=?")
+            params.append(owner_username.strip().lower())
+        if not include_inactive:
+            clauses.append("active=1")
+        where_sql = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self.read_transaction() as connection:
+            rows = connection.execute(
+                f"SELECT * FROM exclusion_rules{where_sql} ORDER BY created_at DESC, rule_id ASC",
+                params,
+            ).fetchall()
+        return [_row_to_exclusion_rule(row) for row in rows]
+
+    def set_exclusion_rule_active(self, rule_id: str, *, active: bool, now: float) -> dict[str, Any] | None:
+        ts = _validate_timestamp(now, "now")
+        with self.transaction() as connection:
+            existing = connection.execute("SELECT * FROM exclusion_rules WHERE rule_id=?", (rule_id,)).fetchone()
+            if existing is None:
+                return None
+            if active:
+                connection.execute(
+                    "UPDATE exclusion_rules SET active=1, deactivated_at=NULL WHERE rule_id=?",
+                    (rule_id,),
+                )
+            else:
+                deactivated_at = max(float(existing["created_at"]), ts)
+                connection.execute(
+                    "UPDATE exclusion_rules SET active=0, deactivated_at=? WHERE rule_id=?",
+                    (deactivated_at, rule_id),
+                )
+            row = connection.execute("SELECT * FROM exclusion_rules WHERE rule_id=?", (rule_id,)).fetchone()
+        return _row_to_exclusion_rule(row)
+
+    def delete_exclusion_rule(self, rule_id: str) -> bool:
+        """Delete a rule row without touching historical session_decisions."""
+        with self.transaction() as connection:
+            cursor = connection.execute("DELETE FROM exclusion_rules WHERE rule_id=?", (rule_id,))
+            return cursor.rowcount > 0
+
+    def create_pause_schedule(
+        self,
+        scope: str,
+        owner_username: str | None,
+        name: str,
+        days_mask: int,
+        start_minute: int,
+        end_minute: int,
+        timezone_name: str,
+        *,
+        active: bool = True,
+        now: float,
+        schedule_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Insert a timezone-aware recurring pause schedule."""
+        norm_scope, norm_owner = _normalize_scope_owner(scope, owner_username)
+        clean_name = _validate_schedule_window(name, days_mask, start_minute, end_minute)
+        clean_tz = validate_timezone(timezone_name)
+        created_at = _validate_timestamp(now, "now")
+        assigned_id = (
+            schedule_id.strip()
+            if isinstance(schedule_id, str) and schedule_id.strip()
+            else f"inc_sched_{uuid.uuid4().hex[:16]}"
+        )
+        active_flag = 1 if active else 0
+        with self.transaction() as connection:
+            connection.execute(
+                f"INSERT INTO pause_schedules ({', '.join(_PAUSE_SCHEDULE_COLUMNS)}) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    assigned_id,
+                    norm_scope,
+                    norm_owner,
+                    clean_name,
+                    days_mask,
+                    start_minute,
+                    end_minute,
+                    clean_tz,
+                    active_flag,
+                    created_at,
+                    created_at,
+                ),
+            )
+            row = connection.execute("SELECT * FROM pause_schedules WHERE schedule_id=?", (assigned_id,)).fetchone()
+        return _row_to_pause_schedule(row)
+
+    def get_pause_schedule(self, schedule_id: str) -> dict[str, Any] | None:
+        with self.read_transaction() as connection:
+            row = connection.execute("SELECT * FROM pause_schedules WHERE schedule_id=?", (schedule_id,)).fetchone()
+        return _row_to_pause_schedule(row) if row is not None else None
+
+    def list_pause_schedules(
+        self,
+        *,
+        scope: str | None = None,
+        owner_username: str | None = None,
+        include_inactive: bool = True,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if scope is not None:
+            norm_scope, norm_owner = _normalize_scope_owner(scope, owner_username)
+            clauses.append("scope=? AND owner_username=?")
+            params.extend((norm_scope, norm_owner))
+        elif owner_username is not None:
+            clauses.append("owner_username=?")
+            params.append(owner_username.strip().lower())
+        if not include_inactive:
+            clauses.append("active=1")
+        where_sql = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self.read_transaction() as connection:
+            rows = connection.execute(
+                f"SELECT * FROM pause_schedules{where_sql} ORDER BY created_at DESC, schedule_id ASC",
+                params,
+            ).fetchall()
+        return [_row_to_pause_schedule(row) for row in rows]
+
+    def update_pause_schedule(
+        self,
+        schedule_id: str,
+        *,
+        name: str | None = None,
+        days_mask: int | None = None,
+        start_minute: int | None = None,
+        end_minute: int | None = None,
+        timezone_name: str | None = None,
+        active: bool | None = None,
+        now: float,
+    ) -> dict[str, Any] | None:
+        ts = _validate_timestamp(now, "now")
+        with self.transaction() as connection:
+            existing = connection.execute(
+                "SELECT * FROM pause_schedules WHERE schedule_id=?", (schedule_id,)
+            ).fetchone()
+            if existing is None:
+                return None
+            new_name = existing["name"] if name is None else name
+            new_days = existing["days_mask"] if days_mask is None else days_mask
+            new_start = existing["start_minute"] if start_minute is None else start_minute
+            new_end = existing["end_minute"] if end_minute is None else end_minute
+            new_tz = existing["timezone"] if timezone_name is None else validate_timezone(timezone_name)
+            new_active = int(existing["active"]) if active is None else (1 if active else 0)
+            clean_name = _validate_schedule_window(new_name, new_days, new_start, new_end)
+            updated_at = max(float(existing["updated_at"]), ts)
+            connection.execute(
+                """UPDATE pause_schedules
+                   SET name=?, days_mask=?, start_minute=?, end_minute=?, timezone=?, active=?, updated_at=?
+                   WHERE schedule_id=?""",
+                (clean_name, new_days, new_start, new_end, new_tz, new_active, updated_at, schedule_id),
+            )
+            row = connection.execute("SELECT * FROM pause_schedules WHERE schedule_id=?", (schedule_id,)).fetchone()
+        return _row_to_pause_schedule(row)
+
+    def delete_pause_schedule(self, schedule_id: str) -> bool:
+        with self.transaction() as connection:
+            cursor = connection.execute("DELETE FROM pause_schedules WHERE schedule_id=?", (schedule_id,))
+            return cursor.rowcount > 0
 
     @staticmethod
     def _resolve_restored_decision_id(
@@ -578,7 +1152,7 @@ class IncognitoStore:
         return existing, decision_id
 
     def rows(self, table: str) -> list[dict[str, Any]]:
-        if table not in {"pauses", "session_decisions"}:
+        if table not in {"pauses", "session_decisions", "exclusion_rules", "pause_schedules"}:
             raise ValueError("Unknown Incognito store table.")
         with self.read_transaction() as connection:
             return [dict(row) for row in connection.execute(f"SELECT * FROM {table}").fetchall()]

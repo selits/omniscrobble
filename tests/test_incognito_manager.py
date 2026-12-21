@@ -526,7 +526,7 @@ def test_legacy_restore_without_incognito_file_preserves_current_protection(tmp_
 
 
 def test_zero_version_store_migrates_and_future_version_fails_closed(tmp_path):
-    from app.services.incognito_store import IncognitoStore, IncognitoStoreError
+    from app.services.incognito_store import INCOGNITO_SCHEMA_VERSION, IncognitoStore, IncognitoStoreError
 
     legacy = tmp_path / "legacy.db"
     with sqlite3.connect(legacy) as connection:
@@ -534,7 +534,7 @@ def test_zero_version_store_migrates_and_future_version_fails_closed(tmp_path):
     migrated = IncognitoStore(legacy)
     assert migrated.available
     with sqlite3.connect(legacy) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (1,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (INCOGNITO_SCHEMA_VERSION,)
 
     future = tmp_path / "future.db"
     with sqlite3.connect(future) as connection:
