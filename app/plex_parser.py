@@ -258,7 +258,7 @@ class ParsedMedia(BaseModel):
             meta["audio_channels"] = str(self.audio_channels)
 
         if self.media_type == "episode":
-            if self.ids:
+            if self.ids and self.ids_scope != "show":
                 ep_obj = {"ids": self.ids}
                 ep_obj.update(meta)
                 return {"episodes": [ep_obj]}
@@ -275,6 +275,8 @@ class ParsedMedia(BaseModel):
                     }
                 ],
             }
+            if self.show_ids:
+                show_obj["ids"] = self.show_ids
             if show_year:
                 show_obj["year"] = show_year
             return {"shows": [show_obj]}
@@ -329,7 +331,7 @@ class ParsedMedia(BaseModel):
         timestamp = watched_at or datetime.now(timezone.utc).isoformat()
         if self.media_type == "episode":
             # If we have direct episode IDs (e.g. IMDb/TMDb/TVDb for the episode)
-            if self.ids:
+            if self.ids and self.ids_scope != "show":
                 return {
                     "episodes": [
                         {
@@ -354,6 +356,8 @@ class ParsedMedia(BaseModel):
                     }
                 ],
             }
+            if self.show_ids:
+                show_obj["ids"] = self.show_ids
             if show_year:
                 show_obj["year"] = show_year
             return {"shows": [show_obj]}

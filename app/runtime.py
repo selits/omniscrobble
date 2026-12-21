@@ -2605,6 +2605,10 @@ class ProductionRuntime:
             "ids": media.ids,
             "duration_ms": media.duration_ms,
         }
+        if media.show_title:
+            media_payload["show_title"] = media.show_title
+        if media.show_year is not None:
+            media_payload["show_year"] = media.show_year
         if series_ids:
             media_payload["series_ids"] = series_ids
         normalized_trace = [dict(step) for step in decision_trace if isinstance(step, dict)] if decision_trace else []
@@ -3914,6 +3918,7 @@ self.addEventListener('fetch', (event) => {{
             record_queue_delivery=self.record_queue_delivery,
             _aggregate_delivery_status=self._aggregate_delivery_status,
             _tracker_delivery_from_result=self._tracker_delivery_from_result,
+            update_source_event_delivery=self.update_event_tracker_delivery,
         )
         return ManualScrobbleHandlers(
             workflow=workflow,

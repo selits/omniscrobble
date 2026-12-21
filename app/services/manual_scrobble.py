@@ -7,7 +7,7 @@ import logging
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from datetime import datetime, timezone, tzinfo
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Literal, Optional
 
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
@@ -33,19 +33,41 @@ def _includes_trakt(trackers: Optional[list[str]]) -> bool:
     return trackers is None or any(tracker.lower() == "trakt" for tracker in trackers)
 
 
+def _normalize_watched_at(raw: str | None, fallback: datetime) -> str:
+    """Parse an optional ISO-8601 or activity timestamp string into a UTC ISO-8601 string."""
+    if raw is None or not raw.strip():
+        return fallback.astimezone(timezone.utc).isoformat()
+    cleaned = raw.strip()
+    parsed: datetime | None = None
+    try:
+        parsed = datetime.fromisoformat(cleaned.replace("Z", "+00:00"))
+    except ValueError:
+        try:
+            parsed = datetime.strptime(cleaned, "%Y-%m-%d %H:%M:%S")
+        except ValueError as exc:
+            raise ValueError("Invalid watched_at timestamp. Use ISO-8601 or YYYY-MM-DD HH:MM:SS.") from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).isoformat()
+
+
 class ManualScrobbleRequest(BaseModel):
     action: Optional[str] = "watched"  # "watched" or "start"
     media_type: Optional[str] = None
     title: Optional[str] = None
     show_title: Optional[str] = None
     year: Optional[int] = None
+    show_year: Optional[int] = None
     season: Optional[int] = None
     episode: Optional[int] = None
     ids: dict[str, Any] = {}
+    show_ids: dict[str, Any] = {}
     duration_ms: Optional[int] = None
     trackers: Optional[list[str]] = None
     cowatch: Optional[bool] = False
     incognito_override_confirmed: bool = False
+    watched_at: Optional[str] = None
+    source_event_id: Optional[str] = None
     media: Optional[dict[str, Any]] = None
 
     model_config = {"extra": "ignore"}
@@ -100,6 +122,7 @@ class ManualScrobbleWorkflow:
     record_queue_delivery: Callable[[str, str, int, str, str, int], None]
     _aggregate_delivery_status: Callable[[dict[str, str]], str]
     _tracker_delivery_from_result: Callable[[dict[str, Any], str], dict[str, str]]
+    update_source_event_delivery: Callable[[str, dict[str, str], Optional[dict[str, Any]]], bool] | None = None
 
     async def scrobble(
         self, payload: ManualScrobbleRequest, admin_user: str, *, audit_override: Callable[[], None] | None = None
@@ -111,9 +134,16 @@ class ManualScrobbleWorkflow:
         m_title = payload.title or m_dict.get("title") or m_dict.get("show_title") or "Unknown"
         m_show_title = payload.show_title or m_dict.get("show_title")
         m_year = payload.year if payload.year is not None else m_dict.get("year")
+        m_show_year = payload.show_year if payload.show_year is not None else m_dict.get("show_year")
         m_season = payload.season if payload.season is not None else m_dict.get("season")
         m_episode = payload.episode if payload.episode is not None else m_dict.get("episode")
         m_ids = payload.ids or m_dict.get("ids") or {}
+        m_show_ids = payload.show_ids or m_dict.get("show_ids") or m_dict.get("series_ids") or {}
+        m_ids_scope: Literal["auto", "show", "episode"] = (
+            "show"
+            if (m_type == "episode" and m_show_ids and not m_ids)
+            else ("episode" if (m_type == "episode" and m_ids and not m_show_ids) else "auto")
+        )
         m_duration_ms = payload.duration_ms if payload.duration_ms is not None else m_dict.get("duration_ms")
 
         if is_start:
@@ -125,11 +155,14 @@ class ManualScrobbleWorkflow:
                 title=m_title,
                 show_title=m_show_title,
                 year=m_year,
+                show_year=m_show_year,
                 season=m_season,
                 episode=m_episode,
                 duration_ms=m_duration_ms,
                 progress=prog,
                 ids=m_ids,
+                show_ids=m_show_ids,
+                ids_scope=m_ids_scope,
                 player="Web Dashboard",
             )
             # Register in active streaming sessions widget
@@ -160,11 +193,14 @@ class ManualScrobbleWorkflow:
                             title=m_title,
                             show_title=m_show_title,
                             year=m_year,
+                            show_year=m_show_year,
                             season=m_season,
                             episode=m_episode,
                             duration_ms=m_duration_ms,
                             progress=prog,
                             ids=m_ids,
+                            show_ids=m_show_ids,
+                            ids_scope=m_ids_scope,
                             player="Web Dashboard (Co-Watch)",
                         )
                         partner_result = await self.multi_tracker.dispatch_scrobble(
@@ -195,7 +231,7 @@ class ManualScrobbleWorkflow:
             return {"status": "success", "action": "start", "result": dispatch_res, "cowatch_synced": cowatch_synced}
 
         else:
-            watched_at = self.now(timezone.utc).isoformat()
+            watched_at = _normalize_watched_at(payload.watched_at, self.now(timezone.utc))
             media_obj = ParsedMedia(
                 event="manual.scrobble",
                 username=admin_user,
@@ -203,11 +239,14 @@ class ManualScrobbleWorkflow:
                 title=m_title,
                 show_title=m_show_title,
                 year=m_year,
+                show_year=m_show_year,
                 season=m_season,
                 episode=m_episode,
                 duration_ms=m_duration_ms,
                 progress=100.0,
                 ids=m_ids,
+                show_ids=m_show_ids,
+                ids_scope=m_ids_scope,
                 player="Web Dashboard",
             )
             # Clear any active playback session for this item
@@ -251,9 +290,8 @@ class ManualScrobbleWorkflow:
                 if error_codes.get(tracker) == 429 and tracker not in queued_trackers:
                     queued_trackers.append(tracker)
             dispatch_res["queued_trackers"] = queued_trackers
-            dispatch_res["status"] = self._aggregate_delivery_status(
-                self._tracker_delivery_from_result(dispatch_res, "manual_scrobble")
-            )
+            tracker_delivery = self._tracker_delivery_from_result(dispatch_res, "manual_scrobble")
+            dispatch_res["status"] = self._aggregate_delivery_status(tracker_delivery)
 
             cowatch_synced = False
             partner_user = self.config.CO_WATCH_USER
@@ -268,11 +306,14 @@ class ManualScrobbleWorkflow:
                             title=m_title,
                             show_title=m_show_title,
                             year=m_year,
+                            show_year=m_show_year,
                             season=m_season,
                             episode=m_episode,
                             duration_ms=m_duration_ms,
                             progress=100.0,
                             ids=m_ids,
+                            show_ids=m_show_ids,
+                            ids_scope=m_ids_scope,
                         )
                         partner_result = await self.multi_tracker.dispatch_manual_scrobble(
                             media=partner_media,
@@ -291,7 +332,28 @@ class ManualScrobbleWorkflow:
                 self.record_watch_stat(media_obj)
 
             cowatch_status = {"synced": cowatch_synced, "target": partner_user} if cowatch_synced else None
-            event_id = self.log_event(media_obj, "manual_scrobble", dispatch_res, cowatch_status=cowatch_status)
+            source_event_id = (payload.source_event_id or "").strip()
+            source_event_updated = False
+            if source_event_id and self.update_source_event_delivery is not None:
+                raw_errors = dispatch_res.get("errors")
+                errors_map: dict[str, Any] = raw_errors if isinstance(raw_errors, dict) else {}
+                raw_skipped = dispatch_res.get("skipped")
+                skipped_map: dict[str, Any] = raw_skipped if isinstance(raw_skipped, dict) else {}
+                per_tracker_results: dict[str, Any] = {}
+                for tracker, state in tracker_delivery.items():
+                    if tracker in errors_map:
+                        per_tracker_results[tracker] = {"error": errors_map[tracker]}
+                    elif tracker in skipped_map:
+                        per_tracker_results[tracker] = skipped_map[tracker]
+                    elif state in {"success", "queued"}:
+                        per_tracker_results[tracker] = {"reason": "Re-sent via Fix Match."}
+                source_event_updated = self.update_source_event_delivery(
+                    source_event_id, tracker_delivery, per_tracker_results
+                )
+            if source_event_updated:
+                event_id = source_event_id
+            else:
+                event_id = self.log_event(media_obj, "manual_scrobble", dispatch_res, cowatch_status=cowatch_status)
 
             for tracker in retryable_trackers:
                 if tracker == "trakt":
@@ -338,13 +400,17 @@ class ManualScrobbleWorkflow:
                         trackers=dispatch_res.get("synced_trackers", ["trakt"]),
                     )
                 )
-            return {
+            response_body: dict[str, Any] = {
                 "status": dispatch_res.get("status", "success"),
                 "action": "watched",
                 "result": dispatch_res,
                 "cowatch_synced": cowatch_synced,
                 "event_id": event_id,
             }
+            if source_event_id:
+                response_body["source_event_id"] = source_event_id
+                response_body["source_event_updated"] = source_event_updated
+            return response_body
 
     async def remove_history(self, payload: RemoveHistoryRequest, admin_user: str) -> dict[str, Any]:
         m_dict = payload.media or {}

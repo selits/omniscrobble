@@ -1322,6 +1322,26 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                     }}
                 }}
 
+                if (body.source_event_id) {{
+                    const targetId = String(body.source_event_id);
+                    const existing = clientState.events.find((ev) => String(ev.event_id || '') === targetId);
+                    if (existing) {{
+                        existing.tracker_delivery = existing.tracker_delivery || {{}};
+                        for (const trk of (body.trackers || ['trakt', 'simkl'])) {{
+                            existing.tracker_delivery[trk] = 'success';
+                        }}
+                        existing.delivery_status = 'success';
+                        existing.result_status = 'ok';
+                        return jsonResp({{
+                            status: 'success',
+                            action: action,
+                            source_event_id: body.source_event_id,
+                            source_event_updated: true,
+                            result: {{ synced_trackers: body.trackers || ['trakt', 'simkl'] }}
+                        }});
+                    }}
+                }}
+
                 const newEvent = {{
                     timestamp: new Date().toLocaleTimeString(),
                     user: "demo_viewer",

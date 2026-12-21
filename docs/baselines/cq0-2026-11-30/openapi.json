@@ -629,22 +629,43 @@
                 "type": "null"
               }
             ],
-            "default": "watched",
-            "title": "Action"
+            "title": "Action",
+            "default": "watched"
           },
-          "cowatch": {
+          "media_type": {
             "anyOf": [
               {
-                "type": "boolean"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "default": false,
-            "title": "Cowatch"
+            "title": "Media Type"
           },
-          "duration_ms": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "show_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Title"
+          },
+          "year": {
             "anyOf": [
               {
                 "type": "integer"
@@ -653,7 +674,29 @@
                 "type": "null"
               }
             ],
-            "title": "Duration Ms"
+            "title": "Year"
+          },
+          "show_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Year"
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season"
           },
           "episode": {
             "anyOf": [
@@ -668,39 +711,17 @@
           },
           "ids": {
             "additionalProperties": true,
-            "default": {},
+            "type": "object",
             "title": "Ids",
-            "type": "object"
+            "default": {}
           },
-          "incognito_override_confirmed": {
-            "default": false,
-            "title": "Incognito Override Confirmed",
-            "type": "boolean"
+          "show_ids": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Show Ids",
+            "default": {}
           },
-          "media": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Media"
-          },
-          "media_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Media Type"
-          },
-          "season": {
+          "duration_ms": {
             "anyOf": [
               {
                 "type": "integer"
@@ -709,29 +730,7 @@
                 "type": "null"
               }
             ],
-            "title": "Season"
-          },
-          "show_title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Show Title"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
+            "title": "Duration Ms"
           },
           "trackers": {
             "anyOf": [
@@ -747,20 +746,60 @@
             ],
             "title": "Trackers"
           },
-          "year": {
+          "cowatch": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "boolean"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Year"
+            "title": "Cowatch",
+            "default": false
+          },
+          "incognito_override_confirmed": {
+            "type": "boolean",
+            "title": "Incognito Override Confirmed",
+            "default": false
+          },
+          "watched_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watched At"
+          },
+          "source_event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Event Id"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media"
           }
         },
-        "title": "ManualScrobbleRequest",
-        "type": "object"
+        "type": "object",
+        "title": "ManualScrobbleRequest"
       },
       "MediaBindingRequest": {
         "properties": {

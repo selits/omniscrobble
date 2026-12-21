@@ -4034,13 +4034,13 @@ __registerModule('./playback.js', (__exports, __require, __export) => {
 
 // ---- activity.js ----
 __registerModule('./activity.js', (__exports, __require, __export) => {
-    __export(__exports, { toggleQueueInspector: () => toggleQueueInspector, loadQueueInspector: () => loadQueueInspector, getAllEvents: () => getAllEvents, toggleAutoRefresh: () => toggleAutoRefresh, changeEventsPageSize: () => changeEventsPageSize, clearHistory: () => clearHistory, fetchEvents: () => fetchEvents, nextEventsPage: () => nextEventsPage, prevEventsPage: () => prevEventsPage, renderRows: () => renderRows, retryEventDelivery: () => retryEventDelivery, retryQueue: () => retryQueue, setActivityFilter: () => setActivityFilter, setActivitySearch: () => setActivitySearch, setActivityUser: () => setActivityUser, toggleEventDetails: () => toggleEventDetails });
+    __export(__exports, { toggleQueueInspector: () => toggleQueueInspector, loadQueueInspector: () => loadQueueInspector, getAllEvents: () => getAllEvents, toggleAutoRefresh: () => toggleAutoRefresh, applyFixMatchCandidate: () => applyFixMatchCandidate, changeEventsPageSize: () => changeEventsPageSize, clearHistory: () => clearHistory, closeFixMatchModal: () => closeFixMatchModal, fetchEvents: () => fetchEvents, nextEventsPage: () => nextEventsPage, openFixMatchModal: () => openFixMatchModal, prevEventsPage: () => prevEventsPage, renderRows: () => renderRows, retryEventDelivery: () => retryEventDelivery, retryQueue: () => retryQueue, searchFixMatchCatalog: () => searchFixMatchCatalog, setActivityFilter: () => setActivityFilter, setActivitySearch: () => setActivitySearch, setActivityUser: () => setActivityUser, submitFixMatchResend: () => submitFixMatchResend, toggleEventDetails: () => toggleEventDetails, toggleFixMatchFields: () => toggleFixMatchFields });
     const { apiFetch, apiJson, encodeURIComponentForInlineJs, escapeHtml, isAbortError, isAdmin, isDemo } = __require('./api.js');
     const updateSetupChecklist = (...__args) => __omniExports['./command_palette.js'].updateSetupChecklist(...__args);
     const { openUnlockModal } = __require('./core.js');
     const { fetchPlayback } = __require('./playback.js');
     const setLiveStreamEnabled = (...__args) => __omniExports['./stream.js'].setLiveStreamEnabled(...__args);
-    const { confirmAction, paginateList, renderDecisionTrace } = __require('./ui.js');
+    const { closeModal, confirmAction, openModal, paginateList, renderDecisionTrace, setStatusBanner } = __require('./ui.js');
 
         let allEvents = null;
         let eventsCurrentPage = 1;
@@ -4426,6 +4426,20 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                     if (eventId) {
                         actionBtns += `<button type="button" data-event-detail-toggle="${escapeHtml(eventId)}" aria-expanded="false" aria-controls="event-details-${escapeHtml(eventId)}" onclick="toggleEventDetails('${escapeHtml(eventId)}')" class="btn-sm activity-row-button" title="View per-destination delivery details">Details</button>`;
                     }
+                    if (ev.media_payload) {
+                        const rawActForFix = String(ev.action || '').toLowerCase().trim();
+                        const resStatForFix = String(ev.result_status || '').toLowerCase().trim();
+                        const delivStatForFix = String(ev.delivery_status || '').toLowerCase().trim();
+                        const trackerStatesForFix = Object.values(ev.tracker_delivery || {}).map((s) => String(s || '').toLowerCase());
+                        const isFixable = rawActForFix !== 'unscrobble' && (
+                            ['failed', 'partial', 'skipped'].includes(delivStatForFix)
+                            || ['error', 'failed', 'ignored', 'skipped'].includes(resStatForFix)
+                            || trackerStatesForFix.includes('failed')
+                        );
+                        if (eventId && isFixable) {
+                            actionBtns += `<button type="button" onclick="openFixMatchModal('${escapeHtml(eventId)}')" class="btn-sm activity-row-button" title="Fix match metadata/IDs and re-send preserving watch date">🔧 Fix Match</button>`;
+                        }
+                    }
                     const showTitle = ev.show_title || (ev.type === 'show' ? (ev.media_payload?.title || ev.title) : null);
                     if (showTitle && !ev.is_cowatch_show) {
                         const showEnc = encodeURIComponent(showTitle);
@@ -4600,6 +4614,264 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
             const toggle = document.getElementById('auto-refresh-toggle');
             if (toggle) toggle.checked = true;
             setLiveStreamEnabled(true);
+        }
+
+        const FIX_MATCH_TRACKERS = ['trakt', 'simkl', 'tmdb', 'anilist', 'mal', 'letterboxd'];
+
+        function toggleFixMatchFields(mediaType) {
+            const isEpisode = String(mediaType || '').toLowerCase() === 'episode';
+            const showRow = document.getElementById('fix-match-show-row');
+            const epRow = document.getElementById('fix-match-episode-row');
+            const yearLabel = document.getElementById('fix-match-year-label');
+            const titleLabel = document.getElementById('fix-match-title-label');
+            if (showRow) showRow.style.display = isEpisode ? '' : 'none';
+            if (epRow) epRow.style.display = isEpisode ? 'flex' : 'none';
+            if (yearLabel) yearLabel.textContent = isEpisode ? 'Show Premiere Year' : 'Release Year';
+            if (titleLabel) titleLabel.textContent = isEpisode ? 'Episode Title' : 'Movie Title';
+        }
+
+        function openFixMatchModal(eventId) {
+            if (!isAdmin) {
+                openUnlockModal();
+                return;
+            }
+            const ev = (allEvents || []).find((item) => String(item.event_id || '') === String(eventId));
+            if (!ev || !ev.media_payload) return;
+            const media = ev.media_payload || {};
+            const isEpisode = String(media.media_type || ev.type || 'movie').toLowerCase() === 'episode';
+            const mediaType = isEpisode ? 'episode' : 'movie';
+            const idSource = isEpisode
+                ? (media.series_ids || media.show_ids || media.ids || {})
+                : (media.ids || {});
+            const showTitle = media.show_title || ev.show_title || '';
+            const title = media.title || '';
+            const yearValue = isEpisode ? (media.show_year ?? '') : (media.year ?? '');
+
+            document.getElementById('fix-match-event-id').value = String(ev.event_id || '');
+            document.getElementById('fix-match-type').value = mediaType;
+            document.getElementById('fix-match-show-title').value = showTitle;
+            document.getElementById('fix-match-title').value = title;
+            document.getElementById('fix-match-year').value = yearValue !== null && yearValue !== undefined ? String(yearValue) : '';
+            document.getElementById('fix-match-season').value = media.season !== null && media.season !== undefined ? String(media.season) : '1';
+            document.getElementById('fix-match-episode').value = media.episode !== null && media.episode !== undefined ? String(media.episode) : '1';
+            document.getElementById('fix-match-imdb').value = idSource.imdb ? String(idSource.imdb) : '';
+            document.getElementById('fix-match-tmdb').value = idSource.tmdb ? String(idSource.tmdb) : '';
+            document.getElementById('fix-match-tvdb').value = idSource.tvdb ? String(idSource.tvdb) : '';
+            document.getElementById('fix-match-watched-at').value = ev.timestamp ? String(ev.timestamp) : '';
+            document.getElementById('fix-match-search-input').value = isEpisode ? (showTitle || title) : title;
+            document.getElementById('fix-match-search-results').replaceChildren();
+
+            const subtitle = document.getElementById('fix-match-subtitle');
+            if (subtitle) {
+                subtitle.textContent = `Originating event: ${ev.title || 'Media event'}${ev.timestamp ? ` (${ev.timestamp})` : ''}. Original watch timestamp is preserved on re-send.`;
+            }
+            const statusEl = document.getElementById('fix-match-status');
+            if (statusEl) statusEl.style.display = 'none';
+            const submitBtn = document.getElementById('fix-match-submit-btn');
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = '✓ Re-send Watched';
+                submitBtn.style.background = '';
+            }
+
+            const delivery = ev.tracker_delivery || {};
+            const failedOrSkipped = FIX_MATCH_TRACKERS.filter((t) => ['failed', 'skipped'].includes(String(delivery[t] || '').toLowerCase()));
+            const defaults = window.dashboardConfig?.trackerDefaults || {};
+            for (const tracker of FIX_MATCH_TRACKERS) {
+                const checkbox = document.getElementById(`fix-match-trk-${tracker}`);
+                if (!checkbox) continue;
+                checkbox.checked = failedOrSkipped.length > 0
+                    ? failedOrSkipped.includes(tracker)
+                    : Boolean(defaults[tracker]);
+            }
+
+            toggleFixMatchFields(mediaType);
+            openModal('fix-match-modal');
+        }
+
+        function closeFixMatchModal() {
+            closeModal('fix-match-modal');
+        }
+
+        async function searchFixMatchCatalog() {
+            const query = document.getElementById('fix-match-search-input')?.value.trim() || '';
+            if (!query) return;
+            const mediaType = document.getElementById('fix-match-type')?.value === 'episode' ? 'show' : 'movie';
+            const loading = document.getElementById('fix-match-search-loading');
+            const resultsEl = document.getElementById('fix-match-search-results');
+            if (loading) loading.style.display = 'block';
+            if (resultsEl) resultsEl.replaceChildren();
+            try {
+                const url = isDemo
+                    ? `/api/search?demo=true&query=${encodeURIComponent(query)}&type=${mediaType}`
+                    : `/api/search?query=${encodeURIComponent(query)}&type=${mediaType}`;
+                const data = await apiJson(url);
+                if (loading) loading.style.display = 'none';
+                const items = Array.isArray(data?.results) ? data.results : [];
+                if (!items.length) {
+                    if (resultsEl) resultsEl.innerHTML = '<div class="u-color-text-muted u-font-size-12px">No matching titles found.</div>';
+                    return;
+                }
+                const html = items.slice(0, 8).map((item) => {
+                    const kind = item.type || (item.movie ? 'movie' : 'show');
+                    const obj = item.movie || item.show || item;
+                    const ids = obj.ids || {};
+                    const idBadges = [
+                        ids.imdb ? `IMDb: ${ids.imdb}` : '',
+                        ids.tmdb ? `TMDb: ${ids.tmdb}` : '',
+                        ids.tvdb ? `TVDb: ${ids.tvdb}` : '',
+                    ].filter(Boolean).join(' · ');
+                    const encoded = encodeURIComponentForInlineJs(JSON.stringify({
+                        kind,
+                        title: obj.title || '',
+                        year: obj.year ?? null,
+                        ids,
+                    }));
+                    return `<div class="u-display-flex u-justify-content-space-between u-align-items-center u-gap-8px u-background-bg-surface u-border-1px-solid-334155 u-border-radius-6px u-padding-6px-10px">
+                        <div class="u-font-size-12px">
+                            <strong>${escapeHtml(obj.title || '')}</strong>${obj.year ? ` (${escapeHtml(obj.year)})` : ''}
+                            ${idBadges ? `<div class="u-color-text-muted u-font-size-11px">${escapeHtml(idBadges)}</div>` : ''}
+                        </div>
+                        <button type="button" class="btn-sm u-background-accent-color u-color-accent-text u-padding-4px-10px u-font-size-11px" onclick="applyFixMatchCandidate('${encoded}')">Use</button>
+                    </div>`;
+                }).join('');
+                if (resultsEl) resultsEl.innerHTML = html;
+            } catch (err) {
+                if (loading) loading.style.display = 'none';
+                if (resultsEl) resultsEl.innerHTML = `<div class="u-color-ef4444 u-font-size-12px">${escapeHtml(err.message || 'Search failed')}</div>`;
+            }
+        }
+
+        function applyFixMatchCandidate(encodedJson) {
+            try {
+                const candidate = JSON.parse(decodeURIComponent(encodedJson));
+                const isEpisode = document.getElementById('fix-match-type')?.value === 'episode';
+                if (isEpisode) {
+                    document.getElementById('fix-match-show-title').value = candidate.title || '';
+                } else {
+                    document.getElementById('fix-match-title').value = candidate.title || '';
+                }
+                if (candidate.year !== null && candidate.year !== undefined) {
+                    document.getElementById('fix-match-year').value = String(candidate.year);
+                }
+                const ids = candidate.ids || {};
+                document.getElementById('fix-match-imdb').value = ids.imdb ? String(ids.imdb) : '';
+                document.getElementById('fix-match-tmdb').value = ids.tmdb ? String(ids.tmdb) : '';
+                document.getElementById('fix-match-tvdb').value = ids.tvdb ? String(ids.tvdb) : '';
+                const statusEl = document.getElementById('fix-match-status');
+                if (statusEl) {
+                    setStatusBanner(statusEl, `Selected "${candidate.title || ''}"${candidate.year ? ` (${candidate.year})` : ''}. Review fields and click Re-send Watched.`, { tone: 'info' });
+                }
+            } catch (_err) {
+                // ignore malformed candidate
+            }
+        }
+
+        async function submitFixMatchResend() {
+            const eventId = document.getElementById('fix-match-event-id')?.value.trim() || '';
+            const mediaType = document.getElementById('fix-match-type')?.value || 'episode';
+            const isEpisode = mediaType === 'episode';
+            const showTitle = document.getElementById('fix-match-show-title')?.value.trim() || '';
+            const title = document.getElementById('fix-match-title')?.value.trim() || '';
+            const rawYear = document.getElementById('fix-match-year')?.value.trim() || '';
+            const parsedYear = rawYear ? parseInt(rawYear, 10) : undefined;
+            const season = isEpisode ? parseInt(document.getElementById('fix-match-season')?.value || '1', 10) : undefined;
+            const episode = isEpisode ? parseInt(document.getElementById('fix-match-episode')?.value || '1', 10) : undefined;
+            const watchedAt = document.getElementById('fix-match-watched-at')?.value.trim() || undefined;
+            const statusEl = document.getElementById('fix-match-status');
+            const submitBtn = document.getElementById('fix-match-submit-btn');
+
+            const ids = {};
+            const imdb = document.getElementById('fix-match-imdb')?.value.trim() || '';
+            const tmdb = document.getElementById('fix-match-tmdb')?.value.trim() || '';
+            const tvdb = document.getElementById('fix-match-tvdb')?.value.trim() || '';
+            if (imdb) ids.imdb = imdb;
+            if (tmdb) ids.tmdb = /^\d+$/.test(tmdb) ? parseInt(tmdb, 10) : tmdb;
+            if (tvdb) ids.tvdb = /^\d+$/.test(tvdb) ? parseInt(tvdb, 10) : tvdb;
+
+            const trackers = FIX_MATCH_TRACKERS.filter((t) => document.getElementById(`fix-match-trk-${t}`)?.checked);
+            if (!trackers.length) {
+                if (statusEl) setStatusBanner(statusEl, 'Select at least one target tracker.', { tone: 'error' });
+                return;
+            }
+            if (isEpisode && !showTitle) {
+                if (statusEl) setStatusBanner(statusEl, 'Enter a Series / Show Title.', { tone: 'error' });
+                return;
+            }
+            if (!isEpisode && !title) {
+                if (statusEl) setStatusBanner(statusEl, 'Enter a Movie Title.', { tone: 'error' });
+                return;
+            }
+
+            const body = {
+                action: 'watched',
+                media_type: mediaType,
+                title: isEpisode ? (title || `Episode ${episode}`) : title,
+                show_title: isEpisode ? showTitle : undefined,
+                year: isEpisode ? undefined : parsedYear,
+                show_year: isEpisode ? parsedYear : undefined,
+                season: isEpisode ? season : undefined,
+                episode: isEpisode ? episode : undefined,
+                ids: isEpisode ? {} : ids,
+                show_ids: isEpisode ? ids : {},
+                watched_at: watchedAt,
+                source_event_id: eventId || undefined,
+                trackers,
+            };
+
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Re-sending...';
+            }
+            try {
+                const url = isDemo ? '/api/scrobble/manual?demo=true' : '/api/scrobble/manual';
+                let res = await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body),
+                });
+                let data = res.ok ? await res.json() : null;
+                if (res.ok && data?.override_available && trackers.length === 1 && !isDemo
+                    && confirmAction(`Incognito is holding this saved viewing. Send a one-time manual history write to ${trackers[0]} anyway? This admin action will be audited.`)) {
+                    body.incognito_override_confirmed = true;
+                    res = await apiFetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body),
+                    });
+                    data = res.ok ? await res.json() : null;
+                }
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || 'Could not re-send this match.');
+                }
+                const state = data?.status || 'success';
+                await fetchEvents();
+                if (state === 'success' || state === 'queued') {
+                    if (statusEl) {
+                        setStatusBanner(statusEl, state === 'success' ? '✓ Re-sent and updated originating Activity row.' : '↻ Saved for automatic retry.', { tone: state === 'success' ? 'success' : 'warning' });
+                    }
+                    window.setTimeout(() => closeFixMatchModal(), 900);
+                } else if (state === 'skipped') {
+                    if (statusEl) setStatusBanner(statusEl, data?.reason || 'Re-send skipped by policy.', { tone: 'warning' });
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = '✓ Re-send Watched';
+                    }
+                } else {
+                    if (statusEl) setStatusBanner(statusEl, 'Some trackers did not confirm delivery. Review Activity details.', { tone: 'error' });
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = '✓ Re-send Watched';
+                    }
+                }
+            } catch (err) {
+                if (statusEl) setStatusBanner(statusEl, err.message || 'Re-send failed.', { tone: 'error' });
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = '✓ Re-send Watched';
+                }
+            }
         }
 });
 
