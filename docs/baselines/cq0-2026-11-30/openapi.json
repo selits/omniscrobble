@@ -331,6 +331,17 @@
               }
             ],
             "title": "Item Ids"
+          },
+          "scan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scan Id"
           }
         },
         "title": "CrossSyncExecuteRequest",
@@ -629,43 +640,22 @@
                 "type": "null"
               }
             ],
-            "title": "Action",
-            "default": "watched"
+            "default": "watched",
+            "title": "Action"
           },
-          "media_type": {
+          "cowatch": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "boolean"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Media Type"
+            "default": false,
+            "title": "Cowatch"
           },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          },
-          "show_title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Show Title"
-          },
-          "year": {
+          "duration_ms": {
             "anyOf": [
               {
                 "type": "integer"
@@ -674,29 +664,7 @@
                 "type": "null"
               }
             ],
-            "title": "Year"
-          },
-          "show_year": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Show Year"
-          },
-          "season": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Season"
+            "title": "Duration Ms"
           },
           "episode": {
             "anyOf": [
@@ -711,17 +679,39 @@
           },
           "ids": {
             "additionalProperties": true,
-            "type": "object",
+            "default": {},
             "title": "Ids",
-            "default": {}
+            "type": "object"
           },
-          "show_ids": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Show Ids",
-            "default": {}
+          "incognito_override_confirmed": {
+            "default": false,
+            "title": "Incognito Override Confirmed",
+            "type": "boolean"
           },
-          "duration_ms": {
+          "media": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media"
+          },
+          "media_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Type"
+          },
+          "season": {
             "anyOf": [
               {
                 "type": "integer"
@@ -730,7 +720,57 @@
                 "type": "null"
               }
             ],
-            "title": "Duration Ms"
+            "title": "Season"
+          },
+          "show_ids": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Show Ids",
+            "type": "object"
+          },
+          "show_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Title"
+          },
+          "show_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Year"
+          },
+          "source_event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Event Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           },
           "trackers": {
             "anyOf": [
@@ -746,23 +786,6 @@
             ],
             "title": "Trackers"
           },
-          "cowatch": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cowatch",
-            "default": false
-          },
-          "incognito_override_confirmed": {
-            "type": "boolean",
-            "title": "Incognito Override Confirmed",
-            "default": false
-          },
           "watched_at": {
             "anyOf": [
               {
@@ -774,32 +797,20 @@
             ],
             "title": "Watched At"
           },
-          "source_event_id": {
+          "year": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Source Event Id"
-          },
-          "media": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Media"
+            "title": "Year"
           }
         },
-        "type": "object",
-        "title": "ManualScrobbleRequest"
+        "title": "ManualScrobbleRequest",
+        "type": "object"
       },
       "MediaBindingRequest": {
         "properties": {
@@ -1713,6 +1724,17 @@
               }
             ],
             "title": "External Url"
+          },
+          "letterboxd_local_diary": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Letterboxd Local Diary"
           },
           "logs": {
             "anyOf": [

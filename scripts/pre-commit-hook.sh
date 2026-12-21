@@ -1,31 +1,38 @@
 #!/usr/bin/env bash
-# Pre-commit hook: Run unit tests and Gitleaks secret detection before committing
-# Install by running: cp scripts/pre-commit-hook.sh .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+# Fast pre-commit hook: Run unified quality gates, Gitleaks, and optional non-Playwright unit tests.
+# Install: cp scripts/pre-commit-hook.sh .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+# Skip unit tests during quick iteration with: FAST_COMMIT=1 git commit ...
 
-set -e
+set -euo pipefail
 
-echo "==> Running pre-commit quality gate..."
+echo "==> Running fast pre-commit quality gate..."
 
-# 1. Run unit tests
-echo "==> Running pytest..."
-if [ -f ".venv/bin/pytest" ]; then
-    .venv/bin/pytest -q
-elif command -v pytest >/dev/null 2>&1; then
-    pytest -q
-fi
+# 1. Unified CI quality gate (ruff, mypy, bundle/docs mirror, JS lint, markdownlint)
+./scripts/check_ci_quality.sh
 
-# 2. Run Gitleaks secret scan
+# 2. Gitleaks secret scan
 echo "==> Running Gitleaks secret detection..."
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     docker run --rm -v "$(pwd):/path" zricethezav/gitleaks:latest detect --source="/path"
 elif command -v gitleaks >/dev/null 2>&1; then
     gitleaks detect
+else
+    echo "⚠ Warning: Neither docker nor gitleaks CLI found; skipping secret scan."
 fi
 
-# 3. Run Markdown lint check
-echo "==> Running Markdown lint check..."
-if [ -f "scripts/lint_markdown.sh" ]; then
-    ./scripts/lint_markdown.sh
+# 3. Fast non-Playwright unit tests (skip with FAST_COMMIT=1)
+if [ "${FAST_COMMIT:-0}" = "1" ]; then
+    echo "==> Skipping unit tests (FAST_COMMIT=1)."
+else
+    echo "==> Running fast unit tests (excluding Playwright)..."
+    if [ -x ".venv/bin/pytest" ]; then
+        .venv/bin/pytest -q --ignore=tests/test_dashboard_playwright.py
+    elif command -v pytest >/dev/null 2>&1; then
+        pytest -q --ignore=tests/test_dashboard_playwright.py
+    else
+        echo "⚠ Error: pytest not found."
+        exit 1
+    fi
 fi
 
-echo "✓ Quality gates passed: 0 test failures, 0 leaked secrets, 0 lint errors."
+echo "✓ Pre-commit checks passed."

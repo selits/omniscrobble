@@ -427,12 +427,16 @@ omniscrobble/
 │   ├── ROADMAP_RELIABILITY.md       # Reliability phases and project follow-up plan
 │   └── .nojekyll                    # Bypass Jekyll processing on GitHub Pages
 ├── scripts/                         # Maintenance, test & asset generation scripts
-│   ├── build_dashboard_bundle.py    # Pure-Python ES module graph validator & bundler for dashboard.js
+│   ├── build_dashboard_bundle.py    # Pure-Python ES module bundler for dashboard.js and docs/assets/dashboard.js mirror
+│   ├── check_ci_quality.sh          # Unified local/CI quality gate (ruff, mypy, bundle, JS lint, markdownlint)
 │   ├── check_quality.py             # Rejects new lint debt and requires resolved debt to leave the baseline
 │   ├── ruff_baseline.json           # Reviewed existing Ruff diagnostic fingerprints
 │   ├── test_local.sh                # Local quality gates, including bundle consistency
 │   ├── lint_markdown.sh             # Markdownlint runner enforcing repository documentation style
-│   ├── pre-commit-hook.sh           # Optional git pre-commit hook (pytest, gitleaks, markdownlint)
+│   ├── pre-commit-hook.sh           # Fast git pre-commit hook (CI quality gate, gitleaks, non-Playwright pytest)
+│   ├── pre-push-hook.sh             # Full git pre-push hook (full pytest including Playwright, gitleaks)
+│   ├── update_openapi_baseline.py   # Deterministic generator/checker for docs/baselines/cq0-2026-11-30/openapi.json
+│   ├── smoke_check.py               # Read-only post-deploy smoke check for root and subpath deployments
 │   ├── simulate_webhook.py          # Synthetic Plex/Jellyfin/Emby webhook generator for local testing
 │   ├── generate_static_demo.py      # Compiles dashboard template & mock datasets into static demo
 │   └── generate_logo_assets.py      # Renders branding, banner, and social card graphics
