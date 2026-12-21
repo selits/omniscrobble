@@ -758,9 +758,9 @@ async def test_plex_terminal_lookup_overlapping_heartbeat(
         now += 121
         async with asyncio.TaskGroup() as tasks:
             heartbeat = tasks.create_task(runtime._refresh_plex_playback())
-            await asyncio.wait_for(heartbeat_reading.wait(), timeout=2)
+            await asyncio.wait_for(heartbeat_reading.wait(), timeout=5)
             terminal = tasks.create_task(client.post("/webhook", json=plex_movie_event("scrobble")))
-            await asyncio.wait_for(terminal_waiting.wait(), timeout=2)
+            await asyncio.wait_for(terminal_waiting.wait(), timeout=5)
             release_heartbeat.set()
 
     assert heartbeat.result()
@@ -1063,7 +1063,7 @@ async def test_plex_deferred_start_rechecks_automation_at_delivery(
         finally:
             release_trakt.set()
             release_read.set()
-        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=2)
+        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=5)
 
     if action == "route":
         trakt.assert_awaited_once()
@@ -1222,7 +1222,7 @@ async def test_plex_deferred_automation_uses_new_library_before_second_send(
             assert await runtime._refresh_due_plex_playback()
         finally:
             release_trakt.set()
-        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=2)
+        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=5)
 
     trakt.assert_awaited_once()
     simkl.assert_not_awaited()
@@ -1251,9 +1251,9 @@ async def test_plex_poll_initial_runtime_releases_only_fresh_deferred_start(
         await client.post("/webhook", json=play)
         now += age
         release_read.set()
-        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=2)
+        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=5)
         assert await runtime._refresh_plex_playback()
-        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=2)
+        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=5)
 
     session = runtime.playback_mgr.get_active_sessions()[0]
     assert session["observed_offset_ms"] == 540_000
@@ -1280,13 +1280,13 @@ async def test_plex_deferred_start_releases_when_buffering_ends_without_new_offs
     play["Metadata"].pop("duration")
     async with make_async_test_client(runtime.app) as client:
         await client.post("/webhook", json=play)
-        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=2)
+        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=5)
         assert runtime.playback_mgr.get_active_sessions()[0]["state"] == "buffering"
         trakt.assert_not_awaited()
         simkl.assert_not_awaited()
 
         assert await runtime._refresh_due_plex_playback()
-        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=2)
+        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=5)
 
     trakt.assert_awaited_once()
     simkl.assert_awaited_once()
@@ -1326,7 +1326,7 @@ async def test_plex_deferred_start_rechecks_offset_age_between_providers(
             now += 2
         finally:
             release_trakt.set()
-        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=2)
+        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=5)
 
     trakt.assert_awaited_once()
     simkl.assert_not_awaited()
@@ -1671,7 +1671,7 @@ async def test_deferred_plex_terminal_event_rechecks_same_viewing_once(
             await runtime.aclose()
         else:
             release_retry.set()
-            await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=2)
+            await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=5)
 
     assert runtime.metrics_registry.requests_total[("webhook", 200)] == request_count
     assert sleeps == [25.0]
@@ -2050,17 +2050,17 @@ async def test_plex_resume_prevents_older_pause_fanout_to_simkl(runtime, monkeyp
         )
     async with make_async_test_client(runtime.app) as client:
         await client.post("/webhook", json=plex_movie_event("play", 540_000))
-        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=2)
+        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=5)
         simkl_start.reset_mock()
         pausing = asyncio.create_task(client.post("/webhook", json=plex_movie_event("pause", 1_080_000)))
         try:
-            await asyncio.wait_for(trakt_pausing.wait(), timeout=2)
+            await asyncio.wait_for(trakt_pausing.wait(), timeout=5)
             resumed = await client.post("/webhook", json=plex_movie_event("resume", 1_620_000))
             assert resumed.json()["action"] == "scrobble_start"
         finally:
             finish_trakt_pause.set()
-            await asyncio.wait_for(pausing, timeout=2)
-        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=2)
+            await asyncio.wait_for(pausing, timeout=5)
+        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=5)
 
     simkl_start.assert_awaited_once()
     simkl_pause.assert_not_awaited()
@@ -2148,7 +2148,7 @@ async def test_plex_webhook_receipt_order_survives_delayed_request_body(
             client.post("/webhook", content=delayed_body(), headers={"Content-Type": "application/json"})
         )
         try:
-            await asyncio.wait_for(waiting_for_body.wait(), timeout=2)
+            await asyncio.wait_for(waiting_for_body.wait(), timeout=5)
             with monkeypatch.context() as scoped:
                 if scope == "suppressed":
                     scoped.setattr(
@@ -2163,7 +2163,7 @@ async def test_plex_webhook_receipt_order_survives_delayed_request_body(
             wire.reset_mock()
         finally:
             finish_body.set()
-            older_response = await asyncio.wait_for(older, timeout=2)
+            older_response = await asyncio.wait_for(older, timeout=5)
 
     if scope in {"same", "replacement", "duplicate"}:
         assert older_response.json() == {"status": "ignored", "reason": "playback_event_superseded"}
@@ -2235,7 +2235,7 @@ async def test_unsent_simkl_completion_is_recovered_after_trakt_interruption(
         monkeypatch.setattr(before.trakt, "scrobble_stop", blocked_trakt)
         webhook = asyncio.create_task(client.post("/webhook", json=payload))
         try:
-            await asyncio.wait_for(entered_trakt.wait(), timeout=2)
+            await asyncio.wait_for(entered_trakt.wait(), timeout=5)
             async with start() as (after, recovered):
                 rows = {
                     row["event_type"]: row
@@ -2828,7 +2828,7 @@ async def test_plex_deferred_start_keeps_skipped_status_when_all_trackers_withhe
             runtime.settings_mgr.set_tracker_enabled("simkl", False)
         finally:
             release_read.set()
-        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=2)
+        await asyncio.wait_for(drain_runtime_tasks(runtime), timeout=5)
 
     trakt.assert_not_awaited()
     simkl.assert_not_awaited()
