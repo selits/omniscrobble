@@ -28,12 +28,16 @@ class ManualScrobbleHandlers:
 
         if request and request.query_params.get("demo") == "true":
             targets = payload.trackers or ["trakt", "simkl"]
-            return {
+            demo_response: dict[str, Any] = {
                 "status": "success",
                 "action": req_action,
                 "result": {"synced_trackers": targets},
                 "cowatch_synced": bool(payload.cowatch),
             }
+            if payload.source_event_id:
+                demo_response["source_event_id"] = payload.source_event_id
+                demo_response["source_event_updated"] = True
+            return demo_response
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
 
@@ -49,18 +53,21 @@ class ManualScrobbleHandlers:
         profile = await self.get_cached_trakt_profile()
         admin_user = (profile.get("username") if profile else None) or "admin"
 
-        if payload.incognito_override_confirmed:
-            principal = self.get_dashboard_principal(request)
-            if principal is None or not self.is_admin_request(request):
-                raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        try:
+            if payload.incognito_override_confirmed:
+                principal = self.get_dashboard_principal(request)
+                if principal is None or not self.is_admin_request(request):
+                    raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
 
-            def audit_override() -> None:
-                self.record_audit(
-                    principal.username, "incognito_manual_history_override", "single-tracker-manual-history"
-                )
+                def audit_override() -> None:
+                    self.record_audit(
+                        principal.username, "incognito_manual_history_override", "single-tracker-manual-history"
+                    )
 
-            return await self.workflow.scrobble(payload, admin_user, audit_override=audit_override)
-        return await self.workflow.scrobble(payload, admin_user)
+                return await self.workflow.scrobble(payload, admin_user, audit_override=audit_override)
+            return await self.workflow.scrobble(payload, admin_user)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     async def remove_history_endpoint(self, payload: RemoveHistoryRequest, request: Request) -> dict[str, Any]:
         """Remove a movie or episode from watched history across selected/all trackers with optional co-watch."""

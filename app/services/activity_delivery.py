@@ -136,7 +136,7 @@ class ActivityDeliveryManager:
         event_id: str,
         delivery: dict[str, str],
         results: Optional[dict[str, Any]] = None,
-    ) -> None:
+    ) -> bool:
         """Persist asynchronous tracker outcomes onto the originating activity event."""
         for event_entry in self.events:
             if event_entry.get("event_id") != event_id:
@@ -183,12 +183,27 @@ class ActivityDeliveryManager:
                 )
                 del history[:-10]
             event_entry["delivery_status"] = self._aggregate_delivery_status(current)
+            if event_entry["delivery_status"] == "success" and event_entry.get("result_status") in {
+                "error",
+                "failed",
+                "ignored",
+                "skipped",
+            }:
+                event_entry["result_status"] = "ok"
+            elif event_entry["delivery_status"] == "queued" and event_entry.get("result_status") in {
+                "error",
+                "failed",
+                "ignored",
+                "skipped",
+            }:
+                event_entry["result_status"] = "queued"
             if isinstance(event_entry.get("decision_trace"), list) and event_entry["decision_trace"]:
                 update_trace_delivery(event_entry["decision_trace"], current)
                 sanitize_activity_delivery_fields(event_entry, self.log_manager.sanitize_line)
             self.save_events()
             self._notify_event_updated(event_entry)
-            return
+            return True
+        return False
 
     def _aggregate_delivery_status(self, delivery: dict[str, str]) -> str:
         return aggregate_delivery_states(delivery.values())

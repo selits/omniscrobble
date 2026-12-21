@@ -2665,3 +2665,117 @@ async def test_settings_hub_failure_alerts_and_incidents_in_browser(admin_dashbo
         await expect(page.locator("#notification-incidents-summary")).to_contain_text("Open incidents:")
     finally:
         runtime.settings_mgr.update_notifications(original)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_activity_fix_match_modal_in_browser(admin_dashboard_page: Page, runtime) -> None:
+    """Admin can open Fix Match on a failed/partial activity row, search catalog, pick IDs, and re-send."""
+    page = admin_dashboard_page
+    original_events = list(runtime.recent_events)
+    captured_requests: list[dict] = []
+
+    async def handle_search(route):
+        await route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "results": [
+                        {
+                            "type": "show",
+                            "show": {
+                                "title": "Friday Night Lights",
+                                "year": 2006,
+                                "ids": {"imdb": "tt0758745", "tmdb": 2178, "tvdb": 79480},
+                            },
+                        }
+                    ]
+                }
+            ),
+        )
+
+    async def handle_manual(route):
+        captured_requests.append(json.loads(route.request.post_data or "{}"))
+        await route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "status": "success",
+                    "action": "watched",
+                    "source_event_id": "pw-fix-evt-1",
+                    "source_event_updated": True,
+                    "result": {"synced_trackers": ["simkl"]},
+                }
+            ),
+        )
+
+    try:
+        runtime.recent_events.clear()
+        runtime.recent_events.append(
+            {
+                "event_id": "pw-fix-evt-1",
+                "operation_id": "pw-fix-evt-1",
+                "timestamp": "2026-12-20 18:17:17",
+                "user": "viewer",
+                "server": "plex",
+                "event": "media.scrobble",
+                "action": "mark_watched",
+                "title": "Friday Night Lights S01E11 - Nevermind",
+                "type": "episode",
+                "show_title": "Friday Night Lights",
+                "progress": "100.0%",
+                "result_status": "error",
+                "delivery_status": "partial",
+                "tracker_delivery": {"trakt": "success", "simkl": "failed"},
+                "media_payload": {
+                    "media_type": "episode",
+                    "title": "Nevermind",
+                    "show_title": "Friday Night Lights",
+                    "year": 2007,
+                    "season": 1,
+                    "episode": 11,
+                    "ids": {"imdb": "tt0937345"},
+                },
+            }
+        )
+
+        await page.route("**/api/search**", handle_search)
+        await page.route("**/api/scrobble/manual**", handle_manual)
+        await page.evaluate("switchWorkspace('activity'); fetchEvents();")
+        fix_btn = page.locator("#events-tbody button:has-text('Fix Match')").first
+        await expect(fix_btn).to_be_visible()
+        await fix_btn.click()
+
+        modal = page.locator("#fix-match-modal")
+        await expect(modal).to_be_visible()
+        await expect(page.locator("#fix-match-trk-simkl")).to_be_checked()
+        await expect(page.locator("#fix-match-trk-trakt")).not_to_be_checked()
+        await expect(page.locator("#fix-match-watched-at")).to_have_value("2026-12-20 18:17:17")
+
+        await page.locator("#fix-match-modal button:has-text('Search')").click()
+        use_btn = page.locator("#fix-match-search-results button:has-text('Use')").first
+        await expect(use_btn).to_be_visible()
+        await use_btn.click()
+
+        await expect(page.locator("#fix-match-year")).to_have_value("2006")
+        await expect(page.locator("#fix-match-imdb")).to_have_value("tt0758745")
+        await expect(page.locator("#fix-match-tvdb")).to_have_value("79480")
+
+        async with page.expect_response(
+            lambda r: "/api/scrobble/manual" in r.url and r.request.method == "POST"
+        ) as resp_info:
+            await page.locator("#fix-match-submit-btn").click()
+        assert (await resp_info.value).status == 200
+        assert len(captured_requests) == 1
+        sent = captured_requests[0]
+        assert sent["source_event_id"] == "pw-fix-evt-1"
+        assert sent["watched_at"] == "2026-12-20 18:17:17"
+        assert sent["show_year"] == 2006
+        assert sent["show_ids"] == {"imdb": "tt0758745", "tmdb": 2178, "tvdb": 79480}
+        assert sent["trackers"] == ["simkl"]
+    finally:
+        await page.unroute("**/api/search**")
+        await page.unroute("**/api/scrobble/manual**")
+        runtime.recent_events.clear()
+        runtime.recent_events.extend(original_events)

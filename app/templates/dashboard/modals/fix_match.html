@@ -1,0 +1,109 @@
+    <!-- Fix Match / Re-send Modal -->
+    <div id="fix-match-modal" class="modal" onclick="if(event.target===this)closeFixMatchModal()">
+        <div class="modal-dialog modal-dialog-md">
+            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-10px">
+                <h3 class="u-margin-0 u-font-size-18px u-color-text-main u-display-flex u-align-items-center u-gap-8px">
+                    <span>🔧</span> Fix Match &amp; Re-send
+                </h3>
+                <button type="button" onclick="closeFixMatchModal()" aria-label="Close Fix Match modal" class="u-background-none u-border-none u-color-text-muted u-font-size-20px u-cursor-pointer">&times;</button>
+            </div>
+            <p id="fix-match-subtitle" class="u-color-text-muted u-font-size-12px u-margin-0-0-12px u-line-height-1-4">
+                Update canonical IDs or release year and re-send to selected trackers while preserving the original watch timestamp.
+            </p>
+
+            <!-- Inline Catalog Search -->
+            <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-6px u-padding-10px-12px u-margin-bottom-12px">
+                <form onsubmit="event.preventDefault();searchFixMatchCatalog();" autocomplete="off" class="u-margin-0">
+                    <div class="search-form-row">
+                        <input type="search" id="fix-match-search-input" placeholder="Search Trakt catalog for exact match..."
+                               autocomplete="off"
+                               data-lpignore="true"
+                               data-1p-ignore="true"
+                               class="u-flex-1 u-background-bg-surface u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-13px u-outline-none" />
+                        <button type="submit" class="btn-sm u-background-accent-color u-color-fff u-font-weight-600 u-padding-8px-14px">Search</button>
+                    </div>
+                </form>
+                <div id="fix-match-search-loading" class="u-display-none u-color-accent-color u-font-size-12px u-margin-top-8px">Searching catalog...</div>
+                <div id="fix-match-search-results" class="u-display-flex u-flex-direction-column u-gap-6px u-margin-top-8px u-max-height-180px u-overflow-y-auto"></div>
+            </div>
+
+            <form id="fix-match-form" onsubmit="event.preventDefault();submitFixMatchResend();" class="u-display-flex u-flex-direction-column u-gap-10px u-margin-0">
+                <input type="hidden" id="fix-match-event-id" value="" />
+
+                <div class="u-display-flex u-gap-10px u-flex-wrap-wrap">
+                    <div class="u-flex-1">
+                        <label for="fix-match-type" class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">Media Type</label>
+                        <select id="fix-match-type" onchange="toggleFixMatchFields(this.value)" class="u-width-100 u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-13px u-outline-none">
+                            <option value="episode">TV Show Episode</option>
+                            <option value="movie">Movie</option>
+                        </select>
+                    </div>
+                    <div class="u-flex-1">
+                        <label id="fix-match-year-label" for="fix-match-year" class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">Show Premiere Year</label>
+                        <input type="number" id="fix-match-year" placeholder="e.g. 2006" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-13px u-outline-none" />
+                    </div>
+                </div>
+
+                <div id="fix-match-show-row">
+                    <label for="fix-match-show-title" class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">Series / Show Title</label>
+                    <input type="text" id="fix-match-show-title" placeholder="e.g. Friday Night Lights" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-13px u-outline-none" />
+                </div>
+
+                <div class="u-display-flex u-gap-10px u-flex-wrap-wrap">
+                    <div class="u-flex-2">
+                        <label id="fix-match-title-label" for="fix-match-title" class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">Episode Title</label>
+                        <input type="text" id="fix-match-title" placeholder="Episode or movie title" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-13px u-outline-none" />
+                    </div>
+                    <div id="fix-match-episode-row" class="u-display-flex u-gap-8px u-flex-1">
+                        <div class="u-flex-1">
+                            <label for="fix-match-season" class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">Season</label>
+                            <input type="number" id="fix-match-season" min="0" value="1" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-13px u-outline-none" />
+                        </div>
+                        <div class="u-flex-1">
+                            <label for="fix-match-episode" class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">Episode</label>
+                            <input type="number" id="fix-match-episode" min="1" value="1" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-13px u-outline-none" />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="u-display-flex u-gap-8px u-flex-wrap-wrap">
+                    <div class="u-flex-1">
+                        <label for="fix-match-imdb" class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">IMDb ID</label>
+                        <input type="text" id="fix-match-imdb" placeholder="tt0758745" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
+                    </div>
+                    <div class="u-flex-1">
+                        <label for="fix-match-tmdb" class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">TMDb ID</label>
+                        <input type="text" id="fix-match-tmdb" placeholder="e.g. 2178" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
+                    </div>
+                    <div class="u-flex-1">
+                        <label for="fix-match-tvdb" class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">TVDb ID</label>
+                        <input type="text" id="fix-match-tvdb" placeholder="e.g. 79480" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
+                    </div>
+                </div>
+
+                <div>
+                    <label for="fix-match-watched-at" class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">Original Watched At (UTC / ISO-8601)</label>
+                    <input type="text" id="fix-match-watched-at" placeholder="YYYY-MM-DD HH:MM:SS" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
+                </div>
+
+                <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-6px u-padding-8px-10px">
+                    <div class="u-font-size-12px u-font-weight-600 u-color-text-heading u-margin-bottom-6px">Target Trackers</div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 6px 12px;" class="u-font-size-12px u-color-text-main">
+                        <label class="u-display-flex u-align-items-center u-gap-4px u-cursor-pointer"><input type="checkbox" id="fix-match-trk-trakt" /> Trakt</label>
+                        <label class="u-display-flex u-align-items-center u-gap-4px u-cursor-pointer"><input type="checkbox" id="fix-match-trk-simkl" /> Simkl</label>
+                        <label class="u-display-flex u-align-items-center u-gap-4px u-cursor-pointer"><input type="checkbox" id="fix-match-trk-tmdb" /> TMDb</label>
+                        <label class="u-display-flex u-align-items-center u-gap-4px u-cursor-pointer"><input type="checkbox" id="fix-match-trk-anilist" /> AniList</label>
+                        <label class="u-display-flex u-align-items-center u-gap-4px u-cursor-pointer"><input type="checkbox" id="fix-match-trk-mal" /> MAL</label>
+                        <label class="u-display-flex u-align-items-center u-gap-4px u-cursor-pointer"><input type="checkbox" id="fix-match-trk-letterboxd" /> Letterboxd</label>
+                    </div>
+                </div>
+
+                <div id="fix-match-status" class="u-display-none u-padding-8px-12px u-border-radius-6px u-font-size-12px"></div>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end;" class="u-margin-top-4px">
+                    <button type="button" onclick="closeFixMatchModal()" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-padding-8px-14px">Cancel</button>
+                    <button type="submit" id="fix-match-submit-btn" class="btn-sm u-background-10b981 u-color-fff u-font-weight-600 u-padding-8px-16px">✓ Re-send Watched</button>
+                </div>
+            </form>
+        </div>
+    </div>
