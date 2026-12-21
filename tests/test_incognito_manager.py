@@ -1448,3 +1448,155 @@ def test_saved_episode_series_id_exclusion_matches_same_episode_and_allows_other
     assert manager.allows_saved_media(other_coord, probe_ts)
     assert manager.allows_saved_media(other_show, probe_ts)
     assert not manager.allows_saved_media(no_ids, probe_ts)
+
+
+def test_visible_activity_keeps_confirmed_allowed_session_despite_empty_id_ambiguous_row(incognito):
+    manager, clock = incognito
+    t0 = clock.now
+    allowed_sid = PlaybackSessionIdentity("plex", "srv", "acct", "allowed-1", player_id="Player")
+    allowed = manager.decide_viewing(
+        allowed_sid,
+        owner_id=None,
+        started_at=t0 - 10,
+        ended_at=t0,
+        media_type="movie",
+        canonical_ids={"tmdb": "901"},
+    )
+    assert allowed.decision == "allowed"
+
+    manager.activate_pause("personal", "owner", duration_seconds=60)
+    ambiguous = manager.decide_viewing(
+        PlaybackSessionIdentity("plex", "srv", "acct", "ambig-empty-1", player_id="Player"),
+        owner_id=None,
+        started_at=t0 + 10,
+        ended_at=None,
+        media_type="episode",
+        canonical_ids={},
+    )
+    assert ambiguous.decision == "ambiguous"
+    assert ambiguous.reason_code == "ambiguous_pause_overlap"
+    assert ambiguous.canonical_ids == ()
+
+    event = {
+        "event": "media.scrobble",
+        "title": "Public Film",
+        "timestamp": t0 + 120,
+        "media_payload": {"media_type": "movie", "ids": {"tmdb": "901"}},
+        ACTIVITY_SESSION_KEY: allowed_sid.key_and_confidence()[0],
+    }
+    assert manager.visible_activity([event]) == [event]
+
+
+def test_ended_empty_id_ambiguous_pause_overlap_does_not_hide_newer_viewing_events(incognito):
+    manager, clock = incognito
+    t0 = clock.now
+    manager.activate_pause("personal", "owner", duration_seconds=60)
+    ended_ambiguous = manager.decide_viewing(
+        PlaybackSessionIdentity("plex", "srv", "acct", "ambig-ended", player_id="Player"),
+        owner_id=None,
+        started_at=t0,
+        ended_at=t0 + 50,
+        explicit_end=t0 + 50,
+        media_type="episode",
+        canonical_ids={},
+    )
+    assert ended_ambiguous.decision == "ambiguous"
+    assert ended_ambiguous.reason_code == "ambiguous_pause_overlap"
+    assert ended_ambiguous.ended_at == t0 + 50
+    assert ended_ambiguous.canonical_ids == ()
+
+    clock.now = t0 + 120
+    newer_event = {
+        "event": "media.scrobble",
+        "title": "Newer Public Episode",
+        "timestamp": t0 + 120,
+        "media_payload": {"media_type": "episode", "ids": {"tvdb": "555"}, "season": 1, "episode": 2},
+    }
+    assert manager.visible_activity([newer_event]) == [newer_event]
+
+
+def test_active_open_ended_ambiguous_and_private_empty_id_rows_stay_hidden(incognito):
+    manager, clock = incognito
+    t0 = clock.now
+    manager.activate_pause("personal", "owner", duration_seconds=60)
+    # 1. During active pause
+    during_pause = {
+        "event": "media.scrobble",
+        "title": "During Pause",
+        "timestamp": t0 + 30,
+        "media_payload": {"media_type": "movie", "ids": {"tmdb": "101"}},
+    }
+    assert manager.visible_activity([during_pause]) == []
+
+    # 2. Open-ended (ended_at IS NULL) empty-ID ambiguous_pause_overlap stays hidden
+    open_ambiguous = manager.decide_viewing(
+        PlaybackSessionIdentity("plex", "srv", "acct", "ambig-open", player_id="Player"),
+        owner_id=None,
+        started_at=t0,
+        ended_at=None,
+        media_type="episode",
+        canonical_ids={},
+    )
+    assert open_ambiguous.decision == "ambiguous" and open_ambiguous.ended_at is None
+    assert open_ambiguous.reason_code == "ambiguous_pause_overlap"
+    clock.now = t0 + 120
+    after_pause = {
+        "event": "media.scrobble",
+        "title": "After Pause",
+        "timestamp": t0 + 120,
+        "media_payload": {"media_type": "episode", "ids": {"tvdb": "202"}, "season": 1, "episode": 1},
+    }
+    assert manager.visible_activity([after_pause]) == []
+
+
+def test_ended_empty_id_private_row_remains_hidden(incognito):
+    manager, clock = incognito
+    t0 = clock.now
+    manager.activate_pause("global", duration_seconds=60)
+    priv = manager.decide_viewing(
+        PlaybackSessionIdentity("plex", "srv", "acct", "priv-empty", player_id="Player"),
+        owner_id="owner",
+        started_at=t0,
+        ended_at=t0 + 50,
+        explicit_end=t0 + 50,
+        media_type="movie",
+        canonical_ids={},
+    )
+    assert priv.decision == "private"
+    assert priv.ended_at == t0 + 50
+    assert priv.canonical_ids == ()
+
+    clock.now = t0 + 120
+    after_event = {
+        "event": "media.scrobble",
+        "title": "After Private Empty ID",
+        "timestamp": t0 + 120,
+        "media_payload": {"media_type": "movie", "ids": {"tmdb": "303"}},
+    }
+    assert manager.visible_activity([after_event]) == []
+
+
+def test_visible_activity_logs_privacy_safe_debug_diagnostic_on_error(incognito, caplog):
+    manager, clock = incognito
+    secret_title = "Very Private Film Title"
+    event = {
+        "event": "media.scrobble",
+        "title": secret_title,
+        "timestamp": clock.now,
+        "media_payload": {"media_type": "movie", "ids": {"tmdb": "999999"}},
+    }
+
+    def broken_read():
+        raise sqlite3.OperationalError("db locked")
+
+    original = manager.store.read_transaction
+    manager.store.read_transaction = broken_read
+    try:
+        with caplog.at_level("DEBUG", logger="omniscrobble.incognito"):
+            assert manager.visible_activity([event]) == []
+    finally:
+        manager.store.read_transaction = original
+
+    assert "OperationalError" in caplog.text
+    assert secret_title not in caplog.text
+    assert "999999" not in caplog.text

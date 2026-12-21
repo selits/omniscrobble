@@ -44,10 +44,23 @@
 
 // ---- api.js ----
 __registerModule('./api.js', (__exports, __require, __export) => {
-    __export(__exports, { isAdmin: () => isAdmin, isDemo: () => isDemo, isMember: () => isMember, escapeHtml: () => escapeHtml, encodeURIComponentForInlineJs: () => encodeURIComponentForInlineJs, ApiError: () => ApiError, isAbortError: () => isAbortError, getCsrfToken: () => getCsrfToken, extractApiErrorMessage: () => extractApiErrorMessage, cancelApiRequest: () => cancelApiRequest, apiFetch: () => apiFetch, apiJson: () => apiJson, apiGet: () => apiGet, apiPost: () => apiPost, apiPut: () => apiPut, apiPatch: () => apiPatch, apiDelete: () => apiDelete });
+    __export(__exports, { isAdmin: () => isAdmin, isDemo: () => isDemo, isMember: () => isMember, ROOT_PATH: () => ROOT_PATH, appUrl: () => appUrl, escapeHtml: () => escapeHtml, encodeURIComponentForInlineJs: () => encodeURIComponentForInlineJs, ApiError: () => ApiError, isAbortError: () => isAbortError, getCsrfToken: () => getCsrfToken, extractApiErrorMessage: () => extractApiErrorMessage, cancelApiRequest: () => cancelApiRequest, apiFetch: () => apiFetch, apiJson: () => apiJson, apiGet: () => apiGet, apiPost: () => apiPost, apiPut: () => apiPut, apiPatch: () => apiPatch, apiDelete: () => apiDelete });
         const isAdmin = Boolean(window.dashboardConfig?.isAdmin);
         const isDemo = Boolean(window.dashboardConfig?.isDemo);
         const isMember = window.dashboardConfig?.isMember === true;
+        const rawRootPath = (document.querySelector('meta[name="root-path"]')?.getAttribute('content') || '').trim();
+        const ROOT_PATH = rawRootPath === '/' ? '' : rawRootPath.replace(/\/+$/, '');
+
+        function appUrl(path) {
+            const value = String(path ?? '');
+            if (!ROOT_PATH || !value.startsWith('/') || value.startsWith('//')) {
+                return value;
+            }
+            if (value === ROOT_PATH || value.startsWith(`${ROOT_PATH}/`) || value.startsWith(`${ROOT_PATH}?`)) {
+                return value;
+            }
+            return `${ROOT_PATH}${value}`;
+        }
 
         function escapeHtml(str) {
             return String(str || '')
@@ -235,7 +248,8 @@ __registerModule('./api.js', (__exports, __require, __export) => {
 
             const loadingSnapshot = applyApiLoadingState(loading, true);
             try {
-                return await window.fetch(url, fetchOptions);
+                const resolvedUrl = typeof url === 'string' ? appUrl(url) : url;
+                return await window.fetch(resolvedUrl, fetchOptions);
             } catch (error) {
                 if (isAbortError(error)) {
                     throw new ApiError('Request cancelled.', { status: 0, isAborted: true });
@@ -319,6 +333,8 @@ __registerModule('./api.js', (__exports, __require, __export) => {
 
         window.OmniscrobbleApi = Object.freeze({
             ApiError,
+            ROOT_PATH,
+            appUrl,
             apiFetch,
             apiJson,
             apiGet,
@@ -1514,7 +1530,7 @@ __registerModule('./core.js', (__exports, __require, __export) => {
 // ---- accounts.js ----
 __registerModule('./accounts.js', (__exports, __require, __export) => {
     __export(__exports, { closeAccountModal: () => closeAccountModal, logoutDashboardAccount: () => logoutDashboardAccount, openAccountModal: () => openAccountModal });
-    const { apiJson } = __require('./api.js');
+    const { apiJson, appUrl } = __require('./api.js');
     const openPartnerTrackerAuth = (...__args) => __omniExports['./tracker_auth.js'].openPartnerTrackerAuth(...__args);
     const { closeModal, confirmAction, openModal, registerModal } = __require('./ui.js');
 
@@ -1535,7 +1551,7 @@ __registerModule('./accounts.js', (__exports, __require, __export) => {
         async function logoutDashboardAccount() {
             try {
                 await accountRequest('/api/account/logout', 'POST');
-                window.location.href = '/login';
+                window.location.href = appUrl('/login');
             } catch (error) { alert(error.message); }
         }
 
@@ -1689,7 +1705,7 @@ __registerModule('./accounts.js', (__exports, __require, __export) => {
                         if (renameField && renameField.input.value.trim()) payload.new_username = renameField.input.value.trim();
                         await accountRequest(`/api/admin/accounts/${encodeURIComponent(account.username)}`, 'PATCH', payload);
                         password.input.value = '';
-                        if (me.source === 'local_account' && me.username === account.username) { window.location.href = '/login'; return; }
+                        if (me.source === 'local_account' && me.username === account.username) { window.location.href = appUrl('/login'); return; }
                         await openAccountModal();
                     });
                     const actions = document.createElement('div');
@@ -1698,7 +1714,7 @@ __registerModule('./accounts.js', (__exports, __require, __export) => {
                     actions.append(save, accountButton('Delete', async () => {
                         if (!confirmAction(`Delete household account ${account.username}?`)) return;
                         await accountRequest(`/api/admin/accounts/${encodeURIComponent(account.username)}`, 'DELETE');
-                        if (me.source === 'local_account' && me.username === account.username) { window.location.href = '/login'; return; }
+                        if (me.source === 'local_account' && me.username === account.username) { window.location.href = appUrl('/login'); return; }
                         await openAccountModal();
                     }, 'account-delete-button'));
                     form.append(actions);
@@ -4590,7 +4606,7 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
 // ---- cowatch.js ----
 __registerModule('./cowatch.js', (__exports, __require, __export) => {
     __export(__exports, { addCowatchDevice: () => addCowatchDevice, addCowatchShow: () => addCowatchShow, closeHouseholdRuleModal: () => closeHouseholdRuleModal, createBackupSnapshot: () => createBackupSnapshot, deleteHouseholdRule: () => deleteHouseholdRule, downloadBackup: () => downloadBackup, filterCowatchChips: () => filterCowatchChips, loadBackupSnapshotStatus: () => loadBackupSnapshotStatus, loadHouseholdRules: () => loadHouseholdRules, onCowatchShowInput: () => onCowatchShowInput, openHouseholdRuleModal: () => openHouseholdRuleModal, promptLinkAccount: () => promptLinkAccount, quickAddShow: () => quickAddShow, quickSyncPartner: () => quickSyncPartner, removeCowatchDevice: () => removeCowatchDevice, removeCowatchShow: () => removeCowatchShow, selectSonarrShow: () => selectSonarrShow, submitHouseholdRule: () => submitHouseholdRule, toggleHouseholdRule: () => toggleHouseholdRule, uploadBackup: () => uploadBackup });
-    const { apiFetch, encodeURIComponentForInlineJs, escapeHtml, isAdmin, isDemo } = __require('./api.js');
+    const { apiFetch, appUrl, encodeURIComponentForInlineJs, escapeHtml, isAdmin, isDemo } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
     const { closeModal, confirmAction, filterElementsByQuery, openModal, registerModal } = __require('./ui.js');
 
@@ -4863,7 +4879,7 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
             }
             const uname = prompt('Enter media server username:');
             if (uname && uname.trim()) {
-                window.location.href = '/auth?user=' + encodeURIComponent(uname.trim());
+                window.location.href = appUrl('/auth?user=' + encodeURIComponent(uname.trim()));
             }
         }
 
@@ -5030,7 +5046,7 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
         function downloadBackup() {
             if (!isAdmin) { openUnlockModal(); return; }
             if (isDemo) { alert('Demo mode: backup download simulated.'); return; }
-            window.location.assign('/api/backup');
+            window.location.assign(appUrl('/api/backup'));
         }
 
         function formatBackupScheduleSummary(schedule) {
@@ -6980,7 +6996,7 @@ __registerModule('./arr.js', (__exports, __require, __export) => {
 __registerModule('./tracker_auth.js', (__exports, __require, __export) => {
     __export(__exports, { closeAnilistModal: () => closeAnilistModal, closeCrossSyncModal: () => closeCrossSyncModal, closeMalModal: () => closeMalModal, closeSimklModal: () => closeSimklModal, disconnectAnilist: () => disconnectAnilist, disconnectMal: () => disconnectMal, disconnectSimkl: () => disconnectSimkl, disconnectTrakt: () => disconnectTrakt, executeAllCrossSync: () => executeAllCrossSync, executeSelectedCrossSync: () => executeSelectedCrossSync, fetchCrossSyncDiscrepancies: () => fetchCrossSyncDiscrepancies, fetchSimklStatus: () => fetchSimklStatus, filterCrossSync: () => filterCrossSync, openAnilistModal: () => openAnilistModal, openCrossSyncModal: () => openCrossSyncModal, openMalModal: () => openMalModal, openPartnerTrackerAuth: () => openPartnerTrackerAuth, openSimklModal: () => openSimklModal, startSimklPinFlow: () => startSimklPinFlow, submitAnilistToken: () => submitAnilistToken, submitMalToken: () => submitMalToken, toggleCrossSyncItem: () => toggleCrossSyncItem, toggleSelectAllCrossSync: () => toggleSelectAllCrossSync, triggerBackgroundCloudSync: () => triggerBackgroundCloudSync, updateDynamicSubtitle: () => updateDynamicSubtitle });
     const { openAccountModal } = __require('./accounts.js');
-    const { apiFetch, escapeHtml, isAdmin, isDemo, isMember } = __require('./api.js');
+    const { apiFetch, appUrl, escapeHtml, isAdmin, isDemo, isMember } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
     const { closeModal, confirmAction, openModal, registerModal, syncSelectionState } = __require('./ui.js');
 
@@ -7262,7 +7278,7 @@ SIMKL_ENABLED=true</pre>
                         </ul>
                     </div>
                     <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-top-8px">
-                        <a href="${isDemo ? 'javascript:void(0)' : '/auth/anilist'}" ${isDemo ? 'onclick="alert(\'Token portal is simulated in demo mode.\')"' : ''} class="btn-sm u-background-bg-surface u-border-1px-solid-var-border-color u-color-accent-color u-text-decoration-none u-padding-6px-12px u-font-size-12px">Update Token Portal ↗</a>
+                        <a href="${isDemo ? 'javascript:void(0)' : appUrl('/auth/anilist')}" ${isDemo ? 'onclick="alert(\'Token portal is simulated in demo mode.\')"' : ''} class="btn-sm u-background-bg-surface u-border-1px-solid-var-border-color u-color-accent-color u-text-decoration-none u-padding-6px-12px u-font-size-12px">Update Token Portal ↗</a>
                         <button onclick="disconnectAnilist(this)" class="btn-sm u-background-7f1d1d u-border-1px-solid-ef4444 u-color-fee2e2">Disconnect AniList</button>
                     </div>
                 `;
@@ -7410,7 +7426,7 @@ SIMKL_ENABLED=true</pre>
                         </ul>
                     </div>
                     <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-top-8px">
-                        <a href="${isDemo ? 'javascript:void(0)' : '/auth/mal'}" ${isDemo ? 'onclick="alert(\'Token portal is simulated in demo mode.\')"' : ''} class="btn-sm u-background-bg-surface u-border-1px-solid-var-border-color u-color-818cf8 u-text-decoration-none u-padding-6px-12px u-font-size-12px">Update Token Portal ↗</a>
+                        <a href="${isDemo ? 'javascript:void(0)' : appUrl('/auth/mal')}" ${isDemo ? 'onclick="alert(\'Token portal is simulated in demo mode.\')"' : ''} class="btn-sm u-background-bg-surface u-border-1px-solid-var-border-color u-color-818cf8 u-text-decoration-none u-padding-6px-12px u-font-size-12px">Update Token Portal ↗</a>
                         <button onclick="disconnectMal(this)" class="btn-sm u-background-7f1d1d u-border-1px-solid-ef4444 u-color-fee2e2">Disconnect MAL</button>
                     </div>
                 `;
@@ -7861,7 +7877,7 @@ SIMKL_ENABLED=true</pre>
 
         async function openPartnerTrackerAuth(tracker, user) {
             if (tracker === 'trakt') {
-                window.location.href = `/auth?user=${encodeURIComponent(user)}`;
+                window.location.href = appUrl(`/auth?user=${encodeURIComponent(user)}`);
                 return;
             }
             if (tracker === 'simkl') {
@@ -8804,7 +8820,7 @@ __registerModule('./automation_rules.js', (__exports, __require, __export) => {
 __registerModule('./command_palette.js', (__exports, __require, __export) => {
     __export(__exports, { closeCommandPalette: () => closeCommandPalette, dismissSetupChecklist: () => dismissSetupChecklist, handleCommandPaletteKeydown: () => handleCommandPaletteKeydown, initModalAccessibility: () => initModalAccessibility, openCommandPalette: () => openCommandPalette, openListenerRecovery: () => openListenerRecovery, openQueueRecovery: () => openQueueRecovery, openTrackerRecovery: () => openTrackerRecovery, refreshRecoveryChecks: () => refreshRecoveryChecks, renderCommandPalette: () => renderCommandPalette, restoreSetupChecklist: () => restoreSetupChecklist, switchWorkspace: () => switchWorkspace, toggleCommandPalette: () => toggleCommandPalette, updateSetupChecklist: () => updateSetupChecklist });
     const { fetchEvents, getAllEvents, retryQueue, setActivityFilter, setActivitySearch, setActivityUser } = __require('./activity.js');
-    const { apiFetch, isAdmin, isDemo } = __require('./api.js');
+    const { apiFetch, appUrl, isAdmin, isDemo } = __require('./api.js');
     const { openAddArrModal } = __require('./arr.js');
     const { loadAutomationRules } = __require('./automation_rules.js');
     const { openManualScrobbleModal } = __require('./core.js');
@@ -9397,7 +9413,7 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
         // PWA Service Worker Registration
         if (!isDemo && 'serviceWorker' in navigator) {
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/sw.js').then((reg) => {
+                navigator.serviceWorker.register(appUrl('/sw.js')).then((reg) => {
                     reg.update().catch(() => {});
                 }).catch(() => {});
             });
@@ -9408,7 +9424,7 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
 __registerModule('./stream.js', (__exports, __require, __export) => {
     __export(__exports, { setLiveStreamEnabled: () => setLiveStreamEnabled, isLiveStreamConnected: () => isLiveStreamConnected, getLiveStreamState: () => getLiveStreamState });
     const { fetchEvents, loadQueueInspector } = __require('./activity.js');
-    const { isDemo } = __require('./api.js');
+    const { appUrl, isDemo } = __require('./api.js');
     const { refreshIncognitoSessions, refreshIncognitoStatus } = __require('./incognito.js');
     const { fetchPlayback } = __require('./playback.js');
     const { isModalOpen } = __require('./ui.js');
@@ -9511,7 +9527,7 @@ __registerModule('./stream.js', (__exports, __require, __export) => {
                 reconnectTimer = null;
             }
             closeEventSource();
-            const source = new EventSource('/api/stream');
+            const source = new EventSource(appUrl('/api/stream'));
             eventSource = source;
 
             const markConnected = () => {

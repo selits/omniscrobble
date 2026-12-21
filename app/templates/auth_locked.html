@@ -26,7 +26,7 @@
         <div id="auth-err" style="color:#ef4444;font-size:12px;margin-bottom:12px;display:none;"></div>
         <button id="auth-unlock-btn" onclick="submitAuthUnlock()" class="btn" style="margin-bottom:14px;">Unlock &rarr;</button>
         <div style="margin-top:6px;">
-            <a href="/" style="color:#94a3b8;font-size:13px;text-decoration:none;">&larr; Return to Dashboard</a>
+            <a href="{{ROOT_PATH}}/" style="color:#94a3b8;font-size:13px;text-decoration:none;">&larr; Return to Dashboard</a>
         </div>
     </div>
     <script>
@@ -38,7 +38,7 @@
             err.style.display = 'none';
             if (btn) { btn.disabled = true; btn.textContent = 'Unlocking...'; }
             try {
-                const res = await fetch('/api/admin/unlock', {
+                const res = await fetch('{{ROOT_PATH}}/api/admin/unlock', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ token: s })

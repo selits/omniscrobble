@@ -136,7 +136,7 @@ def render_backup_card(is_admin: bool) -> str:
     )
     if is_admin:
         backup_actions_html = (
-            '<a href="/api/backup" download class="btn-sm backup-action-button backup-download-button">'
+            '<a href="{{ROOT_PATH}}/api/backup" download class="btn-sm backup-action-button backup-download-button">'
             "💾 Download Backup (.zip)</a>"
             '<label class="btn-sm backup-action-button backup-restore-button">'
             "📤 Restore Backup (.zip)"

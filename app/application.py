@@ -137,7 +137,7 @@ async def security_and_cache_middleware(request: Request, call_next: RequestResp
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     if is_https_request(request):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-    path = request.url.path
+    path = _request_route_path(request.scope)
     if path in {"/", "/demo", "/sw.js"} or path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
@@ -167,7 +167,8 @@ def create_app(
     This function never imports the legacy production assembly or constructs
     storage/clients. app.main still assembles legacy routes after calling it.
     """
-    application = FastAPI(title="Omniscrobble", version=version, lifespan=lifespan)
+    root_path = getattr(config, "ROOT_PATH", "") or ""
+    application = FastAPI(title="Omniscrobble", version=version, lifespan=lifespan, root_path=root_path)
     application.add_exception_handler(ConnectionTargetError, connection_target_error)
     application.add_exception_handler(RequestValidationError, _handle_request_validation_error)
     application.state.config = config

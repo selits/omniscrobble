@@ -310,7 +310,7 @@ async def test_consolidated_auth_templates_and_handlers_share_csrf_and_xss_contr
     )
     locked = await auth_handlers.auth_page(_make_request())
     assert locked.status_code == 401
-    assert AUTH_LOCKED_HTML in locked.body.decode("utf-8")
+    assert AUTH_LOCKED_HTML.replace("{{ROOT_PATH}}", "") in locked.body.decode("utf-8")
 
 
 def test_runtime_preserves_extracted_compatibility_exports():

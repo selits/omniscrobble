@@ -1,6 +1,19 @@
         export const isAdmin = Boolean(window.dashboardConfig?.isAdmin);
         export const isDemo = Boolean(window.dashboardConfig?.isDemo);
         export const isMember = window.dashboardConfig?.isMember === true;
+        const rawRootPath = (document.querySelector('meta[name="root-path"]')?.getAttribute('content') || '').trim();
+        export const ROOT_PATH = rawRootPath === '/' ? '' : rawRootPath.replace(/\/+$/, '');
+
+        export function appUrl(path) {
+            const value = String(path ?? '');
+            if (!ROOT_PATH || !value.startsWith('/') || value.startsWith('//')) {
+                return value;
+            }
+            if (value === ROOT_PATH || value.startsWith(`${ROOT_PATH}/`) || value.startsWith(`${ROOT_PATH}?`)) {
+                return value;
+            }
+            return `${ROOT_PATH}${value}`;
+        }
 
         export function escapeHtml(str) {
             return String(str || '')
@@ -188,7 +201,8 @@
 
             const loadingSnapshot = applyApiLoadingState(loading, true);
             try {
-                return await window.fetch(url, fetchOptions);
+                const resolvedUrl = typeof url === 'string' ? appUrl(url) : url;
+                return await window.fetch(resolvedUrl, fetchOptions);
             } catch (error) {
                 if (isAbortError(error)) {
                     throw new ApiError('Request cancelled.', { status: 0, isAborted: true });
@@ -272,6 +286,8 @@
 
         window.OmniscrobbleApi = Object.freeze({
             ApiError,
+            ROOT_PATH,
+            appUrl,
             apiFetch,
             apiJson,
             apiGet,

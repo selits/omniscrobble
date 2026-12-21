@@ -6,7 +6,7 @@
             setActivitySearch,
             setActivityUser,
         } from './activity.js';
-        import { apiFetch, isAdmin, isDemo } from './api.js';
+        import { apiFetch, appUrl, isAdmin, isDemo } from './api.js';
         import { openAddArrModal } from './arr.js';
         import { loadAutomationRules } from './automation_rules.js';
         import { openManualScrobbleModal } from './core.js';
@@ -599,7 +599,7 @@
         // PWA Service Worker Registration
         if (!isDemo && 'serviceWorker' in navigator) {
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/sw.js').then((reg) => {
+                navigator.serviceWorker.register(appUrl('/sw.js')).then((reg) => {
                     reg.update().catch(() => {});
                 }).catch(() => {});
             });

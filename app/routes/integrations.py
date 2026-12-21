@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from app.services.auth_templates import (
     render_anilist_auth_page,
+    render_auth_locked_page,
     render_mal_auth_page,
     render_simkl_auth_page,
 )
@@ -209,8 +210,11 @@ class TrackerAccountHandlers:
         return {"status": "ok", "message": "Simkl disconnected"}
 
     async def auth_simkl_page(self, request: Request):
+        root_path = str(request.scope.get("root_path") or "").rstrip("/")
         if not self.is_admin_request(request):
-            return HTMLResponse(content=self.auth_locked_html, status_code=401)
+            return HTMLResponse(
+                content=render_auth_locked_page(self.auth_locked_html, root_path=root_path), status_code=401
+            )
         user = self._user(request)
         self._authorize(request, user)
         client = self._client(user, "simkl")
@@ -219,6 +223,7 @@ class TrackerAccountHandlers:
                 already_connected=bool(client.is_authenticated()),
                 user_name=getattr(client, "user_name", None),
                 target_uname=user,
+                root_path=root_path,
             )
         )
 
@@ -267,12 +272,16 @@ class TrackerAccountHandlers:
         return {"status": "ok", "message": "AniList disconnected"}
 
     async def auth_anilist_page(self, request: Request):
+        root_path = str(request.scope.get("root_path") or "").rstrip("/")
         if not self.is_admin_request(request):
-            return HTMLResponse(content=self.auth_locked_html, status_code=401)
+            return HTMLResponse(
+                content=render_auth_locked_page(self.auth_locked_html, root_path=root_path), status_code=401
+            )
         return HTMLResponse(
             content=render_anilist_auth_page(
                 already_connected=bool(self.anilist.is_authenticated()),
                 user_name=getattr(self.anilist, "user_name", None),
+                root_path=root_path,
             )
         )
 
@@ -305,12 +314,16 @@ class TrackerAccountHandlers:
         return {"status": "ok", "message": "MyAnimeList disconnected"}
 
     async def auth_mal_page(self, request: Request):
+        root_path = str(request.scope.get("root_path") or "").rstrip("/")
         if not self.is_admin_request(request):
-            return HTMLResponse(content=self.auth_locked_html, status_code=401)
+            return HTMLResponse(
+                content=render_auth_locked_page(self.auth_locked_html, root_path=root_path), status_code=401
+            )
         return HTMLResponse(
             content=render_mal_auth_page(
                 already_connected=bool(self.mal.is_authenticated()),
                 user_name=getattr(self.mal, "user_name", None),
+                root_path=root_path,
             )
         )
 

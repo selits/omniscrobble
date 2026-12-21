@@ -14,6 +14,7 @@ from app.application import is_https_request
 from app.routes.route_binding import RouteSpec, create_bound_router
 from app.services.auth_templates import (
     AUTH_LOCKED_HTML,
+    render_auth_locked_page,
     render_dashboard_login_page,
     render_trakt_auth_page,
 )
@@ -60,6 +61,7 @@ class DashboardHandlers:
         )
         view = await self.builder.gather(scope)
         rendered = self.builder.dashboard_renderer.render_template(self.template, view.replacements)
+        rendered = rendered.replace("{{ROOT_PATH}}", view.replacements.get("{{ROOT_PATH}}", ""))
         result = HTMLResponse(
             content=rendered,
             headers={
@@ -69,6 +71,7 @@ class DashboardHandlers:
             },
         )
         config = self.builder.config
+        cookie_path = getattr(config, "ROOT_PATH", "") or "/"
         query_token = request.query_params.get("token")
         if (
             not is_demo
@@ -84,7 +87,7 @@ class DashboardHandlers:
                 httponly=True,
                 secure=scope.is_https,
                 samesite="lax",
-                path="/",
+                path=cookie_path,
                 max_age=86400 * 30,
             )
         if (
@@ -99,7 +102,7 @@ class DashboardHandlers:
                 httponly=False,
                 secure=scope.is_https,
                 samesite=cast(Literal["lax", "strict", "none"], config.COOKIE_SAMESITE or "lax"),
-                path="/",
+                path=cookie_path,
                 max_age=86400 * 30,
             )
         return result
@@ -116,13 +119,19 @@ class AuthPageHandlers:
     auth_locked_html: str = AUTH_LOCKED_HTML
 
     async def auth_page(self, request: Request, user: Optional[str] = None) -> HTMLResponse:
+        root_path = str(request.scope.get("root_path") or "").rstrip("/")
         principal = self.get_dashboard_principal(request)
         if not principal:
-            return HTMLResponse(content=self.auth_locked_html, status_code=401)
+            return HTMLResponse(
+                content=render_auth_locked_page(self.auth_locked_html, root_path=root_path), status_code=401
+            )
         try:
             target_uname = self.profile_for_request(request, user)
         except HTTPException as exc:
-            return HTMLResponse(content=self.auth_locked_html, status_code=exc.status_code)
+            return HTMLResponse(
+                content=render_auth_locked_page(self.auth_locked_html, root_path=root_path),
+                status_code=exc.status_code,
+            )
         target_client = self.user_mgr.get_client(target_uname)
         already_connected = bool(target_client.is_authenticated())
         default_username = ""
@@ -133,11 +142,13 @@ class AuthPageHandlers:
             target_uname=target_uname,
             already_connected=already_connected,
             default_username=default_username,
+            root_path=root_path,
         )
         return HTMLResponse(content=rendered)
 
     async def dashboard_login_page(self, request: Request) -> Response:
+        root_path = str(request.scope.get("root_path") or "").rstrip("/")
         principal = self.get_dashboard_principal(request)
         if principal:
-            return RedirectResponse(url="/", status_code=303)
-        return HTMLResponse(content=render_dashboard_login_page())
+            return RedirectResponse(url=f"{root_path}/", status_code=303)
+        return HTMLResponse(content=render_dashboard_login_page(root_path=root_path))

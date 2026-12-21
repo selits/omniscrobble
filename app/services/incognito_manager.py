@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import re
 import secrets
@@ -38,6 +39,7 @@ _START_CLOCK_TOLERANCE_SECONDS = 1.0
 _MAX_LOG_SESSION_SPAN_SECONDS = 21600.0
 _DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _CATALOG_PROVIDERS = {"imdb", "tmdb", "tvdb", "trakt", "simkl"} | _ANIME_CATALOG_KEYS.keys()
+logger = logging.getLogger("omniscrobble.incognito")
 
 
 @dataclass(frozen=True)
@@ -1348,7 +1350,8 @@ class IncognitoManager:
     @staticmethod
     def _saved_exclusions(connection: sqlite3.Connection) -> list[sqlite3.Row]:
         return connection.execute(
-            "SELECT identity_key, canonical_ids, media_type, season_number, episode_number, started_at, ended_at "
+            "SELECT identity_key, canonical_ids, media_type, season_number, episode_number, "
+            "started_at, ended_at, decision, reason_code "
             "FROM session_decisions WHERE decision IN ('private', 'ambiguous')"
         ).fetchall()
 
@@ -1465,6 +1468,16 @@ class IncognitoManager:
             except (TypeError, ValueError):
                 return False
             if not isinstance(saved_ids, dict) or not saved_ids:
+                if (
+                    isinstance(saved_ids, dict)
+                    and row["decision"] == "ambiguous"
+                    and row["reason_code"] == "ambiguous_pause_overlap"
+                    and end is not None
+                    and timestamp is not None
+                    and not coarse_day
+                    and timestamp > end
+                ):
+                    continue
                 return False
             saved_identifiers = self._catalog_identifiers(saved_ids)
             comparable_identifiers = identifiers
@@ -1574,9 +1587,10 @@ class IncognitoManager:
                     if not self._is_viewing_activity(event)
                     or self._activity_visible(event, pauses, exclusions, decisions)
                 ]
-        except (IncognitoStoreError, OSError, sqlite3.Error, TypeError, ValueError, OverflowError):
+            logger.debug("Incognito visible_activity hiding viewing rows because protection coverage is incomplete")
+        except (IncognitoStoreError, OSError, sqlite3.Error, TypeError, ValueError, OverflowError) as exc:
             # Avoid leaking record contents through a diagnostic on this path.
-            pass
+            logger.debug("Incognito visible_activity fallback triggered (%s)", type(exc).__name__)
         return [event for event in events if not self._is_viewing_activity(event)]
 
     @staticmethod
