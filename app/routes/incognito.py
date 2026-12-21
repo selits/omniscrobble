@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from app.plex_parser import ParsedMedia
@@ -19,7 +19,12 @@ from app.services.incognito_manager import (
     IncognitoManager,
     PlaybackSessionIdentity,
 )
-from app.services.incognito_store import IncognitoStoreError
+from app.services.incognito_store import (
+    MAX_EXCLUSION_LABEL_LENGTH,
+    IncognitoStoreError,
+    normalize_canonical_ids,
+    validate_timezone,
+)
 from app.services.operation_conversion import source_facts_from_media
 from app.services.playback_manager import PlaybackManager
 
@@ -52,6 +57,207 @@ class IncognitoSkipRequest(BaseModel):
     session_id: str = Field(pattern=r"^[A-Za-z0-9_-]{24}$")
 
 
+def _require_strict_bool(value: Any, field_name: str) -> bool:
+    if type(value) is not bool:
+        raise ValueError(f"{field_name} must be a boolean.")
+    return value
+
+
+def _require_strict_int(value: Any, field_name: str, minimum: int, maximum: int | None = None) -> int:
+    if type(value) is not int:
+        raise ValueError(f"{field_name} must be an integer.")
+    if value < minimum or (maximum is not None and value > maximum):
+        if maximum is not None:
+            raise ValueError(f"{field_name} must be between {minimum} and {maximum}.")
+        raise ValueError(f"{field_name} must be at least {minimum}.")
+    return value
+
+
+class IncognitoExclusionCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    media_kind: Literal["movie", "series", "episode"]
+    canonical_ids: dict[str, str | int]
+    season: int | None = None
+    episode: int | None = None
+    label: str = ""
+
+    @field_validator("canonical_ids", mode="before")
+    @classmethod
+    def _validate_canonical_ids(cls, value: Any) -> dict[str, str]:
+        return normalize_canonical_ids(value)
+
+    @field_validator("season", mode="before")
+    @classmethod
+    def _validate_season(cls, value: Any) -> int | None:
+        if value is None:
+            return None
+        return _require_strict_int(value, "season", 0)
+
+    @field_validator("episode", mode="before")
+    @classmethod
+    def _validate_episode(cls, value: Any) -> int | None:
+        if value is None:
+            return None
+        return _require_strict_int(value, "episode", 0)
+
+    @field_validator("label", mode="before")
+    @classmethod
+    def _validate_label(cls, value: Any) -> str:
+        if value is None:
+            return ""
+        if not isinstance(value, str):
+            raise ValueError("label must be a string.")
+        cleaned = value.strip()
+        if len(cleaned) > MAX_EXCLUSION_LABEL_LENGTH:
+            raise ValueError(f"label must be {MAX_EXCLUSION_LABEL_LENGTH} characters or fewer.")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _validate_coordinates(self) -> IncognitoExclusionCreateRequest:
+        if self.media_kind == "episode":
+            if self.season is None or self.episode is None:
+                raise ValueError("Episode exclusion rules require both season and episode.")
+        elif self.season is not None or self.episode is not None:
+            raise ValueError("Only episode exclusion rules may specify season or episode.")
+        return self
+
+
+class IncognitoExclusionPatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    active: bool
+
+    @field_validator("active", mode="before")
+    @classmethod
+    def _validate_active(cls, value: Any) -> bool:
+        return _require_strict_bool(value, "active")
+
+
+class IncognitoScheduleCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    days_mask: int
+    start_minute: int
+    end_minute: int
+    timezone: str
+    active: bool = True
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _validate_name(cls, value: Any) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("name is required.")
+        cleaned = value.strip()
+        if len(cleaned) > 64:
+            raise ValueError("name must be 64 characters or fewer.")
+        return cleaned
+
+    @field_validator("days_mask", mode="before")
+    @classmethod
+    def _validate_days_mask(cls, value: Any) -> int:
+        return _require_strict_int(value, "days_mask", 1, 127)
+
+    @field_validator("start_minute", mode="before")
+    @classmethod
+    def _validate_start_minute(cls, value: Any) -> int:
+        return _require_strict_int(value, "start_minute", 0, 1439)
+
+    @field_validator("end_minute", mode="before")
+    @classmethod
+    def _validate_end_minute(cls, value: Any) -> int:
+        return _require_strict_int(value, "end_minute", 0, 1439)
+
+    @field_validator("timezone", mode="before")
+    @classmethod
+    def _validate_tz(cls, value: Any) -> str:
+        return validate_timezone(value)
+
+    @field_validator("active", mode="before")
+    @classmethod
+    def _validate_active(cls, value: Any) -> bool:
+        return _require_strict_bool(value, "active")
+
+    @model_validator(mode="after")
+    def _validate_window(self) -> IncognitoScheduleCreateRequest:
+        if self.start_minute == self.end_minute:
+            raise ValueError("start_minute and end_minute must differ.")
+        return self
+
+
+class IncognitoSchedulePatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+    days_mask: int | None = None
+    start_minute: int | None = None
+    end_minute: int | None = None
+    timezone: str | None = None
+    active: bool | None = None
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _validate_name(cls, value: Any) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("name must be a non-empty string.")
+        cleaned = value.strip()
+        if len(cleaned) > 64:
+            raise ValueError("name must be 64 characters or fewer.")
+        return cleaned
+
+    @field_validator("days_mask", mode="before")
+    @classmethod
+    def _validate_days_mask(cls, value: Any) -> int | None:
+        if value is None:
+            return None
+        return _require_strict_int(value, "days_mask", 1, 127)
+
+    @field_validator("start_minute", mode="before")
+    @classmethod
+    def _validate_start_minute(cls, value: Any) -> int | None:
+        if value is None:
+            return None
+        return _require_strict_int(value, "start_minute", 0, 1439)
+
+    @field_validator("end_minute", mode="before")
+    @classmethod
+    def _validate_end_minute(cls, value: Any) -> int | None:
+        if value is None:
+            return None
+        return _require_strict_int(value, "end_minute", 0, 1439)
+
+    @field_validator("timezone", mode="before")
+    @classmethod
+    def _validate_tz(cls, value: Any) -> str | None:
+        if value is None:
+            return None
+        return validate_timezone(value)
+
+    @field_validator("active", mode="before")
+    @classmethod
+    def _validate_active(cls, value: Any) -> bool | None:
+        if value is None:
+            return None
+        return _require_strict_bool(value, "active")
+
+    @model_validator(mode="after")
+    def _validate_patch(self) -> IncognitoSchedulePatchRequest:
+        if all(
+            value is None
+            for value in (self.name, self.days_mask, self.start_minute, self.end_minute, self.timezone, self.active)
+        ):
+            raise ValueError("At least one schedule field must be provided.")
+        if self.start_minute is not None and self.end_minute is not None and self.start_minute == self.end_minute:
+            raise ValueError("start_minute and end_minute must differ.")
+        return self
+
+
+_ALLOWED_SEARCH_TYPES = frozenset({"all", "movie", "show", "series", "anime"})
+
+
 @contextmanager
 def _protection_store_access() -> Iterator[None]:
     try:
@@ -77,6 +283,7 @@ class IncognitoHandlers:
         refresh_diary_snapshot: Callable[[], None],
         refresh_expired_diary_snapshot: Callable[[], None] | None = None,
         on_state_change: Callable[[str, str | None, str | None, bool], None] | None = None,
+        search_media: Callable[[str, str | None], Awaitable[list[dict[str, Any]]]] | None = None,
     ) -> None:
         self.incognito_mgr = incognito_mgr
         self.playback_mgr = playback_mgr
@@ -87,6 +294,7 @@ class IncognitoHandlers:
         self.refresh_diary_snapshot = refresh_diary_snapshot
         self.refresh_expired_diary_snapshot = refresh_expired_diary_snapshot
         self.on_state_change = on_state_change
+        self.search_media = search_media
 
     def _notify_state_change(
         self,
@@ -108,6 +316,52 @@ class IncognitoHandlers:
         if not principal or principal.source != "local_account":
             raise HTTPException(status_code=401, detail="Sign in with a local dashboard account for personal controls.")
         return principal
+
+    def _require_any_authenticated_user(self, request: Request) -> None:
+        if self.is_admin_request(request):
+            return
+        principal = self.require_dashboard_permission(request, "view_activity")
+        if not principal or principal.source != "local_account":
+            raise HTTPException(status_code=401, detail="Authentication required.")
+
+    @staticmethod
+    def _owner_key(principal: Any) -> str:
+        return str(principal.privacy_owner_id).strip().lower()
+
+    def _now_utc(self) -> float:
+        return float(self.incognito_mgr._clock())
+
+    @classmethod
+    def _serialize_rule(cls, rule: Mapping[str, Any]) -> dict[str, Any]:
+        return {
+            "rule_id": str(rule["rule_id"]),
+            "scope": str(rule["scope"]),
+            "media_kind": str(rule["media_kind"]),
+            "canonical_ids": dict(rule["canonical_ids"]),
+            "season": rule["season"],
+            "episode": rule["episode"],
+            "label": str(rule.get("label") or ""),
+            "active": bool(rule["active"]),
+            "created_at": cls._iso_timestamp(float(rule["created_at"])),
+            "deactivated_at": (
+                cls._iso_timestamp(float(rule["deactivated_at"])) if rule.get("deactivated_at") is not None else None
+            ),
+        }
+
+    @classmethod
+    def _serialize_schedule(cls, schedule: Mapping[str, Any]) -> dict[str, Any]:
+        return {
+            "schedule_id": str(schedule["schedule_id"]),
+            "scope": str(schedule["scope"]),
+            "name": str(schedule["name"]),
+            "days_mask": int(schedule["days_mask"]),
+            "start_minute": int(schedule["start_minute"]),
+            "end_minute": int(schedule["end_minute"]),
+            "timezone": str(schedule["timezone"]),
+            "active": bool(schedule["active"]),
+            "created_at": cls._iso_timestamp(float(schedule["created_at"])),
+            "updated_at": cls._iso_timestamp(float(schedule["updated_at"])),
+        }
 
     def _record_change(self, request: Request, action: str, subject: str) -> None:
         principal = self.get_dashboard_principal(request)
@@ -372,6 +626,310 @@ class IncognitoHandlers:
         self._notify_state_change("personal", principal.username, principal.privacy_owner_id, session_skipped=True)
         return {"status": "private"}
 
+    def list_exclusions(self, request: Request, include_inactive: bool = False) -> dict[str, Any]:
+        self._require_admin(request)
+        with _protection_store_access():
+            rules = self.incognito_mgr.store.list_exclusion_rules(
+                scope="global", owner_username=None, include_inactive=include_inactive
+            )
+        return {"rules": [self._serialize_rule(rule) for rule in rules]}
+
+    def create_exclusion(self, payload: IncognitoExclusionCreateRequest, request: Request) -> dict[str, Any]:
+        self._require_admin(request)
+        with _protection_store_access():
+            try:
+                rule = self.incognito_mgr.store.create_exclusion_rule(
+                    "global",
+                    None,
+                    payload.media_kind,
+                    payload.canonical_ids,
+                    season=payload.season,
+                    episode=payload.episode,
+                    label=payload.label,
+                    now=self._now_utc(),
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        self._record_change(request, "incognito_rule_created", "global")
+        self._notify_state_change("global")
+        return {"rule": self._serialize_rule(rule)}
+
+    def update_exclusion(
+        self, rule_id: str, payload: IncognitoExclusionPatchRequest, request: Request
+    ) -> dict[str, Any]:
+        self._require_admin(request)
+        with _protection_store_access():
+            existing = self.incognito_mgr.store.get_exclusion_rule(rule_id)
+            if existing is None or existing["scope"] != "global":
+                raise HTTPException(status_code=404, detail="Exclusion rule not found.")
+            updated = self.incognito_mgr.store.set_exclusion_rule_active(
+                rule_id, active=payload.active, now=self._now_utc()
+            )
+            if updated is None:
+                raise HTTPException(status_code=404, detail="Exclusion rule not found.")
+        action = "incognito_rule_activated" if payload.active else "incognito_rule_deactivated"
+        self._record_change(request, action, "global")
+        self._notify_state_change("global")
+        return {"rule": self._serialize_rule(updated)}
+
+    def delete_exclusion(self, rule_id: str, request: Request) -> dict[str, Any]:
+        self._require_admin(request)
+        with _protection_store_access():
+            existing = self.incognito_mgr.store.get_exclusion_rule(rule_id)
+            if existing is None or existing["scope"] != "global":
+                raise HTTPException(status_code=404, detail="Exclusion rule not found.")
+            deleted = self.incognito_mgr.store.delete_exclusion_rule(rule_id)
+            if not deleted:
+                raise HTTPException(status_code=404, detail="Exclusion rule not found.")
+        self._record_change(request, "incognito_rule_deleted", "global")
+        self._notify_state_change("global")
+        return {"deleted": True, "rule_id": rule_id}
+
+    def list_personal_exclusions(self, request: Request, include_inactive: bool = False) -> dict[str, Any]:
+        principal = self._require_personal_account(request)
+        owner = self._owner_key(principal)
+        with _protection_store_access():
+            rules = self.incognito_mgr.store.list_exclusion_rules(
+                scope="personal", owner_username=owner, include_inactive=include_inactive
+            )
+        return {"rules": [self._serialize_rule(rule) for rule in rules]}
+
+    def create_personal_exclusion(self, payload: IncognitoExclusionCreateRequest, request: Request) -> dict[str, Any]:
+        principal = self._require_personal_account(request)
+        if not self.dashboard_auth_mgr.get_media_bindings(principal.username):
+            raise HTTPException(
+                status_code=409, detail="Link a verified media-server profile before creating exclusion rules."
+            )
+        owner = self._owner_key(principal)
+        with _protection_store_access():
+            try:
+                rule = self.incognito_mgr.store.create_exclusion_rule(
+                    "personal",
+                    owner,
+                    payload.media_kind,
+                    payload.canonical_ids,
+                    season=payload.season,
+                    episode=payload.episode,
+                    label=payload.label,
+                    now=self._now_utc(),
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        self._record_change(request, "incognito_rule_created", "personal")
+        self._notify_state_change("personal", principal.username, principal.privacy_owner_id)
+        return {"rule": self._serialize_rule(rule)}
+
+    def update_personal_exclusion(
+        self, rule_id: str, payload: IncognitoExclusionPatchRequest, request: Request
+    ) -> dict[str, Any]:
+        principal = self._require_personal_account(request)
+        owner = self._owner_key(principal)
+        with _protection_store_access():
+            existing = self.incognito_mgr.store.get_exclusion_rule(rule_id)
+            if existing is None or existing["scope"] != "personal" or existing["owner_username"] != owner:
+                raise HTTPException(status_code=404, detail="Exclusion rule not found.")
+            if payload.active and not self.dashboard_auth_mgr.get_media_bindings(principal.username):
+                raise HTTPException(
+                    status_code=409, detail="Link a verified media-server profile before enabling exclusion rules."
+                )
+            updated = self.incognito_mgr.store.set_exclusion_rule_active(
+                rule_id, active=payload.active, now=self._now_utc()
+            )
+            if updated is None:
+                raise HTTPException(status_code=404, detail="Exclusion rule not found.")
+        action = "incognito_rule_activated" if payload.active else "incognito_rule_deactivated"
+        self._record_change(request, action, "personal")
+        self._notify_state_change("personal", principal.username, principal.privacy_owner_id)
+        return {"rule": self._serialize_rule(updated)}
+
+    def delete_personal_exclusion(self, rule_id: str, request: Request) -> dict[str, Any]:
+        principal = self._require_personal_account(request)
+        owner = self._owner_key(principal)
+        with _protection_store_access():
+            existing = self.incognito_mgr.store.get_exclusion_rule(rule_id)
+            if existing is None or existing["scope"] != "personal" or existing["owner_username"] != owner:
+                raise HTTPException(status_code=404, detail="Exclusion rule not found.")
+            deleted = self.incognito_mgr.store.delete_exclusion_rule(rule_id)
+            if not deleted:
+                raise HTTPException(status_code=404, detail="Exclusion rule not found.")
+        self._record_change(request, "incognito_rule_deleted", "personal")
+        self._notify_state_change("personal", principal.username, principal.privacy_owner_id)
+        return {"deleted": True, "rule_id": rule_id}
+
+    def list_schedules(self, request: Request) -> dict[str, Any]:
+        self._require_admin(request)
+        with _protection_store_access():
+            schedules = self.incognito_mgr.store.list_pause_schedules(
+                scope="global", owner_username=None, include_inactive=True
+            )
+        return {"schedules": [self._serialize_schedule(schedule) for schedule in schedules]}
+
+    def create_schedule(self, payload: IncognitoScheduleCreateRequest, request: Request) -> dict[str, Any]:
+        self._require_admin(request)
+        with _protection_store_access():
+            try:
+                schedule = self.incognito_mgr.store.create_pause_schedule(
+                    "global",
+                    None,
+                    payload.name,
+                    payload.days_mask,
+                    payload.start_minute,
+                    payload.end_minute,
+                    payload.timezone,
+                    active=payload.active,
+                    now=self._now_utc(),
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        self._record_change(request, "incognito_schedule_created", "global")
+        self._notify_state_change("global")
+        return {"schedule": self._serialize_schedule(schedule)}
+
+    def update_schedule(
+        self, schedule_id: str, payload: IncognitoSchedulePatchRequest, request: Request
+    ) -> dict[str, Any]:
+        self._require_admin(request)
+        with _protection_store_access():
+            existing = self.incognito_mgr.store.get_pause_schedule(schedule_id)
+            if existing is None or existing["scope"] != "global":
+                raise HTTPException(status_code=404, detail="Pause schedule not found.")
+            try:
+                updated = self.incognito_mgr.store.update_pause_schedule(
+                    schedule_id,
+                    name=payload.name,
+                    days_mask=payload.days_mask,
+                    start_minute=payload.start_minute,
+                    end_minute=payload.end_minute,
+                    timezone_name=payload.timezone,
+                    active=payload.active,
+                    now=self._now_utc(),
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            if updated is None:
+                raise HTTPException(status_code=404, detail="Pause schedule not found.")
+        self._record_change(request, "incognito_schedule_updated", "global")
+        self._notify_state_change("global")
+        return {"schedule": self._serialize_schedule(updated)}
+
+    def delete_schedule(self, schedule_id: str, request: Request) -> dict[str, Any]:
+        self._require_admin(request)
+        with _protection_store_access():
+            existing = self.incognito_mgr.store.get_pause_schedule(schedule_id)
+            if existing is None or existing["scope"] != "global":
+                raise HTTPException(status_code=404, detail="Pause schedule not found.")
+            deleted = self.incognito_mgr.store.delete_pause_schedule(schedule_id)
+            if not deleted:
+                raise HTTPException(status_code=404, detail="Pause schedule not found.")
+        self._record_change(request, "incognito_schedule_deleted", "global")
+        self._notify_state_change("global")
+        return {"deleted": True, "schedule_id": schedule_id}
+
+    def list_personal_schedules(self, request: Request) -> dict[str, Any]:
+        principal = self._require_personal_account(request)
+        owner = self._owner_key(principal)
+        with _protection_store_access():
+            schedules = self.incognito_mgr.store.list_pause_schedules(
+                scope="personal", owner_username=owner, include_inactive=True
+            )
+        return {"schedules": [self._serialize_schedule(schedule) for schedule in schedules]}
+
+    def create_personal_schedule(self, payload: IncognitoScheduleCreateRequest, request: Request) -> dict[str, Any]:
+        principal = self._require_personal_account(request)
+        if not self.dashboard_auth_mgr.get_media_bindings(principal.username):
+            raise HTTPException(
+                status_code=409, detail="Link a verified media-server profile before creating pause schedules."
+            )
+        owner = self._owner_key(principal)
+        with _protection_store_access():
+            try:
+                schedule = self.incognito_mgr.store.create_pause_schedule(
+                    "personal",
+                    owner,
+                    payload.name,
+                    payload.days_mask,
+                    payload.start_minute,
+                    payload.end_minute,
+                    payload.timezone,
+                    active=payload.active,
+                    now=self._now_utc(),
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        self._record_change(request, "incognito_schedule_created", "personal")
+        self._notify_state_change("personal", principal.username, principal.privacy_owner_id)
+        return {"schedule": self._serialize_schedule(schedule)}
+
+    def update_personal_schedule(
+        self, schedule_id: str, payload: IncognitoSchedulePatchRequest, request: Request
+    ) -> dict[str, Any]:
+        principal = self._require_personal_account(request)
+        owner = self._owner_key(principal)
+        with _protection_store_access():
+            existing = self.incognito_mgr.store.get_pause_schedule(schedule_id)
+            if existing is None or existing["scope"] != "personal" or existing["owner_username"] != owner:
+                raise HTTPException(status_code=404, detail="Pause schedule not found.")
+            if (
+                payload.active is True
+                and not existing["active"]
+                and not self.dashboard_auth_mgr.get_media_bindings(principal.username)
+            ):
+                raise HTTPException(
+                    status_code=409, detail="Link a verified media-server profile before enabling pause schedules."
+                )
+            try:
+                updated = self.incognito_mgr.store.update_pause_schedule(
+                    schedule_id,
+                    name=payload.name,
+                    days_mask=payload.days_mask,
+                    start_minute=payload.start_minute,
+                    end_minute=payload.end_minute,
+                    timezone_name=payload.timezone,
+                    active=payload.active,
+                    now=self._now_utc(),
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            if updated is None:
+                raise HTTPException(status_code=404, detail="Pause schedule not found.")
+        self._record_change(request, "incognito_schedule_updated", "personal")
+        self._notify_state_change("personal", principal.username, principal.privacy_owner_id)
+        return {"schedule": self._serialize_schedule(updated)}
+
+    def delete_personal_schedule(self, schedule_id: str, request: Request) -> dict[str, Any]:
+        principal = self._require_personal_account(request)
+        owner = self._owner_key(principal)
+        with _protection_store_access():
+            existing = self.incognito_mgr.store.get_pause_schedule(schedule_id)
+            if existing is None or existing["scope"] != "personal" or existing["owner_username"] != owner:
+                raise HTTPException(status_code=404, detail="Pause schedule not found.")
+            deleted = self.incognito_mgr.store.delete_pause_schedule(schedule_id)
+            if not deleted:
+                raise HTTPException(status_code=404, detail="Pause schedule not found.")
+        self._record_change(request, "incognito_schedule_deleted", "personal")
+        self._notify_state_change("personal", principal.username, principal.privacy_owner_id)
+        return {"deleted": True, "schedule_id": schedule_id}
+
+    async def media_search(self, request: Request, query: str = "", type: str | None = None) -> dict[str, Any]:
+        self._require_any_authenticated_user(request)
+        normalized_type = type.strip().lower() if isinstance(type, str) else ""
+        if normalized_type and normalized_type not in _ALLOWED_SEARCH_TYPES:
+            raise HTTPException(
+                status_code=422,
+                detail="type must be one of: all, movie, show, series, anime.",
+            )
+        cleaned_query = query.strip()
+        if len(cleaned_query) > 200:
+            raise HTTPException(
+                status_code=422,
+                detail="query must be 200 characters or fewer.",
+            )
+        if not cleaned_query or self.search_media is None:
+            return {"results": []}
+        lookup_type = None if normalized_type in {"", "all"} else normalized_type
+        results = await self.search_media(cleaned_query, lookup_type)
+        return {"results": results}
+
 
 _ROUTES = (
     ("/api/incognito/status", "status", ["GET"]),
@@ -379,11 +937,28 @@ _ROUTES = (
     ("/api/incognito/disable", "disable", ["POST"]),
     ("/api/incognito/sessions", "sessions", ["GET"]),
     ("/api/incognito/skip-session", "skip", ["POST"]),
+    ("/api/incognito/exclusions", "list_exclusions", ["GET"]),
+    ("/api/incognito/exclusions", "create_exclusion", ["POST"]),
+    ("/api/incognito/exclusions/{rule_id}", "update_exclusion", ["PATCH"]),
+    ("/api/incognito/exclusions/{rule_id}", "delete_exclusion", ["DELETE"]),
+    ("/api/incognito/schedules", "list_schedules", ["GET"]),
+    ("/api/incognito/schedules", "create_schedule", ["POST"]),
+    ("/api/incognito/schedules/{schedule_id}", "update_schedule", ["PATCH"]),
+    ("/api/incognito/schedules/{schedule_id}", "delete_schedule", ["DELETE"]),
     ("/api/incognito/personal/status", "personal_status", ["GET"]),
     ("/api/incognito/personal/enable", "enable_personal", ["POST"]),
     ("/api/incognito/personal/disable", "disable_personal", ["POST"]),
     ("/api/incognito/personal/sessions", "personal_sessions", ["GET"]),
     ("/api/incognito/personal/skip-session", "skip_personal", ["POST"]),
+    ("/api/incognito/personal/exclusions", "list_personal_exclusions", ["GET"]),
+    ("/api/incognito/personal/exclusions", "create_personal_exclusion", ["POST"]),
+    ("/api/incognito/personal/exclusions/{rule_id}", "update_personal_exclusion", ["PATCH"]),
+    ("/api/incognito/personal/exclusions/{rule_id}", "delete_personal_exclusion", ["DELETE"]),
+    ("/api/incognito/personal/schedules", "list_personal_schedules", ["GET"]),
+    ("/api/incognito/personal/schedules", "create_personal_schedule", ["POST"]),
+    ("/api/incognito/personal/schedules/{schedule_id}", "update_personal_schedule", ["PATCH"]),
+    ("/api/incognito/personal/schedules/{schedule_id}", "delete_personal_schedule", ["DELETE"]),
+    ("/api/incognito/media-search", "media_search", ["GET"]),
 )
 
 
