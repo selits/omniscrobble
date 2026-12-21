@@ -13,7 +13,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 
 from app.plex_parser import ParsedMedia
-from app.services.incognito_manager import IncognitoManager, PlaybackSessionIdentity
+from app.services.incognito_manager import (
+    MAX_PAUSE_DURATION_MINUTES,
+    MIN_PAUSE_DURATION_MINUTES,
+    IncognitoManager,
+    PlaybackSessionIdentity,
+)
 from app.services.incognito_store import IncognitoStoreError
 from app.services.operation_conversion import source_facts_from_media
 from app.services.playback_manager import PlaybackManager
@@ -24,11 +29,20 @@ class IncognitoPauseRequest(BaseModel):
 
     duration_minutes: int | None = 60
 
-    @field_validator("duration_minutes")
+    @field_validator("duration_minutes", mode="before")
     @classmethod
-    def validate_duration(cls, value: int | None) -> int | None:
-        if value is not None and value not in {30, 60, 120, 240, 480}:
-            raise ValueError("Choose 30, 60, 120, 240, 480 minutes, or null for an indefinite pause.")
+    def validate_duration(cls, value: Any) -> int | None:
+        if value is None:
+            return None
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or not (MIN_PAUSE_DURATION_MINUTES <= value <= MAX_PAUSE_DURATION_MINUTES)
+        ):
+            raise ValueError(
+                f"Choose a duration between {MIN_PAUSE_DURATION_MINUTES} and {MAX_PAUSE_DURATION_MINUTES} minutes, "
+                "or null for an indefinite pause."
+            )
         return value
 
 
@@ -118,14 +132,26 @@ class IncognitoHandlers:
             self.refresh_expired_diary_snapshot()
         status = self.incognito_mgr.global_status()
         global_pause = status.pause
+        global_schedule = status.active_schedule
+        available = status.coverage != "unavailable"
+        active_source = status.global_active_source if available else None
+        started_at = (
+            global_pause.started_at if global_pause else (global_schedule.started_at if global_schedule else None)
+        )
+        expires_at = (
+            global_pause.expires_at if global_pause else (global_schedule.expires_at if global_schedule else None)
+        )
         return {
-            "active": None if status.coverage == "unavailable" else global_pause is not None,
+            "active": None if not available else (global_pause is not None or global_schedule is not None),
             "protection_coverage": status.coverage,
             "viewing_held": status.viewing_held,
             "scope": "global",
-            "started_at": self._iso_timestamp(global_pause.started_at) if global_pause else None,
-            "expires_at": self._iso_timestamp(global_pause.expires_at) if global_pause else None,
+            "started_at": self._iso_timestamp(started_at),
+            "expires_at": self._iso_timestamp(expires_at),
             "indefinite": bool(global_pause and global_pause.expires_at is None),
+            "active_source": active_source,
+            "active_schedule_name": global_schedule.name if (available and global_schedule) else None,
+            "active_rule_count": status.active_rule_count if available else 0,
         }
 
     def enable(self, payload: IncognitoPauseRequest, request: Request) -> dict[str, Any]:
@@ -165,18 +191,25 @@ class IncognitoHandlers:
             self.refresh_expired_diary_snapshot()
         status = self.incognito_mgr.personal_status(principal.privacy_owner_id)
         personal = status.personal_pause
+        personal_schedule = status.personal_schedule
         bindings = self.dashboard_auth_mgr.get_media_bindings(principal.username)
         available = status.coverage != "unavailable"
+        active_source = status.personal_active_source if available else None
+        started_at = personal.started_at if personal else (personal_schedule.started_at if personal_schedule else None)
+        expires_at = personal.expires_at if personal else (personal_schedule.expires_at if personal_schedule else None)
         return {
             "scope": "personal",
-            "active": (personal is not None) if available else None,
-            "global_active": (status.pause is not None) if available else None,
+            "active": (personal is not None or personal_schedule is not None) if available else None,
+            "global_active": (status.pause is not None or status.active_schedule is not None) if available else None,
             "protection_coverage": status.coverage,
             "viewing_held": status.viewing_held,
             "binding_required": not bool(bindings),
-            "started_at": self._iso_timestamp(personal.started_at) if personal else None,
-            "expires_at": self._iso_timestamp(personal.expires_at) if personal else None,
+            "started_at": self._iso_timestamp(started_at),
+            "expires_at": self._iso_timestamp(expires_at),
             "indefinite": bool(personal and personal.expires_at is None),
+            "active_source": active_source,
+            "active_schedule_name": personal_schedule.name if (available and personal_schedule) else None,
+            "active_rule_count": status.active_rule_count if available else 0,
         }
 
     def enable_personal(self, payload: IncognitoPauseRequest, request: Request) -> dict[str, Any]:
