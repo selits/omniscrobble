@@ -694,6 +694,12 @@ The header's Accounts modal lets administrators create household accounts, chang
 
 The Incognito header control lets admins pause viewing sync for everyone and
 lets signed-in members pause only their verified media-server identities.
+Incognito V2 supports custom pause durations (`5`–`1440` minutes) alongside
+presets and indefinite pause, timezone-aware recurring quiet schedules
+(including overnight and DST-safe windows), and permanent canonical-ID
+exclusion rules (`movie`, `series`, and single `episode`) backed by pre-watch
+media search (`GET /api/incognito/media-search`). Deactivating or removing a
+rule applies only to future watches and never backfills past private sessions.
 Members can skip their own active Jellyfin or Emby session when its identity
 is confirmed. Plex can be skipped using a possible current player/item match;
 because Plex has no webhook session ID, that private decision can also hold a

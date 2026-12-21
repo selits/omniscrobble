@@ -33,8 +33,8 @@ Normal tracking remains the default when Incognito is inactive. Enabling or resu
 | Sticky session exclusions across expiry, resume, and restart | Implemented (V1) |
 | Retroactive protection across reconciliation, retries, Co-Watch, exports, and anime progress | Implemented (V1) |
 | One-time administrator manual history override with audit trail | Implemented (V1) |
-| Permanent per-movie, per-episode, and per-series exclusion rules and search UI | Deferred (V2) |
-| Custom pause durations and scheduled recurring pauses | Deferred (V2) |
+| Permanent per-movie, per-episode, and per-series exclusion rules and search UI | Implemented (V2) |
+| Custom pause durations (5–1440 minutes) and scheduled recurring pauses | Implemented (V2) |
 
 ---
 
@@ -68,7 +68,7 @@ When no global pause is active, authorized users can mark a currently playing se
 
 ## 4. Retroactive Protection & Provider Limitations
 
-Incognito stores minimal non-sensitive protection metadata in a dedicated SQLite database (`data/incognito.db`) containing UTC pause intervals, sticky session decisions (`allowed`, `private`, `ambiguous`), canonical catalog IDs, and season/episode coordinates. Display titles, file paths, credentials, and raw webhook payloads are never stored in `data/incognito.db`.
+Incognito stores minimal non-sensitive protection metadata in a dedicated SQLite database (`data/incognito.db`, schema v2) containing UTC pause intervals, sticky session decisions (`allowed`, `private`, `ambiguous`), canonical catalog IDs, season/episode coordinates, permanent `exclusion_rules`, and timezone-aware `pause_schedules`. Backup/restore unions V2 rules and schedules additively and remains backward-compatible with v1 archives. Display titles, file paths, credentials, and raw webhook payloads are never stored in `data/incognito.db`.
 
 ### How retroactive checks work
 

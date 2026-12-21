@@ -1,5 +1,19 @@
 # Release Notes
 
+## v4.3.0 (2026-12-21)
+
+### Added
+
+- **Incognito Mode V2 — SQLite Schema v2 (`exclusion_rules` & `pause_schedules`) (#143):** Idempotent v1→v2 migration, atomic CRUD with monotonic timestamps and validated canonical IDs (`imdb`, `tmdb`, `tvdb`, `anilist`, `mal`), IANA timezone validation, and additive backup/restore unioning compatible with v1 archives.
+- **Incognito Mode V2 — Custom Pause Durations & Recurring Schedules (#144):** Arbitrary timed pauses (`5`–`1440` minutes) alongside presets and indefinite pause, DST-safe and overnight timezone-aware recurring quiet windows, and read-only status metadata (`active_source`, `active_schedule_name`, `active_rule_count`).
+- **Incognito Mode V2 — Full Policy & Retroactive Enforcement (#145):** Wired permanent exclusion rules and recurring schedules into `EligibilityPolicy`, live admission, sticky session decisions, heartbeats/playback cards, queue replay, server/cross-tracker reconciliation, cumulative anime progress, Co-Watch precedence, Letterboxd CSV export, manual override boundaries, activity disclosure, and log-window redaction.
+- **Incognito Mode V2 — REST API & Pre-Watch Media Search (#146):** Added 17 authenticated global/personal endpoints for permanent exclusions, recurring schedules, and unified canonical media lookup (`GET /api/incognito/media-search`), enforcing CSRF, verified media-binding gates, strict IDOR isolation (`404`), generic audit trails, and updated OpenAPI baseline.
+- **Incognito Mode V2 — Tabbed Dashboard Modal & Demo Parity (#147):** Upgraded the Incognito modal into accessible `Pause`, `Exclusions`, and `Schedules` tabs with custom duration input, pre-watch search, movie/series/episode rules, day-of-week pills, overnight window preview, browser-detected IANA timezone default, 320px mobile responsiveness, and synthetic in-memory demo mode parity.
+
+### Fixed
+
+- **Playback Session Test Reliability (#142):** Relaxed flaky `asyncio.wait_for` timeouts in `tests/test_playback_sessions.py` to prevent transient CI failures under coverage instrumentation.
+
 ## v4.2.0 (2026-12-21)
 
 ### Added
