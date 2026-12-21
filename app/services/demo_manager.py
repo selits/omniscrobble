@@ -1246,7 +1246,7 @@ class DemoManager:
             },
         ]
 
-    def get_demo_diagnostics_bundle(self, app_version: str = "4.2.0") -> dict[str, Any]:
+    def get_demo_diagnostics_bundle(self, app_version: str = "4.3.0") -> dict[str, Any]:
         """Return a synthetic, secret-free diagnostic support bundle for Demo Mode."""
         now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
         return {
@@ -1284,8 +1284,8 @@ class DemoManager:
             "schema_versions": {
                 "queue_db": {"observed_version": 4, "current_version": 4, "status": "supported"},
                 "incognito_db": {
-                    "observed_version": 1,
-                    "current_version": 1,
+                    "observed_version": 2,
+                    "current_version": 2,
                     "status": "supported",
                     "coverage": "complete",
                     "viewing_held": False,

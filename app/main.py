@@ -1,6 +1,7 @@
 """Default ASGI entrypoint and read-only compatibility exports."""
 
 import logging
+from typing import Any
 
 from app import metrics as _metrics_module
 from app import runtime as _implementation
@@ -47,7 +48,7 @@ from app.services import (
     webhook_debugger as _debugger_module,
 )
 
-APP_VERSION = "4.2.0"
+APP_VERSION = "4.3.0"
 REPO_URL = _implementation.REPO_URL
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 Config.load_environment()
@@ -55,7 +56,7 @@ runtime = _implementation.ProductionRuntime(Config, version=APP_VERSION)
 app = runtime.app
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     """Keep legacy reads bound to the default app; new handlers never consult this module."""
     try:
         return getattr(runtime, name)
@@ -63,24 +64,24 @@ def __getattr__(name):
         return getattr(_implementation, name)
 
 
-_analytics_module.analytics_mgr = runtime.analytics_mgr
-_cloud_module.cloud_sync_mgr = runtime.cloud_sync_mgr
-_cowatch_module.cowatch_mgr = runtime.cowatch_mgr
-_household_module.household_mgr = runtime.household_mgr
-_digest_module.digest_mgr = runtime.digest_mgr
-_loop_module.loop_prevention = runtime.loop_prevention
-_notifier_module.notifier = runtime.notifier
-_playback_module.playback_mgr = runtime.playback_mgr
-_reconciliation_module.reverse_sync_mgr = runtime.reverse_sync_mgr
-_users_module.user_mgr = runtime.user_mgr
-_debugger_module.webhook_debugger = runtime.webhook_debugger
-_acquisition_module.arr_bridge = runtime.arr_bridge
+setattr(_analytics_module, "analytics_mgr", runtime.analytics_mgr)
+setattr(_cloud_module, "cloud_sync_mgr", runtime.cloud_sync_mgr)
+setattr(_cowatch_module, "cowatch_mgr", runtime.cowatch_mgr)
+setattr(_household_module, "household_mgr", runtime.household_mgr)
+setattr(_digest_module, "digest_mgr", runtime.digest_mgr)
+setattr(_loop_module, "loop_prevention", runtime.loop_prevention)
+setattr(_notifier_module, "notifier", runtime.notifier)
+setattr(_playback_module, "playback_mgr", runtime.playback_mgr)
+setattr(_reconciliation_module, "reverse_sync_mgr", runtime.reverse_sync_mgr)
+setattr(_users_module, "user_mgr", runtime.user_mgr)
+setattr(_debugger_module, "webhook_debugger", runtime.webhook_debugger)
+setattr(_acquisition_module, "arr_bridge", runtime.arr_bridge)
 
-_token_health_module.token_health_mgr = runtime.token_health_mgr
+setattr(_token_health_module, "token_health_mgr", runtime.token_health_mgr)
 
-_settings_module.settings_mgr = runtime.settings_mgr
+setattr(_settings_module, "settings_mgr", runtime.settings_mgr)
 
-_metrics_module.metrics_registry = runtime.metrics_registry
-_crypto_module.crypto_mgr = runtime.application_services.settings.crypto
-_demo_module.demo_mgr = runtime.demo_mgr
-_renderer_module.dashboard_renderer = runtime.dashboard_renderer
+setattr(_metrics_module, "metrics_registry", runtime.metrics_registry)
+setattr(_crypto_module, "crypto_mgr", getattr(runtime.application_services.settings, "crypto"))
+setattr(_demo_module, "demo_mgr", runtime.demo_mgr)
+setattr(_renderer_module, "dashboard_renderer", runtime.dashboard_renderer)
