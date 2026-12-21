@@ -810,3 +810,40 @@ async def test_missing_and_overshoot_offsets_preserve_live_progress_and_dispatch
         assert seen_endpoints == ["poll_plex", "poll_jellyfin"]
     finally:
         await runtime.aclose()
+
+
+def test_parse_mediabrowser_episode_does_not_copy_episode_year_to_show_year() -> None:
+    base_row: dict[str, Any] = {
+        "Id": "session-ep-1",
+        "UserId": "user-1",
+        "UserName": "viewer",
+        "DeviceId": "device-1",
+        "DeviceName": "Living Room TV",
+        "Client": "Jellyfin TV",
+        "PlaySessionId": "play-ep-1",
+        "PlayState": {"IsPaused": False, "PositionTicks": 600_000_000},
+        "NowPlayingItem": {
+            "Id": "ep-11",
+            "Type": "Episode",
+            "Name": "Nevermind",
+            "SeriesName": "Friday Night Lights",
+            "ParentIndexNumber": 1,
+            "IndexNumber": 11,
+            "ProductionYear": 2007,
+            "RunTimeTicks": 25_800_000_000,
+        },
+    }
+
+    parsed_no_series_year = parse_mediabrowser_polled_session(base_row, "jellyfin", "jf-srv-1")
+    assert parsed_no_series_year is not None
+    assert parsed_no_series_year.media.year == 2007
+    assert parsed_no_series_year.media.show_year is None
+
+    row_with_series_year = {
+        **base_row,
+        "NowPlayingItem": {**base_row["NowPlayingItem"], "SeriesProductionYear": 2006},
+    }
+    parsed_with_series_year = parse_mediabrowser_polled_session(row_with_series_year, "jellyfin", "jf-srv-1")
+    assert parsed_with_series_year is not None
+    assert parsed_with_series_year.media.year == 2007
+    assert parsed_with_series_year.media.show_year == 2006

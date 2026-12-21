@@ -207,3 +207,98 @@ async def test_n30_simkl_terminal_history_failure_after_playback_rejection_alert
     assert "Simkl watch-history sync failed" in title
     assert "did not match" in body
     assert "No retry was queued" in body
+
+
+@pytest.mark.asyncio
+async def test_simkl_episode_does_not_use_episode_air_year_as_show_year(runtime, monkeypatch):
+    """Episode air year must not be sent as show.year when grandparentYear is absent."""
+    monkeypatch.setattr(runtime.simkl, "access_token", "fixture-simkl-token")
+
+    # 1. Episode with air year 2007 and no grandparentYear or parenthesized show year
+    webhook_payload = {
+        "event": "media.scrobble",
+        "Account": {"title": "viewer"},
+        "Metadata": {
+            "type": "episode",
+            "title": "Nevermind",
+            "grandparentTitle": "Friday Night Lights",
+            "year": 2007,
+            "parentIndex": 1,
+            "index": 11,
+            "duration": 2580000,
+            "viewOffset": 2500000,
+            "Guid": [
+                {"id": "imdb://tt0937345"},
+                {"id": "tmdb://200001"},
+                {"id": "tvdb://300001"},
+            ],
+        },
+    }
+    parsed = parse_plex_webhook(webhook_payload)
+    assert parsed is not None
+    assert parsed.year == 2007
+    assert parsed.show_year is None
+    assert parsed.ids_scope == "episode"
+
+    scrobble_payload = runtime.simkl.build_media_payload(parsed, progress=96.9)
+    assert scrobble_payload["show"]["title"] == "Friday Night Lights"
+    assert "year" not in scrobble_payload["show"]
+    assert "ids" not in scrobble_payload["show"]
+    assert scrobble_payload["episode"]["season"] == 1
+    assert scrobble_payload["episode"]["number"] == 11
+
+    posted: list[tuple[str, dict]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        posted.append((request.url.path, json.loads(request.content.decode("utf-8"))))
+        if request.url.path == "/sync/history":
+            return httpx.Response(201, json={"added": {"episodes": 1}})
+        return httpx.Response(201, json={"added": {"shows": 1}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        monkeypatch.setattr(runtime.simkl, "get_client", lambda: http)
+        res = await runtime.simkl.sync_history(parsed, watched_at="2026-12-20T01:00:00Z")
+        assert res["status"] == "success"
+
+        # 2. Parenthesized show premiere year in grandparentTitle is still extracted
+        titled_payload = {
+            **webhook_payload,
+            "Metadata": {**webhook_payload["Metadata"], "grandparentTitle": "Friday Night Lights (2006)"},
+        }
+        parsed_titled = parse_plex_webhook(titled_payload)
+        assert parsed_titled is not None
+        built_titled = runtime.simkl.build_media_payload(parsed_titled, progress=96.9)
+        assert built_titled["show"]["title"] == "Friday Night Lights"
+        assert built_titled["show"]["year"] == 2006
+
+        # 3. Explicit grandparentYear is preserved
+        explicit_payload = {
+            **webhook_payload,
+            "Metadata": {**webhook_payload["Metadata"], "grandparentYear": 2006},
+        }
+        parsed_explicit = parse_plex_webhook(explicit_payload)
+        assert parsed_explicit is not None
+        built_explicit = runtime.simkl.build_media_payload(parsed_explicit, progress=96.9)
+        assert built_explicit["show"]["year"] == 2006
+
+        # 4. Show-level sync_ratings with only media.year still includes year
+        show_media = ParsedMedia(
+            event="media.rate",
+            username="viewer",
+            media_type="show",
+            title="Friday Night Lights",
+            year=2006,
+            rating=9,
+            ids={"imdb": "tt0758745"},
+        )
+        res_rate = await runtime.simkl.sync_ratings(show_media, rating=9)
+        assert res_rate["status"] == "success"
+
+    assert posted[0][0] == "/sync/history"
+    assert posted[0][1]["shows"][0]["title"] == "Friday Night Lights"
+    assert "year" not in posted[0][1]["shows"][0]
+    assert "ids" not in posted[0][1]["shows"][0]
+
+    assert posted[1][0] == "/sync/ratings"
+    assert posted[1][1]["shows"][0]["year"] == 2006
+    assert posted[1][1]["shows"][0]["ids"] == {"imdb": "tt0758745"}

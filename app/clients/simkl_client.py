@@ -720,7 +720,12 @@ class SimklClient:
 
     def _resolve_show_meta(self, media: ParsedMedia) -> tuple[str, int | None, dict[str, Any]]:
         raw_show_title = getattr(media, "show_title", None) or getattr(media, "grandparent_title", None) or media.title
-        raw_show_year = getattr(media, "show_year", None) or getattr(media, "year", None)
+        explicit_show_year = getattr(media, "show_year", None)
+        raw_show_year = (
+            explicit_show_year
+            if getattr(media, "media_type", None) == "episode"
+            else (explicit_show_year or getattr(media, "year", None))
+        )
         show_title, show_year = split_release_year(raw_show_title or "", raw_show_year)
         explicit_show_ids = getattr(media, "show_ids", None)
         ids_scope = getattr(media, "ids_scope", "auto")

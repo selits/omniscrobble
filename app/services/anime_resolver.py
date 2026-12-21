@@ -102,7 +102,8 @@ class AnimeResolver:
         Returns None if media is determined not to be anime.
         """
         title = media.show_title or media.title
-        search_title, year = split_release_year(title, media.show_year or media.year)
+        release_year = media.show_year if media.media_type == "episode" else (media.show_year or media.year)
+        search_title, year = split_release_year(title, release_year)
         clean_t = self.clean_title(search_title)
         anilist_id = positive_number(media.ids.get("anilist"))
         mal_id = positive_number(media.ids.get("mal"))
