@@ -208,7 +208,7 @@ from app.services.eligibility import (
 from app.services.event_bus import EventBus
 from app.services.failure_alerts import opaque_account_scope
 from app.services.household_manager import HouseholdManager as HouseholdManager
-from app.services.incognito_store import IncognitoStoreError
+from app.services.incognito_store import ALLOWED_CANONICAL_PROVIDERS, IncognitoStoreError
 from app.services.log_context import install_access_redaction
 from app.services.manual_scrobble import ManualScrobbleRequest as ManualScrobbleRequest
 from app.services.manual_scrobble import ManualScrobbleWorkflow
@@ -896,6 +896,7 @@ class ProductionRuntime:
             refresh_diary_snapshot=lambda: self.refresh_diary_snapshot(invalidate_existing=True),
             refresh_expired_diary_snapshot=self.refresh_diary_snapshot_if_expired,
             on_state_change=self._publish_incognito_change,
+            search_media=self._incognito_media_search,
         )
         self.app.include_router(
             create_incognito_router(
@@ -905,11 +906,28 @@ class ProductionRuntime:
                     "disable": self.incognito_handlers.disable,
                     "sessions": self.incognito_handlers.sessions,
                     "skip": self.incognito_handlers.skip,
+                    "list_exclusions": self.incognito_handlers.list_exclusions,
+                    "create_exclusion": self.incognito_handlers.create_exclusion,
+                    "update_exclusion": self.incognito_handlers.update_exclusion,
+                    "delete_exclusion": self.incognito_handlers.delete_exclusion,
+                    "list_schedules": self.incognito_handlers.list_schedules,
+                    "create_schedule": self.incognito_handlers.create_schedule,
+                    "update_schedule": self.incognito_handlers.update_schedule,
+                    "delete_schedule": self.incognito_handlers.delete_schedule,
                     "personal_status": self.incognito_handlers.personal_status,
                     "enable_personal": self.incognito_handlers.enable_personal,
                     "disable_personal": self.incognito_handlers.disable_personal,
                     "personal_sessions": self.incognito_handlers.personal_sessions,
                     "skip_personal": self.incognito_handlers.skip_personal,
+                    "list_personal_exclusions": self.incognito_handlers.list_personal_exclusions,
+                    "create_personal_exclusion": self.incognito_handlers.create_personal_exclusion,
+                    "update_personal_exclusion": self.incognito_handlers.update_personal_exclusion,
+                    "delete_personal_exclusion": self.incognito_handlers.delete_personal_exclusion,
+                    "list_personal_schedules": self.incognito_handlers.list_personal_schedules,
+                    "create_personal_schedule": self.incognito_handlers.create_personal_schedule,
+                    "update_personal_schedule": self.incognito_handlers.update_personal_schedule,
+                    "delete_personal_schedule": self.incognito_handlers.delete_personal_schedule,
+                    "media_search": self.incognito_handlers.media_search,
                 }
             )
         )
@@ -3899,6 +3917,95 @@ self.addEventListener('fetch', (event) => {{
             return {"results": []}
         results = await self.trakt.search_media(query.strip(), media_type=type)
         return {"results": results}
+
+    async def _incognito_media_search(self, query: str, media_type: str | None) -> list[dict[str, Any]]:
+        """Pre-watch lookup returning normalized canonical IDs without persisting search history."""
+        normalized: list[dict[str, Any]] = []
+        seen_ids: set[tuple[str, str]] = set()
+
+        def _append_result(
+            *,
+            media_kind: str,
+            title: Any,
+            year: Any,
+            raw_ids: Any,
+            source: str,
+        ) -> None:
+            if not isinstance(raw_ids, dict):
+                return
+            canonical_ids: dict[str, str] = {}
+            for provider, value in raw_ids.items():
+                key = str(provider).strip().lower()
+                if key not in ALLOWED_CANONICAL_PROVIDERS or value is None or isinstance(value, bool):
+                    continue
+                text = str(value).strip()
+                if text:
+                    canonical_ids[key] = text
+            if not canonical_ids:
+                return
+            id_pairs = set(canonical_ids.items())
+            if id_pairs & seen_ids:
+                return
+            clean_title = str(title or "").strip()
+            if not clean_title:
+                return
+            clean_year = year if type(year) is int else None
+            seen_ids.update(id_pairs)
+            normalized.append(
+                {
+                    "media_kind": media_kind,
+                    "title": clean_title,
+                    "year": clean_year,
+                    "canonical_ids": dict(sorted(canonical_ids.items())),
+                    "source": source,
+                }
+            )
+
+        want_trakt = media_type in (None, "movie", "show", "series")
+        want_anime = media_type in (None, "anime")
+        if want_trakt:
+            trakt_type = "show" if media_type in ("show", "series") else media_type
+            try:
+                trakt_rows = await self.trakt.search_media(query, media_type=trakt_type)
+            except Exception:
+                trakt_rows = []
+            for row in trakt_rows if isinstance(trakt_rows, list) else []:
+                if not isinstance(row, dict):
+                    continue
+                item_type = str(row.get("type") or "").strip().lower()
+                if item_type == "movie" and isinstance(row.get("movie"), dict):
+                    movie = row["movie"]
+                    _append_result(
+                        media_kind="movie",
+                        title=movie.get("title"),
+                        year=movie.get("year"),
+                        raw_ids=movie.get("ids"),
+                        source="trakt",
+                    )
+                elif item_type == "show" and isinstance(row.get("show"), dict):
+                    show = row["show"]
+                    _append_result(
+                        media_kind="series",
+                        title=show.get("title"),
+                        year=show.get("year"),
+                        raw_ids=show.get("ids"),
+                        source="trakt",
+                    )
+        if want_anime and getattr(self, "anilist", None) is not None:
+            try:
+                anime = await self.anilist.search_anime(query)
+            except Exception:
+                anime = None
+            if isinstance(anime, dict):
+                fmt = str(anime.get("format") or "").strip().upper()
+                _append_result(
+                    media_kind="movie" if fmt == "MOVIE" else "series",
+                    title=anime.get("title_preferred") or anime.get("title_english") or anime.get("title_romaji"),
+                    year=anime.get("year"),
+                    raw_ids={"anilist": anime.get("id"), "mal": anime.get("idMal")},
+                    source="anilist",
+                )
+        return normalized[:15]
 
     def _manual_scrobble_handlers(self) -> ManualScrobbleHandlers:
         workflow = ManualScrobbleWorkflow(
