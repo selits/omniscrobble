@@ -252,7 +252,9 @@ async def test_incognito_pause_api_requires_admin_and_csrf_protected_session(
         inactive = await client.get("/api/incognito/status", headers=headers)
         enabled = await client.post("/api/incognito/enable", json={"duration_minutes": 30}, headers=headers)
         active = await client.get("/api/incognito/status", headers=headers)
-        invalid = await client.post("/api/incognito/enable", json={"duration_minutes": 45}, headers=headers)
+        custom = await client.post("/api/incognito/enable", json={"duration_minutes": 45}, headers=headers)
+        assert custom.status_code == 200
+        invalid = await client.post("/api/incognito/enable", json={"duration_minutes": 4}, headers=headers)
         forged_scope = await client.post(
             "/api/incognito/enable", json={"duration_minutes": 60, "scope": "personal"}, headers=headers
         )
@@ -429,6 +431,9 @@ async def test_missing_incognito_store_fails_closed_without_recreating_it(
         "started_at": None,
         "expires_at": None,
         "indefinite": False,
+        "active_source": None,
+        "active_schedule_name": None,
+        "active_rule_count": 0,
     }
     assert personal_resume.status_code == 503
     check = next(row for row in recovery.json()["checks"] if row["id"] == "incognito")

@@ -12,9 +12,10 @@ import sqlite3
 from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, Literal, cast
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.clocks import Clock, resolve_clock
 from app.media_identity import positive_number
@@ -30,6 +31,9 @@ from app.services.operation_conversion import (
 from app.services.retained_activity import ACTIVITY_SESSION_KEY, LogTimeFilter
 
 PauseScope = Literal["global", "personal"]
+ActiveSource = Literal["manual", "schedule"]
+MIN_PAUSE_DURATION_MINUTES = 5
+MAX_PAUSE_DURATION_MINUTES = 1440
 ProtectionCoverage = Literal["complete", "incomplete", "unavailable"]
 DecisionState = Literal["allowed", "private", "ambiguous"]
 IdentityConfidence = Literal["confirmed", "possible", "unknown"]
@@ -117,15 +121,112 @@ class IncognitoPause:
 
 
 @dataclass(frozen=True)
+class ActiveScheduleWindow:
+    schedule_id: str
+    scope: PauseScope
+    owner_id: str | None
+    name: str
+    timezone: str
+    started_at: float
+    expires_at: float
+
+
+def _resolve_local_boundary(day: date, minute_of_day: int, tz: ZoneInfo, *, is_end: bool) -> float:
+    """Resolve a local date + minute-of-day to a UTC epoch timestamp safely across DST transitions."""
+    hour, minute = divmod(minute_of_day, 60)
+    naive = datetime(day.year, day.month, day.day, hour, minute)
+    dt0 = naive.replace(tzinfo=tz, fold=0)
+    dt1 = naive.replace(tzinfo=tz, fold=1)
+    utc0 = dt0.astimezone(timezone.utc)
+    utc1 = dt1.astimezone(timezone.utc)
+    if utc0 == utc1:
+        return utc0.timestamp()
+    if utc0 < utc1:
+        # Fall-back repeated hour: widen the quiet window fail-closed (earliest start, latest end).
+        return utc1.timestamp() if is_end else utc0.timestamp()
+    # Spring-forward nonexistent hour: find the exact DST transition instant in [utc1, utc0].
+    low = int(utc1.timestamp())
+    high = int(utc0.timestamp())
+    target_offset = dt1.utcoffset()
+    while low < high:
+        mid = (low + high) // 2
+        if datetime.fromtimestamp(mid, timezone.utc).astimezone(tz).utcoffset() == target_offset:
+            high = mid
+        else:
+            low = mid + 1
+    return float(low)
+
+
+def evaluate_schedule_window(schedule: Mapping[str, Any], now_utc: float) -> ActiveScheduleWindow | None:
+    """Return the active window covering now_utc for a schedule row, or None if inactive."""
+    if not schedule.get("active"):
+        return None
+    tz_name = str(schedule["timezone"])
+    tz = ZoneInfo(tz_name)
+    days_mask = int(schedule["days_mask"])
+    start_minute = int(schedule["start_minute"])
+    end_minute = int(schedule["end_minute"])
+    now_local = datetime.fromtimestamp(now_utc, timezone.utc).astimezone(tz)
+    today = now_local.date()
+    scope_raw = str(schedule["scope"])
+    scope: PauseScope = "personal" if scope_raw == "personal" else "global"
+    owner_raw = str(schedule.get("owner_username") or "")
+    owner_id: str | None = owner_raw if scope == "personal" else None
+
+    for day in (today - timedelta(days=1), today):
+        if (days_mask & (1 << day.weekday())) == 0:
+            continue
+        end_day = day + timedelta(days=1) if end_minute < start_minute else day
+        start_utc = _resolve_local_boundary(day, start_minute, tz, is_end=False)
+        end_utc = _resolve_local_boundary(end_day, end_minute, tz, is_end=True)
+        if start_utc <= now_utc < end_utc:
+            return ActiveScheduleWindow(
+                schedule_id=str(schedule["schedule_id"]),
+                scope=scope,
+                owner_id=owner_id,
+                name=str(schedule["name"]),
+                timezone=tz_name,
+                started_at=start_utc,
+                expires_at=end_utc,
+            )
+    return None
+
+
+@dataclass(frozen=True)
 class IncognitoStatus:
     coverage: ProtectionCoverage
     pause: IncognitoPause | None = None
     unattributed_hold: bool = False
     personal_pause: IncognitoPause | None = None
+    active_schedule: ActiveScheduleWindow | None = None
+    personal_schedule: ActiveScheduleWindow | None = None
+    active_rule_count: int = 0
 
     @property
     def viewing_held(self) -> bool:
-        return self.coverage != "complete" or bool(self.pause or self.personal_pause or self.unattributed_hold)
+        return self.coverage != "complete" or bool(
+            self.pause
+            or self.personal_pause
+            or self.active_schedule
+            or self.personal_schedule
+            or self.unattributed_hold
+        )
+
+    @property
+    def global_active_source(self) -> ActiveSource | None:
+        if self.pause is not None:
+            return "manual"
+        if self.active_schedule is not None:
+            return "schedule"
+        return None
+
+    @property
+    def personal_active_source(self) -> ActiveSource | None:
+        if self.personal_pause is not None:
+            return "manual"
+        if self.personal_schedule is not None:
+            return "schedule"
+        return None
 
 
 @dataclass(frozen=True)
@@ -399,6 +500,30 @@ class IncognitoManager:
             ).fetchall()
             return tuple(self._pause(row) for row in rows if self._pause(row).active_at(now))
 
+    def active_schedule_window(
+        self,
+        now_utc: float | None = None,
+        *,
+        scope: PauseScope = "global",
+        owner_id: str | None = None,
+    ) -> ActiveScheduleWindow | None:
+        """Return the active recurring pause schedule window with the latest expiry for the given scope."""
+        normalized_owner = self._scope(scope, owner_id)
+        ts = self._timestamp(self._clock() if now_utc is None else now_utc, "current time")
+        assert ts is not None
+        owner_key = "" if normalized_owner is None else normalized_owner.strip().lower()
+        with self.store.read_transaction() as connection:
+            rows = connection.execute(
+                "SELECT * FROM pause_schedules WHERE active=1 AND scope=? AND owner_username=?",
+                (scope, owner_key),
+            ).fetchall()
+        best: ActiveScheduleWindow | None = None
+        for row in rows:
+            window = evaluate_schedule_window(dict(row), ts)
+            if window is not None and (best is None or window.expires_at > best.expires_at):
+                best = window
+        return best
+
     def global_status(self) -> IncognitoStatus:
         """Report global pause and restore coverage from the same committed snapshot."""
         return self._status()
@@ -429,6 +554,33 @@ class IncognitoManager:
                             unattributed_hold = True
                         elif candidate.owner_id == owner_id:
                             personal_pause = candidate
+                active_schedule: ActiveScheduleWindow | None = None
+                personal_schedule: ActiveScheduleWindow | None = None
+                owner_key = owner_id.strip().lower() if owner_id is not None else None
+                for sched_row in connection.execute("SELECT * FROM pause_schedules WHERE active=1"):
+                    window = evaluate_schedule_window(dict(sched_row), now)
+                    if window is None:
+                        continue
+                    if window.scope == "global":
+                        if active_schedule is None or window.expires_at > active_schedule.expires_at:
+                            active_schedule = window
+                    elif window.scope == "personal":
+                        if owner_key is None:
+                            unattributed_hold = True
+                        elif window.owner_id == owner_key and (
+                            personal_schedule is None or window.expires_at > personal_schedule.expires_at
+                        ):
+                            personal_schedule = window
+                if owner_key is None:
+                    rule_count_row = connection.execute(
+                        "SELECT COUNT(*) FROM exclusion_rules WHERE scope='global' AND active=1"
+                    ).fetchone()
+                else:
+                    rule_count_row = connection.execute(
+                        "SELECT COUNT(*) FROM exclusion_rules WHERE scope='personal' AND owner_username=? AND active=1",
+                        (owner_key,),
+                    ).fetchone()
+                active_rule_count = int(rule_count_row[0]) if rule_count_row is not None else 0
                 for selected in (pause, personal_pause):
                     if selected is not None:
                         datetime.fromtimestamp(selected.started_at, timezone.utc)
@@ -439,12 +591,23 @@ class IncognitoManager:
                     pause=pause,
                     unattributed_hold=unattributed_hold,
                     personal_pause=personal_pause,
+                    active_schedule=active_schedule,
+                    personal_schedule=personal_schedule,
+                    active_rule_count=active_rule_count,
                 )
-        except (IncognitoStoreError, OSError, sqlite3.Error, OverflowError, TypeError, ValueError):
+        except (
+            IncognitoStoreError,
+            OSError,
+            sqlite3.Error,
+            OverflowError,
+            TypeError,
+            ValueError,
+            ZoneInfoNotFoundError,
+        ):
             return IncognitoStatus("unavailable")
 
     def next_pause_expiry(self) -> float | None:
-        """Return the earliest future UTC expiry among currently active timed pauses."""
+        """Return the earliest future UTC expiry among currently active timed pauses and schedules."""
         try:
             now = self._timestamp(self._clock(), "current time")
             assert now is not None
@@ -454,8 +617,20 @@ class IncognitoManager:
                     for row in connection.execute("SELECT * FROM pauses WHERE expires_at IS NOT NULL")
                     if (pause := self._pause(row)).active_at(now) and pause.expires_at is not None
                 ]
+                for sched_row in connection.execute("SELECT * FROM pause_schedules WHERE active=1"):
+                    window = evaluate_schedule_window(dict(sched_row), now)
+                    if window is not None:
+                        expiries.append(window.expires_at)
             return min(expiries) if expiries else None
-        except (IncognitoStoreError, OSError, sqlite3.Error, OverflowError, TypeError, ValueError):
+        except (
+            IncognitoStoreError,
+            OSError,
+            sqlite3.Error,
+            OverflowError,
+            TypeError,
+            ValueError,
+            ZoneInfoNotFoundError,
+        ):
             return None
 
     def decide_viewing(
