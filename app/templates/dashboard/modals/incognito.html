@@ -1,5 +1,5 @@
     <div id="incognito-modal" class="modal" onclick="if(event.target===this)closeIncognitoControls()">
-        <div class="modal-dialog modal-dialog-sm" role="dialog" aria-modal="true" aria-labelledby="incognito-title">
+        <div class="modal-dialog modal-dialog-md incognito-dialog" role="dialog" aria-modal="true" aria-labelledby="incognito-title">
             <div class="u-display-flex u-align-items-center u-justify-content-space-between u-flex-wrap-wrap u-gap-8px">
                 <h3 id="incognito-title" class="u-margin-0 u-font-size-18px u-color-text-main">Incognito</h3>
                 <button type="button" class="btn-sm" onclick="closeIncognitoControls()" aria-label="Close Incognito controls">Close</button>
@@ -8,24 +8,103 @@
             <p class="incognito-explanation u-color-text-muted u-font-size-12px u-line-height-1-5 u-margin-0-0-14px">
                 Global pause applies to all viewing accounts. Activity excluded during a pause will stay private after resume. Already delivered tracker history cannot be withdrawn automatically.
             </p>
-            <label for="incognito-duration" class="u-display-block u-color-text-muted u-font-size-12px u-margin-bottom-6px">Pause duration</label>
-            <select id="incognito-duration" class="u-width-100 u-background-bg-page u-border-1px-solid-var-border-color u-border-radius-6px u-padding-9px u-color-text-main">
-                <option value="30">30 minutes</option><option value="60" selected>1 hour</option><option value="120">2 hours</option>
-                <option value="240">4 hours</option><option value="480">8 hours</option><option value="indefinite">Until resumed</option>
-            </select>
-            <div class="u-display-flex u-flex-wrap-wrap u-gap-6px u-margin-top-14px">
-                <button type="button" class="btn-sm u-background-accent-color u-color-fff" id="incognito-enable-button" onclick="enableIncognitoPause()" disabled>Pause tracking</button>
-                <button type="button" class="btn-sm" id="incognito-disable-button" onclick="resumeIncognitoTracking()" disabled>Resume tracking</button>
+            <div class="incognito-tabs" role="tablist" aria-label="Incognito sections">
+                <button type="button" id="incognito-tab-pause" class="btn-sm incognito-tab" role="tab" aria-selected="true" aria-controls="incognito-pane-pause" onclick="switchIncognitoTab('pause')">Pause</button>
+                <button type="button" id="incognito-tab-exclusions" class="btn-sm incognito-tab" role="tab" aria-selected="false" aria-controls="incognito-pane-exclusions" onclick="switchIncognitoTab('exclusions')">Exclusions</button>
+                <button type="button" id="incognito-tab-schedules" class="btn-sm incognito-tab" role="tab" aria-selected="false" aria-controls="incognito-pane-schedules" onclick="switchIncognitoTab('schedules')">Schedules</button>
             </div>
-            <div id="incognito-session-controls" class="u-margin-top-14px" hidden>
-                <label for="incognito-session">Active playback</label>
-                <select id="incognito-session" class="activity-search u-width-100" onchange="updateIncognitoSkipButton()"></select>
-                <p id="incognito-possible-match-note" class="u-color-text-muted u-font-size-12px" hidden>A possible Plex match uses its current player and item because Plex webhooks have no session ID. Skipping it may also keep a later replay of that same item on that player private.</p>
-                <div class="u-display-flex u-flex-wrap-wrap u-gap-6px u-margin-top-14px">
-                    <button type="button" class="btn-sm" id="incognito-skip-button" onclick="skipIncognitoSession()" disabled>Skip this session</button>
+            <section id="incognito-pane-pause" class="incognito-pane" role="tabpanel" aria-labelledby="incognito-tab-pause">
+                <label for="incognito-duration" class="u-display-block u-color-text-muted u-font-size-12px u-margin-bottom-6px">Pause duration</label>
+                <select id="incognito-duration" class="u-width-100 u-background-bg-page u-border-1px-solid-var-border-color u-border-radius-6px u-padding-9px u-color-text-main" onchange="onIncognitoDurationChange()">
+                    <option value="30">30 minutes</option><option value="60" selected>1 hour</option><option value="120">2 hours</option>
+                    <option value="240">4 hours</option><option value="480">8 hours</option><option value="custom">Custom duration…</option>
+                    <option value="indefinite">Until resumed</option>
+                </select>
+                <div id="incognito-custom-duration-wrap" class="u-margin-top-10px" hidden>
+                    <label for="incognito-custom-minutes" class="u-display-block u-color-text-muted u-font-size-12px u-margin-bottom-6px">Custom duration (minutes, 5–1440)</label>
+                    <input type="number" id="incognito-custom-minutes" class="incognito-input" min="5" max="1440" step="5" value="90" inputmode="numeric" />
                 </div>
-            </div>
+                <div class="u-display-flex u-flex-wrap-wrap u-gap-6px u-margin-top-14px">
+                    <button type="button" class="btn-sm u-background-accent-color u-color-fff" id="incognito-enable-button" onclick="enableIncognitoPause()" disabled>Pause tracking</button>
+                    <button type="button" class="btn-sm" id="incognito-disable-button" onclick="resumeIncognitoTracking()" disabled>Resume tracking</button>
+                </div>
+                <div id="incognito-session-controls" class="u-margin-top-14px" hidden>
+                    <label for="incognito-session">Active playback</label>
+                    <select id="incognito-session" class="activity-search u-width-100" onchange="updateIncognitoSkipButton()"></select>
+                    <p id="incognito-possible-match-note" class="u-color-text-muted u-font-size-12px" hidden>A possible Plex match uses its current player and item because Plex webhooks have no session ID. Skipping it may also keep a later replay of that same item on that player private.</p>
+                    <div class="u-display-flex u-flex-wrap-wrap u-gap-6px u-margin-top-14px">
+                        <button type="button" class="btn-sm" id="incognito-skip-button" onclick="skipIncognitoSession()" disabled>Skip this session</button>
+                    </div>
+                </div>
+            </section>
+            <section id="incognito-pane-exclusions" class="incognito-pane" role="tabpanel" aria-labelledby="incognito-tab-exclusions" hidden>
+                <div class="incognito-search-row">
+                    <label for="incognito-search-input" class="sr-only">Search movies, TV series, or anime</label>
+                    <input type="search" id="incognito-search-input" class="incognito-input incognito-search-input" maxlength="200" placeholder="Search movies, series, or anime…" onkeydown="if(event.key==='Enter'){event.preventDefault();searchIncognitoMedia();}" />
+                    <label for="incognito-search-type" class="sr-only">Media type</label>
+                    <select id="incognito-search-type" class="incognito-select">
+                        <option value="all">All</option>
+                        <option value="movie">Movies</option>
+                        <option value="series">TV Series</option>
+                        <option value="anime">Anime</option>
+                    </select>
+                    <button type="button" class="btn-sm u-background-accent-color u-color-fff" id="incognito-search-button" onclick="searchIncognitoMedia()">Search</button>
+                </div>
+                <div id="incognito-search-results" class="incognito-list" aria-live="polite"></div>
+                <p class="u-color-text-muted u-font-size-12px u-line-height-1-5 u-margin-12px-0-8px">
+                    Removing or pausing a rule only applies to future watches; previously excluded viewings stay private.
+                </p>
+                <div class="u-display-flex u-align-items-center u-justify-content-space-between u-flex-wrap-wrap u-gap-8px u-margin-bottom-8px">
+                    <span class="u-color-text-heading u-font-size-13px u-font-weight-600">Saved rules</span>
+                    <label class="u-display-flex u-align-items-center u-gap-6px u-color-text-muted u-font-size-12px">
+                        <input type="checkbox" id="incognito-show-inactive" onchange="refreshIncognitoRules()" />
+                        Show paused rules
+                    </label>
+                </div>
+                <div id="incognito-rules-list" class="incognito-list" aria-live="polite"></div>
+            </section>
+            <section id="incognito-pane-schedules" class="incognito-pane" role="tabpanel" aria-labelledby="incognito-tab-schedules" hidden>
+                <div class="incognito-schedule-form">
+                    <div>
+                        <label for="incognito-sched-name" class="u-display-block u-color-text-muted u-font-size-12px u-margin-bottom-6px">Schedule name</label>
+                        <input type="text" id="incognito-sched-name" class="incognito-input" maxlength="64" placeholder="e.g., Late Night" />
+                    </div>
+                    <div>
+                        <span class="u-display-block u-color-text-muted u-font-size-12px u-margin-bottom-6px">Days</span>
+                        <div id="incognito-sched-days" class="incognito-day-pills" role="group" aria-label="Schedule days">
+                            <button type="button" class="btn-sm incognito-day-pill" data-day-bit="1" aria-pressed="true" onclick="toggleIncognitoScheduleDay(this)">Mon</button>
+                            <button type="button" class="btn-sm incognito-day-pill" data-day-bit="2" aria-pressed="true" onclick="toggleIncognitoScheduleDay(this)">Tue</button>
+                            <button type="button" class="btn-sm incognito-day-pill" data-day-bit="4" aria-pressed="true" onclick="toggleIncognitoScheduleDay(this)">Wed</button>
+                            <button type="button" class="btn-sm incognito-day-pill" data-day-bit="8" aria-pressed="true" onclick="toggleIncognitoScheduleDay(this)">Thu</button>
+                            <button type="button" class="btn-sm incognito-day-pill" data-day-bit="16" aria-pressed="true" onclick="toggleIncognitoScheduleDay(this)">Fri</button>
+                            <button type="button" class="btn-sm incognito-day-pill" data-day-bit="32" aria-pressed="true" onclick="toggleIncognitoScheduleDay(this)">Sat</button>
+                            <button type="button" class="btn-sm incognito-day-pill" data-day-bit="64" aria-pressed="true" onclick="toggleIncognitoScheduleDay(this)">Sun</button>
+                        </div>
+                    </div>
+                    <div class="incognito-time-row">
+                        <div class="u-flex-1">
+                            <label for="incognito-sched-start" class="u-display-block u-color-text-muted u-font-size-12px u-margin-bottom-6px">Start time</label>
+                            <input type="time" id="incognito-sched-start" class="incognito-input" value="22:00" oninput="updateIncognitoSchedulePreview()" />
+                        </div>
+                        <div class="u-flex-1">
+                            <label for="incognito-sched-end" class="u-display-block u-color-text-muted u-font-size-12px u-margin-bottom-6px">End time</label>
+                            <input type="time" id="incognito-sched-end" class="incognito-input" value="02:00" oninput="updateIncognitoSchedulePreview()" />
+                        </div>
+                    </div>
+                    <div>
+                        <label for="incognito-sched-tz" class="u-display-block u-color-text-muted u-font-size-12px u-margin-bottom-6px">Timezone (IANA)</label>
+                        <input type="text" id="incognito-sched-tz" class="incognito-input" value="UTC" placeholder="e.g., America/New_York" />
+                    </div>
+                    <p id="incognito-sched-preview" class="u-color-text-muted u-font-size-12px u-margin-0"></p>
+                    <div class="u-display-flex u-flex-wrap-wrap u-gap-6px">
+                        <button type="button" class="btn-sm u-background-accent-color u-color-fff" id="incognito-sched-create-button" onclick="createIncognitoSchedule()">Add schedule</button>
+                    </div>
+                </div>
+                <div class="u-margin-top-14px">
+                    <span class="u-display-block u-color-text-heading u-font-size-13px u-font-weight-600 u-margin-bottom-8px">Saved schedules</span>
+                    <div id="incognito-schedules-list" class="incognito-list" aria-live="polite"></div>
+                </div>
+            </section>
             <p id="incognito-message" class="u-color-text-muted u-font-size-12px u-margin-10px-0-0" aria-live="polite"></p>
         </div>
     </div>
-

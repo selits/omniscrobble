@@ -959,6 +959,33 @@
             #events-pagination > div:last-child { width: 100%; justify-content: space-between; }
             #events-pagination button, #events-page-size { min-height: 40px; }
         }
+
+        /* Incognito V2 Modal Tabs & Controls */
+        .incognito-dialog { box-sizing: border-box; max-width: 560px; width: 100%; }
+        .incognito-tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px; margin-bottom: 14px; }
+        .incognito-tab[aria-selected="true"] { background: var(--accent-color); color: #fff; border-color: var(--accent-color); }
+        .incognito-pane[hidden] { display: none; }
+        .incognito-input, .incognito-select { box-sizing: border-box; width: 100%; background: var(--bg-page); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 10px; color: var(--text-main); font-size: calc(13px * var(--dashboard-text-scale, 1)); }
+        .incognito-search-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+        .incognito-search-input { flex: 1 1 160px; min-width: 0; }
+        .incognito-search-row .incognito-select { flex: 0 1 120px; width: auto; min-width: 0; }
+        .incognito-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; max-height: 240px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+        .incognito-list-item { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-page); }
+        .incognito-list-item-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+        .incognito-list-item-title { font-size: calc(13px * var(--dashboard-text-scale, 1)); color: var(--text-main); font-weight: 600; word-break: break-word; }
+        .incognito-list-item-meta { font-size: calc(11px * var(--dashboard-text-scale, 1)); color: var(--text-muted); }
+        .incognito-list-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+        .incognito-episode-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+        .incognito-episode-form input { width: 68px; min-width: 0; }
+        .incognito-schedule-form { display: flex; flex-direction: column; gap: 10px; }
+        .incognito-time-row { display: flex; flex-wrap: wrap; gap: 8px; }
+        .incognito-day-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+        .incognito-day-pill[aria-pressed="true"] { background: var(--accent-color); color: #fff; border-color: var(--accent-color); }
+        @media (max-width: 640px) {
+            .incognito-dialog { width: calc(100% - 16px); max-width: 100%; padding: 16px 12px; }
+            .incognito-tab, .incognito-day-pill { min-height: 36px; }
+            .incognito-input, .incognito-select { font-size: calc(16px * var(--dashboard-text-scale, 1)); }
+        }
         @media (max-width: 380px) {
             .workspace-tab { flex: 1 0 54px; flex-direction: column; gap: 2px; padding: 5px 6px; font-size: calc(10px * var(--dashboard-text-scale, 1)); }
             .workspace-tab-label { max-width: 64px; }
