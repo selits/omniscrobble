@@ -4,14 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Omniscrobble &mdash; Universal Scrobbler & Webhook Bridge</title>
-    <link rel="manifest" href="/manifest.json">
+    <meta name="root-path" content="{{ROOT_PATH}}">
+    <link rel="manifest" href="{{ROOT_PATH}}/manifest.json">
     <meta name="theme-color" content="#0f172a">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Omniscrobble">
-    <link rel="apple-touch-icon" href="/static/icons/icon-192.svg">
-    <link rel="icon" type="image/svg+xml" href="/static/icons/icon-192.svg">
+    <link rel="apple-touch-icon" href="{{ROOT_PATH}}/static/icons/icon-192.svg">
+    <link rel="icon" type="image/svg+xml" href="{{ROOT_PATH}}/static/icons/icon-192.svg">
     <meta property="og:title" content="Omniscrobble — Universal Media Scrobbler &amp; Webhook Bridge">
     <meta property="og:description" content="Watch anywhere. Track everywhere. Universal Webhook Bridge &amp; Multi-Tracker Scrobbler.">
     <meta property="og:image" content="https://selits.github.io/omniscrobble/assets/social-preview.png">
@@ -52,8 +53,8 @@
         })();
     </script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/dashboard-theme.css">
-    <link rel="stylesheet" href="/static/dashboard.css">
+    <link rel="stylesheet" href="{{ROOT_PATH}}/static/dashboard-theme.css">
+    <link rel="stylesheet" href="{{ROOT_PATH}}/static/dashboard.css">
 </head>
 <body>
     <!-- COMPONENT:dashboard_content -->
@@ -70,6 +71,6 @@
             }
         };
     </script>
-    <script src="/static/dashboard.js"></script>
+    <script src="{{ROOT_PATH}}/static/dashboard.js"></script>
 </body>
 </html>

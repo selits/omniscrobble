@@ -183,7 +183,7 @@ class DashboardViewBuilder:
         else:
             demo_banner = ""
             demo_header_btn = (
-                '<a href="/demo" class="btn-sm" style="background'
+                '<a href="{{ROOT_PATH}}/demo" class="btn-sm" style="background'
                 ":#1e293b;border:1px solid #334155;color:#94a3b8;"
                 "text-decoration:none;font-weight:600;display:inl"
                 "ine-flex;align-items:center;gap:5px;transition:c"
@@ -194,7 +194,7 @@ class DashboardViewBuilder:
                 'ew dashboard with mock data">🎭 Demo</a>'
             )
             demo_footer_link = (
-                '<a href="/demo" style="color: #64748b; text-deco'
+                '<a href="{{ROOT_PATH}}/demo" style="color: #64748b; text-deco'
                 "ration: none; font-weight: 500; transition: colo"
                 'r 0.15s;" onmouseover="this.style.color=\'#f8fafc'
                 "'\" onmouseout=\"this.style.color='#64748b'\">🎭 Dem"
@@ -704,6 +704,7 @@ class DashboardViewBuilder:
                 principal.username if principal and principal.source == "local_account" else None
             ),
             "{{APP_VERSION}}": self.APP_VERSION,
+            "{{ROOT_PATH}}": esc(getattr(self.config, "ROOT_PATH", "") or ""),
             "{{REPO_URL}}": self.repo_url,
             "{{SCROBBLE_CHECKED_TRAKT}}": ("checked" if trakt_configured else ""),
             "{{SCROBBLE_CHECKED_SIMKL}}": ("checked" if simkl_configured else ""),

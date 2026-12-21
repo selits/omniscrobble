@@ -1,4 +1,4 @@
-        import { apiFetch, encodeURIComponentForInlineJs, escapeHtml, isAdmin, isDemo } from './api.js';
+        import { apiFetch, appUrl, encodeURIComponentForInlineJs, escapeHtml, isAdmin, isDemo } from './api.js';
         import { openUnlockModal } from './core.js';
         import { closeModal, confirmAction, filterElementsByQuery, openModal, registerModal } from './ui.js';
 
@@ -271,7 +271,7 @@
             }
             const uname = prompt('Enter media server username:');
             if (uname && uname.trim()) {
-                window.location.href = '/auth?user=' + encodeURIComponent(uname.trim());
+                window.location.href = appUrl('/auth?user=' + encodeURIComponent(uname.trim()));
             }
         }
 
@@ -438,7 +438,7 @@
         function downloadBackup() {
             if (!isAdmin) { openUnlockModal(); return; }
             if (isDemo) { alert('Demo mode: backup download simulated.'); return; }
-            window.location.assign('/api/backup');
+            window.location.assign(appUrl('/api/backup'));
         }
 
         function formatBackupScheduleSummary(schedule) {

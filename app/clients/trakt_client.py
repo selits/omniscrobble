@@ -125,6 +125,7 @@ class TraktClient:
         self.api_url = getattr(config, "TRAKT_API_URL", "https://api.trakt.tv")
         self.tokens_file = tokens_file if tokens_file is not None else config.TRAKT_TOKENS_FILE
         self._tokens: Optional[dict[str, Any]] = None
+        self.last_http_status: int | None = None
         self.account_generation = 0
         self._external_client = client is not None
         self._http_client: Optional[httpx.AsyncClient] = client
@@ -778,10 +779,14 @@ class TraktClient:
                 return {"error": error, "status": last_rejection, "retry_blocked": denied["reason"]}
             try:
                 res = await client.post(url, headers=headers, json=data)
+                self.last_http_status = res.status_code
             except httpx.RequestError as exc:
+                self.last_http_status = 503
                 logger.error(f"HTTP error contacting Trakt at {url}: {exc}")
                 return {"error": str(exc), "status": 503}
 
+            if res.status_code == 204:
+                return {"status": 204}
             if res.status_code in (200, 201):
                 return res.json()
             elif res.status_code == 409:

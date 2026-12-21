@@ -799,6 +799,7 @@ def generate_static_demo(output_dir: Path = None) -> Path:
         '{{ACCOUNT_USERNAME_JS}}': 'null',
         '{{IS_DEMO_JS}}': 'true',
         '{{APP_VERSION}}': APP_VERSION,
+        '{{ROOT_PATH}}': '',
         '{{REPO_URL}}': REPO_URL,
         '{{SCROBBLE_CHECKED_TRAKT}}': 'checked',
         '{{SCROBBLE_CHECKED_SIMKL}}': 'checked',
@@ -823,6 +824,7 @@ def generate_static_demo(output_dir: Path = None) -> Path:
 
     for k, v in replacements.items():
         rendered = rendered.replace(k, v)
+    rendered = rendered.replace("{{ROOT_PATH}}", "")
 
     rendered = "\n".join(line.rstrip() for line in rendered.splitlines()) + "\n"
 

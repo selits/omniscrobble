@@ -33,7 +33,7 @@
                             </div>
                         </div>
                         <div class="u-display-flex u-gap-8px u-flex-wrap-wrap u-align-items-center">
-                            <a href="/auth" class="btn-sm u-background-ed1c24 u-color-fff u-text-decoration-none u-font-weight-600 u-padding-6px-12px">🔑 Link Trakt Account</a>
+                            <a href="{{ROOT_PATH}}/auth" class="btn-sm u-background-ed1c24 u-color-fff u-text-decoration-none u-font-weight-600 u-padding-6px-12px">🔑 Link Trakt Account</a>
                             <button type="button" id="settings-trk-toggle-btn-trakt" onclick="toggleTrackerFromSettings('trakt')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Configure</button>
                             <button type="button" onclick="disconnectTrakt(this)" class="btn-sm u-background-7f1d1d u-border-1px-solid-ef4444 u-color-fee2e2 u-padding-6px-12px">Disconnect</button>
                         </div>
@@ -192,7 +192,7 @@
                             <input type="checkbox" id="settings-letterboxd-local-diary" /> Enable local diary without a username
                         </label>
                         <div class="u-display-flex u-gap-8px u-flex-wrap-wrap u-align-items-center">
-                            <a href="/api/letterboxd/export" class="btn-sm u-background-00e054 u-color-0f172a u-text-decoration-none u-font-weight-600 u-padding-6px-14px">📥 1-Click Export CSV</a>
+                            <a href="{{ROOT_PATH}}/api/letterboxd/export" class="btn-sm u-background-00e054 u-color-0f172a u-text-decoration-none u-font-weight-600 u-padding-6px-14px">📥 1-Click Export CSV</a>
                             <button type="button" id="settings-trk-toggle-btn-letterboxd" onclick="toggleTrackerFromSettings('letterboxd')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Configure</button>
                         </div>
                     </div>

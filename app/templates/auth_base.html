@@ -4,10 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{PAGE_TITLE}}</title>
-    <link rel="manifest" href="/manifest.json">
+    <meta name="root-path" content="{{ROOT_PATH}}">
+    <link rel="manifest" href="{{ROOT_PATH}}/manifest.json">
     <meta name="theme-color" content="#0f172a">
-    <link rel="apple-touch-icon" href="/static/icons/icon-192.svg">
-    <link rel="icon" type="image/svg+xml" href="/static/icons/icon-192.svg">
+    <link rel="apple-touch-icon" href="{{ROOT_PATH}}/static/icons/icon-192.svg">
+    <link rel="icon" type="image/svg+xml" href="{{ROOT_PATH}}/static/icons/icon-192.svg">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
         :root {
@@ -53,7 +54,7 @@
         <p>{{P_DESC}}</p>
         {{ALREADY_CONNECTED_BANNER}}
         {{AUTH_BODY}}
-        <a href="/" class="btn btn-back">&larr; Return to Dashboard</a>
+        <a href="{{ROOT_PATH}}/" class="btn btn-back">&larr; Return to Dashboard</a>
     </div>
     <script>
         let pollInterval = null;
@@ -113,7 +114,7 @@
                         if (cfg.isSuccess(pollData)) {
                             clearInterval(pollInterval);
                             statusText.innerHTML = cfg.successHtml(pollData);
-                            setTimeout(() => { window.location.href = '/'; }, 1500);
+                            setTimeout(() => { window.location.href = (document.querySelector('meta[name="root-path"]')?.getAttribute('content') || '') + '/'; }, 1500);
                         } else if (pollData.status === 'error') {
                             clearInterval(pollInterval);
                             const errMain = pollData.error || pollData.message || 'Authorization failed.';
@@ -149,7 +150,7 @@
                     const data = await res.json().catch(() => ({}));
                     if (res.ok && data.status === 'success') {
                         msg.innerHTML = '<span style="color:#10b981;font-weight:600;">&#10003; Connected as @' + escapeHtml(data.user || 'user') + '! Redirecting...</span>';
-                        setTimeout(() => { window.location.href = '/'; }, 1500);
+                        setTimeout(() => { window.location.href = (document.querySelector('meta[name="root-path"]')?.getAttribute('content') || '') + '/'; }, 1500);
                     } else {
                         msg.innerHTML = '<span style="color:#ef4444;">Error: ' + escapeHtml(data.error || data.detail || (cfg.invalidFallback + ' (HTTP ' + res.status + ')')) + '</span>';
                         btn.disabled = false;

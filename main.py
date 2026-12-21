@@ -49,6 +49,8 @@ if __name__ == "__main__":
 
     # The application applies its configured proxy policy to the original peer.
     server_kwargs = {"proxy_headers": False}
+    if Config.ROOT_PATH:
+        server_kwargs["root_path"] = Config.ROOT_PATH
     if Config.SSL_CERTFILE and Config.SSL_KEYFILE:
         server_kwargs["ssl_certfile"] = Config.SSL_CERTFILE
         server_kwargs["ssl_keyfile"] = Config.SSL_KEYFILE

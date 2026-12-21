@@ -370,6 +370,77 @@ class MediaEventProcessor:
         """Withhold numeric 0.0 when Plex playback progress is actually unavailable."""
         return None if media.realtime_progress_skip_reason is not None else media.progress
 
+    def _log_trakt_delivery(
+        self,
+        operation: str,
+        title: str,
+        *,
+        scope: str,
+        account: str,
+        result: Any,
+        client: Any = None,
+    ) -> None:
+        safe_title = sanitize_credentials(str(title or ""))
+        safe_account = sanitize_credentials(str(account or "default"))
+        status_code: int | None = None
+        detail = ""
+        if isinstance(result, dict):
+            for key in ("status", "status_code", "http_status"):
+                val = result.get(key)
+                if isinstance(val, int) and not isinstance(val, bool):
+                    status_code = val
+                    break
+            raw_detail = result.get("reason") or result.get("error") or result.get("retry_blocked") or ""
+            detail = sanitize_credentials(str(raw_detail)) if raw_detail else ""
+        if status_code is None:
+            client_status = getattr(client, "last_http_status", None)
+            if isinstance(client_status, int) and not isinstance(client_status, bool):
+                status_code = client_status
+        code_label = str(status_code) if status_code is not None else "unknown"
+        outcome_state = normalize_result(result).state if isinstance(result, dict) else "failed"
+        if isinstance(result, dict) and result.get("queued"):
+            outcome_state = "queued"
+        suffix = f" ({detail})" if detail else ""
+        if outcome_state == "success":
+            self.logger.info(
+                "Trakt %s delivered (scope=%s account=%s http_status=%s): %s",
+                operation,
+                scope,
+                safe_account,
+                code_label,
+                safe_title,
+            )
+        elif outcome_state == "queued":
+            self.logger.warning(
+                "Trakt %s queued (scope=%s account=%s http_status=%s): %s%s",
+                operation,
+                scope,
+                safe_account,
+                code_label,
+                safe_title,
+                suffix,
+            )
+        elif outcome_state == "skipped":
+            self.logger.info(
+                "Trakt %s skipped (scope=%s account=%s): %s%s",
+                operation,
+                scope,
+                safe_account,
+                safe_title,
+                suffix,
+            )
+        else:
+            log_fn = self.logger.warning if status_code in (401, 404, 422, 429) else self.logger.error
+            log_fn(
+                "Trakt %s failed (scope=%s account=%s http_status=%s): %s%s",
+                operation,
+                scope,
+                safe_account,
+                code_label,
+                safe_title,
+                suffix,
+            )
+
     @staticmethod
     def _completion_ends_playback(media: ParsedMedia) -> bool:
         """Distinguish a provider stop normalized to scrobble from a watched signal during playback."""
@@ -1530,8 +1601,6 @@ class MediaEventProcessor:
                 if not ends_playback and self.multi_tracker.eligibility.live_viewing(parsed).eligible:
                     self.playback_mgr.mark_scrobbled(parsed)
                 action_taken = "mark_watched"
-                self.logger.info(f"Marking as watched in Trakt: {parsed.title} for user {parsed.username}")
-
                 delivery = await send_completion()
                 skipped = {"status": "skipped", "reason": "Completion uses one tracker operation."}
                 result = {
@@ -1539,6 +1608,15 @@ class MediaEventProcessor:
                     "scrobble": delivery if completion.uses_native_stop else skipped,
                     "history": skipped if completion.uses_native_stop else delivery,
                 }
+                resolved_trakt = self.trakt if queue_username == "default" else self.user_mgr.get_client(queue_username)
+                self._log_trakt_delivery(
+                    "watch-mark",
+                    parsed.title,
+                    scope="primary" if queue_username == "default" else "partner",
+                    account=parsed.username,
+                    result=delivery,
+                    client=resolved_trakt,
+                )
 
                 if rejected_completion is None and self.multi_tracker.eligibility.live_viewing(parsed).eligible:
                     self.record_watch_stat(parsed)
@@ -1546,9 +1624,6 @@ class MediaEventProcessor:
             elif event == "media.rate":
                 action_taken = "rate"
                 rating_val = parsed.rating or 10
-                self.logger.info(
-                    f"Syncing rating to Trakt: {parsed.title} -> {rating_val}/10 for user {parsed.username}"
-                )
                 rating_payload = parsed.to_trakt_rating_payload()
                 result = trakt_rating_result(await send_trakt_write("sync_ratings", "ratings", rating_payload))
                 if self.is_temporary_error(result):
@@ -1563,6 +1638,15 @@ class MediaEventProcessor:
                         if callable(record_recovery):
                             scope = "primary" if queue_username == "default" else opaque_account_scope(queue_username)
                             self.create_task(record_recovery("trakt", scope, "rating"))
+                resolved_trakt = self.trakt if queue_username == "default" else self.user_mgr.get_client(queue_username)
+                self._log_trakt_delivery(
+                    "rating",
+                    f"{parsed.title} -> {rating_val}/10",
+                    scope="primary" if queue_username == "default" else "partner",
+                    account=parsed.username,
+                    result=result,
+                    client=resolved_trakt,
+                )
                 self.scrobble_stats["ratings"] += 1
 
             elif self.config.SCROBBLE_MODE == "scrobble":

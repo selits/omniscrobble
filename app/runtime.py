@@ -2802,6 +2802,54 @@ class ProductionRuntime:
                 payload = fallback_media.to_trakt_history_payload(watched_at=watched_at_ts)
                 response, unmatched, retry = await send_household_history(payload, user, client)
             state = retry.state if retry is not None else normalize_result(response).state
+            http_status: int | None = None
+            if isinstance(response, dict):
+                for key in ("status", "status_code", "http_status"):
+                    val = response.get(key)
+                    if isinstance(val, int) and not isinstance(val, bool):
+                        http_status = val
+                        break
+            if http_status is None:
+                client_status = getattr(client, "last_http_status", None)
+                if isinstance(client_status, int) and not isinstance(client_status, bool):
+                    http_status = client_status
+            code_label = str(http_status) if http_status is not None else "unknown"
+            if state == "success":
+                self.logger.info(
+                    self.log_mgr.sanitize_line(
+                        f"Trakt watch-mark delivered (scope=partner account=@{user} "
+                        f"http_status={code_label}): {parsed.title}"
+                    )
+                )
+            elif state == "queued":
+                self.logger.warning(
+                    self.log_mgr.sanitize_line(
+                        f"Trakt watch-mark queued (scope=partner account=@{user} "
+                        f"http_status={code_label}): {parsed.title}"
+                    )
+                )
+            elif state == "skipped":
+                skip_reason = (
+                    str(response.get("reason") or "ineligible") if isinstance(response, dict) else "ineligible"
+                )
+                self.logger.info(
+                    self.log_mgr.sanitize_line(
+                        f"Trakt watch-mark skipped (scope=partner account=@{user} reason={skip_reason}): {parsed.title}"
+                    )
+                )
+            else:
+                fail_detail = (
+                    "Trakt could not match this episode by ID or show/season/episode."
+                    if unmatched and parsed.media_type == "episode"
+                    else str(response.get("error") or "Household Trakt history delivery failed.")
+                )
+                log_fn = self.logger.warning if http_status in (401, 404, 422, 429) else self.logger.error
+                log_fn(
+                    self.log_mgr.sanitize_line(
+                        f"Trakt watch-mark failed (scope=partner account=@{user} "
+                        f"http_status={code_label}): {parsed.title} ({fail_detail})"
+                    )
+                )
             if state == "failed" and outcome_details is not None:
                 reason = (
                     "Trakt could not match this episode by ID or show/season/episode."
@@ -2858,41 +2906,76 @@ class ProductionRuntime:
 
                 async def _sync_trakt(u=target_user, client=cw_trakt):
                     if not write_allowed(u, "trakt", delivery_capability, client):
+                        self.logger.info(
+                            self.log_mgr.sanitize_line(
+                                f"Trakt {delivery_capability} skipped "
+                                f"(scope=partner account=@{u} reason=policy_denied): {parsed.title}"
+                            )
+                        )
                         return "skipped"
                     if not is_rating:
                         return await sync_household_history(u, client)
                     payload = trakt_payload()
                     try:
-                        self.logger.info(
-                            self.log_mgr.sanitize_line(
-                                f"Household sync triggering for profile @{u} (Trakt): {parsed.title}"
-                            )
-                        )
                         request = client.sync_ratings(payload)
                         res = await send_with_eligibility(
                             lambda: send_policy(u, "trakt", delivery_capability, client),
                             request,
                         )
                         if isinstance(res, dict) and res.get("send_blocked") is True:
+                            self.logger.info(
+                                self.log_mgr.sanitize_line(
+                                    f"Trakt rating skipped "
+                                    f"(scope=partner account=@{u} reason=send_blocked): {parsed.title}"
+                                )
+                            )
                             return "skipped"
                         if isinstance(res, dict):
                             res = trakt_rating_result(res)
+                        rating_status: int | None = None
+                        if isinstance(res, dict):
+                            for key in ("status", "status_code", "http_status"):
+                                val = res.get(key)
+                                if isinstance(val, int) and not isinstance(val, bool):
+                                    rating_status = val
+                                    break
+                        if rating_status is None:
+                            client_status = getattr(client, "last_http_status", None)
+                            if isinstance(client_status, int) and not isinstance(client_status, bool):
+                                rating_status = client_status
+                        code_label = str(rating_status) if rating_status is not None else "unknown"
                         if self.is_temporary_error(res):
                             state = enqueue_household(
                                 payload, str(res.get("error", "")), u, response=res, attempted=True
+                            )
+                            self.logger.warning(
+                                self.log_mgr.sanitize_line(
+                                    f"Trakt rating {state} (scope=partner account=@{u} "
+                                    f"http_status={code_label}): {parsed.title}"
+                                )
                             )
                             self.metrics_registry.record_cowatch(state)
                             return state
                         if isinstance(res, dict) and res.get("error") == "Trakt did not match the rated item.":
                             reason = "Trakt could not match media for this rating."
+                            self.logger.warning(
+                                self.log_mgr.sanitize_line(
+                                    f"Trakt rating failed (scope=partner account=@{u} "
+                                    f"http_status={code_label}): {parsed.title} ({reason})"
+                                )
+                            )
                             if outcome_details is not None:
                                 outcome_details.append(reason)
                             self.metrics_registry.record_cowatch("failed")
                             return "failed"
                         if isinstance(res, dict) and normalize_result(res).state == "failed":
                             err_msg = str(res.get("error") or res.get("retry_blocked") or "Trakt sync failed")
-                            self.logger.warning(
-                                self.log_mgr.sanitize_line(f"Household Trakt error for @{u}: {err_msg}")
+                            log_fn = self.logger.warning if rating_status in (401, 404, 422, 429) else self.logger.error
+                            log_fn(
+                                self.log_mgr.sanitize_line(
+                                    f"Trakt rating failed (scope=partner account=@{u} "
+                                    f"http_status={code_label}): {parsed.title} ({err_msg})"
+                                )
                             )
                             if outcome_details is not None:
                                 outcome_details.append(err_msg)
@@ -2911,14 +2994,18 @@ class ProductionRuntime:
                         else:
                             self.logger.info(
                                 self.log_mgr.sanitize_line(
-                                    f"Household sync succeeded for profile @{u} (Trakt): {parsed.title}"
+                                    f"Trakt rating delivered (scope=partner account=@{u} "
+                                    f"http_status={code_label}): {parsed.title}"
                                 )
                             )
                             self.metrics_registry.record_cowatch("success")
                             return "success"
                     except Exception as e:
                         self.logger.error(
-                            self.log_mgr.sanitize_line(f"Error during household Trakt sync for @{u}: {e}")
+                            self.log_mgr.sanitize_line(
+                                f"Trakt rating failed (scope=partner account=@{u} "
+                                f"http_status=error): {parsed.title} ({e})"
+                            )
                         )
                         if outcome_details is not None:
                             outcome_details.append(str(e))
@@ -2931,6 +3018,7 @@ class ProductionRuntime:
                 admission = self.multi_tracker.eligibility.execution(parsed, "trakt", delivery_capability)
                 if admission.eligible:
                     reauth_needed = bool(cw_trakt and getattr(cw_trakt, "_reauth_required", False) is True)
+                    skip_code = "needs_reauth" if reauth_needed else "missing_token"
                     queue_reason = (
                         "Co-Watch target Trakt profile requires reauthorization"
                         if reauth_needed
@@ -2938,8 +3026,9 @@ class ProductionRuntime:
                     )
                     self.logger.warning(
                         self.log_mgr.sanitize_line(
-                            f"Household profile @{target_user} Trakt requires authorization "
-                            f"({queue_reason}). Queued {delivery_capability}."
+                            f"Trakt {delivery_capability} skipped/queued "
+                            f"(scope=partner account=@{target_user} reason={skip_code}): {parsed.title} "
+                            f"({queue_reason})"
                         )
                     )
                     state = enqueue_household(trakt_payload(), queue_reason, target_user)
@@ -3448,12 +3537,13 @@ class ProductionRuntime:
 
     def get_sw_js(self) -> str:
         """Returns dynamic PWA service worker script tied to APP_VERSION."""
+        root_path = getattr(self.config, "ROOT_PATH", "") or ""
         return f"""// Omniscrobble PWA Service Worker
 const CACHE_NAME = 'omniscrobble-v{self.APP_VERSION}';
 const STATIC_ASSETS = [
-  '/manifest.json',
-  '/static/icons/icon-192.svg',
-  '/static/icons/icon-512.svg'
+  '{root_path}/manifest.json',
+  '{root_path}/static/icons/icon-192.svg',
+  '{root_path}/static/icons/icon-512.svg'
 ];
 
 self.addEventListener('install', (event) => {{
@@ -3474,8 +3564,8 @@ self.addEventListener('activate', (event) => {{
         }})
       );
     }}).then(() => {{
-      // Always purge dynamic dashboard HTML '/' from any cache to prevent stale UI
-      return caches.open(CACHE_NAME).then((cache) => cache.delete('/'));
+      // Always purge dynamic dashboard HTML from any cache to prevent stale UI
+      return caches.open(CACHE_NAME).then((cache) => cache.delete('{root_path}/'));
     }})
   );
   self.clients.claim();
@@ -3485,7 +3575,12 @@ self.addEventListener('fetch', (event) => {{
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   // Never intercept or cache navigation or API requests - always fetch live
-  if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname.startsWith('/api/')) {{
+  if (
+    event.request.mode === 'navigate'
+    || url.pathname === '{root_path}'
+    || url.pathname === '{root_path}/'
+    || url.pathname.startsWith('{root_path}/api/')
+  ) {{
     return;
   }}
   event.respondWith(
@@ -3496,23 +3591,25 @@ self.addEventListener('fetch', (event) => {{
 
     def pwa_manifest(self):
         """Serves Web App Manifest for mobile installation (PWA)."""
+        root_path = getattr(self.config, "ROOT_PATH", "") or ""
         manifest = {
             "name": "Omniscrobble",
             "short_name": "Omniscrobble",
             "description": "Universal Scrobbler & Webhook Bridge for Plex, Jellyfin, and Emby to Trakt",
-            "start_url": "/",
+            "start_url": f"{root_path}/",
+            "scope": f"{root_path}/",
             "display": "standalone",
             "background_color": "#0f172a",
             "theme_color": "#0f172a",
             "icons": [
                 {
-                    "src": "/static/icons/icon-192.svg",
+                    "src": f"{root_path}/static/icons/icon-192.svg",
                     "sizes": "192x192",
                     "type": "image/svg+xml",
                     "purpose": "any maskable",
                 },
                 {
-                    "src": "/static/icons/icon-512.svg",
+                    "src": f"{root_path}/static/icons/icon-512.svg",
                     "sizes": "512x512",
                     "type": "image/svg+xml",
                     "purpose": "any maskable",
@@ -4603,8 +4700,9 @@ self.addEventListener('fetch', (event) => {{
             raise HTTPException(status_code=401, detail="Invalid admin secret")
 
         self.record_successful_unlock(client_ip)
+        cookie_path = getattr(self.config, "ROOT_PATH", "") or "/"
         self.dashboard_auth_mgr.revoke_session(request.cookies.get("dashboard_session", ""))
-        response.delete_cookie(key="dashboard_session", path="/")
+        response.delete_cookie(key="dashboard_session", path=cookie_path)
         samesite_policy = getattr(self.config, "COOKIE_SAMESITE", "lax") or "lax"
         csrf_token = secrets.token_hex(16)
         response.set_cookie(
@@ -4613,7 +4711,7 @@ self.addEventListener('fetch', (event) => {{
             httponly=True,
             secure=is_https_request(request),
             samesite=samesite_policy,
-            path="/",
+            path=cookie_path,
             max_age=86400 * 30,
         )
         response.set_cookie(
@@ -4622,7 +4720,7 @@ self.addEventListener('fetch', (event) => {{
             httponly=False,
             secure=is_https_request(request),
             samesite=samesite_policy,
-            path="/",
+            path=cookie_path,
             max_age=86400 * 30,
         )
         return {"status": "ok", "message": "Admin mode unlocked", "csrf_token": csrf_token}
@@ -4630,10 +4728,11 @@ self.addEventListener('fetch', (event) => {{
     def admin_lock(self, request: Request, response: Response):
         if request.headers.get("sec-fetch-site") == "cross-site":
             raise HTTPException(status_code=403, detail="Cross-site lock request blocked.")
+        cookie_path = getattr(self.config, "ROOT_PATH", "") or "/"
         self.dashboard_auth_mgr.revoke_session(request.cookies.get("dashboard_session", ""))
-        response.delete_cookie(key="admin_token", path="/")
-        response.delete_cookie(key="dashboard_session", path="/")
-        response.delete_cookie(key="csrf_token", path="/")
+        response.delete_cookie(key="admin_token", path=cookie_path)
+        response.delete_cookie(key="dashboard_session", path=cookie_path)
+        response.delete_cookie(key="csrf_token", path=cookie_path)
         return {"status": "ok", "message": "Admin mode locked"}
 
     async def auth_start(self, request: Request, user: Optional[str] = None):

@@ -11,6 +11,16 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
+def normalize_root_path(raw: str | None) -> str:
+    """Normalize a reverse-proxy subpath prefix (e.g. 'subpath/' -> '/subpath', '/' -> '')."""
+    value = (raw or "").strip().rstrip("/")
+    if not value:
+        return ""
+    if not value.startswith("/"):
+        value = f"/{value}"
+    return value
+
+
 class Config:
     """Process-environment defaults; importing this module never opens .env."""
 
@@ -48,6 +58,7 @@ class Config:
     TRAKT_ENABLED: bool
     SERVER_HOST: str
     SERVER_PORT: int
+    ROOT_PATH: str
     FORWARDED_ALLOW_IPS: str
     DEBUG: bool
     SCROBBLE_MODE: str
@@ -232,6 +243,7 @@ class Config:
         cls.TRAKT_ENABLED = os.getenv("TRAKT_ENABLED", "true").lower() in ("true", "1", "yes")
         cls.SERVER_HOST = os.getenv("SERVER_HOST", "0.0.0.0")
         cls.SERVER_PORT = int(os.getenv("SERVER_PORT", "8080"))
+        cls.ROOT_PATH = normalize_root_path(os.getenv("ROOT_PATH", ""))
         cls.FORWARDED_ALLOW_IPS = os.getenv("FORWARDED_ALLOW_IPS", "127.0.0.1,::1").strip()
         cls.DEBUG = os.getenv("DEBUG", "false").lower() in ("true", "1", "yes")
         cls.SCROBBLE_MODE = os.getenv("SCROBBLE_MODE", "scrobble").lower()

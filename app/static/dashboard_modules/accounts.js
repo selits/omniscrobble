@@ -1,4 +1,4 @@
-        import { apiJson } from './api.js';
+        import { apiJson, appUrl } from './api.js';
         import { openPartnerTrackerAuth } from './tracker_auth.js';
         import { closeModal, confirmAction, openModal, registerModal } from './ui.js';
 
@@ -19,7 +19,7 @@
         async function logoutDashboardAccount() {
             try {
                 await accountRequest('/api/account/logout', 'POST');
-                window.location.href = '/login';
+                window.location.href = appUrl('/login');
             } catch (error) { alert(error.message); }
         }
 
@@ -173,7 +173,7 @@
                         if (renameField && renameField.input.value.trim()) payload.new_username = renameField.input.value.trim();
                         await accountRequest(`/api/admin/accounts/${encodeURIComponent(account.username)}`, 'PATCH', payload);
                         password.input.value = '';
-                        if (me.source === 'local_account' && me.username === account.username) { window.location.href = '/login'; return; }
+                        if (me.source === 'local_account' && me.username === account.username) { window.location.href = appUrl('/login'); return; }
                         await openAccountModal();
                     });
                     const actions = document.createElement('div');
@@ -182,7 +182,7 @@
                     actions.append(save, accountButton('Delete', async () => {
                         if (!confirmAction(`Delete household account ${account.username}?`)) return;
                         await accountRequest(`/api/admin/accounts/${encodeURIComponent(account.username)}`, 'DELETE');
-                        if (me.source === 'local_account' && me.username === account.username) { window.location.href = '/login'; return; }
+                        if (me.source === 'local_account' && me.username === account.username) { window.location.href = appUrl('/login'); return; }
                         await openAccountModal();
                     }, 'account-delete-button'));
                     form.append(actions);

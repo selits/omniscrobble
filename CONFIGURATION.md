@@ -113,6 +113,7 @@ Omniscrobble incorporates defense-in-depth security mechanisms to safeguard OAut
 - **Closed Admin Mode**: Administrative access is denied when `WEBHOOK_SECRET` is empty. `ALLOW_OPEN_ADMIN=true` restores legacy open access for isolated local setups only; never enable it on a network reachable by untrusted clients.
 - **Backup export passphrases** use the `X-Backup-Passphrase` request header. Backup exports reject URL passphrases. Container and uptime probes continue to use `/health`. Administrators can read detailed diagnostics at `/api/health/details`.
 - **Trusted Forwarding Headers (`FORWARDED_ALLOW_IPS`)**: Only the listed proxy IPs/CIDRs may set forwarded client and HTTPS headers. The default trusts loopback only. Add the actual reverse proxy address (or Docker gateway address) when using a proxy; do not use `*` on an internet-reachable instance.
+- **Subpath Reverse Proxy (`ROOT_PATH`)**: When hosting Omniscrobble under a URL subpath (for example `https://<your-server-ip-or-domain>/subpath/`), set `ROOT_PATH=/subpath` and configure your reverse proxy to strip `/subpath` before forwarding to Omniscrobble. Leading/trailing slashes are normalized automatically, and cookies, assets, API calls, SSE (`/api/stream`), PWA manifest, and service worker paths are scoped to that prefix without requiring Nginx `sub_filter` rewrites.
 - **Cookie SameSite Enforcement (`COOKIE_SAMESITE`)**: Configurable policy (default: `lax`) applied to session and CSRF cookies, blocking cross-origin browser credential leakage.
 - **Sliding-Window Unlock Rate Limiting**: The `/api/admin/unlock` endpoint limits failed login attempts to a maximum of 5 attempts within a rolling 60-second window. Exceeding this threshold triggers an immediate `HTTP 429 Too Many Requests` response with a `Retry-After` header and sanitized security event logging.
 
@@ -720,6 +721,7 @@ URL, token notifications provide manual instructions and omit action links.
 | --- | --- | --- | :---: | --- |
 | **`SERVER_HOST`** | `0.0.0.0` | String | No | Network interface binding. Must be `0.0.0.0` for Docker, LAN, and remote VPS access. |
 | **`SERVER_PORT`** | `8080` | Integer | No | TCP port Omniscrobble listens on. |
+| **`ROOT_PATH`** | `""` (empty) | String | No | Optional reverse-proxy URL subpath prefix (e.g. `/omniscrobble`). Normalized without a trailing slash; scopes assets, API calls, SSE, PWA/SW, and cookies. |
 | **`FORWARDED_ALLOW_IPS`** | `127.0.0.1,::1` | String | No | Comma-separated trusted proxy IPs/CIDRs allowed to set `X-Forwarded-*` headers. |
 | **`SSL_CERT_FILE`** | `""` | String | No | Path to TLS certificate for direct HTTPS termination in Uvicorn. |
 | **`SSL_KEY_FILE`** | `""` | String | No | Path to TLS private key for direct HTTPS termination in Uvicorn. |

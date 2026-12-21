@@ -112,15 +112,16 @@ class DashboardAccountHandlers:
             "none": "none",
         }
         same_site = same_site_values.get(str(getattr(self.config, "COOKIE_SAMESITE", "lax")).lower(), "lax")
+        cookie_path = getattr(self.config, "ROOT_PATH", "") or "/"
         auth_manager.revoke_session(request.cookies.get("dashboard_session", ""))
-        response.delete_cookie("admin_token", path="/")
+        response.delete_cookie("admin_token", path=cookie_path)
         response.set_cookie(
             "dashboard_session",
             session.session_token,
             httponly=True,
             secure=self.is_https_request(request),
             samesite=same_site,
-            path="/",
+            path=cookie_path,
             max_age=auth_manager.session_lifetime_seconds,
         )
         response.set_cookie(
@@ -129,7 +130,7 @@ class DashboardAccountHandlers:
             httponly=False,
             secure=self.is_https_request(request),
             samesite=same_site,
-            path="/",
+            path=cookie_path,
             max_age=auth_manager.session_lifetime_seconds,
         )
         return {
@@ -146,9 +147,10 @@ class DashboardAccountHandlers:
         if principal.source == "local_account":
             auth_manager.record_audit(principal.username, "logout", principal.username)
         auth_manager.revoke_session(session_token)
-        response.delete_cookie("dashboard_session", path="/")
-        response.delete_cookie("admin_token", path="/")
-        response.delete_cookie("csrf_token", path="/")
+        cookie_path = getattr(self.config, "ROOT_PATH", "") or "/"
+        response.delete_cookie("dashboard_session", path=cookie_path)
+        response.delete_cookie("admin_token", path=cookie_path)
+        response.delete_cookie("csrf_token", path=cookie_path)
         return {"status": "ok"}
 
     def me(self, request: Request) -> dict[str, str]:

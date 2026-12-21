@@ -118,9 +118,11 @@ _MAL_BODY_HTML = """        <div class="instructions">
         <div id="status-msg" class="status-msg"></div>"""
 
 _TRAKT_PAGE_SCRIPT = """        const targetUser = "{{TARGET_UNAME}}";
+        const rootPath = document.querySelector('meta[name="root-path"]')?.getAttribute('content') || '';
+        const traktStart = targetUser ? ('/api/auth/start?user=' + encodeURIComponent(targetUser)) : '/api/auth/start';
         window.onload = () => initDeviceAuthFlow({
-            startUrl: targetUser ? ('/api/auth/start?user=' + encodeURIComponent(targetUser)) : '/api/auth/start',
-            pollUrl: '/api/auth/poll',
+            startUrl: rootPath + traktStart,
+            pollUrl: rootPath + '/api/auth/poll',
             startErrorFallback:
                 'Failed to generate device code from Trakt. Check client credentials in Settings Hub or .env.',
             buildVerifyUrl: () => 'https://trakt.tv/activate',
@@ -131,9 +133,11 @@ _TRAKT_PAGE_SCRIPT = """        const targetUser = "{{TARGET_UNAME}}";
         });"""
 
 _SIMKL_PAGE_SCRIPT = """        const targetUser = "{{TARGET_UNAME}}";
+        const rootPath = document.querySelector('meta[name="root-path"]')?.getAttribute('content') || '';
+        const simklStart = targetUser ? ('/api/simkl/pin?user=' + encodeURIComponent(targetUser)) : '/api/simkl/pin';
         window.onload = () => initDeviceAuthFlow({
-            startUrl: targetUser ? ('/api/simkl/pin?user=' + encodeURIComponent(targetUser)) : '/api/simkl/pin',
-            pollUrl: '/api/simkl/poll',
+            startUrl: rootPath + simklStart,
+            pollUrl: rootPath + '/api/simkl/poll',
             startErrorFallback: 'Failed to generate PIN from Simkl. Check SIMKL_CLIENT_ID in .env or Settings Hub.',
             buildVerifyUrl: (data) => 'https://simkl.com/pin?user_code=' + encodeURIComponent(data.user_code),
             buildPollBody: (data) => ({
@@ -160,6 +164,11 @@ def _escape_js_string(value: str | None) -> str:
     return json.dumps(value or "").replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
+def render_auth_locked_page(template: str, *, root_path: str = "") -> str:
+    """Render the admin-locked authorization page with optional reverse-proxy prefix."""
+    return template.replace("{{ROOT_PATH}}", html.escape(root_path.rstrip("/")))
+
+
 def _compose_auth_shell(
     *,
     accent_color: str,
@@ -171,10 +180,13 @@ def _compose_auth_shell(
     icon_svg: str,
     auth_body: str,
     page_script: str,
+    root_path: str = "",
 ) -> str:
+    safe_root = html.escape(root_path.rstrip("/"))
     return _render_placeholders(
         AUTH_BASE_HTML,
         {
+            "{{ROOT_PATH}}": safe_root,
             "{{ACCENT_COLOR}}": accent_color,
             "{{ACCENT_HOVER}}": accent_hover,
             "{{ACCENT_TEXT}}": accent_text,
@@ -188,7 +200,7 @@ def _compose_auth_shell(
     )
 
 
-def build_trakt_auth_template() -> str:
+def build_trakt_auth_template(*, root_path: str = "") -> str:
     """Return the shared Trakt auth shell preserving runtime placeholders."""
     return _compose_auth_shell(
         accent_color="#ed1c24",
@@ -200,6 +212,7 @@ def build_trakt_auth_template() -> str:
         icon_svg=_TRAKT_ICON_SVG,
         auth_body=_TRAKT_BODY_HTML,
         page_script=_TRAKT_PAGE_SCRIPT,
+        root_path=root_path,
     )
 
 
@@ -208,6 +221,7 @@ def render_trakt_auth_page(
     target_uname: str | None,
     already_connected: bool,
     default_username: str = "",
+    root_path: str = "",
 ) -> str:
     """Render the Trakt device authorization page with strict HTML/JS escaping."""
     if target_uname:
@@ -235,20 +249,26 @@ def render_trakt_auth_page(
         if already_connected
         else ""
     )
+    clean_root = root_path.rstrip("/")
     return _render_placeholders(
-        build_trakt_auth_template(),
+        build_trakt_auth_template(root_path=clean_root),
         {
             "{{PAGE_TITLE}}": page_title,
             "{{H1_TEXT}}": h1_text,
             "{{P_DESC}}": p_desc,
             "{{ALREADY_CONNECTED_BANNER}}": already_connected_banner,
             '"{{TARGET_UNAME}}"': _escape_js_string(target_uname),
+            '"{{ROOT_PATH}}"': _escape_js_string(clean_root),
         },
     )
 
 
 def render_simkl_auth_page(
-    *, already_connected: bool = False, user_name: str | None = None, target_uname: str | None = None
+    *,
+    already_connected: bool = False,
+    user_name: str | None = None,
+    target_uname: str | None = None,
+    root_path: str = "",
 ) -> str:
     """Render the Simkl OAuth device PIN page using the shared auth shell."""
     if target_uname:
@@ -271,6 +291,7 @@ def render_simkl_auth_page(
             f'<div class="banner">&#10003; Currently linked to Simkl as <strong>@{safe_user}</strong>. '
             "Authorize again below to reconnect or switch accounts.</div>"
         )
+    clean_root = root_path.rstrip("/")
     template = _compose_auth_shell(
         accent_color="#00e59b",
         accent_hover="#05f2a5",
@@ -281,6 +302,7 @@ def render_simkl_auth_page(
         icon_svg=_SIMKL_ICON_SVG,
         auth_body=_SIMKL_BODY_HTML,
         page_script=_SIMKL_PAGE_SCRIPT,
+        root_path=clean_root,
     )
     return _render_placeholders(
         template,
@@ -290,6 +312,7 @@ def render_simkl_auth_page(
             "{{P_DESC}}": p_desc,
             "{{ALREADY_CONNECTED_BANNER}}": banner,
             '"{{TARGET_UNAME}}"': _escape_js_string(target_uname),
+            '"{{ROOT_PATH}}"': _escape_js_string(clean_root),
         },
     )
 
@@ -310,7 +333,9 @@ def _render_token_auth_page(
     body_html: str,
     already_connected: bool,
     user_name: str | None,
+    root_path: str = "",
 ) -> str:
+    clean_root = root_path.rstrip("/")
     banner = ""
     if already_connected:
         safe_user = html.escape(user_name or "Linked User")
@@ -320,7 +345,7 @@ def _render_token_auth_page(
         )
     page_script = (
         "        initTokenAuthFlow({"
-        f" endpoint: {json.dumps(endpoint)},"
+        f" endpoint: {json.dumps(f'{clean_root}{endpoint}')},"
         f" connectingMsg: {json.dumps(connecting_msg)},"
         f" invalidFallback: {json.dumps(invalid_fallback)}"
         " });"
@@ -335,6 +360,7 @@ def _render_token_auth_page(
         icon_svg=icon_svg,
         auth_body=body_html,
         page_script=page_script,
+        root_path=clean_root,
     )
     return _render_placeholders(
         template,
@@ -347,7 +373,9 @@ def _render_token_auth_page(
     )
 
 
-def render_anilist_auth_page(*, already_connected: bool = False, user_name: str | None = None) -> str:
+def render_anilist_auth_page(
+    *, already_connected: bool = False, user_name: str | None = None, root_path: str = ""
+) -> str:
     """Render the AniList access-token authorization page using the shared auth shell."""
     return _render_token_auth_page(
         page_title="Connect AniList &bull; Omniscrobble",
@@ -367,10 +395,11 @@ def render_anilist_auth_page(*, already_connected: bool = False, user_name: str 
         body_html=_ANILIST_BODY_HTML,
         already_connected=already_connected,
         user_name=user_name,
+        root_path=root_path,
     )
 
 
-def render_mal_auth_page(*, already_connected: bool = False, user_name: str | None = None) -> str:
+def render_mal_auth_page(*, already_connected: bool = False, user_name: str | None = None, root_path: str = "") -> str:
     """Render the MyAnimeList access-token authorization page using the shared auth shell."""
     return _render_token_auth_page(
         page_title="Connect MyAnimeList &bull; Omniscrobble",
@@ -389,11 +418,16 @@ def render_mal_auth_page(*, already_connected: bool = False, user_name: str | No
         body_html=_MAL_BODY_HTML,
         already_connected=already_connected,
         user_name=user_name,
+        root_path=root_path,
     )
 
 
-def render_dashboard_login_page() -> str:
+def render_dashboard_login_page(*, root_path: str = "") -> str:
     """Render the standalone local-account sign-in page."""
+    clean_root = root_path.rstrip("/")
+    safe_home = html.escape(f"{clean_root}/")
+    login_url = _escape_js_string(f"{clean_root}/api/account/login")
+    home_js = _escape_js_string(f"{clean_root}/")
     return (
         '<!doctype html>\n<html lang="en"><head><meta char'
         'set="utf-8"><meta name="viewport" content="width'
@@ -422,19 +456,16 @@ def render_dashboard_login_page() -> str:
         '/label><input id="password" name="password" type'
         '="password" autocomplete="current-password" requ'
         'ired><div id="error" role="alert"></div><button '
-        'type="submit">Sign in</button></form><a class="b'
-        'ack" href="/">Back to dashboard</a></main>\n<scri'
-        "pt>document.getElementById('login').addEventList"
-        "ener('submit',async e=>{e.preventDefault();const"
-        " error=document.getElementById('error');error.te"
-        "xtContent='';const form=new FormData(e.currentTa"
-        "rget);try{const response=await fetch('/api/accou"
-        "nt/login',{method:'POST',headers:{'Content-Type'"
-        ":'application/json'},body:JSON.stringify({userna"
-        "me:form.get('username'),password:form.get('passw"
-        "ord')})});const data=await response.json().catch"
-        "(()=>({}));if(!response.ok){error.textContent=da"
-        "ta.detail||'Sign in failed.';return}location.ass"
-        "ign('/') }catch(_){error.textContent='Unable to "
-        "sign in right now.'}});</script></body></html>"
+        f'type="submit">Sign in</button></form><a class="back" href="{safe_home}">'
+        "Back to dashboard</a></main>\n<script>"
+        "document.getElementById('login').addEventListener('submit',async e=>{e.preventDefault();"
+        "const error=document.getElementById('error');error.textContent='';"
+        "const form=new FormData(e.currentTarget);"
+        f"try{{const response=await fetch({login_url},"
+        "{method:'POST',headers:{'Content-Type':'application/json'},"
+        "body:JSON.stringify({username:form.get('username'),password:form.get('password')})});"
+        "const data=await response.json().catch(()=>({}));"
+        "if(!response.ok){error.textContent=data.detail||'Sign in failed.';return}"
+        f"location.assign({home_js})}}catch(_){{error.textContent='Unable to sign in right now.'}}}});"
+        "</script></body></html>"
     )

@@ -101,7 +101,7 @@ def render_cowatch_card(
         else:
             status_class = "connected"
             status_text = "Connected"
-        link_url = f"/auth?user={url_quote(u.username)}" if not u.is_default else "/auth"
+        link_url = f"{{{{ROOT_PATH}}}}/auth?user={url_quote(u.username)}" if not u.is_default else "{{ROOT_PATH}}/auth"
 
         link_btn = ""
         if is_admin:

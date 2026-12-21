@@ -1,5 +1,5 @@
         import { openAccountModal } from './accounts.js';
-        import { apiFetch, escapeHtml, isAdmin, isDemo, isMember } from './api.js';
+        import { apiFetch, appUrl, escapeHtml, isAdmin, isDemo, isMember } from './api.js';
         import { openUnlockModal } from './core.js';
         import { closeModal, confirmAction, openModal, registerModal, syncSelectionState } from './ui.js';
 
@@ -281,7 +281,7 @@ SIMKL_ENABLED=true</pre>
                         </ul>
                     </div>
                     <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-top-8px">
-                        <a href="${isDemo ? 'javascript:void(0)' : '/auth/anilist'}" ${isDemo ? 'onclick="alert(\'Token portal is simulated in demo mode.\')"' : ''} class="btn-sm u-background-bg-surface u-border-1px-solid-var-border-color u-color-accent-color u-text-decoration-none u-padding-6px-12px u-font-size-12px">Update Token Portal ↗</a>
+                        <a href="${isDemo ? 'javascript:void(0)' : appUrl('/auth/anilist')}" ${isDemo ? 'onclick="alert(\'Token portal is simulated in demo mode.\')"' : ''} class="btn-sm u-background-bg-surface u-border-1px-solid-var-border-color u-color-accent-color u-text-decoration-none u-padding-6px-12px u-font-size-12px">Update Token Portal ↗</a>
                         <button onclick="disconnectAnilist(this)" class="btn-sm u-background-7f1d1d u-border-1px-solid-ef4444 u-color-fee2e2">Disconnect AniList</button>
                     </div>
                 `;
@@ -429,7 +429,7 @@ SIMKL_ENABLED=true</pre>
                         </ul>
                     </div>
                     <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-top-8px">
-                        <a href="${isDemo ? 'javascript:void(0)' : '/auth/mal'}" ${isDemo ? 'onclick="alert(\'Token portal is simulated in demo mode.\')"' : ''} class="btn-sm u-background-bg-surface u-border-1px-solid-var-border-color u-color-818cf8 u-text-decoration-none u-padding-6px-12px u-font-size-12px">Update Token Portal ↗</a>
+                        <a href="${isDemo ? 'javascript:void(0)' : appUrl('/auth/mal')}" ${isDemo ? 'onclick="alert(\'Token portal is simulated in demo mode.\')"' : ''} class="btn-sm u-background-bg-surface u-border-1px-solid-var-border-color u-color-818cf8 u-text-decoration-none u-padding-6px-12px u-font-size-12px">Update Token Portal ↗</a>
                         <button onclick="disconnectMal(this)" class="btn-sm u-background-7f1d1d u-border-1px-solid-ef4444 u-color-fee2e2">Disconnect MAL</button>
                     </div>
                 `;
@@ -880,7 +880,7 @@ SIMKL_ENABLED=true</pre>
 
         async function openPartnerTrackerAuth(tracker, user) {
             if (tracker === 'trakt') {
-                window.location.href = `/auth?user=${encodeURIComponent(user)}`;
+                window.location.href = appUrl(`/auth?user=${encodeURIComponent(user)}`);
                 return;
             }
             if (tracker === 'simkl') {

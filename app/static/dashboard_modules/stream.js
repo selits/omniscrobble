@@ -1,5 +1,5 @@
         import { fetchEvents, loadQueueInspector } from './activity.js';
-        import { isDemo } from './api.js';
+        import { appUrl, isDemo } from './api.js';
         import { refreshIncognitoSessions, refreshIncognitoStatus } from './incognito.js';
         import { fetchPlayback } from './playback.js';
         import { isModalOpen } from './ui.js';
@@ -102,7 +102,7 @@
                 reconnectTimer = null;
             }
             closeEventSource();
-            const source = new EventSource('/api/stream');
+            const source = new EventSource(appUrl('/api/stream'));
             eventSource = source;
 
             const markConnected = () => {
