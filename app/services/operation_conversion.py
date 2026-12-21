@@ -176,6 +176,9 @@ def observation_from_media(
     has_scoped_source = bool(source.service and source.instance and source.account)
     if playback is None and (reported.reference.scoped_key is not None or has_scoped_source):
         playback = reported.reference
+    effective_show_ids: dict[str, Any] = {}
+    if media.media_type == "episode":
+        effective_show_ids = media.show_ids or (media.ids if media.ids_scope == "show" else {})
     identity = _media(
         {
             "media_type": media.media_type,
@@ -186,6 +189,7 @@ def observation_from_media(
             "episode": media.episode,
             "rating_key": media.rating_key,
         },
+        series={"ids": effective_show_ids} if effective_show_ids else None,
         native_source=endpoint,
     )
     return OperationContext(
@@ -216,12 +220,14 @@ def from_activity_record(
     endpoint = source or EndpointReference(_text(row.get("server")), _text(row.get("user")))
     progress = row.get("progress")
     observation_progress = progress if isinstance(progress, str) else _number(progress)
+    series_ids = media.get("series_ids") or media.get("show_ids")
+    series = {"ids": series_ids} if isinstance(series_ids, Mapping) and series_ids else None
     context = OperationContext(
         identity=OperationIdentity(
             operation_id or event_id, event_id, RecordReference("activity", event_id, namespace)
         ),
         action=_text(row.get("action")),
-        payload=ActivityObservation(_media(media, native_source=endpoint), observation_progress),
+        payload=ActivityObservation(_media(media, series=series, native_source=endpoint), observation_progress),
         source=endpoint,
         timing=OperationTiming(occurred_at=occurred_at, recorded_at=_time(row.get("timestamp"))),
         playback=playback,

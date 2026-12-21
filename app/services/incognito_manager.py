@@ -22,7 +22,13 @@ from app.media_identity import positive_number
 from app.operations import MediaIdentity, OperationContext, OperationOrigin
 from app.plex_parser import ParsedMedia
 from app.services.eligibility import is_viewing_observation
-from app.services.incognito_store import NONEMPTY_PAUSE_SQL, IncognitoStore, IncognitoStoreError, confirmed_session_key
+from app.services.incognito_store import (
+    ALLOWED_CANONICAL_PROVIDERS,
+    NONEMPTY_PAUSE_SQL,
+    IncognitoStore,
+    IncognitoStoreError,
+    confirmed_session_key,
+)
 from app.services.operation_conversion import (
     normalize_iso_timestamp,
     saved_observation_context,
@@ -189,6 +195,60 @@ def evaluate_schedule_window(schedule: Mapping[str, Any], now_utc: float) -> Act
                 started_at=start_utc,
                 expires_at=end_utc,
             )
+    return None
+
+
+def schedule_overlaps_interval(
+    schedule: Mapping[str, Any],
+    start_utc: float,
+    end_utc: float | None,
+    *,
+    fallback_now: float,
+) -> ActiveScheduleWindow | None:
+    """Return the first active window overlapping [start_utc, end_utc) (or open to fallback_now)."""
+    if not schedule.get("active"):
+        return None
+    tz_name = str(schedule["timezone"])
+    tz = ZoneInfo(tz_name)
+    days_mask = int(schedule["days_mask"])
+    start_minute = int(schedule["start_minute"])
+    end_minute = int(schedule["end_minute"])
+    upper = end_utc if end_utc is not None else max(start_utc, fallback_now)
+    if upper < start_utc:
+        upper = start_utc
+    start_day = datetime.fromtimestamp(start_utc, timezone.utc).astimezone(tz).date() - timedelta(days=1)
+    end_day_limit = datetime.fromtimestamp(upper, timezone.utc).astimezone(tz).date()
+    max_day = min(end_day_limit, start_day + timedelta(days=8))
+    scope_raw = str(schedule["scope"])
+    scope: PauseScope = "personal" if scope_raw == "personal" else "global"
+    owner_raw = str(schedule.get("owner_username") or "")
+    owner_id: str | None = owner_raw if scope == "personal" else None
+
+    day = start_day
+    while day <= max_day:
+        if (days_mask & (1 << day.weekday())) != 0:
+            win_end_day = day + timedelta(days=1) if end_minute < start_minute else day
+            win_start = _resolve_local_boundary(day, start_minute, tz, is_end=False)
+            win_end = _resolve_local_boundary(win_end_day, end_minute, tz, is_end=True)
+            if end_utc is None:
+                overlaps = (
+                    (start_utc < win_end and win_start <= upper)
+                    if upper > start_utc
+                    else (win_start <= start_utc < win_end)
+                )
+            else:
+                overlaps = IncognitoManager._overlaps(start_utc, end_utc, win_start, win_end)
+            if overlaps:
+                return ActiveScheduleWindow(
+                    schedule_id=str(schedule["schedule_id"]),
+                    scope=scope,
+                    owner_id=owner_id,
+                    name=str(schedule["name"]),
+                    timezone=tz_name,
+                    started_at=win_start,
+                    expires_at=win_end,
+                )
+        day += timedelta(days=1)
     return None
 
 
@@ -398,6 +458,174 @@ class IncognitoManager:
             for row in rows
             if row["scope"] == "global" or (row["scope"] == "personal" and row["owner_id"] == owner_id)
         ]
+
+    @staticmethod
+    def _applicable_schedule_rows(connection: sqlite3.Connection, owner_id: str | None) -> list[sqlite3.Row]:
+        rows: list[sqlite3.Row] = connection.execute(
+            "SELECT * FROM pause_schedules WHERE active=1 ORDER BY created_at, schedule_id"
+        ).fetchall()
+        if owner_id is None:
+            if any(row["scope"] == "personal" for row in rows):
+                return rows
+            return [row for row in rows if row["scope"] == "global"]
+        owner_key = owner_id.strip().lower()
+        return [
+            row
+            for row in rows
+            if row["scope"] == "global" or (row["scope"] == "personal" and row["owner_username"] == owner_key)
+        ]
+
+    @staticmethod
+    def _applicable_exclusion_rules(connection: sqlite3.Connection, owner_id: str | None) -> list[sqlite3.Row]:
+        rows: list[sqlite3.Row] = connection.execute(
+            "SELECT * FROM exclusion_rules WHERE active=1 ORDER BY created_at, rule_id"
+        ).fetchall()
+        if owner_id is None:
+            if any(row["scope"] == "personal" for row in rows):
+                return rows
+            return [row for row in rows if row["scope"] == "global"]
+        owner_key = owner_id.strip().lower()
+        return [
+            row
+            for row in rows
+            if row["scope"] == "global" or (row["scope"] == "personal" and row["owner_username"] == owner_key)
+        ]
+
+    @staticmethod
+    def _extract_rule_id_pairs(
+        raw: Mapping[str, Any] | Iterable[Any] | None,
+    ) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+        item_pairs: set[tuple[str, str]] = set()
+        series_pairs: set[tuple[str, str]] = set()
+        if raw is None:
+            return item_pairs, series_pairs
+        entries: Iterable[tuple[object, object]]
+        if isinstance(raw, Mapping):
+            entries = raw.items()
+        elif isinstance(raw, (list, tuple, set, frozenset)):
+            entries = ((getattr(item, "provider", None), getattr(item, "value", None)) for item in raw)
+        else:
+            return item_pairs, series_pairs
+        for raw_key, raw_value in entries:
+            if not isinstance(raw_key, str) or raw_value is None or isinstance(raw_value, bool):
+                continue
+            value = str(raw_value) if isinstance(raw_value, int) else str(raw_value).strip()
+            if not value:
+                continue
+            key = raw_key.strip().lower()
+            if key.startswith("series:"):
+                provider = key.removeprefix("series:")
+                if provider in ALLOWED_CANONICAL_PROVIDERS:
+                    series_pairs.add((provider, value))
+            elif key in ALLOWED_CANONICAL_PROVIDERS:
+                item_pairs.add((key, value))
+        return item_pairs, series_pairs
+
+    @classmethod
+    def _extract_media_rule_inputs(
+        cls, media: object
+    ) -> tuple[str, set[tuple[str, str]], set[tuple[str, str]], int | None, int | None]:
+        media_kind = cls._saved_media_type(getattr(media, "media_type", None))
+        item_pairs, ids_series_pairs = cls._extract_rule_id_pairs(getattr(media, "ids", ()))
+        raw_series = getattr(media, "series_ids", None) or getattr(media, "show_ids", ())
+        extra_series_item, extra_series_prefixed = cls._extract_rule_id_pairs(raw_series)
+        series_pairs = ids_series_pairs | extra_series_item | extra_series_prefixed
+        if media_kind == "episode" and not series_pairs and getattr(media, "ids_scope", None) == "show":
+            series_pairs = set(item_pairs)
+        season_raw = getattr(media, "season", None)
+        episode_raw = getattr(media, "episode", None)
+        season = season_raw if isinstance(season_raw, int) and not isinstance(season_raw, bool) else None
+        episode = episode_raw if isinstance(episode_raw, int) and not isinstance(episode_raw, bool) else None
+        return media_kind, item_pairs, series_pairs, season, episode
+
+    @classmethod
+    def _match_exclusion_rule_rows(
+        cls,
+        rows: Iterable[sqlite3.Row],
+        media_kind: str | None,
+        item_pairs: set[tuple[str, str]],
+        series_pairs: set[tuple[str, str]],
+        season: int | None,
+        episode: int | None,
+    ) -> sqlite3.Row | None:
+        kind = cls._saved_media_type(media_kind)
+        if kind not in {"movie", "series", "episode"}:
+            return None
+        for row in rows:
+            try:
+                rule_ids = json.loads(row["canonical_ids_json"])
+            except (TypeError, ValueError):
+                return row
+            if not isinstance(rule_ids, dict):
+                return row
+            rule_pairs = {
+                (str(k).strip().lower(), str(v).strip())
+                for k, v in rule_ids.items()
+                if str(k).strip().lower() in ALLOWED_CANONICAL_PROVIDERS and str(v).strip()
+            }
+            if not rule_pairs:
+                return row
+            rule_kind = row["media_kind"]
+            if rule_kind == "movie":
+                if kind == "movie" and (item_pairs & rule_pairs):
+                    return row
+            elif rule_kind == "series":
+                if (kind == "series" and ((item_pairs | series_pairs) & rule_pairs)) or (
+                    kind == "episode" and (series_pairs & rule_pairs)
+                ):
+                    return row
+            elif rule_kind == "episode":
+                if (
+                    kind == "episode"
+                    and season is not None
+                    and episode is not None
+                    and row["season"] == season
+                    and row["episode"] == episode
+                    and ((item_pairs | series_pairs) & rule_pairs)
+                ):
+                    return row
+        return None
+
+    def _matching_exclusion_rule_in_conn(
+        self, connection: sqlite3.Connection, media: object, owner_id: str | None
+    ) -> sqlite3.Row | None:
+        if media is None:
+            return None
+        media_kind, item_pairs, series_pairs, season, episode = self._extract_media_rule_inputs(media)
+        if not item_pairs and not series_pairs:
+            return None
+        rows = self._applicable_exclusion_rules(connection, owner_id)
+        return self._match_exclusion_rule_rows(rows, media_kind, item_pairs, series_pairs, season, episode)
+
+    def matching_exclusion_rule(
+        self,
+        canonical_ids: Mapping[str, Any] | Iterable[Any],
+        media_kind: str | None,
+        season: int | None = None,
+        episode: int | None = None,
+        owner_id: str | None = None,
+        *,
+        series_ids: Mapping[str, Any] | Iterable[Any] | None = None,
+    ) -> dict[str, Any] | None:
+        """Return the first active exclusion rule matching the given canonical IDs and scope."""
+        item_pairs, ids_series_pairs = self._extract_rule_id_pairs(canonical_ids)
+        extra_series_item, extra_series_prefixed = self._extract_rule_id_pairs(series_ids)
+        series_pairs = ids_series_pairs | extra_series_item | extra_series_prefixed
+        if not item_pairs and not series_pairs:
+            return None
+        with self.store.read_transaction() as connection:
+            rows = self._applicable_exclusion_rules(connection, owner_id)
+            matched = self._match_exclusion_rule_rows(rows, media_kind, item_pairs, series_pairs, season, episode)
+        if matched is None:
+            return None
+        data = dict(matched)
+        try:
+            parsed_ids = json.loads(data["canonical_ids_json"])
+            data["canonical_ids"] = parsed_ids if isinstance(parsed_ids, dict) else {}
+        except (TypeError, ValueError):
+            data["canonical_ids"] = {}
+        data["active"] = bool(data["active"])
+        return data
 
     def activate_pause(
         self,
@@ -692,6 +920,25 @@ class IncognitoManager:
         with self.store.transaction() as connection:
             coverage = connection.execute("SELECT value FROM store_meta WHERE key='protection_coverage'").fetchone()
             coverage_complete = bool(coverage and coverage["value"] == "complete")
+            rule_item_pairs, rule_series_pairs = self._extract_rule_id_pairs(canonical)
+            if observed_start is not None:
+                obs_item, obs_series = self._extract_rule_id_pairs(observed_start.ids)
+                obs_extra, obs_extra_prefixed = self._extract_rule_id_pairs(observed_start.series_ids)
+                rule_item_pairs |= obs_item
+                rule_series_pairs |= obs_series | obs_extra | obs_extra_prefixed
+            matched_rule = (
+                self._match_exclusion_rule_rows(
+                    self._applicable_exclusion_rules(connection, owner),
+                    media_type,
+                    rule_item_pairs,
+                    rule_series_pairs,
+                    season_number,
+                    episode_number,
+                )
+                if coverage_complete and (rule_item_pairs or rule_series_pairs)
+                else None
+            )
+            schedules = self._applicable_schedule_rows(connection, owner) if coverage_complete else []
             if key:
                 key, existing = self._lookup_decision(connection, identity, key)
                 if existing:
@@ -717,6 +964,8 @@ class IncognitoManager:
                             ),
                             observed_start=observed_start,
                             canonical=canonical,
+                            schedules=schedules,
+                            matched_rule=matched_rule,
                         )
                         return self._decision(updated)
                     if (
@@ -741,6 +990,13 @@ class IncognitoManager:
                                     and ((pause_end := self._pause_end(row)) is None or pause_end > previous_end)
                                     for row in self._applicable_pause_rows(connection, owner)
                                 )
+                                or any(
+                                    schedule_overlaps_interval(
+                                        dict(sched), previous_end, explicit_stop_end, fallback_now=now
+                                    )
+                                    is not None
+                                    for sched in schedules
+                                )
                             )
                         )
                         if reused_start or later_stop_across_pause:
@@ -756,12 +1012,33 @@ class IncognitoManager:
                                 coverage_complete=coverage_complete,
                                 observed_start=observed_start,
                                 canonical=canonical,
+                                schedules=schedules,
+                                matched_rule=matched_rule,
                             )
                             return self._decision(updated)
                     hold_reason = None
+                    hold_state: DecisionState = "ambiguous"
                     if existing["decision"] == "allowed":
                         if not coverage_complete:
                             hold_reason = "restore_coverage_incomplete"
+                        elif matched_rule is not None:
+                            uncertain_rule = owner is None and matched_rule["scope"] == "personal"
+                            merged_canonical = self._merged_canonical_json(existing["canonical_ids"], canonical)
+                            connection.execute(
+                                """UPDATE session_decisions
+                                   SET canonical_ids=?, decision=?, reason_code=?, updated_at=? WHERE decision_id=?""",
+                                (
+                                    merged_canonical,
+                                    "ambiguous" if uncertain_rule else "private",
+                                    "ambiguous_exclusion_rule_match" if uncertain_rule else "exclusion_rule_match",
+                                    now,
+                                    existing["decision_id"],
+                                ),
+                            )
+                            existing = connection.execute(
+                                "SELECT * FROM session_decisions WHERE decision_id=?", (existing["decision_id"],)
+                            ).fetchone()
+                            return self._decision(existing)
                         elif owner != existing["owner_id"] and self._owner_resolver is not None:
                             existing_start = (
                                 existing["created_at"]
@@ -777,8 +1054,47 @@ class IncognitoManager:
                                 )
                                 and (existing_end is None or row["started_at"] < existing_end)
                                 for row in self._applicable_pause_rows(connection, owner)
+                            ) or (
+                                existing_start is not None
+                                and any(
+                                    schedule_overlaps_interval(
+                                        dict(sched), float(existing_start), existing_end, fallback_now=now
+                                    )
+                                    is not None
+                                    for sched in schedules
+                                )
                             ):
                                 hold_reason = "owner_binding_pause_overlap"
+                        elif existing["ended_at"] is None and schedules:
+                            existing_start = (
+                                existing["created_at"]
+                                if existing["reason_code"] == "observed_live_start"
+                                else existing["started_at"]
+                            )
+                            overlapping_scheds = [
+                                w
+                                for sched in schedules
+                                if (
+                                    w := (
+                                        schedule_overlaps_interval(
+                                            dict(sched), float(existing_start), None, fallback_now=now
+                                        )
+                                        if existing_start is not None
+                                        else evaluate_schedule_window(dict(sched), now)
+                                    )
+                                )
+                                is not None
+                            ]
+                            if overlapping_scheds:
+                                uncertain_sched = owner is None and any(
+                                    w.scope == "personal" for w in overlapping_scheds
+                                )
+                                if existing["identity_confidence"] == "confirmed" and not uncertain_sched:
+                                    hold_state = "private"
+                                    hold_reason = "schedule_activated_during_session"
+                                else:
+                                    hold_state = "ambiguous"
+                                    hold_reason = "ambiguous_session_during_schedule"
                     same_item = (
                         fields["native_item_id"] is not None and fields["native_item_id"] == existing["native_item_id"]
                     )
@@ -794,7 +1110,7 @@ class IncognitoManager:
                             """UPDATE session_decisions
                                SET decision=?, reason_code=?, ended_at=?, updated_at=? WHERE decision_id=?""",
                             (
-                                "ambiguous" if hold_reason else existing["decision"],
+                                hold_state if hold_reason else existing["decision"],
                                 hold_reason or existing["reason_code"],
                                 end if closes_session else existing["ended_at"],
                                 now,
@@ -807,24 +1123,40 @@ class IncognitoManager:
                     return self._decision(existing)
             pauses = self._applicable_pause_rows(connection, owner) if coverage_complete else []
             relevant_pauses = []
+            relevant_schedules: list[ActiveScheduleWindow] = []
             uncertain_overlap = False
             fresh_start = False
             if not coverage_complete:
                 state: DecisionState = "ambiguous"
                 reason = "restore_coverage_incomplete"
+            elif matched_rule is not None:
+                uncertain_rule = owner is None and matched_rule["scope"] == "personal"
+                state = "ambiguous" if uncertain_rule else "private"
+                reason = "ambiguous_exclusion_rule_match" if uncertain_rule else "exclusion_rule_match"
             elif start is None:
                 latest_possible = end if end is not None else now
                 relevant_pauses = [row for row in pauses if float(row["started_at"]) <= latest_possible]
+                relevant_schedules = [
+                    w
+                    for sched in schedules
+                    if (w := evaluate_schedule_window(dict(sched), latest_possible)) is not None
+                ]
+                if not relevant_schedules and latest_possible != now:
+                    relevant_schedules = [
+                        w for sched in schedules if (w := evaluate_schedule_window(dict(sched), now)) is not None
+                    ]
                 if (
                     observed_start is not None
-                    and relevant_pauses
+                    and (relevant_pauses or relevant_schedules)
                     and not any(self._pause(row).active_at(now) for row in relevant_pauses)
+                    and not any(evaluate_schedule_window(dict(sched), now) is not None for sched in schedules)
                 ):
                     unidentified = [row for row in self._saved_exclusions(connection) if row["identity_key"] is None]
                     fresh_start = self._saved_media_allowed(observed_start, None, unidentified)
                 if fresh_start:
                     relevant_pauses = []
-                uncertain_overlap = bool(relevant_pauses)
+                    relevant_schedules = []
+                uncertain_overlap = bool(relevant_pauses or relevant_schedules)
             else:
                 # An open session has no exclusive end yet; treating its end as
                 # the observation instant would make a session starting now a
@@ -834,12 +1166,22 @@ class IncognitoManager:
                     pause_end = self._pause_end(pause)
                     if self._overlaps(start, view_end, float(pause["started_at"]), pause_end):
                         relevant_pauses.append(pause)
-                if owner is None and any(row["scope"] == "personal" for row in relevant_pauses):
+                for sched in schedules:
+                    window = schedule_overlaps_interval(dict(sched), start, view_end, fallback_now=now)
+                    if window is not None:
+                        relevant_schedules.append(window)
+                if owner is None and (
+                    any(row["scope"] == "personal" for row in relevant_pauses)
+                    or any(w.scope == "personal" for w in relevant_schedules)
+                ):
                     uncertain_overlap = True
-            if coverage_complete:
-                if relevant_pauses:
+            if coverage_complete and matched_rule is None:
+                if relevant_pauses or relevant_schedules:
                     state = "private" if confidence == "confirmed" and not uncertain_overlap else "ambiguous"
-                    reason = "pause_overlap" if state == "private" else "ambiguous_pause_overlap"
+                    if state == "private":
+                        reason = "pause_overlap" if relevant_pauses else "schedule_overlap"
+                    else:
+                        reason = "ambiguous_pause_overlap" if relevant_pauses else "ambiguous_schedule_overlap"
                 else:
                     state = "allowed"
                     reason = "observed_live_start" if fresh_start else "no_matching_pause"
@@ -903,6 +1245,8 @@ class IncognitoManager:
         same_item: bool,
         observed_start: MediaIdentity | None,
         canonical: dict[str, str],
+        schedules: Iterable[sqlite3.Row] = (),
+        matched_rule: sqlite3.Row | None = None,
     ) -> sqlite3.Row:
         """Re-evaluate reusable player/item matches across stops, pauses, and replays."""
         if not coverage_complete:
@@ -919,28 +1263,68 @@ class IncognitoManager:
                 ).fetchone(),
             )
         pauses = self._applicable_pause_rows(connection, owner)
-        active_now = any(self._pause(row).active_at(now) for row in pauses)
+        active_now = any(self._pause(row).active_at(now) for row in pauses) or any(
+            evaluate_schedule_window(dict(sched), now) is not None for sched in schedules
+        )
         if existing["ended_at"] is not None:
             # A new occurrence gets a new Skip selection, even on the same player and item.
             previous_end = float(existing["ended_at"])
             merged_canonical = self._merged_canonical_json(existing["canonical_ids"], canonical)
+            if matched_rule is not None:
+                uncertain_rule = owner is None and matched_rule["scope"] == "personal"
+                connection.execute(
+                    """UPDATE session_decisions
+                       SET decision_id=?, owner_id=?, canonical_ids=?, decision=?,
+                           reason_code=?, started_at=?, ended_at=NULL,
+                           created_at=?, updated_at=? WHERE decision_id=?""",
+                    (
+                        decision_id,
+                        owner,
+                        merged_canonical,
+                        "ambiguous" if uncertain_rule else "private",
+                        "ambiguous_exclusion_rule_match" if uncertain_rule else "exclusion_rule_match",
+                        start if start is not None else now,
+                        now,
+                        now,
+                        existing["decision_id"],
+                    ),
+                )
+                return cast(
+                    sqlite3.Row,
+                    connection.execute(
+                        "SELECT * FROM session_decisions WHERE decision_id=?", (decision_id,)
+                    ).fetchone(),
+                )
             pause_since_close = [
                 row
                 for row in pauses
                 if float(row["started_at"]) <= now
                 and ((pause_end := self._pause_end(row)) is None or pause_end > previous_end)
             ]
+            sched_since_close = [
+                w
+                for sched in schedules
+                if (w := schedule_overlaps_interval(dict(sched), previous_end, now, fallback_now=now)) is not None
+            ]
             if active_now:
-                earliest_pause = min((float(row["started_at"]) for row in pause_since_close), default=now)
+                earliest_candidates = [float(row["started_at"]) for row in pause_since_close] + [
+                    w.started_at for w in sched_since_close
+                ]
+                earliest_pause = min(earliest_candidates, default=now)
                 recorded_start = start if start is not None else max(previous_end, earliest_pause)
+                reason = (
+                    "ambiguous_pause_overlap"
+                    if pause_since_close or not sched_since_close
+                    else "ambiguous_schedule_overlap"
+                )
                 connection.execute(
                     """UPDATE session_decisions
                        SET decision_id=?, owner_id=?, canonical_ids=?, decision='ambiguous',
-                           reason_code='ambiguous_pause_overlap', started_at=?, ended_at=NULL,
+                           reason_code=?, started_at=?, ended_at=NULL,
                            created_at=?, updated_at=? WHERE decision_id=?""",
-                    (decision_id, owner, merged_canonical, recorded_start, now, now, existing["decision_id"]),
+                    (decision_id, owner, merged_canonical, reason, recorded_start, now, now, existing["decision_id"]),
                 )
-            elif pause_since_close:
+            elif pause_since_close or sched_since_close:
                 unidentified = [row for row in self._saved_exclusions(connection) if row["identity_key"] is None]
                 if observed_start is not None and self._saved_media_allowed(observed_start, None, unidentified):
                     connection.execute(
@@ -951,14 +1335,27 @@ class IncognitoManager:
                         (decision_id, owner, merged_canonical, now, now, existing["decision_id"]),
                     )
                 else:
-                    earliest_pause = min(float(row["started_at"]) for row in pause_since_close)
+                    earliest_candidates = [float(row["started_at"]) for row in pause_since_close] + [
+                        w.started_at for w in sched_since_close
+                    ]
+                    earliest_pause = min(earliest_candidates)
                     recorded_start = start if start is not None else max(previous_end, earliest_pause)
+                    reason = "ambiguous_pause_overlap" if pause_since_close else "ambiguous_schedule_overlap"
                     connection.execute(
                         """UPDATE session_decisions
                            SET decision_id=?, owner_id=?, canonical_ids=?, decision='ambiguous',
-                               reason_code='ambiguous_pause_overlap', started_at=?, ended_at=NULL,
+                               reason_code=?, started_at=?, ended_at=NULL,
                                created_at=?, updated_at=? WHERE decision_id=?""",
-                        (decision_id, owner, merged_canonical, recorded_start, now, now, existing["decision_id"]),
+                        (
+                            decision_id,
+                            owner,
+                            merged_canonical,
+                            reason,
+                            recorded_start,
+                            now,
+                            now,
+                            existing["decision_id"],
+                        ),
                     )
             elif observed_start is not None or end is None:
                 connection.execute(
@@ -976,15 +1373,56 @@ class IncognitoManager:
             )
 
         hold_reason = None
-        if active_now:
-            hold_reason = "ambiguous_pause_overlap"
-        elif owner != existing["owner_id"] and self._owner_resolver is not None:
-            existing_start = (
-                existing["created_at"] if existing["reason_code"] == "observed_live_start" else existing["started_at"]
+        hold_state: DecisionState = "ambiguous"
+        existing_start = (
+            existing["created_at"] if existing["reason_code"] == "observed_live_start" else existing["started_at"]
+        )
+        schedule_start = existing_start if existing_start is not None else existing["created_at"]
+        if matched_rule is not None:
+            uncertain_rule = owner is None and matched_rule["scope"] == "personal"
+            merged_canonical = self._merged_canonical_json(existing["canonical_ids"], canonical)
+            connection.execute(
+                """UPDATE session_decisions
+                   SET canonical_ids=?, decision=?, reason_code=?, updated_at=? WHERE decision_id=?""",
+                (
+                    merged_canonical,
+                    "ambiguous" if uncertain_rule else "private",
+                    "ambiguous_exclusion_rule_match" if uncertain_rule else "exclusion_rule_match",
+                    now,
+                    existing["decision_id"],
+                ),
             )
+            return cast(
+                sqlite3.Row,
+                connection.execute(
+                    "SELECT * FROM session_decisions WHERE decision_id=?", (existing["decision_id"],)
+                ).fetchone(),
+            )
+        if active_now:
+            hold_reason = (
+                "ambiguous_pause_overlap"
+                if any(self._pause(row).active_at(now) for row in pauses)
+                else "ambiguous_schedule_overlap"
+            )
+        elif (
+            schedules
+            and schedule_start is not None
+            and any(
+                schedule_overlaps_interval(dict(sched), float(schedule_start), None, fallback_now=now) is not None
+                for sched in schedules
+            )
+        ):
+            hold_reason = "ambiguous_schedule_overlap"
+        elif owner != existing["owner_id"] and self._owner_resolver is not None:
             if any(
                 existing_start is None or (pause_end := self._pause_end(row)) is None or existing_start < pause_end
                 for row in pauses
+            ) or (
+                existing_start is not None
+                and any(
+                    schedule_overlaps_interval(dict(sched), float(existing_start), None, fallback_now=now) is not None
+                    for sched in schedules
+                )
             ):
                 hold_reason = "owner_binding_pause_overlap"
         closes_session = (
@@ -998,7 +1436,7 @@ class IncognitoManager:
                 """UPDATE session_decisions
                    SET decision=?, reason_code=?, ended_at=?, updated_at=? WHERE decision_id=?""",
                 (
-                    "ambiguous" if hold_reason else existing["decision"],
+                    hold_state if hold_reason else existing["decision"],
                     hold_reason or existing["reason_code"],
                     end if closes_session else existing["ended_at"],
                     now,
@@ -1027,6 +1465,8 @@ class IncognitoManager:
         coverage_complete: bool,
         observed_start: MediaIdentity | None,
         canonical: dict[str, str],
+        schedules: Iterable[sqlite3.Row] = (),
+        matched_rule: sqlite3.Row | None = None,
     ) -> sqlite3.Row:
         """Re-evaluate reused provider IDs and invalidate the previous Skip selection."""
         merged_canonical = self._merged_canonical_json(existing["canonical_ids"], canonical)
@@ -1050,42 +1490,71 @@ class IncognitoManager:
             if end is not None and explicit_end is not None
             else (end if end is not None else explicit_end)
         )
-        if start is not None:
+        if matched_rule is not None:
+            uncertain_rule = owner is None and matched_rule["scope"] == "personal"
+            state = "ambiguous" if uncertain_rule else "private"
+            reason = "ambiguous_exclusion_rule_match" if uncertain_rule else "exclusion_rule_match"
+        elif start is not None:
             relevant = [
                 pause
                 for pause in pauses
                 if self._overlaps(start, recorded_end, float(pause["started_at"]), self._pause_end(pause))
             ]
-            if relevant:
-                uncertain = owner is None and any(row["scope"] == "personal" for row in relevant)
+            relevant_scheds = [
+                w
+                for sched in schedules
+                if (w := schedule_overlaps_interval(dict(sched), start, recorded_end, fallback_now=now)) is not None
+            ]
+            if relevant or relevant_scheds:
+                uncertain = owner is None and (
+                    any(row["scope"] == "personal" for row in relevant)
+                    or any(w.scope == "personal" for w in relevant_scheds)
+                )
                 state = "ambiguous" if uncertain else "private"
-                reason = "ambiguous_pause_overlap" if uncertain else "pause_overlap"
+                if state == "private":
+                    reason = "pause_overlap" if relevant else "schedule_overlap"
+                else:
+                    reason = "ambiguous_pause_overlap" if relevant else "ambiguous_schedule_overlap"
             else:
                 state = "allowed"
                 reason = "no_matching_pause"
         else:
             previous_end = float(existing["ended_at"])
             latest = recorded_end if recorded_end is not None else now
-            active_now = any(self._pause(row).active_at(now) for row in pauses)
+            active_now = any(self._pause(row).active_at(now) for row in pauses) or any(
+                evaluate_schedule_window(dict(sched), now) is not None for sched in schedules
+            )
             pause_since_close = [
                 row
                 for row in pauses
                 if float(row["started_at"]) <= latest
                 and ((pause_end := self._pause_end(row)) is None or pause_end > previous_end)
             ]
-            earliest_pause = min((float(row["started_at"]) for row in pause_since_close), default=now)
+            sched_since_close = [
+                w
+                for sched in schedules
+                if (w := schedule_overlaps_interval(dict(sched), previous_end, latest, fallback_now=now)) is not None
+            ]
+            earliest_candidates = [float(row["started_at"]) for row in pause_since_close] + [
+                w.started_at for w in sched_since_close
+            ]
+            earliest_pause = min(earliest_candidates, default=now)
             recorded_start = now if observed_start is not None else max(previous_end, earliest_pause)
             if active_now:
                 state = "ambiguous"
-                reason = "ambiguous_pause_overlap"
-            elif pause_since_close:
+                reason = (
+                    "ambiguous_pause_overlap"
+                    if any(self._pause(row).active_at(now) for row in pauses)
+                    else "ambiguous_schedule_overlap"
+                )
+            elif pause_since_close or sched_since_close:
                 unidentified = [row for row in self._saved_exclusions(connection) if row["identity_key"] is None]
                 if observed_start is not None and self._saved_media_allowed(observed_start, None, unidentified):
                     state = "allowed"
                     reason = "observed_live_start"
                 else:
                     state = "ambiguous"
-                    reason = "ambiguous_pause_overlap"
+                    reason = "ambiguous_pause_overlap" if pause_since_close else "ambiguous_schedule_overlap"
             else:
                 state = "allowed"
                 reason = "no_matching_pause"
@@ -1213,43 +1682,69 @@ class IncognitoManager:
         key, _ = identity.key_and_confidence()
         now = self._clock()
         confirmed_end: float | None = None
-        with self.store.read_transaction() as connection:
-            coverage = connection.execute("SELECT value FROM store_meta WHERE key='protection_coverage'").fetchone()
-            if not coverage or coverage["value"] != "complete":
-                return False
-            if key:
-                _, decision = self._lookup_decision(connection, identity, key)
-                if decision:
-                    if decision["decision"] != "allowed" or self._unverified_reused_session_item(
-                        connection, identity, decision
+        try:
+            with self.store.read_transaction() as connection:
+                coverage = connection.execute("SELECT value FROM store_meta WHERE key='protection_coverage'").fetchone()
+                if not coverage or coverage["value"] != "complete":
+                    return False
+                if self._matching_exclusion_rule_in_conn(connection, media, owner_id) is not None:
+                    return False
+                if key:
+                    _, decision = self._lookup_decision(connection, identity, key)
+                    if decision:
+                        if decision["decision"] != "allowed" or self._unverified_reused_session_item(
+                            connection, identity, decision
+                        ):
+                            return False
+                        same_scoped_item = (
+                            decision["native_item_id"] is not None
+                            and decision["native_item_id"] == identity.fields()["native_item_id"]
+                        )
+                        if (
+                            allow_confirmed_end
+                            and decision["ended_at"] is not None
+                            and (
+                                decision["identity_confidence"] == "confirmed"
+                                or (decision["identity_confidence"] == "possible" and same_scoped_item)
+                            )
+                        ):
+                            confirmed_end = float(decision["ended_at"])
+                pauses = self._applicable_pause_rows(connection, owner_id)
+                schedules = self._applicable_schedule_rows(connection, owner_id)
+                if confirmed_end is not None:
+                    if any(
+                        float(row["started_at"]) < confirmed_end
+                        and ((end := self._pause_end(row)) is None or first_observed_at < end)
+                        for row in pauses
                     ):
                         return False
-                    same_scoped_item = (
-                        decision["native_item_id"] is not None
-                        and decision["native_item_id"] == identity.fields()["native_item_id"]
+                    return not any(
+                        schedule_overlaps_interval(dict(sched), first_observed_at, confirmed_end, fallback_now=now)
+                        is not None
+                        for sched in schedules
                     )
-                    if (
-                        allow_confirmed_end
-                        and decision["ended_at"] is not None
-                        and (
-                            decision["identity_confidence"] == "confirmed"
-                            or (decision["identity_confidence"] == "possible" and same_scoped_item)
-                        )
-                    ):
-                        confirmed_end = float(decision["ended_at"])
-            pauses = self._applicable_pause_rows(connection, owner_id)
-            if confirmed_end is not None:
-                return not any(
-                    float(row["started_at"]) < confirmed_end
+                # This is a local playback snapshot, not evidence for a provider
+                # history write. Keep it hidden after a pause it may have overlapped.
+                if any(
+                    float(row["started_at"]) <= now
                     and ((end := self._pause_end(row)) is None or first_observed_at < end)
                     for row in pauses
+                ):
+                    return False
+                return not any(
+                    schedule_overlaps_interval(dict(sched), first_observed_at, None, fallback_now=now) is not None
+                    for sched in schedules
                 )
-            # This is a local playback snapshot, not evidence for a provider
-            # history write. Keep it hidden after a pause it may have overlapped.
-            return not any(
-                float(row["started_at"]) <= now and ((end := self._pause_end(row)) is None or first_observed_at < end)
-                for row in pauses
-            )
+        except (
+            IncognitoStoreError,
+            OSError,
+            sqlite3.Error,
+            ValueError,
+            TypeError,
+            OverflowError,
+            ZoneInfoNotFoundError,
+        ):
+            return False
 
     def list_exclusions(self, owner_id: str | None = None) -> tuple[IncognitoExclusion, ...]:
         """Return private/ambiguous evidence without presentation or payload data."""
@@ -1353,7 +1848,10 @@ class IncognitoManager:
         now = self._timestamp(self._clock(), "current time")
         assert now is not None
         rows = connection.execute("SELECT * FROM pauses").fetchall()
-        return any(self._pause(row).active_at(now) for row in rows)
+        if any(self._pause(row).active_at(now) for row in rows):
+            return True
+        sched_rows = connection.execute("SELECT * FROM pause_schedules WHERE active=1").fetchall()
+        return any(evaluate_schedule_window(dict(row), now) is not None for row in sched_rows)
 
     def _saved_watch_overlaps_pause(self, timestamp: float, occurred_at: object, pauses: list[sqlite3.Row]) -> bool:
         if isinstance(occurred_at, str) and _DATE_ONLY.fullmatch(occurred_at.strip()):
@@ -1363,13 +1861,26 @@ class IncognitoManager:
             )
         return any(self._pause(row).active_at(timestamp) for row in pauses)
 
+    @staticmethod
+    def _saved_watch_overlaps_schedule(
+        timestamp: float, occurred_at: object, schedules: list[sqlite3.Row], now: float
+    ) -> bool:
+        if not schedules:
+            return False
+        if isinstance(occurred_at, str) and _DATE_ONLY.fullmatch(occurred_at.strip()):
+            return any(
+                schedule_overlaps_interval(dict(row), timestamp, timestamp + 86_400, fallback_now=now) is not None
+                for row in schedules
+            )
+        return any(evaluate_schedule_window(dict(row), timestamp) is not None for row in schedules)
+
     def allows_operation(self, context: OperationContext | None) -> bool:
         """Apply Incognito only when identity or active protection requires it."""
         if context is None:
             try:
                 with self.store.read_transaction() as connection:
                     return not self._active_protection_exists(connection)
-            except (IncognitoStoreError, OSError, sqlite3.Error):
+            except (IncognitoStoreError, OSError, sqlite3.Error, ZoneInfoNotFoundError):
                 return False
         identity, _, media = self._operation_identity(context)
         key, _ = identity.key_and_confidence()
@@ -1383,7 +1894,11 @@ class IncognitoManager:
                         if context.provenance.origin is OperationOrigin.MANUAL:
                             # Manual actions have a separate exclusion and override check.
                             return True
-                        pauses = self._applicable_pause_rows(connection, self._owner_for_context(context))
+                        owner = self._owner_for_context(context)
+                        if self._matching_exclusion_rule_in_conn(connection, media, owner) is not None:
+                            return False
+                        pauses = self._applicable_pause_rows(connection, owner)
+                        schedules = self._applicable_schedule_rows(connection, owner)
                         occurred_at = context.timing.occurred_at
                         timestamp = self._operation_timestamp(occurred_at)
                         coarse_day = isinstance(occurred_at, str) and bool(_DATE_ONLY.fullmatch(occurred_at.strip()))
@@ -1394,14 +1909,18 @@ class IncognitoManager:
                                 else None
                             )
                         if timestamp is None:
-                            if any(float(row["started_at"]) <= now for row in pauses):
+                            if any(float(row["started_at"]) <= now for row in pauses) or any(
+                                evaluate_schedule_window(dict(row), now) is not None for row in schedules
+                            ):
                                 return False
-                        elif self._saved_watch_overlaps_pause(timestamp, occurred_at, pauses):
+                        elif self._saved_watch_overlaps_pause(
+                            timestamp, occurred_at, pauses
+                        ) or self._saved_watch_overlaps_schedule(timestamp, occurred_at, schedules, now):
                             return False
                         rows = self._saved_exclusions(connection)
                         effective_occurred_at = occurred_at if coarse_day else timestamp
                         return self._saved_media_allowed(media, effective_occurred_at, rows)
-            except (IncognitoStoreError, OSError, sqlite3.Error):
+            except (IncognitoStoreError, OSError, sqlite3.Error, ZoneInfoNotFoundError):
                 return False
         return self.decide_operation(context).decision == "allowed"
 
@@ -1418,10 +1937,13 @@ class IncognitoManager:
                     return not self._active_protection_exists(connection)
                 identity, _, media = self._operation_identity(context)
                 owner = self._owner_for_context(context)
+                if self._matching_exclusion_rule_in_conn(connection, media, owner) is not None:
+                    return False
                 key, _ = identity.key_and_confidence()
                 fallback_key = self._operation_key(context) if key is None else None
                 effective_key = key or fallback_key
                 pauses = self._applicable_pause_rows(connection, owner)
+                schedules = self._applicable_schedule_rows(connection, owner)
                 if effective_key:
                     _, existing = self._lookup_decision(connection, identity, effective_key)
                     if existing is not None:
@@ -1444,17 +1966,30 @@ class IncognitoManager:
                                 )
                                 and (existing_end is None or row["started_at"] < existing_end)
                                 for row in pauses
+                            ) or (
+                                existing_start is not None
+                                and any(
+                                    schedule_overlaps_interval(
+                                        dict(sched), float(existing_start), existing_end, fallback_now=now
+                                    )
+                                    is not None
+                                    for sched in schedules
+                                )
                             ):
                                 return False
                         if existing["identity_confidence"] == "possible":
-                            if existing["ended_at"] is None and any(self._pause(row).active_at(now) for row in pauses):
+                            if existing["ended_at"] is None and (
+                                any(self._pause(row).active_at(now) for row in pauses)
+                                or any(evaluate_schedule_window(dict(sched), now) is not None for sched in schedules)
+                            ):
                                 return False
                             occurred_at = (
                                 context.timing.occurred_at if context.timing.occurred_at is not None else saved_at
                             )
                             timestamp = self._operation_timestamp(occurred_at)
-                            if timestamp is not None and self._saved_watch_overlaps_pause(
-                                timestamp, occurred_at, pauses
+                            if timestamp is not None and (
+                                self._saved_watch_overlaps_pause(timestamp, occurred_at, pauses)
+                                or self._saved_watch_overlaps_schedule(timestamp, occurred_at, schedules, now)
                             ):
                                 return False
                             return self._saved_media_allowed(media, occurred_at, self._saved_exclusions(connection))
@@ -1480,13 +2015,17 @@ class IncognitoManager:
                 )
                 timestamp = self._operation_timestamp(occurred_at)
                 if timestamp is None:
-                    if any(float(row["started_at"]) <= now for row in pauses):
+                    if any(float(row["started_at"]) <= now for row in pauses) or any(
+                        evaluate_schedule_window(dict(sched), now) is not None for sched in schedules
+                    ):
                         return False
-                elif self._saved_watch_overlaps_pause(timestamp, occurred_at, pauses):
+                elif self._saved_watch_overlaps_pause(
+                    timestamp, occurred_at, pauses
+                ) or self._saved_watch_overlaps_schedule(timestamp, occurred_at, schedules, now):
                     return False
                 rows = self._saved_exclusions(connection)
                 return self._saved_media_allowed(media, occurred_at, rows)
-        except (IncognitoStoreError, OSError, sqlite3.Error):
+        except (IncognitoStoreError, OSError, sqlite3.Error, ZoneInfoNotFoundError):
             return False
 
     def allows_saved_media(self, media: object, occurred_at: object | None = None) -> bool:
@@ -1498,16 +2037,25 @@ class IncognitoManager:
         backfilled after a pause expires.
         """
         try:
+            now = self._timestamp(self._clock(), "current time")
+            assert now is not None
             with self.store.read_transaction() as connection:
                 if self._active_protection_exists(connection):
                     return False
+                if self._matching_exclusion_rule_in_conn(connection, media, None) is not None:
+                    return False
                 timestamp = self._operation_timestamp(occurred_at)
-                if timestamp is not None and self._saved_watch_overlaps_pause(
-                    timestamp, occurred_at, self._applicable_pause_rows(connection, None)
+                if timestamp is not None and (
+                    self._saved_watch_overlaps_pause(
+                        timestamp, occurred_at, self._applicable_pause_rows(connection, None)
+                    )
+                    or self._saved_watch_overlaps_schedule(
+                        timestamp, occurred_at, self._applicable_schedule_rows(connection, None), now
+                    )
                 ):
                     return False
                 rows = self._saved_exclusions(connection)
-        except (IncognitoStoreError, OSError, sqlite3.Error):
+        except (IncognitoStoreError, OSError, sqlite3.Error, ZoneInfoNotFoundError):
             return False
         return self._saved_media_allowed(media, occurred_at, rows)
 
@@ -1516,6 +2064,8 @@ class IncognitoManager:
         try:
             with self.store.read_transaction() as connection:
                 if self._active_protection_exists(connection):
+                    return False
+                if self._matching_exclusion_rule_in_conn(connection, media, None) is not None:
                     return False
                 rows = self._saved_exclusions(connection)
             return bool(rows) and not self._saved_media_allowed(media, None, rows, has_occurrence_evidence=False)
@@ -1564,6 +2114,37 @@ class IncognitoManager:
                 "WHERE decision IN ('private', 'ambiguous') "
                 "AND (media_type IS NULL OR media_type IN ('episode', 'series'))"
             ).fetchall()
+            rule_rows = connection.execute(
+                "SELECT media_kind, canonical_ids_json, season, episode FROM exclusion_rules "
+                "WHERE active=1 AND media_kind IN ('series', 'episode')"
+            ).fetchall()
+        for rule_row in rule_rows:
+            try:
+                rule_ids = json.loads(rule_row["canonical_ids_json"])
+            except (TypeError, ValueError):
+                return False
+            if not isinstance(rule_ids, dict):
+                return False
+            rule_pairs = {
+                (str(k).strip().lower(), str(v).strip())
+                for k, v in rule_ids.items()
+                if str(k).strip().lower() in ALLOWED_CANONICAL_PROVIDERS and str(v).strip()
+            }
+            if not rule_pairs:
+                return False
+            if not any(pair in rule_pairs for pair in comparable_ids):
+                continue
+            if rule_row["media_kind"] == "series":
+                return False
+            if (
+                not completed
+                and media.season is not None
+                and rule_row["season"] == media.season
+                and rule_row["episode"] is not None
+                and rule_row["episode"] > progress
+            ):
+                continue
+            return False
         for row in rows:
             saved = json.loads(row["canonical_ids"])
             if not isinstance(saved, dict):
@@ -1745,6 +2326,10 @@ class IncognitoManager:
                     self._pause(row)
                     for row in connection.execute(f"SELECT * FROM pauses AS pause WHERE {NONEMPTY_PAUSE_SQL}")
                 ]
+                active_schedules = [
+                    dict(row) for row in connection.execute("SELECT * FROM pause_schedules WHERE active=1").fetchall()
+                ]
+                active_rules = connection.execute("SELECT * FROM exclusion_rules WHERE active=1").fetchall()
                 exclusions = self._saved_exclusions(connection)
                 decisions = {}
                 for key in keys:
@@ -1760,10 +2345,18 @@ class IncognitoManager:
                     event
                     for event in events
                     if not self._is_viewing_activity(event)
-                    or self._activity_visible(event, pauses, exclusions, decisions)
+                    or self._activity_visible(event, pauses, active_schedules, active_rules, exclusions, decisions)
                 ]
             logger.debug("Incognito visible_activity hiding viewing rows because protection coverage is incomplete")
-        except (IncognitoStoreError, OSError, sqlite3.Error, TypeError, ValueError, OverflowError) as exc:
+        except (
+            IncognitoStoreError,
+            OSError,
+            sqlite3.Error,
+            TypeError,
+            ValueError,
+            OverflowError,
+            ZoneInfoNotFoundError,
+        ) as exc:
             # Avoid leaking record contents through a diagnostic on this path.
             logger.debug("Incognito visible_activity fallback triggered (%s)", type(exc).__name__)
         return [event for event in events if not self._is_viewing_activity(event)]
@@ -1779,13 +2372,31 @@ class IncognitoManager:
         self,
         event: dict[str, Any],
         pauses: list[IncognitoPause],
+        active_schedules: list[dict[str, Any]],
+        active_rules: list[sqlite3.Row],
         exclusions: list[sqlite3.Row],
         decisions: dict[str, str],
     ) -> bool:
+        payload = event.get("media_payload")
+        details = payload if isinstance(payload, dict) else {}
+        media = SimpleNamespace(
+            ids=details.get("ids") or event.get("ids") or {},
+            series_ids=details.get("series_ids") or event.get("series_ids") or details.get("show_ids") or {},
+            ids_scope=details.get("ids_scope") or event.get("ids_scope") or "auto",
+            media_type=details.get("media_type") or event.get("type") or "",
+            season=details.get("season"),
+            episode=details.get("episode"),
+        )
+        if active_rules:
+            media_kind, item_pairs, series_pairs, season, episode = self._extract_media_rule_inputs(media)
+            if (item_pairs or series_pairs) and self._match_exclusion_rule_rows(
+                active_rules, media_kind, item_pairs, series_pairs, season, episode
+            ) is not None:
+                return False
         key = event.get(ACTIVITY_SESSION_KEY)
         if isinstance(key, str) and key in decisions:
             return decisions[key] == "allowed"
-        if not pauses and not exclusions:
+        if not pauses and not active_schedules and not exclusions:
             return True
         timestamp = event.get("timestamp")
         if isinstance(timestamp, str):
@@ -1802,15 +2413,11 @@ class IncognitoManager:
         timestamp = self._operation_timestamp(timestamp)
         if pauses and (timestamp is None or any(pause.active_at(timestamp) for pause in pauses)):
             return False
-        payload = event.get("media_payload")
-        details = payload if isinstance(payload, dict) else {}
-        media = SimpleNamespace(
-            ids=details.get("ids") or event.get("ids") or {},
-            series_ids=details.get("series_ids") or event.get("series_ids") or {},
-            media_type=details.get("media_type") or event.get("type") or "",
-            season=details.get("season"),
-            episode=details.get("episode"),
-        )
+        if active_schedules and (
+            timestamp is None
+            or any(evaluate_schedule_window(sched, timestamp) is not None for sched in active_schedules)
+        ):
+            return False
         # Arrival after a private session ended cannot establish a distinct watch.
         return self._saved_media_allowed(media, timestamp, exclusions, has_occurrence_evidence=False)
 
@@ -1859,9 +2466,22 @@ class IncognitoManager:
                     # Derive a bounded range from the observed session. An open
                     # pause separately covers time for which its end is unknown.
                     windows.append((math.floor(start), math.floor(end) + 1))
-        except (IncognitoStoreError, OSError, sqlite3.Error, TypeError, ValueError, OverflowError):
+                active_schedules = [
+                    dict(row) for row in connection.execute("SELECT * FROM pause_schedules WHERE active=1").fetchall()
+                ]
+                for sched in active_schedules:
+                    ZoneInfo(str(sched["timezone"]))
+        except (
+            IncognitoStoreError,
+            OSError,
+            sqlite3.Error,
+            TypeError,
+            ValueError,
+            OverflowError,
+            ZoneInfoNotFoundError,
+        ):
             return lambda _: False
-        if not windows:
+        if not windows and not active_schedules:
             return lambda _: True
 
         starts: list[int] = []
@@ -1878,7 +2498,13 @@ class IncognitoManager:
             if timestamp is None:
                 return False
             index = bisect_right(starts, timestamp) - 1
-            return index < 0 or timestamp >= ends[index]
+            if index >= 0 and timestamp < ends[index]:
+                return False
+            if active_schedules and any(
+                evaluate_schedule_window(sched, timestamp) is not None for sched in active_schedules
+            ):
+                return False
+            return True
 
         return permits_time
 
