@@ -515,7 +515,7 @@ class IncognitoHandlers:
             if session is None:
                 continue
             media = session.get("parsed_media")
-            if not isinstance(media, ParsedMedia) or media.server_type not in {"jellyfin", "emby", "plex"}:
+            if not isinstance(media, ParsedMedia) or media.server_type not in {"jellyfin", "emby", "plex", "tautulli"}:
                 continue
             facts = source_facts_from_media(media)
             if owner_id is not None and (

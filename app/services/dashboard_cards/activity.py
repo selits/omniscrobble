@@ -169,8 +169,9 @@ def render_activity_table_rows(
         raw_user = str(ev.get("user", ""))
         u = raw_user if is_admin else mask_username_fn(raw_user)
         server_raw = str(ev.get("server", "plex")).lower()
-        server_name = server_raw.title() if server_raw in {"jellyfin", "emby"} else "Plex"
-        server_badge = f'<span class="activity-server-badge activity-server-{server_name.lower()}">{server_name}</span>'
+        server_name = server_raw.title() if server_raw in {"jellyfin", "emby", "tautulli"} else "Plex"
+        badge_cls = "plex" if server_raw == "tautulli" else server_name.lower()
+        server_badge = f'<span class="activity-server-badge activity-server-{badge_cls}">{server_name}</span>'
 
         action_col = ""
         if is_admin:

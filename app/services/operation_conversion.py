@@ -331,7 +331,7 @@ def source_facts_from_media(
     service = service or media.server_type
     endpoint = EndpointReference(service)
     session_id = None
-    if service in {"plex", "jellyfin", "emby"}:
+    if service in {"plex", "jellyfin", "emby", "tautulli"}:
         reported = playback_source(service, media.username, media.player, media.device, media.raw_payload)
         endpoint = reported.reference.source
         session_id = reported.reference.session_id
@@ -340,11 +340,13 @@ def source_facts_from_media(
         "account": endpoint.account,
         "instance": endpoint.instance,
         "session_id": session_id,
-        "player_id": reported.device_id if service in {"plex", "jellyfin", "emby"} else None,
-        "native_item_id": _identifier(media.rating_key) if service in {"plex", "jellyfin", "emby"} else None,
+        "player_id": reported.device_id if service in {"plex", "jellyfin", "emby", "tautulli"} else None,
+        "native_item_id": (
+            _identifier(media.rating_key) if service in {"plex", "jellyfin", "emby", "tautulli"} else None
+        ),
         "occurred_at": occurred_at,
         "original_event": media.event,
-        "source_profile": media.username if service in {"plex", "jellyfin", "emby", "standalone"} else None,
+        "source_profile": media.username if service in {"plex", "jellyfin", "emby", "tautulli", "standalone"} else None,
     }
 
 

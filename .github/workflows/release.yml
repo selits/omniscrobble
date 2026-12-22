@@ -37,7 +37,7 @@ jobs:
           pip install -r requirements-dev.txt
 
       - name: Run unit and integration tests
-        run: pytest -v --ignore=tests/test_dashboard_playwright.py --test-order-seed=20261130
+        run: pytest -v -n auto --ignore=tests/test_dashboard_playwright.py --test-order-seed=20261130
 
   build-and-push:
     name: Build & Push Multi-Arch Image

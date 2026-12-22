@@ -19,6 +19,7 @@ from app.plex_parser import ParsedMedia, parse_plex_webhook
 from app.services.decision_trace import capture_decision_trace, make_trace_step
 from app.services.eligibility import OBSERVATION_EXCLUDED_REASON
 from app.services.log_manager import sanitize_credentials
+from app.tautulli_parser import parse_tautulli_webhook
 
 if TYPE_CHECKING:
     from app.config import Config
@@ -196,6 +197,12 @@ class IngestionHandlers:
     async def emby_webhook(self, request: Request) -> dict[str, Any]:
         """Receives webhook notifications from Emby Media Server."""
         return await self._server_webhook(request, "emby", "webhook_emby", "/webhook/emby", parse_emby_webhook)
+
+    async def tautulli_webhook(self, request: Request) -> dict[str, Any]:
+        """Receives webhook notifications from Tautulli."""
+        return await self._server_webhook(
+            request, "tautulli", "webhook_tautulli", "/webhook/tautulli", parse_tautulli_webhook
+        )
 
     def _sanitize_error_text(self, exc: Exception) -> str:
         cleaned = sanitize_credentials(str(exc))

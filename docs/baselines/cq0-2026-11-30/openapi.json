@@ -1995,7 +1995,7 @@
             "type": "object"
           },
           "source": {
-            "description": "Source format: plex, jellyfin, emby, radarr, sonarr, or standalone",
+            "description": "Source format: plex, jellyfin, emby, tautulli, radarr, sonarr, or standalone",
             "title": "Source",
             "type": "string"
           }
@@ -9614,6 +9614,38 @@
         "summary": "Service Worker"
       }
     },
+    "/tautulli": {
+      "get": {
+        "description": "Information endpoint for Tautulli Webhook integration.",
+        "operationId": "tautulli_info_tautulli_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Tautulli Info"
+      },
+      "post": {
+        "description": "Receives webhook notifications from Tautulli.",
+        "operationId": "tautulli_webhook_tautulli_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Tautulli Webhook"
+      }
+    },
     "/webhook": {
       "get": {
         "description": "Friendly information endpoint when /webhook is visited in a browser (HTTP GET).",
@@ -9708,6 +9740,38 @@
           }
         },
         "summary": "Jellyfin Webhook"
+      }
+    },
+    "/webhook/tautulli": {
+      "get": {
+        "description": "Information endpoint for Tautulli Webhook integration.",
+        "operationId": "tautulli_info_webhook_tautulli_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Tautulli Info"
+      },
+      "post": {
+        "description": "Receives webhook notifications from Tautulli.",
+        "operationId": "tautulli_webhook_webhook_tautulli_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Tautulli Webhook"
       }
     }
   }

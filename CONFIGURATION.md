@@ -739,6 +739,7 @@ URL, token notifications provide manual instructions and omit action links.
 | **`PLEX_ENABLED`** | `false` | Boolean | **Yes** | Enables ingestion of incoming Plex webhooks (`/webhook`). |
 | **`JELLYFIN_ENABLED`** | `false` | Boolean | **Yes** | Enables ingestion of incoming Jellyfin webhooks (`/webhook/jellyfin`). |
 | **`EMBY_ENABLED`** | `false` | Boolean | **Yes** | Enables ingestion of incoming Emby webhooks (`/webhook/emby`). |
+| **`TAUTULLI_ENABLED`** | `false` | Boolean | No | Enables ingestion of incoming Tautulli webhooks (`/webhook/tautulli`). Toggleable at runtime in **Settings Hub → Media Servers**. |
 | **`PLEX_ALLOWED_USERS`** | `""` | String (CSV) | No | Comma-separated usernames allowed to scrobble. If empty, all users scrobble. Overridable in **Settings Hub → Rules & Filters**. |
 | **`ALLOWED_LIBRARIES`** | `""` | String (CSV) | No | Whitelist of library section names to track (e.g., `Movies, TV Shows`). Overridable in **Settings Hub → Rules & Filters**. |
 | **`EXCLUDED_LIBRARIES`** | `Home Videos...` | String (CSV) | **Yes** | Blacklist of library section names to ignore (e.g., `Fitness, Home Videos`). |

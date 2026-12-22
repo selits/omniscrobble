@@ -55,6 +55,7 @@ def normalize_source_label(server_type: str | None, endpoint_name: str | None = 
         "webhook": "plex",
         "webhook_jellyfin": "jellyfin",
         "webhook_emby": "emby",
+        "webhook_tautulli": "tautulli",
         "api_scrobble": "standalone",
     }
     if raw in mapping:
