@@ -2428,7 +2428,7 @@ __registerModule('./accounts.js', (__exports, __require, __export) => {
 
 // ---- settings.js ----
 __registerModule('./settings.js', (__exports, __require, __export) => {
-    __export(__exports, { startWebhookListen: () => startWebhookListen, closeReconcileSettingsModal: () => closeReconcileSettingsModal, closeSettingsModal: () => closeSettingsModal, copySettingsField: () => copySettingsField, deleteMatchOverride: () => deleteMatchOverride, filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, loadMatchOverrides: () => loadMatchOverrides, openReconcileSettingsModal: () => openReconcileSettingsModal, openSettingsModal: () => openSettingsModal, previewFailureAlertPolicy: () => previewFailureAlertPolicy, previewNotificationRoute: () => previewNotificationRoute, refreshNotificationIncidents: () => refreshNotificationIncidents, registerServerWebhook: () => registerServerWebhook, resetExternalUrlOverride: () => resetExternalUrlOverride, resetFailureTrackerOverrides: () => resetFailureTrackerOverrides, resetNotificationIncident: () => resetNotificationIncident, resetSyncCollectionOverride: () => resetSyncCollectionOverride, updateFailureTrackerEffectiveLabels: () => updateFailureTrackerEffectiveLabels, saveAllSettingsFromModal: () => saveAllSettingsFromModal, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveReconcileSettings: () => saveReconcileSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, sendNotificationRoutePreview: () => sendNotificationRoutePreview, switchReconSettingsTab: () => switchReconSettingsTab, switchSettingsServerSubTab: () => switchSettingsServerSubTab, switchSettingsTab: () => switchSettingsTab, testNotificationChannel: () => testNotificationChannel, testReconcileConnection: () => testReconcileConnection, testSettingsArrConnection: () => testSettingsArrConnection, testSettingsServerConnection: () => testSettingsServerConnection, toggleReconTokenVisibility: () => toggleReconTokenVisibility, toggleServerFromSettings: () => toggleServerFromSettings, toggleSyncCollectionFromSettings: () => toggleSyncCollectionFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings, triggerWeeklyDigestNow: () => triggerWeeklyDigestNow });
+    __export(__exports, { startWebhookListen: () => startWebhookListen, closeReconcileSettingsModal: () => closeReconcileSettingsModal, closeSettingsModal: () => closeSettingsModal, copySettingsField: () => copySettingsField, copyTautulliTemplate: () => copyTautulliTemplate, deleteMatchOverride: () => deleteMatchOverride, filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, loadMatchOverrides: () => loadMatchOverrides, openReconcileSettingsModal: () => openReconcileSettingsModal, openSettingsModal: () => openSettingsModal, previewFailureAlertPolicy: () => previewFailureAlertPolicy, previewNotificationRoute: () => previewNotificationRoute, refreshNotificationIncidents: () => refreshNotificationIncidents, registerServerWebhook: () => registerServerWebhook, resetExternalUrlOverride: () => resetExternalUrlOverride, resetFailureTrackerOverrides: () => resetFailureTrackerOverrides, resetNotificationIncident: () => resetNotificationIncident, resetSyncCollectionOverride: () => resetSyncCollectionOverride, updateFailureTrackerEffectiveLabels: () => updateFailureTrackerEffectiveLabels, saveAllSettingsFromModal: () => saveAllSettingsFromModal, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveReconcileSettings: () => saveReconcileSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, sendNotificationRoutePreview: () => sendNotificationRoutePreview, switchReconSettingsTab: () => switchReconSettingsTab, switchSettingsServerSubTab: () => switchSettingsServerSubTab, switchSettingsTab: () => switchSettingsTab, testNotificationChannel: () => testNotificationChannel, testReconcileConnection: () => testReconcileConnection, testSettingsArrConnection: () => testSettingsArrConnection, testSettingsServerConnection: () => testSettingsServerConnection, toggleReconTokenVisibility: () => toggleReconTokenVisibility, toggleServerFromSettings: () => toggleServerFromSettings, toggleSyncCollectionFromSettings: () => toggleSyncCollectionFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings, triggerWeeklyDigestNow: () => triggerWeeklyDigestNow });
     const { openAccountModal } = __require('./accounts.js');
     const { apiFetch, apiJson, escapeHtml, isAdmin, isDemo, isMember } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
@@ -2444,7 +2444,7 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
         let listenController;
 
         function formatWebhookListenAttempt(attempt) {
-            const name = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby' }[attempt.source];
+            const name = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby', tautulli: 'Tautulli' }[attempt.source];
             const received = `${name} webhook at ${attempt.endpoint} (HTTP ${attempt.http_status})`;
             const outcome = {
                 received: 'received',
@@ -2951,7 +2951,7 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
 
                 // 1. Server Ingestion Listeners
                 const servers = data.servers || {};
-                ['plex', 'jellyfin', 'emby'].forEach(srv => {
+                ['plex', 'jellyfin', 'emby', 'tautulli'].forEach(srv => {
                     const isEnabled = Boolean(servers[srv]);
                     const statusEl = document.getElementById(`settings-listener-status-${srv}`);
                     const btnEl = document.getElementById(`settings-toggle-btn-${srv}`);
@@ -4390,6 +4390,20 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                 if (statusEl) setStatusBanner(statusEl, err.message || 'Could not delete match override.', { tone: 'error' });
             }
         }
+
+        async function copyTautulliTemplate(button) {
+            const pre = document.getElementById('tautulli-json-template');
+            if (!pre?.textContent) return;
+            try {
+                await navigator.clipboard.writeText(pre.textContent.trim());
+                const original = button.textContent;
+                button.textContent = 'Copied';
+                window.setTimeout(() => { button.textContent = original; }, 1400);
+            } catch (_error) {
+                const status = document.getElementById('settings-modal-status-msg');
+                if (status) status.textContent = 'Clipboard access was unavailable. Select and copy the JSON template manually.';
+            }
+        }
 });
 
 // ---- reconciliation.js ----
@@ -5269,6 +5283,8 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                     serverBadge = '<span class="activity-server-badge activity-server-jellyfin">Jellyfin</span>';
                 } else if (srv === 'emby') {
                     serverBadge = '<span class="activity-server-badge activity-server-emby">Emby</span>';
+                } else if (srv === 'tautulli') {
+                    serverBadge = '<span class="activity-server-badge activity-server-plex">Tautulli</span>';
                 }
 
                 const rawAction = ev.action || '';

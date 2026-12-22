@@ -87,7 +87,7 @@ class NotificationRoutePreviewRequest(BaseModel):
 
 def _demo_settings_payload() -> dict[str, Any]:
     return {
-        "servers": {"plex": True, "jellyfin": False, "emby": False},
+        "servers": {"plex": True, "jellyfin": False, "emby": False, "tautulli": False},
         "trackers": {
             "trakt": True,
             "simkl": True,

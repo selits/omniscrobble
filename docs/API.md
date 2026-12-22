@@ -2,7 +2,7 @@
 
 This document provides the complete API reference for **Omniscrobble**, including HTTP methods, paths, authorization requirements, payload structures, and sample responses.
 
-The application registers **204 method/path operations across 171 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
+The application registers **208 method/path operations across 173 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
 
 <p align="center">
   <a href="../README.md"><b>Overview</b></a> •
@@ -228,6 +228,8 @@ playing.
 | **`/webhook/jellyfin`**, **`/jellyfin`** | `GET` | Public | **Jellyfin Setup Information**: Returns endpoint information without processing a webhook. |
 | **`/webhook/emby`**, **`/emby`** | `POST` | Webhook Secret | **Emby Ingestion**: Ingests native Emby server webhooks; the shorter path is a compatibility alias. |
 | **`/webhook/emby`**, **`/emby`** | `GET` | Public | **Emby Setup Information**: Returns endpoint information without processing a webhook. |
+| **`/webhook/tautulli`**, **`/tautulli`** | `POST` | Webhook Secret | **Tautulli Ingestion**: Ingests Tautulli Webhook Notification Agent JSON payloads (no Plex Pass required); the shorter path is a compatibility alias. Disabled by default on clean installs and upgrades. |
+| **`/webhook/tautulli`**, **`/tautulli`** | `GET` | Public | **Tautulli Setup Information**: Returns endpoint information without processing a webhook. |
 | **`/sonarr`** | `POST` | Webhook Secret | **Sonarr Download Ingestion**: Instantly adds newly imported downloads to your Trakt collection. |
 | **`/radarr`** | `POST` | Webhook Secret | **Radarr Download Ingestion**: Instantly adds newly imported movies to your Trakt collection. |
 | **`/sonarr`**, **`/radarr`** | `GET` | Public | **Download Webhook Setup Information**: Returns setup instructions without processing downloads. |

@@ -223,6 +223,7 @@ def default_servers(config: type[Config], data_dir: Path) -> dict[str, bool]:
         "plex": False,
         "jellyfin": False,
         "emby": False,
+        "tautulli": False,
     }
 
     # 1. Explicit env configuration overrides
@@ -237,6 +238,10 @@ def default_servers(config: type[Config], data_dir: Path) -> dict[str, bool]:
     env_emby = getattr(config, "EMBY_ENABLED", None)
     if env_emby is not None:
         defaults["emby"] = bool(env_emby)
+
+    env_tautulli = getattr(config, "TAUTULLI_ENABLED", None)
+    if env_tautulli is not None:
+        defaults["tautulli"] = bool(env_tautulli)
 
     # 2. Upgrade detection: inspect data directory and tokens for existing deployment
     base_dir = getattr(config, "BASE_DIR", Path("."))

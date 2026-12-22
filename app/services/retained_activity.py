@@ -72,7 +72,7 @@ def project_dashboard_activity(
         row.update(
             event_id=event.get("event_id"),
             operation_id=event.get("operation_id"),
-            server=source if source in ("plex", "jellyfin", "emby") else None,
+            server=source if source in ("plex", "jellyfin", "emby", "tautulli") else None,
             rule_evaluation={"decision": decision} if decision in ("allow", "suppress", "review", "route") else None,
             decision_trace=project_member_decision_trace(event.get("decision_trace"), delivery),
         )

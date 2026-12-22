@@ -83,7 +83,7 @@ class MatchOverrideManager:
     MAX_TITLE = 300
     MAX_NOTES = 500
     ALLOWED_ID_KEYS: tuple[str, ...] = ("imdb", "tmdb", "tvdb", "anilist", "mal")
-    ALLOWED_SERVERS: tuple[str, ...] = ("any", "plex", "jellyfin", "emby")
+    ALLOWED_SERVERS: tuple[str, ...] = ("any", "plex", "jellyfin", "emby", "tautulli")
     ALLOWED_MEDIA_TYPES: tuple[str, ...] = ("episode", "movie")
     ALLOWED_ID_SCOPES: tuple[str, ...] = ("show", "auto", "episode")
     _INT_ID_KEYS: frozenset[str] = frozenset({"tmdb", "tvdb", "anilist", "mal"})

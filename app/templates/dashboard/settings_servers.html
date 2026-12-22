@@ -29,6 +29,13 @@
                                 </div>
                                 <button type="button" id="settings-toggle-btn-emby" onclick="toggleServerFromSettings('emby')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-4px-10px u-font-size-11px">Resume</button>
                             </div>
+                            <div class="u-background-bg-subtle u-border-1px-solid-1e293b u-border-radius-6px u-padding-10px u-display-flex u-justify-content-space-between u-align-items-center">
+                                <div>
+                                    <div class="u-font-size-12px u-font-weight-600 u-color-text-main">Tautulli Listener</div>
+                                    <div id="settings-listener-status-tautulli" class="u-font-size-11px u-color-text-muted">● Inactive</div>
+                                </div>
+                                <button type="button" id="settings-toggle-btn-tautulli" onclick="toggleServerFromSettings('tautulli')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-4px-10px u-font-size-11px">Resume</button>
+                            </div>
                         </div>
                     </div>
 
@@ -162,4 +169,44 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- Tautulli Webhook Setup & Copy-Paste JSON Template -->
+                    <section id="settings-tautulli-setup-section" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
+                        <div style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;" class="u-margin-bottom-8px">
+                            <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-display-flex u-align-items-center u-gap-6px">
+                                <span>📊</span> Tautulli Webhook Template (No Plex Pass Required)
+                            </div>
+                            <button type="button" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-font-size-11px" onclick="copyTautulliTemplate(this)">Copy JSON Template</button>
+                        </div>
+                        <p class="u-margin-0-0-8px u-font-size-12px u-color-text-muted u-line-height-1-4">
+                            Send HTTP POST JSON payloads from Tautulli's Webhook Notification Agent to <code>http://&lt;your-server-ip-or-domain&gt;:&lt;PORT&gt;/webhook/tautulli?token=&lt;WEBHOOK_SECRET&gt;</code>.
+                        </p>
+                        <pre id="tautulli-json-template" class="u-margin-0 u-background-bg-subtle u-border-1px-solid-1e293b u-border-radius-6px u-padding-10px u-font-size-11px u-font-family-monospace u-color-text-main u-overflow-x-auto">{
+  "action": "{action}",
+  "media_type": "{media_type}",
+  "username": "{username}",
+  "library_name": "{library_name}",
+  "title": "{title}",
+  "show_name": "{show_name}",
+  "episode_name": "{episode_name}",
+  "year": "{year}",
+  "show_year": "{grandparent_year}",
+  "season_num": "{season_num}",
+  "episode_num": "{episode_num}",
+  "progress_percent": "{progress_percent}",
+  "duration": "{duration}",
+  "view_offset": "{view_offset}",
+  "imdb_id": "{imdb_id}",
+  "tmdb_id": "{tmdb_id}",
+  "tvdb_id": "{tvdb_id}",
+  "show_imdb_id": "{grandparent_imdb_id}",
+  "show_tmdb_id": "{grandparent_tmdb_id}",
+  "show_tvdb_id": "{grandparent_tvdb_id}",
+  "rating_key": "{rating_key}",
+  "grandparent_rating_key": "{grandparent_rating_key}",
+  "player": "{player}",
+  "device": "{device}",
+  "file_path": "{file}"
+}</pre>
+                    </section>
                 </div>

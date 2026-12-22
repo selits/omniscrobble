@@ -26,6 +26,7 @@ from app.services.eligibility import OBSERVATION_EXCLUDED_REASON, EligibilityPol
 from app.services.log_manager import sanitize_credentials, sanitize_diagnostic_data
 from app.services.media_events import EventLog
 from app.services.result_normalizer import DeliveryState, delivery_outcome
+from app.tautulli_parser import parse_tautulli_webhook
 
 if TYPE_CHECKING:
     from app.clients.trakt_client import TraktClient
@@ -59,7 +60,7 @@ class TestWebhookRequest(BaseModel):
 
 
 class ReplayWebhookRequest(BaseModel):
-    source: str = Field(..., description="Source format: plex, jellyfin, emby, radarr, sonarr, or standalone")
+    source: str = Field(..., description="Source format: plex, jellyfin, emby, tautulli, radarr, sonarr, or standalone")
     payload: dict[str, Any] = Field(..., description="Raw JSON webhook payload")
     dispatch: bool = Field(
         False,
@@ -114,6 +115,17 @@ class WebhookHandlers:
                 "igure a Generic Webhook targeting this endpoint "
                 "(e.g. /webhook/jellyfin or /webhook/jellyfin?tok"
                 "en=...)."
+            ),
+        }
+
+    def tautulli_info(self) -> dict[str, Any]:
+        return {
+            "service": "omniscrobble (Tautulli Webhook Listener)",
+            "status": "online",
+            "methods": ["POST"],
+            "note": (
+                "Configure a Tautulli Webhook Notification Agent to send HTTP POST JSON payloads here "
+                "(e.g. /webhook/tautulli or /webhook/tautulli?token=...)."
             ),
         }
 
@@ -767,7 +779,12 @@ class WebhookHandlers:
         parsed: Optional[ParsedMedia] = None
         entrypoint = f"debug_replay_{source}"
         guard = self.observation_policy if not is_demo or body.dispatch else None
-        providers = {"plex": parse_plex_webhook, "jellyfin": parse_jellyfin_webhook, "emby": parse_emby_webhook}
+        providers = {
+            "plex": parse_plex_webhook,
+            "jellyfin": parse_jellyfin_webhook,
+            "emby": parse_emby_webhook,
+            "tautulli": parse_tautulli_webhook,
+        }
 
         if source in providers:
             try:
@@ -864,6 +881,10 @@ _ROUTES = (
     ("/webhook/emby", "emby_info", ["GET"]),
     ("/emby", "emby_webhook", ["POST"]),
     ("/webhook/emby", "emby_webhook", ["POST"]),
+    ("/tautulli", "tautulli_info", ["GET"]),
+    ("/webhook/tautulli", "tautulli_info", ["GET"]),
+    ("/tautulli", "tautulli_webhook", ["POST"]),
+    ("/webhook/tautulli", "tautulli_webhook", ["POST"]),
     ("/api/scrobble", "standalone_scrobble_info", ["GET"]),
     ("/api/scrobble", "standalone_scrobble_endpoint", ["POST"]),
     ("/sonarr", "sonarr_info", ["GET"]),

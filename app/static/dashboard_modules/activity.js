@@ -450,6 +450,8 @@
                     serverBadge = '<span class="activity-server-badge activity-server-jellyfin">Jellyfin</span>';
                 } else if (srv === 'emby') {
                     serverBadge = '<span class="activity-server-badge activity-server-emby">Emby</span>';
+                } else if (srv === 'tautulli') {
+                    serverBadge = '<span class="activity-server-badge activity-server-plex">Tautulli</span>';
                 }
 
                 const rawAction = ev.action || '';

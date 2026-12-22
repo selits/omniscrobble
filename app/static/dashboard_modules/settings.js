@@ -14,7 +14,7 @@
         let listenController;
 
         function formatWebhookListenAttempt(attempt) {
-            const name = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby' }[attempt.source];
+            const name = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby', tautulli: 'Tautulli' }[attempt.source];
             const received = `${name} webhook at ${attempt.endpoint} (HTTP ${attempt.http_status})`;
             const outcome = {
                 received: 'received',
@@ -521,7 +521,7 @@
 
                 // 1. Server Ingestion Listeners
                 const servers = data.servers || {};
-                ['plex', 'jellyfin', 'emby'].forEach(srv => {
+                ['plex', 'jellyfin', 'emby', 'tautulli'].forEach(srv => {
                     const isEnabled = Boolean(servers[srv]);
                     const statusEl = document.getElementById(`settings-listener-status-${srv}`);
                     const btnEl = document.getElementById(`settings-toggle-btn-${srv}`);
@@ -1961,10 +1961,25 @@
             }
         }
 
+        async function copyTautulliTemplate(button) {
+            const pre = document.getElementById('tautulli-json-template');
+            if (!pre?.textContent) return;
+            try {
+                await navigator.clipboard.writeText(pre.textContent.trim());
+                const original = button.textContent;
+                button.textContent = 'Copied';
+                window.setTimeout(() => { button.textContent = original; }, 1400);
+            } catch (_error) {
+                const status = document.getElementById('settings-modal-status-msg');
+                if (status) status.textContent = 'Clipboard access was unavailable. Select and copy the JSON template manually.';
+            }
+        }
+
         export {
             closeReconcileSettingsModal,
             closeSettingsModal,
             copySettingsField,
+            copyTautulliTemplate,
             deleteMatchOverride,
             filterHubTrackers,
             filterSettingsTrackers,

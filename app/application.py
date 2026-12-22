@@ -33,6 +33,8 @@ WEBHOOK_METRIC_ENDPOINTS = {
     "/webhook/jellyfin": "webhook_jellyfin",
     "/emby": "webhook_emby",
     "/webhook/emby": "webhook_emby",
+    "/tautulli": "webhook_tautulli",
+    "/webhook/tautulli": "webhook_tautulli",
     "/api/scrobble": "api_scrobble",
     "/sonarr": "sonarr",
     "/radarr": "radarr",
@@ -45,6 +47,8 @@ WEBHOOK_LISTENER_ENDPOINTS = {
     "/webhook/jellyfin": ("jellyfin", "/webhook/jellyfin"),
     "/emby": ("emby", "/webhook/emby"),
     "/webhook/emby": ("emby", "/webhook/emby"),
+    "/tautulli": ("tautulli", "/webhook/tautulli"),
+    "/webhook/tautulli": ("tautulli", "/webhook/tautulli"),
 }
 
 

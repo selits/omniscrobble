@@ -54,7 +54,9 @@ class Config:
     _jellyfin_env: Optional[str]
     JELLYFIN_ENABLED: Optional[bool]
     _emby_env: Optional[str]
+    _tautulli_env: Optional[str]
     EMBY_ENABLED: Optional[bool]
+    TAUTULLI_ENABLED: Optional[bool]
     TRAKT_ENABLED: bool
     SERVER_HOST: str
     SERVER_PORT: int
@@ -240,6 +242,10 @@ class Config:
         )
         cls._emby_env = os.getenv("EMBY_ENABLED")
         cls.EMBY_ENABLED = cls._emby_env.lower() in ("true", "1", "yes") if cls._emby_env is not None else None
+        cls._tautulli_env = os.getenv("TAUTULLI_ENABLED")
+        cls.TAUTULLI_ENABLED = (
+            cls._tautulli_env.lower() in ("true", "1", "yes") if cls._tautulli_env is not None else None
+        )
         cls.TRAKT_ENABLED = os.getenv("TRAKT_ENABLED", "true").lower() in ("true", "1", "yes")
         cls.SERVER_HOST = os.getenv("SERVER_HOST", "0.0.0.0")
         cls.SERVER_PORT = int(os.getenv("SERVER_PORT", "8080"))

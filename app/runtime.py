@@ -246,6 +246,7 @@ from app.services.tracker_adapters import SimklDeliveryAdapter
 from app.services.user_manager import is_valid_named_profile, named_profile_key
 from app.services.watch_list_manager import WatchListError
 from app.services.watch_list_manager import WatchListManager as WatchListManager
+from app.tautulli_parser import parse_tautulli_webhook as parse_tautulli_webhook
 from app.transports import TransportFactory
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
@@ -699,6 +700,8 @@ class ProductionRuntime:
                     "jellyfin_webhook": self.jellyfin_webhook,
                     "emby_info": self.emby_info,
                     "emby_webhook": self.emby_webhook,
+                    "tautulli_info": self.tautulli_info,
+                    "tautulli_webhook": self.tautulli_webhook,
                     "standalone_scrobble_info": self.standalone_scrobble_info,
                     "standalone_scrobble_endpoint": self.standalone_scrobble_endpoint,
                     "sonarr_info": self.sonarr_info,
@@ -3516,6 +3519,14 @@ class ProductionRuntime:
     async def emby_webhook(self, request: Request) -> Any:
         """Receives webhook notifications from Emby Media Server."""
         return await self._ingestion_handlers().emby_webhook(request)
+
+    def tautulli_info(self) -> Any:
+        "Information endpoint for Tautulli Webhook integration."
+        return self._webhooks_handlers().tautulli_info()
+
+    async def tautulli_webhook(self, request: Request) -> Any:
+        """Receives webhook notifications from Tautulli."""
+        return await self._ingestion_handlers().tautulli_webhook(request)
 
     def standalone_scrobble_info(self) -> Any:
         "Information and contract specification for the Standalone Player Scrobble REST bridge."
