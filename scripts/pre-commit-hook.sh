@@ -26,9 +26,9 @@ if [ "${FAST_COMMIT:-0}" = "1" ]; then
 else
     echo "==> Running fast unit tests (excluding Playwright)..."
     if [ -x ".venv/bin/pytest" ]; then
-        .venv/bin/pytest -q --ignore=tests/test_dashboard_playwright.py
+        .venv/bin/pytest -q -n auto --ignore=tests/test_dashboard_playwright.py
     elif command -v pytest >/dev/null 2>&1; then
-        pytest -q --ignore=tests/test_dashboard_playwright.py
+        pytest -q -n auto --ignore=tests/test_dashboard_playwright.py
     else
         echo "⚠ Error: pytest not found."
         exit 1

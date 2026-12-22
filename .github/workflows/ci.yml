@@ -96,12 +96,12 @@ jobs:
 
       - name: Run unit and integration tests
         if: matrix.python-version != '3.13'
-        run: pytest -v --ignore=tests/test_dashboard_playwright.py --test-order-seed=20261130
+        run: pytest -v -n auto --ignore=tests/test_dashboard_playwright.py --test-order-seed=20261130
 
       - name: Run unit and integration tests with coverage gates
         if: matrix.python-version == '3.13'
         run: |
-          pytest -v --ignore=tests/test_dashboard_playwright.py --test-order-seed=20261130 --cov=app --cov-report=term-missing --cov-report=xml
+          pytest -v -n auto --ignore=tests/test_dashboard_playwright.py --test-order-seed=20261130 --cov=app --cov-report=term-missing --cov-report=xml
           python -m coverage report --include=app/services/result_normalizer.py --fail-under=90
 
   browser:
