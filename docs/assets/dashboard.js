@@ -7310,9 +7310,12 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
 
         function updateReconcileModeUI() {
             const isS2S = activeReconcileMode === 'server_to_server';
+            const isSimkl = activeReconcileMode === 'server_to_simkl';
             const traktBtn = document.getElementById('recon-mode-btn-trakt');
+            const simklBtn = document.getElementById('recon-mode-btn-simkl');
             const serverBtn = document.getElementById('recon-mode-btn-server');
-            setModeButtonStyle(traktBtn, !isS2S);
+            setModeButtonStyle(traktBtn, !isS2S && !isSimkl);
+            setModeButtonStyle(simklBtn, isSimkl);
             setModeButtonStyle(serverBtn, isS2S);
 
             const traktControls = document.getElementById('recon-trakt-controls');
@@ -7355,10 +7358,24 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
                 if (rightTabText) {
                     rightTabText.innerHTML = `${escapeHtml(tgtName)} Only &bull; Mark ${escapeHtml(srcName)}`;
                 }
+            } else if (isSimkl) {
+                const srvName = serverDisplayName(activeReconcileServer);
+                if (subtitle) {
+                    subtitle.innerText = `Synchronize watched history and ratings directly between ${srvName} and Simkl (no Trakt account required). Echo webhooks are suppressed automatically.`;
+                }
+                if (rescanBtn) rescanBtn.title = `Rescan ${srvName} and Simkl`;
+                if (leftHeader) leftHeader.innerText = `${srvName} Server`;
+                if (rightHeader) rightHeader.innerText = 'Simkl Profile';
+                if (leftTabText) {
+                    leftTabText.innerHTML = `Simkl Only &bull; Mark <span id="label-filter-dest">${escapeHtml(srvName)}</span>`;
+                }
+                if (rightTabText) {
+                    rightTabText.innerHTML = `<span id="label-filter-src">${escapeHtml(srvName)}</span> Only &bull; Push Simkl`;
+                }
             } else {
                 const srvName = serverDisplayName(activeReconcileServer);
                 if (subtitle) {
-                    subtitle.innerText = 'Select items to synchronize between your media server and Trakt, or directly between Plex, Jellyfin, and Emby. Echo webhooks are suppressed automatically during reconciliation.';
+                    subtitle.innerText = 'Select items to synchronize between your media server and Trakt or Simkl, or directly between Plex, Jellyfin, and Emby. Echo webhooks are suppressed automatically during reconciliation.';
                 }
                 if (rescanBtn) rescanBtn.title = `Rescan ${srvName} and Trakt`;
                 if (leftHeader) leftHeader.innerText = `${srvName} Server`;
@@ -7373,7 +7390,7 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
         }
 
         function switchReconcileMode(mode) {
-            const nextMode = mode === 'server_to_server' ? 'server_to_server' : 'server_to_trakt';
+            const nextMode = (mode === 'server_to_server' || mode === 'server_to_simkl') ? mode : 'server_to_trakt';
             activeReconcileMode = nextMode;
             reconcileDiffItems = [];
             reconcileScanWarnings = [];
@@ -7464,7 +7481,7 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
         function openReconcileModal(force = false, server = null, mode = null) {
             if (!openModal('reconcile-modal')) return;
             const prevMode = activeReconcileMode;
-            if (mode === 'server_to_server' || mode === 'server_to_trakt') {
+            if (mode === 'server_to_server' || mode === 'server_to_simkl' || mode === 'server_to_trakt') {
                 activeReconcileMode = mode;
             } else if (server) {
                 activeReconcileMode = 'server_to_trakt';
@@ -7489,6 +7506,7 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
         async function fetchDiscrepancies(force = false, srv = null) {
             const seq = ++reconcileFetchSeq;
             const isS2S = activeReconcileMode === 'server_to_server';
+            const isSimkl = activeReconcileMode === 'server_to_simkl';
             const targetSrv = srv || activeReconcileServer || 'plex';
             const tbody = document.getElementById('reconcile-tbody');
             const badge = document.getElementById('reconcile-count-badge');
@@ -7498,7 +7516,7 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
             if (tbody) {
                 const scanTargetLabel = isS2S
                     ? `${serverDisplayName(activeReconcileSource).toUpperCase()} & ${serverDisplayName(activeReconcileTarget).toUpperCase()}`
-                    : `${targetSrv.toUpperCase()} & Trakt`;
+                    : `${targetSrv.toUpperCase()} & ${isSimkl ? 'Simkl' : 'Trakt'}`;
                 tbody.innerHTML = `<tr><td colspan="6" class="u-text-align-center u-padding-24px u-color-accent-color">Scanning ${escapeHtml(scanTargetLabel)} libraries...</td></tr>`;
             }
             if (badge) badge.innerText = 'Scanning...';
@@ -7508,7 +7526,9 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
                 const sep = base.includes('?') ? '&' : '?';
                 const url = isS2S
                     ? `${base}${sep}mode=server_to_server&source_server=${encodeURIComponent(activeReconcileSource)}&target_server=${encodeURIComponent(activeReconcileTarget)}${force ? '&force=true' : ''}`
-                    : `${base}${sep}server=${targetSrv}${force ? '&force=true' : ''}`;
+                    : isSimkl
+                        ? `${base}${sep}mode=server_to_simkl&server=${targetSrv}${force ? '&force=true' : ''}`
+                        : `${base}${sep}server=${targetSrv}${force ? '&force=true' : ''}`;
                 const res = await apiFetch(url);
                 if (seq !== reconcileFetchSeq) return;
                 if (res.ok) {
@@ -7557,6 +7577,9 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
                 }
                 return scoped;
             }
+            if (reconcileActiveFilter === 'trakt_only' && activeReconcileMode === 'server_to_simkl') {
+                return scoped.filter(i => i.status === 'simkl_only');
+            }
             if (reconcileActiveFilter === 'server_only') {
                 return scoped.filter(i => i.status === 'plex_only' || i.status === 'jellyfin_only' || i.status === 'emby_only' || i.status === 'server_only');
             }
@@ -7569,10 +7592,13 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
         function updateReconcileCounts() {
             const scoped = getScopedDiffItems();
             const isS2S = activeReconcileMode === 'server_to_server';
+            const isSimkl = activeReconcileMode === 'server_to_simkl';
             const allCount = scoped.length;
             const leftCount = isS2S
                 ? scoped.filter(i => i.status === 'source_only').length
-                : scoped.filter(i => i.status === 'trakt_only').length;
+                : isSimkl
+                    ? scoped.filter(i => i.status === 'simkl_only').length
+                    : scoped.filter(i => i.status === 'trakt_only').length;
             const rightCount = isS2S
                 ? scoped.filter(i => i.status === 'target_only').length
                 : scoped.filter(i => i.status === 'plex_only' || i.status === 'jellyfin_only' || i.status === 'emby_only' || i.status === 'server_only').length;
@@ -7643,8 +7669,9 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
                     leftStatusHtml += ` <span class="u-background-bg-surface u-border-1px-solid-var-border-color u-color-facc15 u-padding-1px-5px u-border-radius-4px u-font-size-11px">★ ${escapeHtml(leftRating)}</span>`;
                 }
 
-                const rightWatched = isS2S ? Boolean(item.target_watched) : Boolean(item.trakt_watched);
-                const rightRating = isS2S ? item.target_rating : item.trakt_rating;
+                const isSimkl = activeReconcileMode === 'server_to_simkl';
+                const rightWatched = isS2S ? Boolean(item.target_watched) : isSimkl ? Boolean(item.simkl_watched) : Boolean(item.trakt_watched);
+                const rightRating = isS2S ? item.target_rating : isSimkl ? item.simkl_rating : item.trakt_rating;
 
                 let rightStatusHtml = rightWatched
                     ? '<span class="u-color-10b981 u-font-weight-600">✓ Watched</span>'
@@ -7660,6 +7687,8 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
                 let actionBadge;
                 if (item.action_recommended && item.action_recommended.startsWith('mark_')) {
                     actionBadge = `<span class="u-background-065f46 u-color-a7f3d0 u-border-1px-solid-059669 u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">&rarr; Mark ${capSrv}</span>`;
+                } else if (item.action_recommended === 'sync_to_simkl') {
+                    actionBadge = '<span class="u-background-1e3a8a u-color-93c5fd u-border-1px-solid-var-accent-color u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">&rarr; Push Simkl</span>';
                 } else if (item.action_recommended === 'sync_to_trakt') {
                     actionBadge = '<span class="u-background-1e3a8a u-color-93c5fd u-border-1px-solid-var-accent-color u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">&rarr; Push Trakt</span>';
                 } else if (isS2S && item.action_recommended && item.action_recommended.startsWith('sync_rating_to_')) {
@@ -7730,7 +7759,9 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
                 });
                 return;
             }
-            await runReconciliation({ item_ids: ids, server: activeReconcileServer });
+            const payload = { item_ids: ids, server: activeReconcileServer };
+            if (activeReconcileMode === 'server_to_simkl') payload.mode = 'server_to_simkl';
+            await runReconciliation(payload);
         }
 
         async function executeAllReconcile() {
@@ -7756,8 +7787,11 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
                 return;
             }
             const srvDisplayName = serverDisplayName(activeReconcileServer);
-            if (!confirmAction(`Reconcile all ${reconcileDiffItems.length} discrepancies between ${srvDisplayName} and Trakt?`)) return;
-            await runReconciliation({ direction: 'all', server: activeReconcileServer });
+            const trackerLabel = activeReconcileMode === 'server_to_simkl' ? 'Simkl' : 'Trakt';
+            if (!confirmAction(`Reconcile all ${reconcileDiffItems.length} discrepancies between ${srvDisplayName} and ${trackerLabel}?`)) return;
+            const payload = { direction: 'all', server: activeReconcileServer };
+            if (activeReconcileMode === 'server_to_simkl') payload.mode = 'server_to_simkl';
+            await runReconciliation(payload);
         }
 
         async function quickReconcileTraktToPlex(btn, server = null) {
@@ -8704,6 +8738,10 @@ SIMKL_ENABLED=true</pre>
             const s2tCount = crossSyncDiffItems.filter(i => i.direction === 'simkl_to_trakt').length;
             const t2tmdbCount = crossSyncDiffItems.filter(i => i.direction === 'trakt_to_tmdb').length;
             const tmdb2tCount = crossSyncDiffItems.filter(i => i.direction === 'tmdb_to_trakt').length;
+            const t2alCount = crossSyncDiffItems.filter(i => i.direction === 'trakt_to_anilist').length;
+            const s2alCount = crossSyncDiffItems.filter(i => i.direction === 'simkl_to_anilist').length;
+            const t2malCount = crossSyncDiffItems.filter(i => i.direction === 'trakt_to_mal').length;
+            const s2malCount = crossSyncDiffItems.filter(i => i.direction === 'simkl_to_mal').length;
             const ratingCount = crossSyncDiffItems.filter(i => i.sync_type === 'rating').length;
 
             const cAll = document.getElementById('cross-count-all');
@@ -8711,6 +8749,10 @@ SIMKL_ENABLED=true</pre>
             const cS2t = document.getElementById('cross-count-s2t');
             const cT2tmdb = document.getElementById('cross-count-t2tmdb');
             const cTmdb2t = document.getElementById('cross-count-tmdb2t');
+            const cT2al = document.getElementById('cross-count-t2al');
+            const cS2al = document.getElementById('cross-count-s2al');
+            const cT2mal = document.getElementById('cross-count-t2mal');
+            const cS2mal = document.getElementById('cross-count-s2mal');
             const cRatings = document.getElementById('cross-count-ratings');
             const badge = document.getElementById('cross-sync-count-badge');
 
@@ -8719,6 +8761,10 @@ SIMKL_ENABLED=true</pre>
             if (cS2t) cS2t.innerText = s2tCount;
             if (cT2tmdb) cT2tmdb.innerText = t2tmdbCount;
             if (cTmdb2t) cTmdb2t.innerText = tmdb2tCount;
+            if (cT2al) cT2al.innerText = t2alCount;
+            if (cS2al) cS2al.innerText = s2alCount;
+            if (cT2mal) cT2mal.innerText = t2malCount;
+            if (cS2mal) cS2mal.innerText = s2malCount;
             if (cRatings) cRatings.innerText = ratingCount;
             if (badge) badge.innerText = `${allCount} Discrepanc${allCount === 1 ? 'y' : 'ies'}`;
         }
@@ -8743,16 +8789,10 @@ SIMKL_ENABLED=true</pre>
             if (!tbody) return;
 
             let items = crossSyncDiffItems;
-            if (crossSyncActiveFilter === 'trakt_to_simkl') {
-                items = items.filter(i => i.direction === 'trakt_to_simkl');
-            } else if (crossSyncActiveFilter === 'simkl_to_trakt') {
-                items = items.filter(i => i.direction === 'simkl_to_trakt');
-            } else if (crossSyncActiveFilter === 'trakt_to_tmdb') {
-                items = items.filter(i => i.direction === 'trakt_to_tmdb');
-            } else if (crossSyncActiveFilter === 'tmdb_to_trakt') {
-                items = items.filter(i => i.direction === 'tmdb_to_trakt');
-            } else if (crossSyncActiveFilter === 'rating') {
+            if (crossSyncActiveFilter === 'rating') {
                 items = items.filter(i => i.sync_type === 'rating');
+            } else if (crossSyncActiveFilter !== 'all') {
+                items = items.filter(i => i.direction === crossSyncActiveFilter);
             }
 
             if (items.length === 0) {
@@ -8777,13 +8817,17 @@ SIMKL_ENABLED=true</pre>
                     ? `<div class="u-font-size-10px u-color-text-muted u-margin-top-3px">${detailNotes.map(note => escapeHtml(note)).join('<br>')}</div>`
                     : '';
 
-                const dirBadge = item.direction === 'trakt_to_simkl'
-                    ? '<span class="u-background-1e1b4b u-border-1px-solid-4338ca u-color-a5b4fc u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Trakt &rarr; Simkl</span>'
-                    : item.direction === 'trakt_to_tmdb'
-                        ? '<span class="u-background-164e63 u-border-1px-solid-0891b2 u-color-a5f3fc u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Trakt &rarr; TMDb</span>'
-                        : item.direction === 'tmdb_to_trakt'
-                            ? '<span class="u-background-164e63 u-border-1px-solid-0891b2 u-color-a5f3fc u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">TMDb &rarr; Trakt</span>'
-                            : '<span class="u-background-064e3b u-border-1px-solid-059669 u-color-a7f3d0 u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Simkl &rarr; Trakt</span>';
+                const dirBadges = {
+                    trakt_to_simkl: '<span class="u-background-1e1b4b u-border-1px-solid-4338ca u-color-a5b4fc u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Trakt &rarr; Simkl</span>',
+                    simkl_to_trakt: '<span class="u-background-064e3b u-border-1px-solid-059669 u-color-a7f3d0 u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Simkl &rarr; Trakt</span>',
+                    trakt_to_tmdb: '<span class="u-background-164e63 u-border-1px-solid-0891b2 u-color-a5f3fc u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Trakt &rarr; TMDb</span>',
+                    tmdb_to_trakt: '<span class="u-background-164e63 u-border-1px-solid-0891b2 u-color-a5f3fc u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">TMDb &rarr; Trakt</span>',
+                    trakt_to_anilist: '<span class="u-background-1e3a8a u-border-1px-solid-var-accent-color u-color-93c5fd u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Trakt &rarr; AniList</span>',
+                    simkl_to_anilist: '<span class="u-background-1e3a8a u-border-1px-solid-var-accent-color u-color-93c5fd u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Simkl &rarr; AniList</span>',
+                    trakt_to_mal: '<span class="u-background-1e1b4b u-border-1px-solid-4338ca u-color-a5b4fc u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Trakt &rarr; MAL</span>',
+                    simkl_to_mal: '<span class="u-background-1e1b4b u-border-1px-solid-4338ca u-color-a5b4fc u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Simkl &rarr; MAL</span>',
+                };
+                const dirBadge = dirBadges[item.direction] || dirBadges.simkl_to_trakt;
 
                 const typeBadge = item.sync_type === 'rating'
                     ? '<span class="u-background-451a03 u-border-1px-solid-b45309 u-color-fde68a u-padding-2px-6px u-border-radius-4px u-font-size-10px u-font-weight-600">Rating</span>'
@@ -8817,16 +8861,10 @@ SIMKL_ENABLED=true</pre>
 
         function toggleSelectAllCrossSync(masterCb) {
             let items = crossSyncDiffItems;
-            if (crossSyncActiveFilter === 'trakt_to_simkl') {
-                items = items.filter(i => i.direction === 'trakt_to_simkl');
-            } else if (crossSyncActiveFilter === 'simkl_to_trakt') {
-                items = items.filter(i => i.direction === 'simkl_to_trakt');
-            } else if (crossSyncActiveFilter === 'trakt_to_tmdb') {
-                items = items.filter(i => i.direction === 'trakt_to_tmdb');
-            } else if (crossSyncActiveFilter === 'tmdb_to_trakt') {
-                items = items.filter(i => i.direction === 'tmdb_to_trakt');
-            } else if (crossSyncActiveFilter === 'rating') {
+            if (crossSyncActiveFilter === 'rating') {
                 items = items.filter(i => i.sync_type === 'rating');
+            } else if (crossSyncActiveFilter !== 'all') {
+                items = items.filter(i => i.direction === crossSyncActiveFilter);
             }
 
             if (masterCb.checked) {

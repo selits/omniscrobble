@@ -587,6 +587,10 @@ SIMKL_ENABLED=true</pre>
             const s2tCount = crossSyncDiffItems.filter(i => i.direction === 'simkl_to_trakt').length;
             const t2tmdbCount = crossSyncDiffItems.filter(i => i.direction === 'trakt_to_tmdb').length;
             const tmdb2tCount = crossSyncDiffItems.filter(i => i.direction === 'tmdb_to_trakt').length;
+            const t2alCount = crossSyncDiffItems.filter(i => i.direction === 'trakt_to_anilist').length;
+            const s2alCount = crossSyncDiffItems.filter(i => i.direction === 'simkl_to_anilist').length;
+            const t2malCount = crossSyncDiffItems.filter(i => i.direction === 'trakt_to_mal').length;
+            const s2malCount = crossSyncDiffItems.filter(i => i.direction === 'simkl_to_mal').length;
             const ratingCount = crossSyncDiffItems.filter(i => i.sync_type === 'rating').length;
 
             const cAll = document.getElementById('cross-count-all');
@@ -594,6 +598,10 @@ SIMKL_ENABLED=true</pre>
             const cS2t = document.getElementById('cross-count-s2t');
             const cT2tmdb = document.getElementById('cross-count-t2tmdb');
             const cTmdb2t = document.getElementById('cross-count-tmdb2t');
+            const cT2al = document.getElementById('cross-count-t2al');
+            const cS2al = document.getElementById('cross-count-s2al');
+            const cT2mal = document.getElementById('cross-count-t2mal');
+            const cS2mal = document.getElementById('cross-count-s2mal');
             const cRatings = document.getElementById('cross-count-ratings');
             const badge = document.getElementById('cross-sync-count-badge');
 
@@ -602,6 +610,10 @@ SIMKL_ENABLED=true</pre>
             if (cS2t) cS2t.innerText = s2tCount;
             if (cT2tmdb) cT2tmdb.innerText = t2tmdbCount;
             if (cTmdb2t) cTmdb2t.innerText = tmdb2tCount;
+            if (cT2al) cT2al.innerText = t2alCount;
+            if (cS2al) cS2al.innerText = s2alCount;
+            if (cT2mal) cT2mal.innerText = t2malCount;
+            if (cS2mal) cS2mal.innerText = s2malCount;
             if (cRatings) cRatings.innerText = ratingCount;
             if (badge) badge.innerText = `${allCount} Discrepanc${allCount === 1 ? 'y' : 'ies'}`;
         }
@@ -626,16 +638,10 @@ SIMKL_ENABLED=true</pre>
             if (!tbody) return;
 
             let items = crossSyncDiffItems;
-            if (crossSyncActiveFilter === 'trakt_to_simkl') {
-                items = items.filter(i => i.direction === 'trakt_to_simkl');
-            } else if (crossSyncActiveFilter === 'simkl_to_trakt') {
-                items = items.filter(i => i.direction === 'simkl_to_trakt');
-            } else if (crossSyncActiveFilter === 'trakt_to_tmdb') {
-                items = items.filter(i => i.direction === 'trakt_to_tmdb');
-            } else if (crossSyncActiveFilter === 'tmdb_to_trakt') {
-                items = items.filter(i => i.direction === 'tmdb_to_trakt');
-            } else if (crossSyncActiveFilter === 'rating') {
+            if (crossSyncActiveFilter === 'rating') {
                 items = items.filter(i => i.sync_type === 'rating');
+            } else if (crossSyncActiveFilter !== 'all') {
+                items = items.filter(i => i.direction === crossSyncActiveFilter);
             }
 
             if (items.length === 0) {
@@ -660,13 +666,17 @@ SIMKL_ENABLED=true</pre>
                     ? `<div class="u-font-size-10px u-color-text-muted u-margin-top-3px">${detailNotes.map(note => escapeHtml(note)).join('<br>')}</div>`
                     : '';
 
-                const dirBadge = item.direction === 'trakt_to_simkl'
-                    ? '<span class="u-background-1e1b4b u-border-1px-solid-4338ca u-color-a5b4fc u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Trakt &rarr; Simkl</span>'
-                    : item.direction === 'trakt_to_tmdb'
-                        ? '<span class="u-background-164e63 u-border-1px-solid-0891b2 u-color-a5f3fc u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Trakt &rarr; TMDb</span>'
-                        : item.direction === 'tmdb_to_trakt'
-                            ? '<span class="u-background-164e63 u-border-1px-solid-0891b2 u-color-a5f3fc u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">TMDb &rarr; Trakt</span>'
-                            : '<span class="u-background-064e3b u-border-1px-solid-059669 u-color-a7f3d0 u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Simkl &rarr; Trakt</span>';
+                const dirBadges = {
+                    trakt_to_simkl: '<span class="u-background-1e1b4b u-border-1px-solid-4338ca u-color-a5b4fc u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Trakt &rarr; Simkl</span>',
+                    simkl_to_trakt: '<span class="u-background-064e3b u-border-1px-solid-059669 u-color-a7f3d0 u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Simkl &rarr; Trakt</span>',
+                    trakt_to_tmdb: '<span class="u-background-164e63 u-border-1px-solid-0891b2 u-color-a5f3fc u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Trakt &rarr; TMDb</span>',
+                    tmdb_to_trakt: '<span class="u-background-164e63 u-border-1px-solid-0891b2 u-color-a5f3fc u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">TMDb &rarr; Trakt</span>',
+                    trakt_to_anilist: '<span class="u-background-1e3a8a u-border-1px-solid-var-accent-color u-color-93c5fd u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Trakt &rarr; AniList</span>',
+                    simkl_to_anilist: '<span class="u-background-1e3a8a u-border-1px-solid-var-accent-color u-color-93c5fd u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Simkl &rarr; AniList</span>',
+                    trakt_to_mal: '<span class="u-background-1e1b4b u-border-1px-solid-4338ca u-color-a5b4fc u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Trakt &rarr; MAL</span>',
+                    simkl_to_mal: '<span class="u-background-1e1b4b u-border-1px-solid-4338ca u-color-a5b4fc u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Simkl &rarr; MAL</span>',
+                };
+                const dirBadge = dirBadges[item.direction] || dirBadges.simkl_to_trakt;
 
                 const typeBadge = item.sync_type === 'rating'
                     ? '<span class="u-background-451a03 u-border-1px-solid-b45309 u-color-fde68a u-padding-2px-6px u-border-radius-4px u-font-size-10px u-font-weight-600">Rating</span>'
@@ -700,16 +710,10 @@ SIMKL_ENABLED=true</pre>
 
         function toggleSelectAllCrossSync(masterCb) {
             let items = crossSyncDiffItems;
-            if (crossSyncActiveFilter === 'trakt_to_simkl') {
-                items = items.filter(i => i.direction === 'trakt_to_simkl');
-            } else if (crossSyncActiveFilter === 'simkl_to_trakt') {
-                items = items.filter(i => i.direction === 'simkl_to_trakt');
-            } else if (crossSyncActiveFilter === 'trakt_to_tmdb') {
-                items = items.filter(i => i.direction === 'trakt_to_tmdb');
-            } else if (crossSyncActiveFilter === 'tmdb_to_trakt') {
-                items = items.filter(i => i.direction === 'tmdb_to_trakt');
-            } else if (crossSyncActiveFilter === 'rating') {
+            if (crossSyncActiveFilter === 'rating') {
                 items = items.filter(i => i.sync_type === 'rating');
+            } else if (crossSyncActiveFilter !== 'all') {
+                items = items.filter(i => i.direction === crossSyncActiveFilter);
             }
 
             if (masterCb.checked) {

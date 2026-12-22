@@ -24,7 +24,7 @@ class ReconcileRequest(BaseModel):
     direction: str = "all"
     server: Optional[str] = None
     preview_id: Optional[str] = None
-    mode: Literal["server_to_trakt", "server_to_server"] = "server_to_trakt"
+    mode: Literal["server_to_trakt", "server_to_simkl", "server_to_server"] = "server_to_trakt"
     source_server: Optional[str] = None
     target_server: Optional[str] = None
 
@@ -272,7 +272,7 @@ class ReconciliationWorkflowHandlers:
             ids = candidate.get("ids") or {}
             series_ids = candidate.get("series_ids") or {}
             stable_ids = any(str(ids.get(key) or "").strip() for key in ("imdb", "tmdb", "tvdb")) or (
-                payload.mode == "server_to_server"
+                payload.mode in {"server_to_server", "server_to_simkl"}
                 and any(str(series_ids.get(key) or "").strip() for key in ("imdb", "tmdb", "tvdb"))
             )
             candidate["match_confidence"] = "high" if stable_ids else "title-based"

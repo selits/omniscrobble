@@ -14,13 +14,14 @@
                 </div>
             </div>
             <p id="reconcile-modal-subtitle" class="u-color-text-muted u-font-size-13px u-margin-0-0-14px u-line-height-1-4">
-                Select items to synchronize between your media server and Trakt, or directly between Plex, Jellyfin, and Emby. Echo webhooks are suppressed automatically during reconciliation.
+                Select items to synchronize between your media server and Trakt or Simkl, or directly between Plex, Jellyfin, and Emby. Echo webhooks are suppressed automatically during reconciliation.
             </p>
 
             <!-- Reconciliation Mode Switcher -->
             <div class="u-display-flex u-align-items-center u-gap-8px u-margin-bottom-10px u-flex-wrap-wrap">
                 <span class="u-font-size-12px u-color-text-muted u-font-weight-600">Mode:</span>
                 <button type="button" id="recon-mode-btn-trakt" class="btn-sm u-background-accent-color u-color-fff u-font-weight-600 u-padding-4px-10px u-font-size-12px" onclick="switchReconcileMode('server_to_trakt')">☁️ Server &harr; Trakt</button>
+                <button type="button" id="recon-mode-btn-simkl" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-font-size-12px" onclick="switchReconcileMode('server_to_simkl')">☁️ Server &harr; Simkl</button>
                 <button type="button" id="recon-mode-btn-server" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-font-size-12px" onclick="switchReconcileMode('server_to_server')">🖥️ Server &harr; Server</button>
             </div>
 

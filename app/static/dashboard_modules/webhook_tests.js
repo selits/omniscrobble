@@ -684,9 +684,12 @@
 
         function updateReconcileModeUI() {
             const isS2S = activeReconcileMode === 'server_to_server';
+            const isSimkl = activeReconcileMode === 'server_to_simkl';
             const traktBtn = document.getElementById('recon-mode-btn-trakt');
+            const simklBtn = document.getElementById('recon-mode-btn-simkl');
             const serverBtn = document.getElementById('recon-mode-btn-server');
-            setModeButtonStyle(traktBtn, !isS2S);
+            setModeButtonStyle(traktBtn, !isS2S && !isSimkl);
+            setModeButtonStyle(simklBtn, isSimkl);
             setModeButtonStyle(serverBtn, isS2S);
 
             const traktControls = document.getElementById('recon-trakt-controls');
@@ -729,10 +732,24 @@
                 if (rightTabText) {
                     rightTabText.innerHTML = `${escapeHtml(tgtName)} Only &bull; Mark ${escapeHtml(srcName)}`;
                 }
+            } else if (isSimkl) {
+                const srvName = serverDisplayName(activeReconcileServer);
+                if (subtitle) {
+                    subtitle.innerText = `Synchronize watched history and ratings directly between ${srvName} and Simkl (no Trakt account required). Echo webhooks are suppressed automatically.`;
+                }
+                if (rescanBtn) rescanBtn.title = `Rescan ${srvName} and Simkl`;
+                if (leftHeader) leftHeader.innerText = `${srvName} Server`;
+                if (rightHeader) rightHeader.innerText = 'Simkl Profile';
+                if (leftTabText) {
+                    leftTabText.innerHTML = `Simkl Only &bull; Mark <span id="label-filter-dest">${escapeHtml(srvName)}</span>`;
+                }
+                if (rightTabText) {
+                    rightTabText.innerHTML = `<span id="label-filter-src">${escapeHtml(srvName)}</span> Only &bull; Push Simkl`;
+                }
             } else {
                 const srvName = serverDisplayName(activeReconcileServer);
                 if (subtitle) {
-                    subtitle.innerText = 'Select items to synchronize between your media server and Trakt, or directly between Plex, Jellyfin, and Emby. Echo webhooks are suppressed automatically during reconciliation.';
+                    subtitle.innerText = 'Select items to synchronize between your media server and Trakt or Simkl, or directly between Plex, Jellyfin, and Emby. Echo webhooks are suppressed automatically during reconciliation.';
                 }
                 if (rescanBtn) rescanBtn.title = `Rescan ${srvName} and Trakt`;
                 if (leftHeader) leftHeader.innerText = `${srvName} Server`;
@@ -747,7 +764,7 @@
         }
 
         function switchReconcileMode(mode) {
-            const nextMode = mode === 'server_to_server' ? 'server_to_server' : 'server_to_trakt';
+            const nextMode = (mode === 'server_to_server' || mode === 'server_to_simkl') ? mode : 'server_to_trakt';
             activeReconcileMode = nextMode;
             reconcileDiffItems = [];
             reconcileScanWarnings = [];
@@ -838,7 +855,7 @@
         function openReconcileModal(force = false, server = null, mode = null) {
             if (!openModal('reconcile-modal')) return;
             const prevMode = activeReconcileMode;
-            if (mode === 'server_to_server' || mode === 'server_to_trakt') {
+            if (mode === 'server_to_server' || mode === 'server_to_simkl' || mode === 'server_to_trakt') {
                 activeReconcileMode = mode;
             } else if (server) {
                 activeReconcileMode = 'server_to_trakt';
@@ -863,6 +880,7 @@
         async function fetchDiscrepancies(force = false, srv = null) {
             const seq = ++reconcileFetchSeq;
             const isS2S = activeReconcileMode === 'server_to_server';
+            const isSimkl = activeReconcileMode === 'server_to_simkl';
             const targetSrv = srv || activeReconcileServer || 'plex';
             const tbody = document.getElementById('reconcile-tbody');
             const badge = document.getElementById('reconcile-count-badge');
@@ -872,7 +890,7 @@
             if (tbody) {
                 const scanTargetLabel = isS2S
                     ? `${serverDisplayName(activeReconcileSource).toUpperCase()} & ${serverDisplayName(activeReconcileTarget).toUpperCase()}`
-                    : `${targetSrv.toUpperCase()} & Trakt`;
+                    : `${targetSrv.toUpperCase()} & ${isSimkl ? 'Simkl' : 'Trakt'}`;
                 tbody.innerHTML = `<tr><td colspan="6" class="u-text-align-center u-padding-24px u-color-accent-color">Scanning ${escapeHtml(scanTargetLabel)} libraries...</td></tr>`;
             }
             if (badge) badge.innerText = 'Scanning...';
@@ -882,7 +900,9 @@
                 const sep = base.includes('?') ? '&' : '?';
                 const url = isS2S
                     ? `${base}${sep}mode=server_to_server&source_server=${encodeURIComponent(activeReconcileSource)}&target_server=${encodeURIComponent(activeReconcileTarget)}${force ? '&force=true' : ''}`
-                    : `${base}${sep}server=${targetSrv}${force ? '&force=true' : ''}`;
+                    : isSimkl
+                        ? `${base}${sep}mode=server_to_simkl&server=${targetSrv}${force ? '&force=true' : ''}`
+                        : `${base}${sep}server=${targetSrv}${force ? '&force=true' : ''}`;
                 const res = await apiFetch(url);
                 if (seq !== reconcileFetchSeq) return;
                 if (res.ok) {
@@ -931,6 +951,9 @@
                 }
                 return scoped;
             }
+            if (reconcileActiveFilter === 'trakt_only' && activeReconcileMode === 'server_to_simkl') {
+                return scoped.filter(i => i.status === 'simkl_only');
+            }
             if (reconcileActiveFilter === 'server_only') {
                 return scoped.filter(i => i.status === 'plex_only' || i.status === 'jellyfin_only' || i.status === 'emby_only' || i.status === 'server_only');
             }
@@ -943,10 +966,13 @@
         function updateReconcileCounts() {
             const scoped = getScopedDiffItems();
             const isS2S = activeReconcileMode === 'server_to_server';
+            const isSimkl = activeReconcileMode === 'server_to_simkl';
             const allCount = scoped.length;
             const leftCount = isS2S
                 ? scoped.filter(i => i.status === 'source_only').length
-                : scoped.filter(i => i.status === 'trakt_only').length;
+                : isSimkl
+                    ? scoped.filter(i => i.status === 'simkl_only').length
+                    : scoped.filter(i => i.status === 'trakt_only').length;
             const rightCount = isS2S
                 ? scoped.filter(i => i.status === 'target_only').length
                 : scoped.filter(i => i.status === 'plex_only' || i.status === 'jellyfin_only' || i.status === 'emby_only' || i.status === 'server_only').length;
@@ -1017,8 +1043,9 @@
                     leftStatusHtml += ` <span class="u-background-bg-surface u-border-1px-solid-var-border-color u-color-facc15 u-padding-1px-5px u-border-radius-4px u-font-size-11px">★ ${escapeHtml(leftRating)}</span>`;
                 }
 
-                const rightWatched = isS2S ? Boolean(item.target_watched) : Boolean(item.trakt_watched);
-                const rightRating = isS2S ? item.target_rating : item.trakt_rating;
+                const isSimkl = activeReconcileMode === 'server_to_simkl';
+                const rightWatched = isS2S ? Boolean(item.target_watched) : isSimkl ? Boolean(item.simkl_watched) : Boolean(item.trakt_watched);
+                const rightRating = isS2S ? item.target_rating : isSimkl ? item.simkl_rating : item.trakt_rating;
 
                 let rightStatusHtml = rightWatched
                     ? '<span class="u-color-10b981 u-font-weight-600">✓ Watched</span>'
@@ -1034,6 +1061,8 @@
                 let actionBadge;
                 if (item.action_recommended && item.action_recommended.startsWith('mark_')) {
                     actionBadge = `<span class="u-background-065f46 u-color-a7f3d0 u-border-1px-solid-059669 u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">&rarr; Mark ${capSrv}</span>`;
+                } else if (item.action_recommended === 'sync_to_simkl') {
+                    actionBadge = '<span class="u-background-1e3a8a u-color-93c5fd u-border-1px-solid-var-accent-color u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">&rarr; Push Simkl</span>';
                 } else if (item.action_recommended === 'sync_to_trakt') {
                     actionBadge = '<span class="u-background-1e3a8a u-color-93c5fd u-border-1px-solid-var-accent-color u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">&rarr; Push Trakt</span>';
                 } else if (isS2S && item.action_recommended && item.action_recommended.startsWith('sync_rating_to_')) {
@@ -1104,7 +1133,9 @@
                 });
                 return;
             }
-            await runReconciliation({ item_ids: ids, server: activeReconcileServer });
+            const payload = { item_ids: ids, server: activeReconcileServer };
+            if (activeReconcileMode === 'server_to_simkl') payload.mode = 'server_to_simkl';
+            await runReconciliation(payload);
         }
 
         async function executeAllReconcile() {
@@ -1130,8 +1161,11 @@
                 return;
             }
             const srvDisplayName = serverDisplayName(activeReconcileServer);
-            if (!confirmAction(`Reconcile all ${reconcileDiffItems.length} discrepancies between ${srvDisplayName} and Trakt?`)) return;
-            await runReconciliation({ direction: 'all', server: activeReconcileServer });
+            const trackerLabel = activeReconcileMode === 'server_to_simkl' ? 'Simkl' : 'Trakt';
+            if (!confirmAction(`Reconcile all ${reconcileDiffItems.length} discrepancies between ${srvDisplayName} and ${trackerLabel}?`)) return;
+            const payload = { direction: 'all', server: activeReconcileServer };
+            if (activeReconcileMode === 'server_to_simkl') payload.mode = 'server_to_simkl';
+            await runReconciliation(payload);
         }
 
         async function quickReconcileTraktToPlex(btn, server = null) {

@@ -33,30 +33,38 @@ from app.services.result_normalizer import (
     trakt_rating_result,
 )
 from app.services.server_reconciliation import (
+    SimklLibrary,
     TraktLibrary,
     compare_media_servers,
     normalize_server_pair,
+    simkl_history_payload,
+    simkl_rating_payload,
     trakt_history_payload,
     trakt_rating_payload,
 )
+from app.services.tracker_reconciliation import extract_simkl_items
 from app.transports import TransportFactory
 
 if TYPE_CHECKING:
+    from app.clients.simkl_client import SimklClient
     from app.services.match_override_manager import MatchOverrideManager
 
 logger = logging.getLogger("omniscrobble.reverse_sync")
 
+ReconcileMode = Literal["server_to_trakt", "server_to_simkl", "server_to_server"]
 _TRAKT_ACTIONS = {"sync_to_trakt", "sync_rating_to_trakt"}
+_SIMKL_ACTIONS = {"sync_to_simkl", "sync_rating_to_simkl"}
+_TRACKER_ACTIONS = _TRAKT_ACTIONS | _SIMKL_ACTIONS
 
 
 def reconciliation_direction_matches(action: str, direction: str, *, item: dict[str, Any] | None = None) -> bool:
     """Use the same direction filter in preview and apply."""
     if direction in ("source_to_target", "target_to_source"):
         return item is not None and item.get("direction") == direction
-    if direction in ("trakt_to_plex", "trakt_to_server"):
-        return action not in _TRAKT_ACTIONS and action.startswith(("mark_", "sync_rating_to_"))
-    if direction in ("plex_to_trakt", "server_to_trakt"):
-        return action in _TRAKT_ACTIONS
+    if direction in ("trakt_to_plex", "trakt_to_server", "simkl_to_server", "tracker_to_server"):
+        return action not in _TRACKER_ACTIONS and action.startswith(("mark_", "sync_rating_to_"))
+    if direction in ("plex_to_trakt", "server_to_trakt", "server_to_simkl", "server_to_tracker"):
+        return action in _TRACKER_ACTIONS
     return True
 
 
@@ -69,6 +77,7 @@ class ReverseSyncManager:
         jellyfin_client: Optional[JellyfinApiClient] = None,
         emby_client: Optional[EmbyApiClient] = None,
         trakt_client: Optional[TraktClient] = None,
+        simkl_client: Optional[SimklClient] = None,
         loop_prevention_mgr: Optional[LoopPreventionManager] = None,
         *,
         config: type[Config] = Config,
@@ -114,6 +123,7 @@ class ReverseSyncManager:
         )
 
         self.trakt = trakt_client
+        self.simkl = simkl_client
         self.loop_prevention = loop_prevention_mgr or LoopPreventionManager(clock=self._clock)
         self.demo_mgr = DemoManager(clock=self._clock)
 
@@ -123,6 +133,7 @@ class ReverseSyncManager:
         self._last_scan_time: Optional[float] = None
         self._last_sync_time: Optional[float] = None
         self._last_diff: list[dict[str, Any]] = []
+        self._last_simkl_diff: list[dict[str, Any]] = []
         self._last_s2s_diff: list[dict[str, Any]] = []
         self._last_scan_warnings: list[str] = []
         self._scan_generation = 0
@@ -360,12 +371,14 @@ class ReverseSyncManager:
                     "emby": {"configured": True, "connected": True},
                 },
                 "trakt_authenticated": True,
+                "simkl_authenticated": True,
                 "server_to_server_ready": True,
                 "is_scanning": False,
                 "is_syncing": False,
                 "last_scan_time": self._last_scan_time or (self._clock() - 3600),
                 "last_sync_time": self._last_sync_time or (self._clock() - 1800),
                 "diff_count": len(self.demo_mgr.get_demo_reconciliation()),
+                "simkl_diff_count": len(self.demo_mgr.get_demo_simkl_reconciliation(active_srv)),
                 "sync_progress": self._sync_progress,
                 "interval_minutes": recon.get("interval_minutes", 60),
                 "sync_on_startup": recon.get("sync_on_startup", False),
@@ -397,8 +410,9 @@ class ReverseSyncManager:
         active_server = active_server if active_server in configured else "plex"
         connected = {name: None if connections is None else connections[name] for name in configured}
         trakt_auth = self.get_trakt().is_authenticated()
+        simkl_auth = bool(self.simkl and self.simkl.is_authenticated())
         summary = {
-            "configured": any(configured.values()) and trakt_auth,
+            "configured": any(configured.values()) and (trakt_auth or simkl_auth),
             "server_type": active_server,
             "active_server": active_server,
             "active_server_configured": configured[active_server],
@@ -410,12 +424,14 @@ class ReverseSyncManager:
                 name: {"configured": value, "connected": connected[name]} for name, value in configured.items()
             },
             "trakt_authenticated": trakt_auth,
+            "simkl_authenticated": simkl_auth,
             "server_to_server_ready": sum(1 for v in configured.values() if v) >= 2,
             "is_scanning": self._is_scanning,
             "is_syncing": self._is_syncing,
             "last_scan_time": self._last_scan_time,
             "last_sync_time": self._last_sync_time,
             "diff_count": len(self._last_diff),
+            "simkl_diff_count": len(self._last_simkl_diff),
             "interval_minutes": recon.get("interval_minutes", self.config.REVERSE_SYNC_INTERVAL),
             "sync_on_startup": recon.get("sync_on_startup", self.config.REVERSE_SYNC_ON_STARTUP),
             "sync_ratings": recon.get("sync_ratings", self.config.REVERSE_SYNC_RATINGS),
@@ -459,13 +475,13 @@ class ReverseSyncManager:
         demo: bool = False,
         server: Optional[str] = None,
         *,
-        mode: Literal["server_to_trakt", "server_to_server"] = "server_to_trakt",
+        mode: ReconcileMode = "server_to_trakt",
         source_server: Optional[str] = None,
         target_server: Optional[str] = None,
         require_fresh: bool = False,
         warnings_out: list[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Scan media server and Trakt—or two distinct media servers—to identify discrepancies."""
+        """Scan media server and Trakt/Simkl—or two distinct media servers—to identify discrepancies."""
         scan_warnings: list[str] = []
 
         def _publish_warnings() -> None:
@@ -544,6 +560,89 @@ class ReverseSyncManager:
                     logger.error(
                         "Direct server reconciliation snapshot failed; cached actions were invalidated: %s", exc
                     )
+                    if require_fresh:
+                        raise
+                    return []
+                finally:
+                    self._is_scanning = False
+
+        if mode == "server_to_simkl":
+            client = self.get_server_client(server)
+            server_name = getattr(client, "server_type", "plex") if hasattr(client, "server_type") else "plex"
+            if demo:
+                return self.demo_mgr.get_demo_simkl_reconciliation(server_name)
+            if self._is_syncing:
+                raise RuntimeError("Reconciliation is already in progress.")
+            self._last_scan_warnings = []
+            if not client.is_configured():
+                scan_warnings.append(f"{server_name}_unconfigured")
+                _publish_warnings()
+                self._last_simkl_diff = []
+                self._scan_generation += 1
+                if require_fresh:
+                    raise RuntimeError(f"{server_name.capitalize()} is not configured for reconciliation.")
+                return []
+            if not (self.simkl and self.simkl.is_authenticated()):
+                scan_warnings.append("simkl_unauthenticated")
+                _publish_warnings()
+                self._last_simkl_diff = []
+                self._scan_generation += 1
+                if require_fresh:
+                    raise RuntimeError("Simkl authentication is required for reconciliation.")
+                return []
+            async with self._lock:
+                if self._is_syncing:
+                    raise RuntimeError("Reconciliation is already in progress.")
+                self._is_scanning = True
+                self._scan_generation += 1
+                generation = self._scan_generation
+                self._last_simkl_diff = []
+                try:
+                    logger.info(
+                        "Starting library reconciliation scan between %s and Simkl...", server_name.capitalize()
+                    )
+                    simkl_library = SimklLibrary()
+                    simkl_movies = extract_simkl_items(await self.simkl.get_all_items("movies"), "movies")
+                    simkl_shows = extract_simkl_items(await self.simkl.get_all_items("shows"), "shows")
+                    simkl_anime = extract_simkl_items(await self.simkl.get_all_items("anime"), "anime")
+                    simkl_library.add_history(simkl_movies, simkl_shows + simkl_anime)
+                    simkl_diff: list[dict[str, Any]] = []
+                    for section in await client.get_library_sections():
+                        if section["type"] == "movie":
+                            kind, rows = "movie", await client.get_movies(section["key"])
+                        elif section["type"] == "show":
+                            kind, rows = "episode", await client.get_episodes(section["key"])
+                        else:
+                            continue
+                        source_rows = []
+                        for row in rows:
+                            row_item = {
+                                **row,
+                                "library_section_title": row.get("library_section_title") or section.get("title"),
+                            }
+                            if self.match_override_mgr is not None:
+                                row_item = self.match_override_mgr.apply_to_library_row(kind, server_name, row_item)
+                            source_rows.append(row_item)
+                        simkl_diff.extend(
+                            simkl_library.compare(
+                                server_name,
+                                kind,
+                                source_rows,
+                                ratings=self._sync_ratings_enabled() and not scan_warnings,
+                            )
+                        )
+                    if generation != self._scan_generation:
+                        raise RuntimeError("Server settings changed during reconciliation. Scan again.")
+                    _publish_warnings()
+                    self._last_simkl_diff = simkl_diff
+                    self._last_scan_time = self._clock()
+                    logger.info("Simkl reconciliation scan complete: discovered %d discrepancies.", len(simkl_diff))
+                    return simkl_diff
+                except Exception as exc:
+                    self._last_simkl_diff = []
+                    scan_warnings.append(f"scan_failed:{type(exc).__name__}")
+                    _publish_warnings()
+                    logger.error("Simkl reverse sync snapshot failed; cached actions were invalidated: %s", exc)
                     if require_fresh:
                         raise
                     return []
@@ -704,10 +803,12 @@ class ReverseSyncManager:
 
         item_server = item.get("server") or server or "plex"
         media = self._reconciliation_media(item, item_server)
-        viewing = action == "sync_to_trakt" or (action.startswith("mark_") and action.endswith("_watched"))
+        viewing = action in {"sync_to_trakt", "sync_to_simkl"} or (
+            action.startswith("mark_") and action.endswith("_watched")
+        )
         if viewing:
-            if action != "sync_to_trakt":
-                # The library and path describe the destination copy, not the Trakt viewing's source.
+            if action not in {"sync_to_trakt", "sync_to_simkl"}:
+                # The library and path describe the destination copy, not the tracker viewing's source.
                 media.library_section_title = None
                 media.file_path = None
             decision = self.eligibility.saved_viewing(
@@ -718,6 +819,11 @@ class ReverseSyncManager:
         if action in _TRAKT_ACTIONS:
             operation = "ratings" if action == "sync_rating_to_trakt" else "history"
             decision = self.eligibility.destination("trakt", operation, media.media_type)
+            if not decision.eligible:
+                return decision
+        elif action in _SIMKL_ACTIONS:
+            operation = "ratings" if action == "sync_rating_to_simkl" else "history"
+            decision = self.eligibility.destination("simkl", operation, media.media_type)
             if not decision.eligible:
                 return decision
         elif not self.settings.is_server_enabled(item_server):
@@ -759,7 +865,7 @@ class ReverseSyncManager:
         server: Optional[str] = None,
         preview_items: Optional[list[dict[str, Any]]] = None,
         *,
-        mode: Literal["server_to_trakt", "server_to_server"] = "server_to_trakt",
+        mode: ReconcileMode = "server_to_trakt",
         source_server: Optional[str] = None,
         target_server: Optional[str] = None,
         trigger: Literal["manual", "startup", "periodic", "cloud"] = "manual",
@@ -774,6 +880,23 @@ class ReverseSyncManager:
             norm_target = target_server.strip().lower() if target_server else None
 
         if demo:
+            if mode == "server_to_simkl":
+                srv_name = (server or "plex").strip().lower()
+                demo_rows = self.demo_mgr.get_demo_simkl_reconciliation(srv_name)
+                selected_demo = [
+                    {"id": row["id"], "action": row["action_recommended"], "status": "success"}
+                    for row in demo_rows
+                    if reconciliation_direction_matches(row.get("action_recommended", ""), direction, item=row)
+                    and (not item_ids or row["id"] in item_ids)
+                ]
+                return {
+                    "status": "success",
+                    "mode": "server_to_simkl",
+                    "total": len(selected_demo),
+                    "reconciled": len(selected_demo),
+                    "failed": 0,
+                    "items": selected_demo,
+                }
             if mode == "server_to_server":
                 demo_rows = self.demo_mgr.get_demo_server_to_server_reconciliation(
                     norm_source or "plex", norm_target or "jellyfin"
@@ -816,7 +939,13 @@ class ReverseSyncManager:
         if self._is_syncing or self._is_scanning:
             return {"status": "in_progress", "message": "Reconciliation already in progress"}
 
-        source_cache = self._last_s2s_diff if mode == "server_to_server" else self._last_diff
+        source_cache = (
+            self._last_s2s_diff
+            if mode == "server_to_server"
+            else self._last_simkl_diff
+            if mode == "server_to_simkl"
+            else self._last_diff
+        )
         target_items = []
         if preview_items is not None:
             target_items = list(preview_items)
@@ -835,6 +964,14 @@ class ReverseSyncManager:
                 and item.get("source_server") == norm_source
                 and item.get("target_server") == norm_target
                 and reconciliation_direction_matches(item.get("action_recommended", ""), direction, item=item)
+            ]
+        elif mode == "server_to_simkl":
+            target_items = [
+                item
+                for item in target_items
+                if item.get("mode") == "server_to_simkl"
+                and reconciliation_direction_matches(item.get("action_recommended", ""), direction, item=item)
+                and (not server or not item.get("server") or item["server"] == server.strip().lower())
             ]
         else:
             target_items = [
@@ -916,10 +1053,12 @@ class ReverseSyncManager:
                     tracker_result = None
                     if action.startswith("mark_") and action.endswith("_watched"):
                         success = await send_with_eligibility(check_echo_send, client.mark_as_watched(rating_key))
-                    elif action.startswith("sync_rating_to_") and action not in _TRAKT_ACTIONS:
+                    elif action.startswith("sync_rating_to_") and action not in _TRACKER_ACTIONS:
                         val = (
                             item.get("rating_to_apply")
                             if item.get("mode") == "server_to_server"
+                            else item.get("simkl_rating")
+                            if item.get("mode") == "server_to_simkl"
                             else item.get("trakt_rating")
                         )
                         if val is not None:
@@ -928,6 +1067,18 @@ class ReverseSyncManager:
                             )
                         else:
                             success = False
+                    elif action == "sync_to_simkl" and self.simkl is not None:
+                        tracker_result = await send_with_eligibility(
+                            check,
+                            self.simkl.bulk_sync_history(simkl_history_payload(item)),
+                        )
+                    elif action == "sync_rating_to_simkl" and self.simkl is not None:
+                        rating = item.get("server_rating") or item.get("plex_rating")
+                        if rating is not None:
+                            tracker_result = await send_with_eligibility(
+                                check,
+                                self.simkl.bulk_sync_ratings(simkl_rating_payload(item, rating)),
+                            )
                     elif action == "sync_to_trakt" and trakt_client is not None:
                         tracker_result = trakt_history_result(
                             await send_with_eligibility(
@@ -946,7 +1097,7 @@ class ReverseSyncManager:
                             )
                     if tracker_result is not None:
                         outcome = normalize_result(tracker_result)
-                        if action == "sync_to_trakt" and (
+                        if action in {"sync_to_trakt", "sync_to_simkl"} and (
                             delivery_outcome(tracker_result, duplicate_sensitive=True).retry
                             == RetryDisposition.CONFIRM_HISTORY
                         ):
@@ -972,11 +1123,11 @@ class ReverseSyncManager:
                     )
                     continue
                 except asyncio.CancelledError:
-                    if action == "sync_to_trakt":
+                    if action in {"sync_to_trakt", "sync_to_simkl"}:
                         uncertain_history.add(item_key(item))
                     raise
                 except Exception as exc:
-                    if action == "sync_to_trakt":
+                    if action in {"sync_to_trakt", "sync_to_simkl"}:
                         uncertain_history.add(item_key(item))
                     logger.warning("Reconciliation item failed (%s).", type(exc).__name__)
                     success = False
@@ -985,7 +1136,7 @@ class ReverseSyncManager:
                     self._sync_progress["success"] += 1
                     reconciled_items[item_key(item)] = item
                     result_item = {"id": item["id"], "action": action, "status": "success"}
-                    if action == "sync_to_trakt":
+                    if action in {"sync_to_trakt", "sync_to_simkl"}:
                         result_item.update(
                             source_server=item_server,
                             media_type=item.get("type"),
@@ -999,7 +1150,10 @@ class ReverseSyncManager:
                     self._sync_progress["failed"] += 1
                     failed_item = {"id": item["id"], "action": action, "status": "failed"}
                     if item_key(item) in uncertain_history:
-                        failed_item["reason"] = "Trakt history write was unconfirmed. Scan again before retrying."
+                        tracker_label = "Simkl" if action == "sync_to_simkl" else "Trakt"
+                        failed_item["reason"] = (
+                            f"{tracker_label} history write was unconfirmed. Scan again before retrying."
+                        )
                     elif action == "sync_rating_to_trakt" and tracker_result is not None:
                         if tracker_result.get("error") == "Trakt did not match the rated item.":
                             failed_item["reason"] = "Trakt did not match the rated item."
@@ -1017,6 +1171,12 @@ class ReverseSyncManager:
                 self._last_s2s_diff = [
                     item
                     for item in self._last_s2s_diff
+                    if reconciled_items.get(item_key(item)) != item and item_key(item) not in uncertain_history
+                ]
+            elif mode == "server_to_simkl":
+                self._last_simkl_diff = [
+                    item
+                    for item in self._last_simkl_diff
                     if reconciled_items.get(item_key(item)) != item and item_key(item) not in uncertain_history
                 ]
             else:

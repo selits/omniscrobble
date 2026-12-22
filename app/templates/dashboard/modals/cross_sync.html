@@ -4,7 +4,7 @@
             <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-12px u-flex-wrap-wrap u-gap-8px">
                 <div class="u-display-flex u-align-items-center u-gap-10px">
                     <h3 class="u-margin-0 u-font-size-18px u-color-text-main u-display-flex u-align-items-center u-gap-8px">
-                        <span>🔄</span> Cross-Tracker Reconciliation (Trakt &harr; Simkl)
+                        <span>🔄</span> Cross-Tracker Reconciliation (Trakt &harr; Simkl &amp; Anime)
                     </h3>
                     <span id="cross-sync-count-badge" class="u-background-bg-surface u-border-1px-solid-334155 u-color-accent-color u-padding-2px-8px u-border-radius-9999px u-font-size-11px u-font-weight-600">Loading...</span>
                 </div>
@@ -14,7 +14,7 @@
                 </div>
             </div>
             <p class="u-color-text-muted u-font-size-13px u-margin-0-0-14px u-line-height-1-4">
-                Compare Trakt and Simkl watch history and ratings, plus reconcile Trakt and TMDb ratings. TMDb matches require a shared TMDb ID.
+                Compare Trakt and Simkl watch history and ratings, reconcile Trakt and TMDb ratings, and optionally cross-sync anime progress to AniList or MyAnimeList (Simkl &rarr; AniList/MAL works without Trakt).
             </p>
 
             <!-- Filter tabs -->
@@ -24,6 +24,10 @@
                 <button type="button" class="btn-sm cross-sync-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterCrossSync('simkl_to_trakt', this)">Simkl &rarr; Trakt (<span id="cross-count-s2t">0</span>)</button>
                 <button type="button" class="btn-sm cross-sync-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterCrossSync('trakt_to_tmdb', this)">Trakt &rarr; TMDb ratings (<span id="cross-count-t2tmdb">0</span>)</button>
                 <button type="button" class="btn-sm cross-sync-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterCrossSync('tmdb_to_trakt', this)">TMDb &rarr; Trakt ratings (<span id="cross-count-tmdb2t">0</span>)</button>
+                <button type="button" class="btn-sm cross-sync-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterCrossSync('trakt_to_anilist', this)">Trakt &rarr; AniList (<span id="cross-count-t2al">0</span>)</button>
+                <button type="button" class="btn-sm cross-sync-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterCrossSync('simkl_to_anilist', this)">Simkl &rarr; AniList (<span id="cross-count-s2al">0</span>)</button>
+                <button type="button" class="btn-sm cross-sync-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterCrossSync('trakt_to_mal', this)">Trakt &rarr; MAL (<span id="cross-count-t2mal">0</span>)</button>
+                <button type="button" class="btn-sm cross-sync-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterCrossSync('simkl_to_mal', this)">Simkl &rarr; MAL (<span id="cross-count-s2mal">0</span>)</button>
                 <button type="button" class="btn-sm cross-sync-tab u-background-bg-surface u-border-1px-solid-334155" onclick="filterCrossSync('rating', this)">Ratings (<span id="cross-count-ratings">0</span>)</button>
             </div>
 
@@ -72,7 +76,7 @@
                         <option value="newest">Newest rating</option>
                     </select>
                 </label>
-                <div class="u-display-flex u-gap-8px">
+                <div class="u-display-flex u-gap-8px u-flex-wrap-wrap">
                     <button type="button" onclick="closeCrossSyncModal()" class="btn-sm u-background-334155 u-color-text-heading">Cancel</button>
                     <button type="button" id="cross-sync-selected-btn" onclick="executeSelectedCrossSync()" class="btn-sm u-background-accent-color u-color-fff u-font-weight-600" disabled>⚡ Sync Selected</button>
                     <button type="button" id="cross-sync-all-btn" onclick="executeAllCrossSync()" class="btn-sm u-background-10b981 u-color-fff u-font-weight-600">⚡ Sync All Both Ways</button>
