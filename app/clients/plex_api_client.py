@@ -3,10 +3,12 @@
 import asyncio
 import logging
 from collections import Counter
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 import httpx
 
+from app.clocks import Clock, resolve_clock
 from app.config import Config
 from app.media_identity import find_unique_media, identifier, mapping, normalize_plex_rating_key
 from app.plex_parser import (
@@ -57,9 +59,11 @@ class PlexApiClient:
         token: Optional[str] = None,
         client: Optional[httpx.AsyncClient] = None,
         *,
+        clock: Clock | None = None,
         transport_factory: TransportFactory | None = None,
     ):
         self._transport_factory = transport_factory
+        self._clock = resolve_clock(clock)
         self.server_type = "plex"
         self.base_url = (base_url if base_url is not None else Config.PLEX_URL).rstrip("/")
         self.token = token if token is not None else Config.PLEX_TOKEN
@@ -70,6 +74,9 @@ class PlexApiClient:
         self._playback_read_lock = asyncio.Lock()
         self.playback_parse_rejections: dict[str, int] = {}
         self.playback_raw_session_count: int = 0
+        self._on_deck_cache: list[dict[str, Any]] = []
+        self._on_deck_cache_ts: float = 0.0
+        self._on_deck_cache_ttl: float = 300.0
 
     def is_configured(self) -> bool:
         """Returns True if the Plex server URL and token are configured."""
@@ -227,6 +234,87 @@ class PlexApiClient:
         except httpx.RequestError as exc:
             logger.error("Network error fetching library sections: %s", exc)
             raise RuntimeError("Plex library sections could not be read completely.") from exc
+
+    async def get_on_deck(self, *, limit: int = 20, force_refresh: bool = False) -> list[dict[str, Any]]:
+        """Return Plex On Deck episodes (oldest unwatched available episode per active show)."""
+        if not self.is_configured():
+            return []
+
+        now = self._clock()
+        if not force_refresh and self._on_deck_cache and (now - self._on_deck_cache_ts < self._on_deck_cache_ttl):
+            return list(self._on_deck_cache)
+
+        container_size = max(1, min(int(limit), 50))
+        url = f"{self.base_url}/library/onDeck"
+        client = self.get_client()
+        try:
+            resp = await client.get(
+                url,
+                headers=self._get_headers(),
+                params={"X-Plex-Container-Start": 0, "X-Plex-Container-Size": container_size},
+            )
+            if resp.status_code != 200:
+                logger.warning("Plex On Deck request returned HTTP %s", resp.status_code)
+                return []
+            body = resp.json()
+            container = body.get("MediaContainer") if isinstance(body, dict) else None
+            rows = container.get("Metadata", []) if isinstance(container, dict) else None
+            if not isinstance(rows, list):
+                return []
+            items: list[dict[str, Any]] = []
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                if str(row.get("type") or "").strip().lower() != "episode":
+                    continue
+                show_title = str(row.get("grandparentTitle") or "").strip()
+                season_raw = row.get("parentIndex")
+                episode_raw = row.get("index")
+                if not show_title or season_raw is None or episode_raw is None:
+                    continue
+                try:
+                    season = int(season_raw)
+                    episode = int(episode_raw)
+                except (TypeError, ValueError):
+                    continue
+                if season <= 0 or episode <= 0:
+                    continue
+                ts_raw = row.get("lastViewedAt") or row.get("addedAt")
+                last_watched_at = ""
+                if isinstance(ts_raw, (int, float)) and not isinstance(ts_raw, bool) and ts_raw > 0:
+                    last_watched_at = datetime.fromtimestamp(float(ts_raw), timezone.utc).isoformat()
+                guids_raw = row.get("Guid")
+                ids: dict[str, Any] = {}
+                if isinstance(guids_raw, list):
+                    for guid in guids_raw:
+                        if not isinstance(guid, dict):
+                            continue
+                        guid_str = str(guid.get("id") or "")
+                        if "://" not in guid_str:
+                            continue
+                        scheme, value = guid_str.split("://", 1)
+                        scheme_l = scheme.strip().lower()
+                        value_s = value.strip()
+                        if scheme_l in {"imdb", "tmdb", "tvdb"} and value_s:
+                            ids[scheme_l] = value_s
+                items.append(
+                    {
+                        "show_title": show_title,
+                        "season": season,
+                        "episode": episode,
+                        "episode_title": str(row.get("title") or "").strip(),
+                        "last_watched_at": last_watched_at,
+                        "ids": ids,
+                        "source": "plex",
+                        "available": True,
+                    }
+                )
+            self._on_deck_cache = items
+            self._on_deck_cache_ts = now
+            return list(items)
+        except Exception as exc:
+            logger.warning("Plex On Deck fetch failed: %s", type(exc).__name__)
+            return []
 
     async def get_movies(self, section_key: str) -> list[dict[str, Any]]:
         """Fetch all movies in a given library section."""

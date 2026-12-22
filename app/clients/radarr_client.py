@@ -170,9 +170,16 @@ class RadarrClient:
             for entry in data:
                 if not isinstance(entry, dict):
                     continue
-                release_date = (
-                    entry.get("digitalRelease") or entry.get("physicalRelease") or entry.get("inCinemas") or ""
-                )
+                candidates = [
+                    str(entry.get(field) or "").strip()
+                    for field in ("digitalRelease", "physicalRelease", "inCinemas")
+                    if entry.get(field)
+                ]
+                in_window = [d for d in candidates if len(d) >= 10 and key[0] <= d[:10] <= key[1]]
+                if in_window:
+                    release_date = min(in_window, key=lambda d: d[:10])
+                else:
+                    release_date = candidates[0] if candidates else ""
                 items.append(
                     {
                         "title": str(entry.get("title") or "").strip(),

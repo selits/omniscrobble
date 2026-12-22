@@ -7,6 +7,7 @@ from typing import Any, Optional
 
 import httpx
 
+from app.clocks import Clock, resolve_clock
 from app.jellyfin_parser import _extract_provider_ids
 from app.media_identity import IdentityIndex, find_unique_media, identifier, mapping, match_identity
 from app.services.eligibility import require_media_send
@@ -49,9 +50,11 @@ class BaseMediaBrowserClient:
         client: Optional[httpx.AsyncClient] = None,
         server_type: str = "jellyfin",
         *,
+        clock: Clock | None = None,
         transport_factory: TransportFactory | None = None,
     ):
         self._transport_factory = transport_factory
+        self._clock = resolve_clock(clock)
         self.base_url = (base_url or "").rstrip("/")
         self.token = token or ""
         self.user_id = user_id or ""
@@ -62,6 +65,9 @@ class BaseMediaBrowserClient:
         self._session_server_id: str | None = None
         self._session_connection: tuple[str, str] | None = None
         self._session_read_lock = asyncio.Lock()
+        self._next_up_cache: list[dict[str, Any]] = []
+        self._next_up_cache_ts: float = 0.0
+        self._next_up_cache_ttl: float = 300.0
 
     @property
     def session_server_id(self) -> str | None:
@@ -192,6 +198,80 @@ class BaseMediaBrowserClient:
         except httpx.RequestError as exc:
             logger.error("Network error fetching %s library sections: %s", self.product_name, exc)
             raise RuntimeError(f"{self.product_name} libraries could not be read completely.") from exc
+
+    async def get_next_up(self, *, limit: int = 20, force_refresh: bool = False) -> list[dict[str, Any]]:
+        """Return Next Up episodes (oldest unwatched available episode per active show)."""
+        if not self.is_configured():
+            return []
+
+        now = self._clock()
+        if not force_refresh and self._next_up_cache and (now - self._next_up_cache_ts < self._next_up_cache_ttl):
+            return list(self._next_up_cache)
+
+        user_id = await self.get_default_user_id()
+        if not user_id:
+            return []
+
+        page_limit = max(1, min(int(limit), 50))
+        url = f"{self.base_url}/Shows/NextUp"
+        client = self.get_client()
+        try:
+            resp = await client.get(
+                url,
+                headers=self._get_headers(),
+                params={"UserId": user_id, "Limit": page_limit, "Fields": "ProviderIds,DateCreated"},
+            )
+            if resp.status_code != 200:
+                logger.warning("%s NextUp request returned HTTP %s", self.product_name, resp.status_code)
+                return []
+            body = resp.json()
+            rows = body.get("Items", []) if isinstance(body, dict) else None
+            if not isinstance(rows, list):
+                return []
+            items: list[dict[str, Any]] = []
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                show_title = str(row.get("SeriesName") or "").strip()
+                season_raw = row.get("ParentIndexNumber")
+                episode_raw = row.get("IndexNumber")
+                if not show_title or season_raw is None or episode_raw is None:
+                    continue
+                try:
+                    season = int(season_raw)
+                    episode = int(episode_raw)
+                except (TypeError, ValueError):
+                    continue
+                if season <= 0 or episode <= 0:
+                    continue
+                user_data = row.get("UserData")
+                last_played = user_data.get("LastPlayedDate") if isinstance(user_data, dict) else None
+                last_watched_at = str(last_played or row.get("DateCreated") or "").strip()
+                provider_ids = row.get("ProviderIds")
+                ids: dict[str, Any] = {}
+                if isinstance(provider_ids, dict):
+                    for src_key, dst_key in (("Imdb", "imdb"), ("Tmdb", "tmdb"), ("Tvdb", "tvdb")):
+                        raw_val = provider_ids.get(src_key)
+                        if raw_val is not None and str(raw_val).strip():
+                            ids[dst_key] = str(raw_val).strip()
+                items.append(
+                    {
+                        "show_title": show_title,
+                        "season": season,
+                        "episode": episode,
+                        "episode_title": str(row.get("Name") or "").strip(),
+                        "last_watched_at": last_watched_at,
+                        "ids": ids,
+                        "source": self.product_name.lower(),
+                        "available": True,
+                    }
+                )
+            self._next_up_cache = items
+            self._next_up_cache_ts = now
+            return list(items)
+        except Exception as exc:
+            logger.warning("%s NextUp fetch failed: %s", self.product_name, type(exc).__name__)
+            return []
 
     async def get_active_sessions(self) -> tuple[str, list[dict[str, Any]]]:
         """Read the configured server's identity and raw /Sessions payload."""
