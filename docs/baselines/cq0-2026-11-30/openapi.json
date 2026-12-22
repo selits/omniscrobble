@@ -875,6 +875,17 @@
             "title": "Incognito Override Confirmed",
             "type": "boolean"
           },
+          "match_server_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Server Type"
+          },
           "media": {
             "anyOf": [
               {
@@ -898,6 +909,55 @@
             ],
             "title": "Media Type"
           },
+          "original_show_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Show Title"
+          },
+          "original_show_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Show Year"
+          },
+          "original_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Title"
+          },
+          "original_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Year"
+          },
+          "remember_mapping": {
+            "default": false,
+            "title": "Remember Mapping",
+            "type": "boolean"
+          },
           "season": {
             "anyOf": [
               {
@@ -914,6 +974,17 @@
             "default": {},
             "title": "Show Ids",
             "type": "object"
+          },
+          "show_rating_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Rating Key"
           },
           "show_title": {
             "anyOf": [
@@ -997,6 +1068,105 @@
           }
         },
         "title": "ManualScrobbleRequest",
+        "type": "object"
+      },
+      "MatchOverrideCreateRequest": {
+        "properties": {
+          "ids": {
+            "additionalProperties": true,
+            "title": "Ids",
+            "type": "object"
+          },
+          "ids_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ids Scope"
+          },
+          "match_title": {
+            "title": "Match Title",
+            "type": "string"
+          },
+          "match_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Year"
+          },
+          "media_type": {
+            "title": "Media Type",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "override_show_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override Show Year"
+          },
+          "override_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override Title"
+          },
+          "override_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override Year"
+          },
+          "server_type": {
+            "default": "any",
+            "title": "Server Type",
+            "type": "string"
+          },
+          "show_rating_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Rating Key"
+          }
+        },
+        "required": [
+          "media_type",
+          "match_title"
+        ],
+        "title": "MatchOverrideCreateRequest",
         "type": "object"
       },
       "MediaBindingRequest": {
@@ -6433,6 +6603,93 @@
         "tags": [
           "Integrations"
         ]
+      }
+    },
+    "/api/match-overrides": {
+      "get": {
+        "operationId": "list_match_overrides_api_match_overrides_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Match Overrides"
+      },
+      "post": {
+        "operationId": "upsert_match_override_api_match_overrides_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchOverrideCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upsert Match Override"
+      }
+    },
+    "/api/match-overrides/{override_id}": {
+      "delete": {
+        "operationId": "delete_match_override_api_match_overrides__override_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "override_id",
+            "required": true,
+            "schema": {
+              "title": "Override Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Match Override"
       }
     },
     "/api/notifications/digest": {

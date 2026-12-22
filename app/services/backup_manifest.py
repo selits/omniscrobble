@@ -37,6 +37,7 @@ BACKUP_FILES = {
     "data/dashboard_accounts_audit.json": "household data",
     "data/letterboxd_diary.json": "diary data",
     "data/cross_sync_provenance.json": "reconciliation history",
+    "data/match_overrides.json": "match overrides",
 }
 _LOG_NAME = re.compile(r"data/logs/omniscrobble\.log(?:\.[0-9]{1,3})?\Z")
 _TOKEN_NAME = re.compile(r"[a-z0-9_.-]{1,96}\.json\Z")

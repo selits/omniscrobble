@@ -136,6 +136,7 @@ def build_services(
     from app.services.incognito_store import IncognitoStore
     from app.services.log_manager import LogManager
     from app.services.loop_prevention import LoopPreventionManager
+    from app.services.match_override_manager import MatchOverrideManager
     from app.services.multi_tracker import MultiTrackerManager
     from app.services.notification_incidents import NotificationIncidentStore
     from app.services.notifier import Notifier
@@ -220,7 +221,14 @@ def build_services(
             eligibility_policy=tracker_eligibility,
             settings=settings,
         )
-        resolver = AnimeResolver(config, anilist_client=anilist, mal_client=mal, transport_factory=transport_factory)
+        match_overrides = MatchOverrideManager(data / "match_overrides.json", clock=clock)
+        resolver = AnimeResolver(
+            config,
+            anilist_client=anilist,
+            mal_client=mal,
+            transport_factory=transport_factory,
+            match_override_mgr=match_overrides,
+        )
         loops = LoopPreventionManager(clock=clock)
         reconciliation = ReverseSyncManager(
             config=config,
@@ -233,6 +241,7 @@ def build_services(
             eligibility_policy=tracker_eligibility,
             active_viewing=playback.has_matching_viewing_for_reconciliation,
             on_progress=lambda payload: event_bus.publish("reconciliation", payload, audience="admin"),
+            match_override_mgr=match_overrides,
         )
         acquisition = ArrBridgeManager(
             config=config,
@@ -296,8 +305,10 @@ def build_services(
                 sleep=sleep,
                 eligibility_policy=tracker_eligibility,
                 on_progress=lambda payload: event_bus.publish("reconciliation", payload, audience="admin"),
+                match_override_mgr=match_overrides,
             ),
             event_bus=event_bus,
+            match_overrides=match_overrides,
             anime_resolver=resolver,
             multi_tracker=MultiTrackerManager(
                 config,

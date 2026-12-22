@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from app.services.dashboard_auth_manager import DashboardAuthManager
     from app.services.event_bus import EventBus
     from app.services.incognito_manager import IncognitoManager
+    from app.services.match_override_manager import MatchOverrideManager
     from app.services.notifier import Notifier
     from app.services.playback_manager import PlaybackManager
     from app.services.queue_manager import QueueManager
@@ -61,6 +62,7 @@ class ApplicationServices:
     event_bus: EventBus | None = None
     # Legacy composition binds activity after its event store has been loaded.
     activity: ActivityDeliveryManager | None = None
+    match_overrides: MatchOverrideManager | None = None
     worker_tasks: dict[str, asyncio.Task[None]] = field(default_factory=dict)
     worker_status: dict[str, dict[str, object]] = field(default_factory=dict)
     dispatch_status: dict[str, object] = field(default_factory=dict)

@@ -167,6 +167,7 @@ Recovery handlers are registered on `app.state`; the other focused routers recei
 - **`app/services/loop_prevention.py`**: Thread-safe in-memory cache tracking recently synced rating keys and GUIDs with automated TTL cleanup to prevent infinite ping-pong loops between media servers and trackers.
 - **`app/services/anime_resolver.py`**: Intelligent anime detection using title heuristic scoring, regex normalization, and cached AniList/MAL mappings (`data/anime_cache.json`).
 - **`app/services/watch_list_manager.py`**: Validates and atomically persists local movie/TV/anime watch lists (`data/watch_lists.json`), including per-list owner/editor/viewer access and automatic action choice, per-item tags, notes, availability and acquisition snapshots, ordering, and duplicate-safe JSON/TXT import and export. Imports discard local account grants and reset automatic actions to manual.
+- **`app/services/match_override_manager.py`** & **`app/routes/match_overrides.py`**: Thread-safe, versioned, atomic JSON store (`data/match_overrides.json`, included in backup/restore) of canonical catalog ID and title overrides keyed by `(media_type, server_type, show_rating_key | normalized_title, match_year)`. Enforces episode metadata scoping (never falls back from `show_year` to episode `year`, never leaks episode IDs into `show_ids`) and enriches webhooks, session polling, anime resolution, server reconciliation, and cross-tracker sync without bypassing eligibility or Incognito guards.
 
 ### 4. Client Layer
 
@@ -236,6 +237,7 @@ omniscrobble/
 │   │   ├── accounts.py             # Dashboard account and admin account route declarations
 │   │   ├── acquisition.py          # Sonarr/Radarr acquisition behavior and route declarations
 │   │   ├── activity.py             # Activity projection, clearing, stats, playback and logs
+│   │   ├── match_overrides.py      # Admin CRUD routes for persistent catalog match overrides
 │   │   ├── analytics.py            # Analytics summary/export handlers and route bindings
 │   │   ├── automation.py           # Rule previews, review claims and approved event dispatch
 │   │   ├── backups.py              # Backup snapshot, export, and restore handlers and route bindings
@@ -315,6 +317,7 @@ omniscrobble/
 │   │   ├── activity_delivery.py      # Delivery classification and activity event outcome persistence
 │   │   ├── anime_resolver.py        # Anime detection heuristics, title normalization & GUID caching
 │   │   ├── watch_list_manager.py    # Versioned local watch lists and JSON/TXT interchange
+│   │   ├── match_override_manager.py # Persistent catalog match overrides and scoping
 │   │   ├── arr_bridge.py            # Content Bridge manager for Trakt watchlist sync & ecosystem health
 │   │   ├── atomic_writer.py         # Crash-resilient atomic JSON/text file persistence with fsync
 │   │   ├── auth_templates.py        # Shared CSRF/XSS-safe standalone auth & login page rendering
@@ -395,7 +398,7 @@ omniscrobble/
 │   └── emby_parser.py               # Emby server webhook parsing & provider ID translation
 ├── docs/                            # Documentation & GitHub Pages static demo
 │   ├── index.html                   # Standalone GitHub Pages demo with client-side API simulator
-│   ├── API.md                       # REST API specification (184 method/path operations, 160 paths)
+│   ├── API.md                       # REST API specification (204 method/path operations, 171 paths)
 │   ├── ARCHITECTURE_VERIFICATION.md # Phase 7 baseline-vs-final comparison, risk decisions & release checklist
 │   ├── ARCHITECTURE.md              # Architectural blueprint & component design (this file)
 │   ├── FEATURES.md                  # In-depth feature guides (Co-Watch, Reconciliation, Content Bridge)

@@ -1,5 +1,5 @@
         import { openAccountModal } from './accounts.js';
-        import { apiFetch, apiJson, isAdmin, isDemo, isMember } from './api.js';
+        import { apiFetch, apiJson, escapeHtml, isAdmin, isDemo, isMember } from './api.js';
         import { openUnlockModal } from './core.js';
         import { openSimklModal, startSimklPinFlow } from './tracker_auth.js';
         import { closeModal, hideStatusBanner, openModal, registerModal, setStatusBanner } from './ui.js';
@@ -365,6 +365,9 @@
                 if (typeof updateDensityUI === 'function') updateDensityUI();
                 if (typeof renderCardVisibilityPickers === 'function') renderCardVisibilityPickers();
                 if (typeof updateAppearanceControls === 'function') updateAppearanceControls();
+            }
+            if (tabName === 'rules' && (isAdmin || isDemo)) {
+                loadMatchOverrides();
             }
             tabs.forEach(t => {
                 const btn = document.getElementById(`settings-tab-btn-${t}`);
@@ -1847,12 +1850,82 @@
             }
         }
 
+        async function loadMatchOverrides() {
+            const listEl = document.getElementById('settings-match-overrides-list');
+            const statusEl = document.getElementById('settings-match-overrides-status');
+            if (!listEl) return;
+            if (!isAdmin && !isDemo) {
+                listEl.innerHTML = '<div class="u-font-size-12px u-color-text-muted">Admin access required to manage catalog match overrides.</div>';
+                return;
+            }
+            try {
+                const url = isDemo ? '/api/match-overrides?demo=true' : '/api/match-overrides';
+                const data = await apiJson(url);
+                const overrides = Array.isArray(data?.overrides) ? data.overrides : [];
+                if (statusEl) statusEl.style.display = 'none';
+                if (!overrides.length) {
+                    listEl.innerHTML = '<div class="u-font-size-12px u-color-text-muted">No saved catalog match overrides yet. Check "Remember this mapping" in Fix Match to save one.</div>';
+                    return;
+                }
+                listEl.innerHTML = overrides.map((ov) => {
+                    const idBadges = Object.entries(ov.ids || {})
+                        .map(([k, v]) => `${k.toUpperCase()}: ${v}`)
+                        .join(' · ');
+                    const yearText = ov.match_year ? ` (${ov.match_year})` : '';
+                    const hitCount = Number(ov.hit_count || 0);
+                    const idSafe = escapeHtml(String(ov.id || ''));
+                    const meta = [
+                        String(ov.media_type || 'episode'),
+                        String(ov.server_type || 'any'),
+                        `${hitCount} hit${hitCount === 1 ? '' : 's'}`,
+                    ].join(' · ');
+                    return `<div style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;" class="u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-6px u-padding-8px-10px">
+                        <div class="u-font-size-12px">
+                            <strong>${escapeHtml(ov.match_title || '')}</strong>${escapeHtml(yearText)}
+                            <span class="u-color-text-muted u-font-size-11px"> — ${escapeHtml(meta)}</span>
+                            ${idBadges ? `<div class="u-color-text-muted u-font-size-11px">${escapeHtml(idBadges)}</div>` : ''}
+                        </div>
+                        <button type="button" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-ef4444 u-padding-4px-10px u-font-size-11px" onclick="deleteMatchOverride('${idSafe}', this)">Delete</button>
+                    </div>`;
+                }).join('');
+            } catch (err) {
+                if (statusEl) setStatusBanner(statusEl, err.message || 'Could not load match overrides.', { tone: 'error' });
+            }
+        }
+
+        async function deleteMatchOverride(overrideId, button) {
+            if (!overrideId) return;
+            if (!isAdmin && !isDemo) {
+                openUnlockModal();
+                return;
+            }
+            const statusEl = document.getElementById('settings-match-overrides-status');
+            if (button) button.disabled = true;
+            try {
+                const url = isDemo
+                    ? `/api/match-overrides/${encodeURIComponent(overrideId)}?demo=true`
+                    : `/api/match-overrides/${encodeURIComponent(overrideId)}`;
+                const res = await apiFetch(url, { method: 'DELETE' });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || 'Could not delete match override.');
+                }
+                if (statusEl) setStatusBanner(statusEl, 'Deleted catalog match override.', { tone: 'success' });
+                await loadMatchOverrides();
+            } catch (err) {
+                if (button) button.disabled = false;
+                if (statusEl) setStatusBanner(statusEl, err.message || 'Could not delete match override.', { tone: 'error' });
+            }
+        }
+
         export {
             closeReconcileSettingsModal,
             closeSettingsModal,
             copySettingsField,
+            deleteMatchOverride,
             filterHubTrackers,
             filterSettingsTrackers,
+            loadMatchOverrides,
             openReconcileSettingsModal,
             openSettingsModal,
             previewFailureAlertPolicy,

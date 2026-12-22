@@ -14,7 +14,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from app.clients.simkl_client import SimklClient
 from app.clients.tmdb_client import TMDbClient
@@ -37,6 +37,9 @@ from app.services.tracker_reconciliation import (
     resolve_rating_conflicts,
     trakt_rating,
 )
+
+if TYPE_CHECKING:
+    from app.services.match_override_manager import MatchOverrideManager
 
 logger = logging.getLogger("omniscrobble.cross_sync")
 
@@ -66,12 +69,14 @@ class CrossTrackerSyncManager:
         sleep: Sleep | None = None,
         eligibility_policy: EligibilityPolicy | None = None,
         on_progress: Callable[[dict[str, Any]], Any] | None = None,
+        match_override_mgr: MatchOverrideManager | None = None,
     ) -> None:
         self._sleep = resolve_sleep(sleep)
         self._clock = resolve_clock(clock)
         self.eligibility = eligibility_policy
         self.task_factory = task_factory or asyncio.create_task
         self._on_progress = on_progress
+        self.match_override_mgr = match_override_mgr
         self.demo_mgr = DemoManager(clock=self._clock)
         self.trakt = trakt_client
         self.simkl = simkl_client
@@ -314,7 +319,10 @@ class CrossTrackerSyncManager:
 
                 if connection != self._connection_stamp():
                     raise RuntimeError("Tracker credentials changed during the scan. Scan again.")
-                self._last_diff = [item for scope in completed_scopes for item in scope]
+                merged_diff = [item for scope in completed_scopes for item in scope]
+                if self.match_override_mgr is not None:
+                    merged_diff = [self.match_override_mgr.apply_to_cross_sync_item(item) for item in merged_diff]
+                self._last_diff = merged_diff
                 if completed_scopes:
                     self._scan_connection = connection
                     self.scan_id = secrets.token_urlsafe(24)

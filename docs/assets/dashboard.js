@@ -2428,9 +2428,9 @@ __registerModule('./accounts.js', (__exports, __require, __export) => {
 
 // ---- settings.js ----
 __registerModule('./settings.js', (__exports, __require, __export) => {
-    __export(__exports, { startWebhookListen: () => startWebhookListen, closeReconcileSettingsModal: () => closeReconcileSettingsModal, closeSettingsModal: () => closeSettingsModal, copySettingsField: () => copySettingsField, filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, openReconcileSettingsModal: () => openReconcileSettingsModal, openSettingsModal: () => openSettingsModal, previewFailureAlertPolicy: () => previewFailureAlertPolicy, previewNotificationRoute: () => previewNotificationRoute, refreshNotificationIncidents: () => refreshNotificationIncidents, registerServerWebhook: () => registerServerWebhook, resetExternalUrlOverride: () => resetExternalUrlOverride, resetFailureTrackerOverrides: () => resetFailureTrackerOverrides, resetNotificationIncident: () => resetNotificationIncident, resetSyncCollectionOverride: () => resetSyncCollectionOverride, updateFailureTrackerEffectiveLabels: () => updateFailureTrackerEffectiveLabels, saveAllSettingsFromModal: () => saveAllSettingsFromModal, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveReconcileSettings: () => saveReconcileSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, sendNotificationRoutePreview: () => sendNotificationRoutePreview, switchReconSettingsTab: () => switchReconSettingsTab, switchSettingsServerSubTab: () => switchSettingsServerSubTab, switchSettingsTab: () => switchSettingsTab, testNotificationChannel: () => testNotificationChannel, testReconcileConnection: () => testReconcileConnection, testSettingsArrConnection: () => testSettingsArrConnection, testSettingsServerConnection: () => testSettingsServerConnection, toggleReconTokenVisibility: () => toggleReconTokenVisibility, toggleServerFromSettings: () => toggleServerFromSettings, toggleSyncCollectionFromSettings: () => toggleSyncCollectionFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings, triggerWeeklyDigestNow: () => triggerWeeklyDigestNow });
+    __export(__exports, { startWebhookListen: () => startWebhookListen, closeReconcileSettingsModal: () => closeReconcileSettingsModal, closeSettingsModal: () => closeSettingsModal, copySettingsField: () => copySettingsField, deleteMatchOverride: () => deleteMatchOverride, filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, loadMatchOverrides: () => loadMatchOverrides, openReconcileSettingsModal: () => openReconcileSettingsModal, openSettingsModal: () => openSettingsModal, previewFailureAlertPolicy: () => previewFailureAlertPolicy, previewNotificationRoute: () => previewNotificationRoute, refreshNotificationIncidents: () => refreshNotificationIncidents, registerServerWebhook: () => registerServerWebhook, resetExternalUrlOverride: () => resetExternalUrlOverride, resetFailureTrackerOverrides: () => resetFailureTrackerOverrides, resetNotificationIncident: () => resetNotificationIncident, resetSyncCollectionOverride: () => resetSyncCollectionOverride, updateFailureTrackerEffectiveLabels: () => updateFailureTrackerEffectiveLabels, saveAllSettingsFromModal: () => saveAllSettingsFromModal, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveReconcileSettings: () => saveReconcileSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, sendNotificationRoutePreview: () => sendNotificationRoutePreview, switchReconSettingsTab: () => switchReconSettingsTab, switchSettingsServerSubTab: () => switchSettingsServerSubTab, switchSettingsTab: () => switchSettingsTab, testNotificationChannel: () => testNotificationChannel, testReconcileConnection: () => testReconcileConnection, testSettingsArrConnection: () => testSettingsArrConnection, testSettingsServerConnection: () => testSettingsServerConnection, toggleReconTokenVisibility: () => toggleReconTokenVisibility, toggleServerFromSettings: () => toggleServerFromSettings, toggleSyncCollectionFromSettings: () => toggleSyncCollectionFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings, triggerWeeklyDigestNow: () => triggerWeeklyDigestNow });
     const { openAccountModal } = __require('./accounts.js');
-    const { apiFetch, apiJson, isAdmin, isDemo, isMember } = __require('./api.js');
+    const { apiFetch, apiJson, escapeHtml, isAdmin, isDemo, isMember } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
     const openSimklModal = (...__args) => __omniExports['./tracker_auth.js'].openSimklModal(...__args);
     const startSimklPinFlow = (...__args) => __omniExports['./tracker_auth.js'].startSimklPinFlow(...__args);
@@ -2795,6 +2795,9 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                 if (typeof updateDensityUI === 'function') updateDensityUI();
                 if (typeof renderCardVisibilityPickers === 'function') renderCardVisibilityPickers();
                 if (typeof updateAppearanceControls === 'function') updateAppearanceControls();
+            }
+            if (tabName === 'rules' && (isAdmin || isDemo)) {
+                loadMatchOverrides();
             }
             tabs.forEach(t => {
                 const btn = document.getElementById(`settings-tab-btn-${t}`);
@@ -4276,6 +4279,74 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                 setStatusBanner(msgBox, 'Error: ' + err.message, { tone: 'error' });
             }
         }
+
+        async function loadMatchOverrides() {
+            const listEl = document.getElementById('settings-match-overrides-list');
+            const statusEl = document.getElementById('settings-match-overrides-status');
+            if (!listEl) return;
+            if (!isAdmin && !isDemo) {
+                listEl.innerHTML = '<div class="u-font-size-12px u-color-text-muted">Admin access required to manage catalog match overrides.</div>';
+                return;
+            }
+            try {
+                const url = isDemo ? '/api/match-overrides?demo=true' : '/api/match-overrides';
+                const data = await apiJson(url);
+                const overrides = Array.isArray(data?.overrides) ? data.overrides : [];
+                if (statusEl) statusEl.style.display = 'none';
+                if (!overrides.length) {
+                    listEl.innerHTML = '<div class="u-font-size-12px u-color-text-muted">No saved catalog match overrides yet. Check "Remember this mapping" in Fix Match to save one.</div>';
+                    return;
+                }
+                listEl.innerHTML = overrides.map((ov) => {
+                    const idBadges = Object.entries(ov.ids || {})
+                        .map(([k, v]) => `${k.toUpperCase()}: ${v}`)
+                        .join(' · ');
+                    const yearText = ov.match_year ? ` (${ov.match_year})` : '';
+                    const hitCount = Number(ov.hit_count || 0);
+                    const idSafe = escapeHtml(String(ov.id || ''));
+                    const meta = [
+                        String(ov.media_type || 'episode'),
+                        String(ov.server_type || 'any'),
+                        `${hitCount} hit${hitCount === 1 ? '' : 's'}`,
+                    ].join(' · ');
+                    return `<div style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;" class="u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-6px u-padding-8px-10px">
+                        <div class="u-font-size-12px">
+                            <strong>${escapeHtml(ov.match_title || '')}</strong>${escapeHtml(yearText)}
+                            <span class="u-color-text-muted u-font-size-11px"> — ${escapeHtml(meta)}</span>
+                            ${idBadges ? `<div class="u-color-text-muted u-font-size-11px">${escapeHtml(idBadges)}</div>` : ''}
+                        </div>
+                        <button type="button" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-ef4444 u-padding-4px-10px u-font-size-11px" onclick="deleteMatchOverride('${idSafe}', this)">Delete</button>
+                    </div>`;
+                }).join('');
+            } catch (err) {
+                if (statusEl) setStatusBanner(statusEl, err.message || 'Could not load match overrides.', { tone: 'error' });
+            }
+        }
+
+        async function deleteMatchOverride(overrideId, button) {
+            if (!overrideId) return;
+            if (!isAdmin && !isDemo) {
+                openUnlockModal();
+                return;
+            }
+            const statusEl = document.getElementById('settings-match-overrides-status');
+            if (button) button.disabled = true;
+            try {
+                const url = isDemo
+                    ? `/api/match-overrides/${encodeURIComponent(overrideId)}?demo=true`
+                    : `/api/match-overrides/${encodeURIComponent(overrideId)}`;
+                const res = await apiFetch(url, { method: 'DELETE' });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || 'Could not delete match override.');
+                }
+                if (statusEl) setStatusBanner(statusEl, 'Deleted catalog match override.', { tone: 'success' });
+                await loadMatchOverrides();
+            } catch (err) {
+                if (button) button.disabled = false;
+                if (statusEl) setStatusBanner(statusEl, err.message || 'Could not delete match override.', { tone: 'error' });
+            }
+        }
 });
 
 // ---- reconciliation.js ----
@@ -5304,6 +5375,12 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
             if (epRow) epRow.style.display = isEpisode ? 'flex' : 'none';
             if (yearLabel) yearLabel.textContent = isEpisode ? 'Show Premiere Year' : 'Release Year';
             if (titleLabel) titleLabel.textContent = isEpisode ? 'Episode Title' : 'Movie Title';
+            const rememberLabel = document.getElementById('fix-match-remember-label');
+            if (rememberLabel) {
+                rememberLabel.textContent = isEpisode
+                    ? 'Remember this mapping for future episodes'
+                    : 'Remember this mapping for future watches';
+            }
         }
 
         function openFixMatchModal(eventId) {
@@ -5324,6 +5401,16 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
             const yearValue = isEpisode ? (media.show_year ?? '') : (media.year ?? '');
 
             document.getElementById('fix-match-event-id').value = String(ev.event_id || '');
+            document.getElementById('fix-match-orig-title').value = title;
+            document.getElementById('fix-match-orig-show-title').value = showTitle;
+            document.getElementById('fix-match-orig-year').value = yearValue !== null && yearValue !== undefined ? String(yearValue) : '';
+            document.getElementById('fix-match-server-type').value = String(media.server_type || ev.server || 'any').toLowerCase();
+            const rawMeta = media.raw_payload && typeof media.raw_payload === 'object' ? media.raw_payload.Metadata : null;
+            const rawItem = media.raw_payload && typeof media.raw_payload === 'object' ? media.raw_payload.Item : null;
+            const showRk = isEpisode
+                ? (rawMeta?.grandparentRatingKey || rawItem?.SeriesId || '')
+                : (media.rating_key || '');
+            document.getElementById('fix-match-show-rating-key').value = showRk ? String(showRk) : '';
             document.getElementById('fix-match-type').value = mediaType;
             document.getElementById('fix-match-show-title').value = showTitle;
             document.getElementById('fix-match-title').value = title;
@@ -5333,6 +5420,12 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
             document.getElementById('fix-match-imdb').value = idSource.imdb ? String(idSource.imdb) : '';
             document.getElementById('fix-match-tmdb').value = idSource.tmdb ? String(idSource.tmdb) : '';
             document.getElementById('fix-match-tvdb').value = idSource.tvdb ? String(idSource.tvdb) : '';
+            const anilistInput = document.getElementById('fix-match-anilist');
+            if (anilistInput) anilistInput.value = idSource.anilist ? String(idSource.anilist) : '';
+            const malInput = document.getElementById('fix-match-mal');
+            if (malInput) malInput.value = idSource.mal ? String(idSource.mal) : '';
+            const rememberEl = document.getElementById('fix-match-remember');
+            if (rememberEl) rememberEl.checked = false;
             document.getElementById('fix-match-watched-at').value = ev.timestamp ? String(ev.timestamp) : '';
             document.getElementById('fix-match-search-input').value = isEpisode ? (showTitle || title) : title;
             document.getElementById('fix-match-search-results').replaceChildren();
@@ -5461,9 +5554,21 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
             const imdb = document.getElementById('fix-match-imdb')?.value.trim() || '';
             const tmdb = document.getElementById('fix-match-tmdb')?.value.trim() || '';
             const tvdb = document.getElementById('fix-match-tvdb')?.value.trim() || '';
+            const anilist = document.getElementById('fix-match-anilist')?.value.trim() || '';
+            const mal = document.getElementById('fix-match-mal')?.value.trim() || '';
             if (imdb) ids.imdb = imdb;
             if (tmdb) ids.tmdb = /^\d+$/.test(tmdb) ? parseInt(tmdb, 10) : tmdb;
             if (tvdb) ids.tvdb = /^\d+$/.test(tvdb) ? parseInt(tvdb, 10) : tvdb;
+            if (anilist) ids.anilist = /^\d+$/.test(anilist) ? parseInt(anilist, 10) : anilist;
+            if (mal) ids.mal = /^\d+$/.test(mal) ? parseInt(mal, 10) : mal;
+
+            const rememberMapping = Boolean(document.getElementById('fix-match-remember')?.checked);
+            const origTitle = document.getElementById('fix-match-orig-title')?.value.trim() || '';
+            const origShowTitle = document.getElementById('fix-match-orig-show-title')?.value.trim() || '';
+            const origYearRaw = document.getElementById('fix-match-orig-year')?.value.trim() || '';
+            const origYear = /^\d{4}$/.test(origYearRaw) ? parseInt(origYearRaw, 10) : undefined;
+            const matchServerType = document.getElementById('fix-match-server-type')?.value.trim() || 'any';
+            const showRatingKey = document.getElementById('fix-match-show-rating-key')?.value.trim() || undefined;
 
             const trackers = FIX_MATCH_TRACKERS.filter((t) => document.getElementById(`fix-match-trk-${t}`)?.checked);
             if (!trackers.length) {
@@ -5492,6 +5597,13 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                 show_ids: isEpisode ? ids : {},
                 watched_at: watchedAt,
                 source_event_id: eventId || undefined,
+                remember_mapping: rememberMapping,
+                match_server_type: rememberMapping ? matchServerType : undefined,
+                original_title: rememberMapping && !isEpisode && origTitle ? origTitle : undefined,
+                original_show_title: rememberMapping && isEpisode && origShowTitle ? origShowTitle : undefined,
+                original_year: rememberMapping && !isEpisode ? origYear : undefined,
+                original_show_year: rememberMapping && isEpisode ? origYear : undefined,
+                show_rating_key: rememberMapping ? showRatingKey : undefined,
                 trackers,
             };
 
@@ -5525,7 +5637,8 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                 await fetchEvents();
                 if (state === 'success' || state === 'queued') {
                     if (statusEl) {
-                        setStatusBanner(statusEl, state === 'success' ? '✓ Re-sent and updated originating Activity row.' : '↻ Saved for automatic retry.', { tone: state === 'success' ? 'success' : 'warning' });
+                        const savedSuffix = data?.match_override_saved ? ' and saved match override.' : '.';
+                        setStatusBanner(statusEl, state === 'success' ? `✓ Re-sent and updated originating Activity row${savedSuffix}` : `↻ Saved for automatic retry${savedSuffix}`, { tone: state === 'success' ? 'success' : 'warning' });
                     }
                     window.setTimeout(() => closeFixMatchModal(), 900);
                 } else if (state === 'skipped') {

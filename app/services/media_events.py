@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from app.services.automation_rules import AutomationRulesManager
     from app.services.cowatch_manager import CowatchManager
     from app.services.loop_prevention import LoopPreventionManager
+    from app.services.match_override_manager import MatchOverrideManager
     from app.services.multi_tracker import MultiTrackerManager
     from app.services.notifier import Notifier
     from app.services.playback_manager import PlaybackManager
@@ -137,6 +138,7 @@ class MediaEventProcessor:
     _tracker_delivery_from_result: Callable[[dict[str, Any], str], dict[str, str]]
     record_queue_delivery: Callable[[str, str, int, str, str, int], None]
     refresh_plex_terminal_progress: Callable[[ParsedMedia], Awaitable[PlexTerminalProgress]] | None = None
+    match_override_mgr: MatchOverrideManager | None = None
 
     record_webhook_request: bool = True
 
@@ -473,6 +475,17 @@ class MediaEventProcessor:
             self._publish_trace(bypass_trace)
             return {"status": "skipped", "reason": decision[1], "rule": evaluation.get("matched_rule")}
         trace = build_base_trace(source=source_label)
+        if self.match_override_mgr is not None:
+            parsed, applied_override = self.match_override_mgr.apply_to_media(parsed, record_hit=False)
+            if applied_override is not None and self.multi_tracker.eligibility.live_viewing(parsed).eligible:
+                self.match_override_mgr.record_hit(str(applied_override["id"]))
+                trace.append(
+                    make_trace_step(
+                        "match_override",
+                        "pass",
+                        f"Applied catalog override {str(applied_override.get('id') or '')[:8]}",
+                    )
+                )
         if progress_step is not None:
             trace.append(progress_step)
         trace.append(build_automation_rule_step(evaluation))
@@ -1118,6 +1131,17 @@ class MediaEventProcessor:
                 return {"status": "ignored", "reason": bypass_reason}
 
         trace = build_base_trace(source=source_label)
+        if self.match_override_mgr is not None:
+            parsed, applied_override = self.match_override_mgr.apply_to_media(parsed, record_hit=False)
+            if applied_override is not None and self.multi_tracker.eligibility.live_viewing(parsed).eligible:
+                self.match_override_mgr.record_hit(str(applied_override["id"]))
+                trace.append(
+                    make_trace_step(
+                        "match_override",
+                        "pass",
+                        f"Applied catalog override {str(applied_override.get('id') or '')[:8]}",
+                    )
+                )
         trace_plex_progress = (
             endpoint_name == "webhook"
             and incoming.server_type == "plex"
