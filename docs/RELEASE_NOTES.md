@@ -1,5 +1,16 @@
 # Release Notes
 
+## v4.4.1 (2026-12-22)
+
+### Changed
+
+- **Availability-Aware Up Next (#161):** Upgraded `UpNextManager` to display the oldest *available* unwatched episode via tiered sources — Plex On Deck (`/library/onDeck`) and Jellyfin/Emby Next Up (`/Shows/NextUp`), then Sonarr `hasFile` minus watched history (handling season rollovers and omitting caught-up shows), falling back to Incognito-filtered activity history. Non-admin member views stay strictly isolated to their own activity.
+- **Automated GitHub Releases (#160):** Added a `publish-release` job to `.github/workflows/release.yml` to automatically publish GitHub Releases from `docs/RELEASE_NOTES.md` on version tags after tests and multi-arch container builds pass.
+
+### Fixed
+
+- **Upcoming Calendar Filtering & Radarr Dates (#161):** Filtered unmonitored, already-downloaded (`has_file: true`), and Incognito-excluded items (fail-closed) out of `Upcoming`, and updated `RadarrClient.get_calendar()` to prefer the earliest release date falling inside the requested `[start, end]` window.
+
 ## v4.4.0 (2026-12-22)
 
 ### Added
