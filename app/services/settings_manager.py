@@ -536,6 +536,52 @@ class SettingsManager:
         logger.info("*Arr settings saved to disk.")
         return self.get_arr_settings(mask=True)
 
+    def get_arr_list_sources(self) -> list[dict[str, Any]]:
+        """Return configured Content Bridge list sources (empty means default Trakt Watchlist)."""
+        with self._lock:
+            raw = self._settings.get("arr", {}).get("list_sources")
+            if not isinstance(raw, list):
+                return []
+            return [deepcopy(item) for item in raw if isinstance(item, dict)]
+
+    @persisted_mutation("_settings", RuntimeError)
+    def upsert_arr_list_source(self, raw: dict[str, Any], *, resolve_dns: bool = True) -> list[dict[str, Any]]:
+        """Create or update a Content Bridge list source."""
+        from app.services.list_sources import ListSourceError, normalize_list_source
+
+        normalized = normalize_list_source(raw, resolve_dns=resolve_dns)
+        arr = self._settings.setdefault("arr", {})
+        existing = arr.get("list_sources")
+        sources = [deepcopy(item) for item in existing if isinstance(item, dict)] if isinstance(existing, list) else []
+        for idx, entry in enumerate(sources):
+            if entry.get("id") == normalized["id"]:
+                sources[idx] = normalized
+                break
+        else:
+            if len(sources) >= 50:
+                raise ListSourceError("Maximum of 50 Content Bridge list sources allowed.")
+            sources.append(normalized)
+        arr["list_sources"] = sources
+        self._save_settings()
+        logger.info("Content Bridge list source saved (%s).", normalized["source_type"])
+        return [deepcopy(item) for item in sources]
+
+    @persisted_mutation("_settings", RuntimeError)
+    def delete_arr_list_source(self, source_id: str) -> bool:
+        """Delete a Content Bridge list source by ID."""
+        target = str(source_id or "").strip()
+        arr = self._settings.setdefault("arr", {})
+        existing = arr.get("list_sources")
+        if not isinstance(existing, list):
+            return False
+        kept = [item for item in existing if isinstance(item, dict) and item.get("id") != target]
+        if len(kept) == len(existing):
+            return False
+        arr["list_sources"] = kept
+        self._save_settings()
+        logger.info("Content Bridge list source removed.")
+        return True
+
     def get_custom_notifications(self) -> dict[str, Any]:
         """Returns explicitly customized notification overrides."""
         return deepcopy(self._settings["notifications"])

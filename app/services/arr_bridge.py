@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from functools import lru_cache
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from app.clients.anilist_client import AniListClient
 from app.clients.mal_client import MyAnimeListClient
@@ -23,8 +23,12 @@ from app.clients.trakt_client import TraktClient
 from app.clocks import Clock, Sleep, resolve_clock, resolve_sleep
 from app.config import Config
 from app.plex_parser import ParsedMedia
+from app.services.list_sources import fetch_mdblist_json
 from app.services.notifier import Notifier
 from app.transports import TransportFactory
+
+if TYPE_CHECKING:
+    from app.clients.simkl_client import SimklClient
 
 logger = logging.getLogger("omniscrobble.arr_bridge")
 _STATUS_SNAPSHOT_TTL = 300
@@ -98,6 +102,7 @@ class ArrBridgeManager:
         radarr_client: Optional[RadarrClient] = None,
         overseerr_client: Optional[OverseerrClient] = None,
         trakt_client: Optional[TraktClient] = None,
+        simkl_client: Optional[SimklClient] = None,
         notifier_service: Optional[Notifier] = None,
         *,
         config: type[Config] = Config,
@@ -137,6 +142,7 @@ class ArrBridgeManager:
             base_url=o_url, api_key=o_key, transport_factory=self._transport_factory
         )
         self.trakt = trakt_client
+        self.simkl = simkl_client
         if notifier_service is None:
             from app.services.notifier import notifier
 
@@ -801,6 +807,97 @@ class ArrBridgeManager:
             self._public_ecosystem_snapshot = (self._clock(), project_ecosystem_status(status))
         return status
 
+    @staticmethod
+    def _dedup_key(media_type: str, title: str, year: Any, ids: dict[str, Any]) -> str:
+        for provider in ("tmdb", "tvdb", "imdb"):
+            val = ids.get(provider)
+            if val is not None and str(val).strip():
+                return f"{media_type}:{provider}:{str(val).strip().lower()}"
+        return f"{media_type}:title:{title.strip().lower()}:{year or ''}"
+
+    async def _collect_watchlist_items(
+        self, sources: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+        """Collect and deduplicate movie/show items across enabled Content Bridge list sources."""
+        trakt = self.get_trakt()
+        movies: list[dict[str, Any]] = []
+        shows: list[dict[str, Any]] = []
+        seen_movies: set[str] = set()
+        seen_shows: set[str] = set()
+        errors: list[str] = []
+
+        def _append_movie(title: str, year: Any, ids: dict[str, Any], source: dict[str, Any]) -> None:
+            clean_title = title.strip()
+            if not clean_title:
+                return
+            key = self._dedup_key("movie", clean_title, year, ids)
+            if key in seen_movies:
+                return
+            seen_movies.add(key)
+            movies.append({"movie": {"title": clean_title, "year": year, "ids": dict(ids)}, "_source": source})
+
+        def _append_show(title: str, year: Any, ids: dict[str, Any], source: dict[str, Any]) -> None:
+            clean_title = title.strip()
+            if not clean_title:
+                return
+            key = self._dedup_key("show", clean_title, year, ids)
+            if key in seen_shows:
+                return
+            seen_shows.add(key)
+            shows.append({"show": {"title": clean_title, "year": year, "ids": dict(ids)}, "_source": source})
+
+        for source in sources:
+            src_type = str(source.get("source_type") or "")
+            src_name = str(source.get("name") or src_type)
+            try:
+                if src_type == "trakt_watchlist":
+                    if not trakt.is_authenticated():
+                        continue
+                    for item in await trakt.get_watchlist("movies"):
+                        m = item.get("movie") or {}
+                        _append_movie(str(m.get("title") or ""), m.get("year"), dict(m.get("ids") or {}), source)
+                    for item in await trakt.get_watchlist("shows"):
+                        s = item.get("show") or {}
+                        _append_show(str(s.get("title") or ""), s.get("year"), dict(s.get("ids") or {}), source)
+                elif src_type == "trakt_list":
+                    if not trakt.is_authenticated():
+                        continue
+                    slug = str(source.get("list_slug") or "").strip()
+                    owner = str(source.get("username") or "").strip() or None
+                    for item in await trakt.get_list_items(slug, "movies", username=owner):
+                        m = item.get("movie") or {}
+                        _append_movie(str(m.get("title") or ""), m.get("year"), dict(m.get("ids") or {}), source)
+                    for item in await trakt.get_list_items(slug, "shows", username=owner):
+                        s = item.get("show") or {}
+                        _append_show(str(s.get("title") or ""), s.get("year"), dict(s.get("ids") or {}), source)
+                elif src_type == "simkl_watchlist":
+                    if self.simkl is None or not self.simkl.is_authenticated():
+                        continue
+                    for item in await self.simkl.get_watchlist("movies"):
+                        m = item.get("movie") or item
+                        _append_movie(str(m.get("title") or ""), m.get("year"), dict(m.get("ids") or {}), source)
+                    for item in await self.simkl.get_watchlist("shows"):
+                        s = item.get("show") or item
+                        _append_show(str(s.get("title") or ""), s.get("year"), dict(s.get("ids") or {}), source)
+                    for item in await self.simkl.get_watchlist("anime"):
+                        a = item.get("show") or item.get("anime") or item
+                        _append_show(str(a.get("title") or ""), a.get("year"), dict(a.get("ids") or {}), source)
+                elif src_type == "mdblist_url":
+                    url = str(source.get("url") or "").strip()
+                    for item in await fetch_mdblist_json(url, transport_factory=self._transport_factory):
+                        if item.get("media_type") == "show":
+                            _append_show(
+                                str(item.get("title") or ""), item.get("year"), dict(item.get("ids") or {}), source
+                            )
+                        else:
+                            _append_movie(
+                                str(item.get("title") or ""), item.get("year"), dict(item.get("ids") or {}), source
+                            )
+            except Exception as exc:
+                logger.warning("List source '%s' (%s) failed: %s", src_name, src_type, type(exc).__name__)
+                errors.append(f"List source '{src_name}' failed: {type(exc).__name__}")
+        return movies, shows, errors
+
     async def sync_watchlist(self, demo: bool = False) -> dict[str, Any]:
         """Poll user's Trakt Watchlist and add missing items to Sonarr and Radarr."""
         if demo:
@@ -849,7 +946,23 @@ class ArrBridgeManager:
             return self._last_sync_result
 
         trakt = self.get_trakt()
-        if not trakt.is_authenticated():
+        configured_sources = (
+            self.settings.get_arr_list_sources() if hasattr(self.settings, "get_arr_list_sources") else []
+        )
+        active_sources = (
+            [s for s in configured_sources if s.get("enabled", True)]
+            if configured_sources
+            else [
+                {
+                    "id": "default-trakt-watchlist",
+                    "source_type": "trakt_watchlist",
+                    "name": "Trakt Watchlist",
+                    "enabled": True,
+                }
+            ]
+        )
+        non_trakt_sources = [s for s in active_sources if s.get("source_type") not in {"trakt_watchlist", "trakt_list"}]
+        if active_sources and not non_trakt_sources and not trakt.is_authenticated():
             return {
                 "success": False,
                 "error": "Trakt is not authenticated. Please authorize via /auth.",
@@ -865,12 +978,13 @@ class ArrBridgeManager:
             items_summary: list[dict[str, Any]] = []
 
             try:
+                watchlist_movies, watchlist_shows, source_errors = await self._collect_watchlist_items(active_sources)
+                errors.extend(source_errors)
                 overseerr_active = self.settings.is_overseerr_enabled() and self.overseerr.is_configured
 
                 if overseerr_active:
                     # ------------------- 1. Movies -> Overseerr -------------------
                     try:
-                        watchlist_movies = await trakt.get_watchlist("movies")
                         for item in watchlist_movies:
                             movie_data = item.get("movie", {})
                             title = movie_data.get("title", "")
@@ -977,7 +1091,6 @@ class ArrBridgeManager:
 
                     # ------------------- 2. TV Shows -> Overseerr -------------------
                     try:
-                        watchlist_shows = await trakt.get_watchlist("shows")
                         for item in watchlist_shows:
                             show_data = item.get("show", {})
                             title = show_data.get("title", "")
@@ -1085,7 +1198,6 @@ class ArrBridgeManager:
                     # ------------------- 1. Movies -> Radarr -------------------
                     if self.radarr.is_configured:
                         try:
-                            watchlist_movies = await trakt.get_watchlist("movies")
                             for item in watchlist_movies:
                                 movie_data = item.get("movie", {})
                                 title = movie_data.get("title", "")
@@ -1144,9 +1256,13 @@ class ArrBridgeManager:
                                             break
 
                                 # Add to Radarr
+                                route = item.get("_source") or {}
                                 add_res = await self.radarr.add_movie(
                                     selected,
+                                    root_folder_path=route.get("root_folder"),
+                                    quality_profile_id=route.get("quality_profile_id"),
                                     search_for_movie=self.config.SEARCH_ON_ADD,
+                                    tags=route.get("tags") or None,
                                 )
                                 if add_res.get("success"):
                                     added_movies.append({"title": title, "year": year})
@@ -1196,7 +1312,6 @@ class ArrBridgeManager:
                     # ------------------- 2. TV Shows -> Sonarr -------------------
                     if self.sonarr.is_configured:
                         try:
-                            watchlist_shows = await trakt.get_watchlist("shows")
                             for item in watchlist_shows:
                                 show_data = item.get("show", {})
                                 title = show_data.get("title", "")
@@ -1254,9 +1369,13 @@ class ArrBridgeManager:
                                             break
 
                                 # Add to Sonarr
+                                route = item.get("_source") or {}
                                 add_res = await self.sonarr.add_series(
                                     selected,
+                                    root_folder_path=route.get("root_folder"),
+                                    quality_profile_id=route.get("quality_profile_id"),
                                     search_for_missing_episodes=self.config.SEARCH_ON_ADD,
+                                    tags=route.get("tags") or None,
                                 )
                                 if add_res.get("success"):
                                     added_shows.append({"title": title, "year": year})

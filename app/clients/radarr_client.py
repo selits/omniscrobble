@@ -283,6 +283,7 @@ class RadarrClient:
         quality_profile_id: Optional[int] = None,
         monitored: bool = True,
         search_for_movie: bool = True,
+        tags: Optional[list[int]] = None,
     ) -> dict[str, Any]:
         """Add a movie to Radarr library."""
         if not self.is_configured:
@@ -313,6 +314,8 @@ class RadarrClient:
         payload["addOptions"] = {
             "searchForMovie": search_for_movie,
         }
+        if tags:
+            payload["tags"] = [int(t) for t in tags]
 
         url = f"{self.base_url}/api/v3/movie"
         client = self.get_client()

@@ -249,6 +249,7 @@ def build_services(
             config=config,
             settings=settings,
             trakt_client=trakt,
+            simkl_client=simkl,
             notifier_service=notifications,
             clock=clock,
             transport_factory=transport_factory,

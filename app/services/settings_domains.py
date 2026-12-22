@@ -70,6 +70,7 @@ class AcquisitionSettings(TypedDict, total=False):
     sonarr_root_folder: str | None
     radarr_quality_profile_id: int | None
     radarr_root_folder: str | None
+    list_sources: list[dict[str, Any]]
 
 
 class AcquisitionPatch(AcquisitionSettings, total=False):
