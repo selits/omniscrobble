@@ -79,11 +79,16 @@ async def test_worker_selection_and_shutdown_keep_existing_conditions(
     if provider:
         monkeypatch.setattr(getattr(lifecycle.services.acquisition, provider), "base_url", "https://test.invalid")
         monkeypatch.setattr(getattr(lifecycle.services.acquisition, provider), "api_key", "test-key")
-    expected = {"queue", "reconciliation", "heartbeat", "digest", "partner_refresh", "token_monitor"}
-    if expected_acquisition:
-        expected.add("acquisition")
-    if cloud:
-        expected.add("cloud_sync")
+    expected = {
+        "queue",
+        "reconciliation",
+        "heartbeat",
+        "digest",
+        "partner_refresh",
+        "token_monitor",
+        "acquisition",
+        "cloud_sync",
+    }
     async with lifecycle.lifespan(workers()):
         assert set(lifecycle.services.worker_tasks) == expected
         tasks = list(lifecycle.services.worker_tasks.values())

@@ -196,4 +196,21 @@
                             <button type="button" id="settings-trk-toggle-btn-letterboxd" onclick="toggleTrackerFromSettings('letterboxd')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Configure</button>
                         </div>
                     </div>
+
+                    <!-- Tracker Runtime Behavior -->
+                    <div id="settings-section-tracker-runtime" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
+                        <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-margin-bottom-8px u-display-flex u-align-items-center u-gap-6px">
+                            <span>⚙️</span> Tracker Runtime Behavior
+                        </div>
+                        <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;">
+                            <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-heading u-cursor-pointer">
+                                <input type="checkbox" id="settings-anime-auto-detect" checked />
+                                <span>Anime auto-detection (AniList GraphQL lookup)</span>
+                            </label>
+                            <label for="settings-bg-cloud-sync-interval" class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-main">
+                                <span>Cloud Sync Interval (hours, 0 = off)</span>
+                                <input type="number" id="settings-bg-cloud-sync-interval" min="0" max="168" value="24" class="u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px" style="width: 78px;" />
+                            </label>
+                        </div>
+                    </div>
                 </div>

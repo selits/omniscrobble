@@ -23,6 +23,7 @@ from app.transports import TransportFactory
 
 if TYPE_CHECKING:
     from app.services.match_override_manager import MatchOverrideManager
+    from app.services.settings_manager import SettingsManager
 
 logger = logging.getLogger("omniscrobble.anime_resolver")
 
@@ -43,6 +44,7 @@ class AnimeResolver:
         *,
         transport_factory: TransportFactory | None = None,
         match_override_mgr: Optional[MatchOverrideManager] = None,
+        settings: Optional[SettingsManager] = None,
     ) -> None:
         self._transport_factory = transport_factory
         self.config = config
@@ -50,6 +52,7 @@ class AnimeResolver:
         self.mal = mal_client or MyAnimeListClient(config=config, transport_factory=self._transport_factory)
         self.cache_file = cache_file or config.ANIME_CACHE_FILE
         self.match_override_mgr = match_override_mgr
+        self.settings = settings
         self._cache: dict[str, Any] = {}
         self.load_cache()
 
@@ -167,7 +170,10 @@ class AnimeResolver:
             return resolved
 
         # 3. Query AniList Search if explicit anime or auto-detection enabled
-        if self.is_explicit_anime(media) or self.config.ANIME_AUTO_DETECT:
+        auto_detect = (
+            self.settings.get_anime_auto_detect() if self.settings is not None else self.config.ANIME_AUTO_DETECT
+        )
+        if self.is_explicit_anime(media) or auto_detect:
             search_res = await self.anilist.search_anime(clean_t, year=year)
             if search_res and self._matches_anime_search(search_res, clean_t, year, mal_id):
                 resolved = {

@@ -577,6 +577,8 @@ class ProductionRuntime:
         self.reverse_sync_config_updated: asyncio.Event = asyncio.Event()
         self.backup_schedule_config_updated: asyncio.Event = asyncio.Event()
         self.session_polling_config_updated: asyncio.Event = asyncio.Event()
+        self.arr_watchlist_config_updated: asyncio.Event = asyncio.Event()
+        self.cloud_sync_config_updated: asyncio.Event = asyncio.Event()
         self.backup_schedule_state: dict[str, Any] = {
             "last_run_at": None,
             "last_status": "idle",
@@ -597,7 +599,7 @@ class ProductionRuntime:
             match_override_mgr=self.match_override_mgr,
         )
         self.app = create_app(self.config, self.application_services, version=self.APP_VERSION, lifespan=self.lifespan)
-        self.MAX_HISTORY = max(10, getattr(self.config, "MAX_EVENT_HISTORY", 100))
+        self.MAX_HISTORY = self.settings_mgr.get_max_event_history()
         self.recent_events: deque[dict[str, Any]] = deque(maxlen=self.MAX_HISTORY)
         self.reload_recent_events_in_place()
         self.activity_delivery_mgr = ActivityDeliveryManager(
@@ -1533,13 +1535,24 @@ class ProductionRuntime:
                 self.logger.error(self.log_mgr.sanitize_line(f"Error in token monitor worker: {e}"))
                 await self.sleep(60.0)
 
+    def apply_max_event_history(self) -> None:
+        """Resize recent_events deque in place to reflect updated MAX_EVENT_HISTORY."""
+        new_max = self.settings_mgr.get_max_event_history()
+        if new_max == self.MAX_HISTORY and self.recent_events.maxlen == new_max:
+            return
+        self.MAX_HISTORY = new_max
+        trimmed = list(self.recent_events)[:new_max]
+        self.recent_events = deque(trimmed, maxlen=new_max)
+        if hasattr(self, "activity_delivery_mgr"):
+            self.activity_delivery_mgr.events = self.recent_events
+
     def get_backup_schedule_status(self) -> dict[str, Any]:
         """Return merged automated backup schedule configuration and latest runtime state."""
         cfg = self.settings_mgr.get_backup_schedule_settings()
         return {
             "enabled": bool(cfg.get("enabled", False)),
             "interval_hours": int(cfg.get("interval_hours", 24)),
-            "retention_count": int(self.config.BACKUP_RETENTION_COUNT),
+            "retention_count": self.settings_mgr.get_backup_retention_count(),
             "encrypted_by_default": bool(self.config.CONFIG_ENCRYPTION_KEY),
             **self.backup_schedule_state,
         }
@@ -1641,13 +1654,19 @@ class ProductionRuntime:
 
     async def arr_watchlist_worker_loop(self) -> None:
         """Background worker periodically polling Trakt Watchlist and adding missing items to Sonarr/Radarr."""
-        if not self.config.AUTO_ADD_FROM_WATCHLIST or self.config.ARR_WATCHLIST_INTERVAL <= 0:
-            return
-        interval_seconds = max(60, self.config.ARR_WATCHLIST_INTERVAL)
-        self.logger.info(f"Arr watchlist automation worker started (running every {interval_seconds}s)...")
         while True:
             try:
-                await self.sleep(interval_seconds)
+                arr_cfg = self.settings_mgr.get_arr_settings(mask=False)
+                auto_add = bool(arr_cfg.get("auto_add_from_watchlist", False))
+                raw_interval = self.settings_mgr.get_arr_watchlist_interval()
+                if not auto_add or raw_interval <= 0:
+                    await self.arr_watchlist_config_updated.wait()
+                    self.arr_watchlist_config_updated.clear()
+                    continue
+                interval_seconds = max(60, raw_interval)
+                if await wait_for_event(self.arr_watchlist_config_updated, float(interval_seconds), self.sleep):
+                    self.arr_watchlist_config_updated.clear()
+                    continue
                 self.lifecycle.worker_heartbeat("acquisition")
                 if (
                     self.arr_bridge.sonarr.is_configured or self.arr_bridge.radarr.is_configured
@@ -1717,12 +1736,17 @@ class ProductionRuntime:
 
     async def background_cloud_sync_worker_loop(self) -> None:
         """Background worker periodically executing automated cloud reconciliation and Letterboxd diary export."""
-        interval_hours = max(1, getattr(self.config, "BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS", 24))
-        interval_seconds = interval_hours * 3600
-        self.logger.info(f"Background cloud sync worker started (running every {interval_hours}h)...")
         while True:
             try:
-                await self.sleep(interval_seconds)
+                interval_hours = self.settings_mgr.get_background_cloud_sync_interval_hours()
+                if interval_hours <= 0:
+                    await self.cloud_sync_config_updated.wait()
+                    self.cloud_sync_config_updated.clear()
+                    continue
+                interval_seconds = interval_hours * 3600
+                if await wait_for_event(self.cloud_sync_config_updated, float(interval_seconds), self.sleep):
+                    self.cloud_sync_config_updated.clear()
+                    continue
                 self.lifecycle.worker_heartbeat("cloud_sync")
                 self.logger.info("Executing periodic background cloud sync cycle...")
                 await self.cloud_sync_mgr.run_sync_cycle(
@@ -1778,7 +1802,7 @@ class ProductionRuntime:
         return raw.get("owner") is True or normalize_plex_account_id(source.reference.source.account) == "1"
 
     def _allows_plex_playback_poll(self, media: _ParsedMedia) -> bool:
-        allowed_users = self.config.PLEX_ALLOWED_USERS
+        allowed_users = self.settings_mgr.get_allowed_users()
         return (
             self.settings_mgr.is_server_enabled("plex")
             and (not allowed_users or media.username in allowed_users)
@@ -1821,7 +1845,9 @@ class ProductionRuntime:
             state = "connection_unconfigured"
             self._plex_awaiting_retry_counts.clear()
         else:
-            candidates = self.playback_mgr.plex_poll_candidates(self.config.PLEX_ALLOWED_USERS, outcomes=outcomes)
+            candidates = self.playback_mgr.plex_poll_candidates(
+                self.settings_mgr.get_allowed_users(), outcomes=outcomes
+            )
             candidate_count = len(candidates)
             active_generations = {
                 session.get("_generation") for session, _ in candidates if isinstance(session.get("_generation"), str)
@@ -1907,7 +1933,7 @@ class ProductionRuntime:
         """Look up measured progress and reserve a deferred check for unresolved completion events."""
         if not self.settings_mgr.is_server_enabled("plex") or not self.reverse_sync_mgr.plex.is_configured():
             return PlexTerminalProgress(media)
-        candidate = self.playback_mgr.plex_terminal_poll_candidate(media, self.config.PLEX_ALLOWED_USERS)
+        candidate = self.playback_mgr.plex_terminal_poll_candidate(media, self.settings_mgr.get_allowed_users())
         if candidate is None:
             return PlexTerminalProgress(media)
         if media.event == "media.pause":
@@ -1988,7 +2014,7 @@ class ProductionRuntime:
         self, media: _ParsedMedia, candidate: PlexPollCandidate, deadline: float
     ) -> _ParsedMedia | None:
         playback, _ = await self._read_plex_playback("terminal lookup", deadline - self.monotonic())
-        current = self.playback_mgr.plex_terminal_poll_candidate(media, self.config.PLEX_ALLOWED_USERS)
+        current = self.playback_mgr.plex_terminal_poll_candidate(media, self.settings_mgr.get_allowed_users())
         if (
             not self.settings_mgr.is_server_enabled("plex")
             or not self._allows_plex_playback_poll(media)
@@ -2033,7 +2059,7 @@ class ProductionRuntime:
             and (media.event == "media.scrobble" or (media.event == "media.stop" and not playback[1]))
         ):
             item_lookup = await self._read_plex_item_state(media.rating_key, deadline - self.monotonic())
-            current = self.playback_mgr.plex_terminal_poll_candidate(media, self.config.PLEX_ALLOWED_USERS)
+            current = self.playback_mgr.plex_terminal_poll_candidate(media, self.settings_mgr.get_allowed_users())
             if (
                 not self.settings_mgr.is_server_enabled("plex")
                 or not self._allows_plex_playback_poll(media)
@@ -2122,7 +2148,7 @@ class ProductionRuntime:
     def _next_heartbeat_sleep_seconds(self) -> float:
         """Use a short bounded poll interval while an active Plex viewing awaits measurement."""
         if self._plex_poll_status.get("retry_scheduled") is True and self.monotonic() >= self._plex_retry_at:
-            for session, _ in self.playback_mgr.plex_poll_candidates(self.config.PLEX_ALLOWED_USERS):
+            for session, _ in self.playback_mgr.plex_poll_candidates(self.settings_mgr.get_allowed_users()):
                 gen = session.get("_generation")
                 if (
                     isinstance(gen, str)
@@ -2143,7 +2169,7 @@ class ProductionRuntime:
                 self.playback_mgr.expire_stale_sessions()
                 self.refresh_diary_snapshot_if_expired()
                 if wait_seconds == PLEX_AWAITING_MEASUREMENT_RETRY_SECONDS:
-                    for session, _ in self.playback_mgr.plex_poll_candidates(self.config.PLEX_ALLOWED_USERS):
+                    for session, _ in self.playback_mgr.plex_poll_candidates(self.settings_mgr.get_allowed_users()):
                         gen = session.get("_generation")
                         if (
                             isinstance(gen, str)
@@ -3437,7 +3463,7 @@ class ProductionRuntime:
             or not self._allows_plex_playback_poll(media)
         ):
             return
-        candidate = self.playback_mgr.plex_terminal_poll_candidate(media, self.config.PLEX_ALLOWED_USERS)
+        candidate = self.playback_mgr.plex_terminal_poll_candidate(media, self.settings_mgr.get_allowed_users())
         if candidate is None:
             return
         _, current_measurement = self.playback_mgr.viewing_progress_context(media)
@@ -3759,6 +3785,9 @@ self.addEventListener('fetch', (event) => {{
             reverse_sync_config_updated=self.reverse_sync_config_updated,
             backup_schedule_config_updated=self.backup_schedule_config_updated,
             session_polling_config_updated=self.session_polling_config_updated,
+            arr_watchlist_config_updated=self.arr_watchlist_config_updated,
+            cloud_sync_config_updated=self.cloud_sync_config_updated,
+            on_max_event_history_changed=self.apply_max_event_history,
             arr_bridge=self.arr_bridge,
             cloud_sync_mgr=self.cloud_sync_mgr,
             log_mgr=self.log_mgr,
@@ -5009,6 +5038,7 @@ self.addEventListener('fetch', (event) => {{
             get_dashboard_principal=self.get_dashboard_principal,
             is_admin_request=self.is_admin_request,
             now=self.now,
+            get_allowed_users=self.settings_mgr.get_allowed_users,
         )
 
     def _auth_page_handlers(self) -> AuthPageHandlers:
@@ -5116,6 +5146,9 @@ self.addEventListener('fetch', (event) => {{
             reverse_sync_config_updated=self.reverse_sync_config_updated,
             backup_schedule_config_updated=self.backup_schedule_config_updated,
             session_polling_config_updated=self.session_polling_config_updated,
+            arr_watchlist_config_updated=self.arr_watchlist_config_updated,
+            cloud_sync_config_updated=self.cloud_sync_config_updated,
+            on_max_event_history_changed=self.apply_max_event_history,
             arr_bridge=self.arr_bridge,
             notifier=self.notifier,
             digest_mgr=self.digest_mgr,

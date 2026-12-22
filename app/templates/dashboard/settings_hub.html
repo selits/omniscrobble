@@ -55,8 +55,8 @@
                     </section>
                     <section id="settings-backup-schedule-section" class="u-background-bg-subtle u-border-1px-solid-var-border-color u-border-radius-8px u-padding-14px">
                         <h4 class="u-margin-0-0-6px u-font-size-14px u-color-text-heading">Automated Local Backups</h4>
-                        <p class="u-margin-0-0-12px u-font-size-12px u-color-text-muted">Periodically save local backup snapshots under <code>data/backups/</code>. Respects <code>BACKUP_RETENTION_COUNT</code> and <code>CONFIG_ENCRYPTION_KEY</code>.</p>
-                        <div class="backup-schedule-controls">
+                        <p class="u-margin-0-0-12px u-font-size-12px u-color-text-muted">Periodically save local backup snapshots under <code>data/backups/</code>. Respects <code>CONFIG_ENCRYPTION_KEY</code>.</p>
+                        <div class="backup-schedule-controls" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
                             <label class="backup-schedule-toggle">
                                 <input type="checkbox" id="settings-backup-schedule-enabled" />
                                 <span>Enable scheduled local backups</span>
@@ -71,8 +71,20 @@
                                     <option value="168">Every 7 days (Weekly)</option>
                                 </select>
                             </label>
+                            <label class="backup-schedule-interval" for="settings-backup-retention-count">
+                                <span>Retain</span>
+                                <input type="number" id="settings-backup-retention-count" min="1" max="50" value="5" class="u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-12px" style="width: 72px;" />
+                            </label>
                         </div>
                         <p id="settings-backup-schedule-status" class="recovery-checks-updated" aria-live="polite">Disabled (opt-in).</p>
+                    </section>
+                    <section id="settings-history-retention-section" class="u-background-bg-subtle u-border-1px-solid-var-border-color u-border-radius-8px u-padding-14px">
+                        <h4 class="u-margin-0-0-6px u-font-size-14px u-color-text-heading">Activity History Retention</h4>
+                        <p class="u-margin-0-0-10px u-font-size-12px u-color-text-muted">Maximum number of recent activity events kept in memory and persisted to <code>data/events.json</code> (10–5000).</p>
+                        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+                            <label for="settings-max-event-history" class="u-font-size-12px u-color-text-main">Max Events</label>
+                            <input type="number" id="settings-max-event-history" min="10" max="5000" value="100" class="u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-10px u-color-text-main u-font-size-12px" style="width: 110px;" />
+                        </div>
                     </section>
                 </div>
                 <!-- COMPONENT:settings_servers -->

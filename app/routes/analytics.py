@@ -35,6 +35,7 @@ class AnalyticsHandlers:
     get_dashboard_principal: Callable[[Request], DashboardPrincipal | None]
     is_admin_request: Callable[[Request], bool]
     now: Callable[..., datetime.datetime]
+    get_allowed_users: Callable[[], list[str]] | None = None
 
     async def get_analytics_summary(
         self,
@@ -55,7 +56,10 @@ class AnalyticsHandlers:
         is_admin = bool(principal and principal.role == "admin")
         profile_username = principal.username if principal and principal.role == "member" else None
         if is_admin and profile:
-            configured = {name.casefold(): name for name in self.config.PLEX_ALLOWED_USERS}
+            allowed_users = (
+                self.get_allowed_users() if self.get_allowed_users is not None else self.config.PLEX_ALLOWED_USERS
+            )
+            configured = {name.casefold(): name for name in allowed_users}
             if configured and profile.casefold() not in configured:
                 raise HTTPException(status_code=400, detail="profile must be one of the configured media profiles.")
             profile_username = configured.get(profile.casefold(), profile) if configured else profile
@@ -120,8 +124,11 @@ class AnalyticsHandlers:
         if start and end and start > end:
             raise HTTPException(status_code=400, detail="start_date must not be after end_date.")
         clean_profile = str(profile or "").strip()
-        if clean_profile and self.config.PLEX_ALLOWED_USERS:
-            canonical_profiles = {name.casefold(): name for name in self.config.PLEX_ALLOWED_USERS}
+        allowed_users_export = (
+            self.get_allowed_users() if self.get_allowed_users is not None else self.config.PLEX_ALLOWED_USERS
+        )
+        if clean_profile and allowed_users_export:
+            canonical_profiles = {name.casefold(): name for name in allowed_users_export}
             if clean_profile.casefold() not in canonical_profiles:
                 raise HTTPException(status_code=400, detail="profile must be one of the configured media profiles.")
             clean_profile = canonical_profiles[clean_profile.casefold()]

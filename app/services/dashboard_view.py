@@ -229,8 +229,9 @@ class DashboardViewBuilder:
             notif_summary = ", ".join(enabled_notifs) if enabled_notifs else "Off"
 
             # Library filtering display
-            if self.config.ALLOWED_LIBRARIES:
-                allowed_libs_display = ", ".join(self.config.ALLOWED_LIBRARIES)
+            allowed_libs = self.settings_mgr.get_allowed_libraries()
+            if allowed_libs:
+                allowed_libs_display = ", ".join(allowed_libs)
             elif self.config.EXCLUDED_LIBRARIES:
                 allowed_libs_display = "All except " + ", ".join(self.config.EXCLUDED_LIBRARIES)
             else:
@@ -330,11 +331,12 @@ class DashboardViewBuilder:
                 )
 
             # Allowed Plex Users display
-            if self.config.PLEX_ALLOWED_USERS:
+            allowed_users = self.settings_mgr.get_allowed_users()
+            if allowed_users:
                 if is_admin:
-                    allowed_users_display = ", ".join(self.config.PLEX_ALLOWED_USERS)
+                    allowed_users_display = ", ".join(allowed_users)
                 else:
-                    allowed_users_display = ", ".join(self.mask_username(u) for u in self.config.PLEX_ALLOWED_USERS)
+                    allowed_users_display = ", ".join(self.mask_username(u) for u in allowed_users)
             else:
                 allowed_users_display = "All Users"
 
@@ -507,7 +509,7 @@ class DashboardViewBuilder:
         bg_sync_state = (
             self.cloud_sync_mgr.get_status() if not is_demo else self.demo_mgr.get_demo_background_sync_status()
         )
-        bg_interval_hours = getattr(self.config, "BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS", 24)
+        bg_interval_hours = self.settings_mgr.get_background_cloud_sync_interval_hours()
 
         reconcile_card_html = self.dashboard_renderer.render_reconciliation_card(
             sync_status=sync_status,

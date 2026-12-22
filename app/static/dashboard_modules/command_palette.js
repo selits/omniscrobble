@@ -69,7 +69,7 @@
                 return {tab: 'trackers', section, label: 'Open tracker settings'};
             }
             if (finding.code === 'invalid_scrobble_mode') {
-                return {instruction: 'Set SCROBBLE_MODE in the environment to scrobble or watched_only, then restart.'};
+                return {instruction: 'Update Scrobble Mode in Settings Hub → Rules & Filters (or set SCROBBLE_MODE in .env).'};
             }
             return null;
         }

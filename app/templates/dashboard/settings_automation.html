@@ -95,12 +95,16 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="u-display-flex u-gap-14px u-flex-wrap-wrap">
+                        <div style="display: flex; flex-wrap: wrap; gap: 14px; align-items: center;">
                             <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-heading u-cursor-pointer">
                                 <input type="checkbox" id="settings-arr-auto-add" /> Auto-Add from Trakt Watchlist
                             </label>
                             <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-heading u-cursor-pointer">
                                 <input type="checkbox" id="settings-arr-search-add" checked /> Search on Add
+                            </label>
+                            <label for="settings-arr-watchlist-interval" class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-main">
+                                <span>Check Interval (sec, 0 = manual)</span>
+                                <input type="number" id="settings-arr-watchlist-interval" min="0" max="86400" value="0" class="u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px" style="width: 90px;" />
                             </label>
                         </div>
                     </div>

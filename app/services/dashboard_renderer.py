@@ -192,7 +192,7 @@ class DashboardRenderer:
             is_admin=is_admin,
             is_demo=is_demo,
             trakt_authenticated=trakt_authenticated,
-            anime_auto_detect=bool(self.config.ANIME_AUTO_DETECT),
+            anime_auto_detect=self.settings.get_anime_auto_detect(),
             is_tracker_enabled_fn=self.settings.is_tracker_enabled,
             mask_username_fn=mask_username_fn,
         )

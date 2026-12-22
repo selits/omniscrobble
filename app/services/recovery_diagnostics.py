@@ -143,11 +143,25 @@ class RecoveryDiagnostics:
                 "episode": self.config.EPISODE_SCROBBLE_THRESHOLD,
                 "movie": self.config.MOVIE_SCROBBLE_THRESHOLD,
             },
-            "allowed_users": self.config.PLEX_ALLOWED_USERS or "all",
-            "allowed_libraries": self.config.ALLOWED_LIBRARIES or "all",
+            "allowed_users": (
+                self.settings_mgr.get_allowed_users()
+                if hasattr(self.settings_mgr, "get_allowed_users")
+                else self.config.PLEX_ALLOWED_USERS
+            )
+            or "all",
+            "allowed_libraries": (
+                self.settings_mgr.get_allowed_libraries()
+                if hasattr(self.settings_mgr, "get_allowed_libraries")
+                else self.config.ALLOWED_LIBRARIES
+            )
+            or "all",
             "excluded_libraries": self.config.EXCLUDED_LIBRARIES or "none",
             "sync_collection": self.settings_mgr.is_sync_collection_enabled(),
-            "scrobble_mode": self.config.SCROBBLE_MODE,
+            "scrobble_mode": (
+                self.settings_mgr.get_scrobble_mode()
+                if hasattr(self.settings_mgr, "get_scrobble_mode")
+                else self.config.SCROBBLE_MODE
+            ),
             "webhook_secret_enabled": bool(self.config.WEBHOOK_SECRET),
             "sonarr": {
                 "configured": self.sonarr.is_configured,
@@ -753,10 +767,19 @@ class RecoveryDiagnostics:
         if worker == "partner_refresh":
             return 60 * 3600.0
         if worker == "acquisition":
-            return float(max(60, self.config.ARR_WATCHLIST_INTERVAL) * 5)
+            wl_interval = (
+                self.settings_mgr.get_arr_watchlist_interval()
+                if hasattr(self.settings_mgr, "get_arr_watchlist_interval")
+                else self.config.ARR_WATCHLIST_INTERVAL
+            )
+            return float(max(60, wl_interval) * 5) if wl_interval > 0 else None
         if worker == "cloud_sync":
-            interval = max(1, getattr(self.config, "BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS", 24))
-            return float(interval * 3600 * 5)
+            interval = (
+                self.settings_mgr.get_background_cloud_sync_interval_hours()
+                if hasattr(self.settings_mgr, "get_background_cloud_sync_interval_hours")
+                else getattr(self.config, "BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS", 24)
+            )
+            return float(interval * 3600 * 5) if interval > 0 else None
         # Reverse sync can intentionally wait indefinitely for a settings update.
         return None
 
@@ -1753,7 +1776,11 @@ class RecoveryDiagnostics:
                 "trackers": {
                     tracker: state == "active" for tracker, state in self.multi_tracker.tracker_states().items()
                 },
-                "scrobble_mode": str(self.config.SCROBBLE_MODE),
+                "scrobble_mode": str(
+                    self.settings_mgr.get_scrobble_mode()
+                    if hasattr(self.settings_mgr, "get_scrobble_mode")
+                    else self.config.SCROBBLE_MODE
+                ),
                 "thresholds": {
                     "episode": rules.get("scrobble_threshold", self.config.EPISODE_SCROBBLE_THRESHOLD),
                     "movie": rules.get("movie_scrobble_threshold", self.config.MOVIE_SCROBBLE_THRESHOLD),
@@ -1767,8 +1794,16 @@ class RecoveryDiagnostics:
                 "webhook_secret_enabled": bool(self.config.WEBHOOK_SECRET),
                 "allow_open_admin": bool(getattr(self.config, "ALLOW_OPEN_ADMIN", False)),
                 "cookie_samesite": str(getattr(self.config, "COOKIE_SAMESITE", "lax") or "lax"),
-                "allowed_users_configured": bool(self.config.PLEX_ALLOWED_USERS),
-                "allowed_libraries_configured": bool(self.config.ALLOWED_LIBRARIES),
+                "allowed_users_configured": bool(
+                    self.settings_mgr.get_allowed_users()
+                    if hasattr(self.settings_mgr, "get_allowed_users")
+                    else self.config.PLEX_ALLOWED_USERS
+                ),
+                "allowed_libraries_configured": bool(
+                    self.settings_mgr.get_allowed_libraries()
+                    if hasattr(self.settings_mgr, "get_allowed_libraries")
+                    else self.config.ALLOWED_LIBRARIES
+                ),
                 "excluded_libraries_configured": bool(self.config.EXCLUDED_LIBRARIES or rules.get("ignore_libraries")),
                 "configured_notification_channels": configured_channels,
             },

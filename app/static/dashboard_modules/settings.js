@@ -465,9 +465,21 @@
                 const backupSchedule = data.backup_schedule || {};
                 const backupSchedEnabled = document.getElementById('settings-backup-schedule-enabled');
                 const backupSchedInterval = document.getElementById('settings-backup-schedule-interval');
+                const backupRetentionInput = document.getElementById('settings-backup-retention-count');
                 const backupSchedStatus = document.getElementById('settings-backup-schedule-status');
                 const intervalHours = backupSchedule.interval_hours || 24;
                 if (backupSchedEnabled) backupSchedEnabled.checked = Boolean(backupSchedule.enabled);
+                if (backupRetentionInput) backupRetentionInput.value = String(data.backup_retention_count || 5);
+                const maxHistoryInput = document.getElementById('settings-max-event-history');
+                if (maxHistoryInput) maxHistoryInput.value = String(data.max_event_history || 100);
+                const animeAutoCheck = document.getElementById('settings-anime-auto-detect');
+                if (animeAutoCheck) animeAutoCheck.checked = data.anime_auto_detect !== false;
+                const bgCloudIntervalInput = document.getElementById('settings-bg-cloud-sync-interval');
+                if (bgCloudIntervalInput) {
+                    bgCloudIntervalInput.value = String(
+                        data.background_cloud_sync_interval_hours !== undefined ? data.background_cloud_sync_interval_hours : 24
+                    );
+                }
                 if (backupSchedInterval) {
                     Array.from(backupSchedInterval.querySelectorAll('option[data-custom="true"]')).forEach(opt => opt.remove());
                     const targetVal = String(intervalHours);
@@ -616,6 +628,8 @@
                 if (overseerrEnabledCheck) overseerrEnabledCheck.checked = Boolean(arr.overseerr_enabled);
                 if (arrAutoAddCheck) arrAutoAddCheck.checked = Boolean(arr.auto_add_watchlist || arr.auto_add_from_watchlist);
                 if (arrSearchAddCheck) arrSearchAddCheck.checked = Boolean(arr.search_on_add);
+                const arrWlIntervalInput = document.getElementById('settings-arr-watchlist-interval');
+                if (arrWlIntervalInput) arrWlIntervalInput.value = String(arr.watchlist_interval_seconds !== undefined ? arr.watchlist_interval_seconds : 0);
 
                 // 5. Notifications
                 const notifs = data.notifications || {};
@@ -797,6 +811,12 @@
                 if (minDurInput) minDurInput.value = rules.min_duration_seconds !== undefined ? rules.min_duration_seconds : 300;
                 const applyEpsCheck = document.getElementById('settings-rules-apply-episodes');
                 if (applyEpsCheck) applyEpsCheck.checked = Boolean(rules.apply_min_duration_to_episodes);
+                const scrobbleModeSelect = document.getElementById('settings-rules-scrobble-mode');
+                if (scrobbleModeSelect) scrobbleModeSelect.value = rules.scrobble_mode === 'watched_only' ? 'watched_only' : 'scrobble';
+                const allowedUsersInput = document.getElementById('settings-rules-allowed-users');
+                if (allowedUsersInput) allowedUsersInput.value = (rules.allowed_users || []).join(', ');
+                const allowedLibsInput = document.getElementById('settings-rules-allowed-libraries');
+                if (allowedLibsInput) allowedLibsInput.value = (rules.allowed_libraries || []).join(', ');
                 const ignoreLibsInput = document.getElementById('settings-rules-ignore-libraries');
                 if (ignoreLibsInput) ignoreLibsInput.value = (rules.ignore_libraries || []).join(', ');
                 const ignorePathsInput = document.getElementById('settings-rules-ignore-paths');
@@ -827,6 +847,16 @@
                         enabled: Boolean(document.getElementById('settings-backup-schedule-enabled')?.checked),
                         interval_hours: parseInt(document.getElementById('settings-backup-schedule-interval')?.value, 10) || 24,
                     },
+                    backup_retention_count: Math.max(1, Math.min(50, parseInt(document.getElementById('settings-backup-retention-count')?.value, 10) || 5)),
+                    anime_auto_detect: Boolean(document.getElementById('settings-anime-auto-detect')?.checked),
+                    background_cloud_sync_interval_hours: Math.max(
+                        0,
+                        Math.min(168, parseInt(document.getElementById('settings-bg-cloud-sync-interval')?.value, 10) || 0)
+                    ),
+                    max_event_history: Math.max(
+                        10,
+                        Math.min(5000, parseInt(document.getElementById('settings-max-event-history')?.value, 10) || 100)
+                    ),
                     session_polling: (() => {
                         const parsedPollInterval = parseInt(document.getElementById('settings-session-polling-interval')?.value, 10);
                         return {
@@ -890,7 +920,11 @@
                         overseerr_api_key: document.getElementById('settings-arr-overseerr-key')?.value.trim() || '',
                         overseerr_enabled: Boolean(document.getElementById('settings-arr-overseerr-enabled')?.checked),
                         auto_add_watchlist: Boolean(document.getElementById('settings-arr-auto-add')?.checked),
-                        search_on_add: Boolean(document.getElementById('settings-arr-search-add')?.checked)
+                        search_on_add: Boolean(document.getElementById('settings-arr-search-add')?.checked),
+                        watchlist_interval_seconds: Math.max(
+                            0,
+                            Math.min(86400, parseInt(document.getElementById('settings-arr-watchlist-interval')?.value, 10) || 0)
+                        )
                     },
                     notifications: {
                         discord_webhook_url: document.getElementById('settings-notif-discord-url')?.value.trim() || '',
@@ -939,6 +973,15 @@
                         movie_scrobble_threshold: parseInt(document.getElementById('settings-rules-movie-threshold')?.value, 10) || 90,
                         min_duration_seconds: parseInt(document.getElementById('settings-rules-min-duration')?.value, 10) || 0,
                         apply_min_duration_to_episodes: Boolean(document.getElementById('settings-rules-apply-episodes')?.checked),
+                        scrobble_mode: document.getElementById('settings-rules-scrobble-mode')?.value === 'watched_only' ? 'watched_only' : 'scrobble',
+                        allowed_users: (document.getElementById('settings-rules-allowed-users')?.value || '')
+                            .split(',')
+                            .map(s => s.trim())
+                            .filter(Boolean),
+                        allowed_libraries: (document.getElementById('settings-rules-allowed-libraries')?.value || '')
+                            .split(',')
+                            .map(s => s.trim())
+                            .filter(Boolean),
                         ignore_libraries: (document.getElementById('settings-rules-ignore-libraries')?.value || '')
                             .split(',')
                             .map(s => s.trim())

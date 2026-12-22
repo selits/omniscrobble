@@ -50,6 +50,10 @@ class SettingsUpdateRequest(BaseModel):
     logs: Optional[dict[str, int]] = None
     multi_server_mirroring: Optional[bool] = None
     sync_collection: Optional[StrictBool] = None
+    backup_retention_count: Optional[int] = None
+    anime_auto_detect: Optional[StrictBool] = None
+    background_cloud_sync_interval_hours: Optional[int] = None
+    max_event_history: Optional[int] = None
 
     model_config = {"extra": "ignore"}
 
@@ -103,6 +107,7 @@ def _demo_settings_payload() -> dict[str, Any]:
         "letterboxd_local_diary": True,
         "multi_server_mirroring": False,
         "backup_schedule": {"enabled": False, "interval_hours": 24},
+        "backup_retention_count": 5,
         "session_polling": {
             "enabled": False,
             "interval_seconds": 20,
@@ -115,6 +120,9 @@ def _demo_settings_payload() -> dict[str, Any]:
             "effective": True,
             "source": "environment",
         },
+        "anime_auto_detect": True,
+        "background_cloud_sync_interval_hours": 24,
+        "max_event_history": 100,
     }
 
 
@@ -126,6 +134,9 @@ def _demo_rules_payload() -> dict[str, Any]:
         "apply_min_duration_to_episodes": False,
         "ignore_libraries": [],
         "ignore_path_patterns": [],
+        "scrobble_mode": "scrobble",
+        "allowed_users": [],
+        "allowed_libraries": [],
     }
 
 
@@ -144,6 +155,9 @@ class SettingsHandlers:
     reverse_sync_config_updated: asyncio.Event
     backup_schedule_config_updated: asyncio.Event | None = None
     session_polling_config_updated: asyncio.Event | None = None
+    arr_watchlist_config_updated: asyncio.Event | None = None
+    cloud_sync_config_updated: asyncio.Event | None = None
+    on_max_event_history_changed: Callable[[], None] | None = None
     arr_bridge: ArrBridgeManager
     notifier: Notifier
     digest_mgr: DigestManager
@@ -169,7 +183,7 @@ class SettingsHandlers:
                 "multi_server_mirroring": all_s.get("multi_server_mirroring", False),
             }
         else:
-            all_s["notification_profiles"] = list(self.config.PLEX_ALLOWED_USERS or [])
+            all_s["notification_profiles"] = self.settings_mgr.get_allowed_users()
             all_s["tracker_states"] = self.tracker_states()
         return {
             "status": "success",
@@ -259,6 +273,15 @@ class SettingsHandlers:
             payload.session_polling is not None or payload.reconciliation is not None or payload.servers is not None
         ):
             self.session_polling_config_updated.set()
+
+        if payload.arr is not None and self.arr_watchlist_config_updated is not None:
+            self.arr_watchlist_config_updated.set()
+
+        if "background_cloud_sync_interval_hours" in data and self.cloud_sync_config_updated is not None:
+            self.cloud_sync_config_updated.set()
+
+        if "max_event_history" in data and self.on_max_event_history_changed is not None:
+            self.on_max_event_history_changed()
 
         if payload.arr:
             arr_cfg = self.settings_mgr.get_arr_settings(mask=False)

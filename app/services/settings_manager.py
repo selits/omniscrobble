@@ -21,8 +21,14 @@ from app.services.settings_defaults import (
     default_session_polling,
 )
 from app.services.settings_domains import (
+    ARR_WATCHLIST_INTERVAL_MAX,
+    BACKUP_RETENTION_MAX,
+    BACKUP_RETENTION_MIN,
     BACKUP_SCHEDULE_INTERVAL_MAX_HOURS,
     BACKUP_SCHEDULE_INTERVAL_MIN_HOURS,
+    CLOUD_SYNC_INTERVAL_MAX_HOURS,
+    MAX_EVENT_HISTORY_MAX,
+    MAX_EVENT_HISTORY_MIN,
     NOTIFICATION_CHANNELS,
     SESSION_POLLING_INTERVAL_MAX_SECONDS,
     SESSION_POLLING_INTERVAL_MIN_SECONDS,
@@ -442,6 +448,12 @@ class SettingsManager:
         current = self._settings["arr"]
         res = dict(defaults)
         res.update(current)
+        if "watchlist_interval_seconds" not in res or res["watchlist_interval_seconds"] is None:
+            try:
+                raw_wl = int(getattr(self.config, "ARR_WATCHLIST_INTERVAL", 0) or 0)
+            except (TypeError, ValueError):
+                raw_wl = 0
+            res["watchlist_interval_seconds"] = max(0, min(ARR_WATCHLIST_INTERVAL_MAX, raw_wl))
 
         raw_sonarr_key = str(res.get("sonarr_api_key", "") or "")
         raw_radarr_key = str(res.get("radarr_api_key", "") or "")
@@ -497,6 +509,7 @@ class SettingsManager:
             "overseerr_enabled",
             "auto_add_from_watchlist",
             "search_on_add",
+            "watchlist_interval_seconds",
             "sonarr_quality_profile_id",
             "sonarr_root_folder",
             "radarr_quality_profile_id",
@@ -504,7 +517,9 @@ class SettingsManager:
         ):
             if k in data:
                 value = data[k]
-                if isinstance(value, str):
+                if k == "watchlist_interval_seconds":
+                    value = max(0, min(ARR_WATCHLIST_INTERVAL_MAX, int(value)))
+                elif isinstance(value, str):
                     value = value.strip()
                     if k in ("sonarr_url", "radarr_url", "overseerr_url"):
                         value = value.rstrip("/")
@@ -575,7 +590,7 @@ class SettingsManager:
         for key, value in updates.items():
             if key == "notification_routes":
                 routes = self.get_notifications(mask=False)["notification_routes"]
-                allowed_profiles = set(getattr(self.config, "PLEX_ALLOWED_USERS", []) or [])
+                allowed_profiles = set(self.get_allowed_users())
                 for event, patch in value.items():
                     route = routes[event] | patch
                     route["destinations"] = list(
@@ -610,30 +625,137 @@ class SettingsManager:
 
     def get_rules_settings(self) -> dict[str, Any]:
         """Returns the current dynamic scrobble rules and filters configuration."""
-        return deepcopy(self._settings["rules"])
+        with self._lock:
+            defaults = default_rules(self.config)
+            stored = self._settings.get("rules")
+            merged: dict[str, Any] = dict(defaults)
+            if isinstance(stored, dict):
+                merged.update(deepcopy(stored))
+            if "scrobble_mode" not in merged or merged["scrobble_mode"] not in {"scrobble", "watched_only"}:
+                raw_mode = str(getattr(self.config, "SCROBBLE_MODE", "scrobble") or "scrobble").strip().lower()
+                merged["scrobble_mode"] = "watched_only" if raw_mode == "watched_only" else "scrobble"
+            if "allowed_users" not in merged or not isinstance(merged["allowed_users"], list):
+                merged["allowed_users"] = list(getattr(self.config, "PLEX_ALLOWED_USERS", []) or [])
+            if "allowed_libraries" not in merged or not isinstance(merged["allowed_libraries"], list):
+                merged["allowed_libraries"] = list(getattr(self.config, "ALLOWED_LIBRARIES", []) or [])
+            return merged
+
+    def get_scrobble_mode(self) -> str:
+        """Return effective scrobble mode ('scrobble' or 'watched_only')."""
+        raw = str(self.get_rules_settings().get("scrobble_mode") or "").strip().lower()
+        return "watched_only" if raw == "watched_only" else "scrobble"
+
+    def get_allowed_users(self) -> list[str]:
+        """Return effective Plex allowed users list (empty = allow all)."""
+        raw = self.get_rules_settings().get("allowed_users")
+        if isinstance(raw, list):
+            return [str(u).strip() for u in raw if str(u).strip()]
+        return list(getattr(self.config, "PLEX_ALLOWED_USERS", []) or [])
+
+    def get_allowed_libraries(self) -> list[str]:
+        """Return effective allowed library sections list (empty = allow all)."""
+        raw = self.get_rules_settings().get("allowed_libraries")
+        if isinstance(raw, list):
+            return [str(lib).strip() for lib in raw if str(lib).strip()]
+        return list(getattr(self.config, "ALLOWED_LIBRARIES", []) or [])
+
+    def get_anime_auto_detect(self) -> bool:
+        """Return effective anime auto-detection toggle with .env fallback."""
+        with self._lock:
+            override = self._settings.get("anime_auto_detect")
+            if type(override) is bool:
+                return override
+            return bool(getattr(self.config, "ANIME_AUTO_DETECT", True))
+
+    def get_background_cloud_sync_interval_hours(self) -> int:
+        """Return effective background cloud sync interval in hours (0 = disabled)."""
+        with self._lock:
+            override = self._settings.get("background_cloud_sync_interval_hours")
+            if isinstance(override, int) and not isinstance(override, bool):
+                return max(0, min(CLOUD_SYNC_INTERVAL_MAX_HOURS, override))
+            try:
+                raw = int(getattr(self.config, "BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS", 24))
+            except (TypeError, ValueError):
+                raw = 24
+            return max(0, min(CLOUD_SYNC_INTERVAL_MAX_HOURS, raw))
+
+    def get_arr_watchlist_interval(self) -> int:
+        """Return effective Trakt watchlist -> *Arr poll interval in seconds (0 = manual)."""
+        with self._lock:
+            stored = self._settings.get("arr", {}).get("watchlist_interval_seconds")
+            if isinstance(stored, int) and not isinstance(stored, bool):
+                return max(0, min(ARR_WATCHLIST_INTERVAL_MAX, stored))
+        try:
+            fallback = int(getattr(self.config, "ARR_WATCHLIST_INTERVAL", 0) or 0)
+        except (TypeError, ValueError):
+            fallback = 0
+        return max(0, min(ARR_WATCHLIST_INTERVAL_MAX, fallback))
+
+    def get_backup_retention_count(self) -> int:
+        """Return effective local backup snapshot retention count (1..50)."""
+        with self._lock:
+            override = self._settings.get("backup_retention_count")
+            if isinstance(override, int) and not isinstance(override, bool):
+                return max(BACKUP_RETENTION_MIN, min(BACKUP_RETENTION_MAX, override))
+            try:
+                fallback = int(getattr(self.config, "BACKUP_RETENTION_COUNT", 5) or 5)
+            except (TypeError, ValueError):
+                fallback = 5
+            return max(BACKUP_RETENTION_MIN, min(BACKUP_RETENTION_MAX, fallback))
+
+    def get_max_event_history(self) -> int:
+        """Return effective activity history retention cap (10..5000)."""
+        with self._lock:
+            override = self._settings.get("max_event_history")
+            if isinstance(override, int) and not isinstance(override, bool):
+                return max(MAX_EVENT_HISTORY_MIN, min(MAX_EVENT_HISTORY_MAX, override))
+            try:
+                fallback = int(getattr(self.config, "MAX_EVENT_HISTORY", 100) or 100)
+            except (TypeError, ValueError):
+                fallback = 100
+            return max(MAX_EVENT_HISTORY_MIN, min(MAX_EVENT_HISTORY_MAX, fallback))
 
     @persisted_mutation("_settings", RuntimeError)
     def update_rules_settings(self, data: dict[str, Any]) -> dict[str, Any]:
         """Updates dynamic scrobble rules and filters and persists to disk."""
-        data = validate_fields(MediaRules, data)
+        if "scrobble_mode" in data and data["scrobble_mode"] is not None:
+            raw_mode = str(data["scrobble_mode"]).strip().lower()
+            if raw_mode not in {"scrobble", "watched_only"}:
+                raise ValueError("rules.scrobble_mode must be 'scrobble' or 'watched_only'.")
+        reset_keys = {
+            k for k in ("scrobble_mode", "allowed_users", "allowed_libraries") if k in data and data[k] is None
+        }
+        validated = validate_fields(MediaRules, data)
         rules = self._settings["rules"]
+        for reset_key in reset_keys:
+            rules.pop(reset_key, None)
         for key in ("scrobble_threshold", "movie_scrobble_threshold"):
-            if key in data:
-                rules[key] = max(50, min(95, data[key]))
-        if "min_duration_seconds" in data:
-            rules["min_duration_seconds"] = max(0, data["min_duration_seconds"])
-        if "apply_min_duration_to_episodes" in data:
-            rules["apply_min_duration_to_episodes"] = data["apply_min_duration_to_episodes"]
-        if "ignore_libraries" in data and isinstance(data["ignore_libraries"], (list, tuple)):
+            if key in validated:
+                rules[key] = max(50, min(95, validated[key]))
+        if "min_duration_seconds" in validated:
+            rules["min_duration_seconds"] = max(0, validated["min_duration_seconds"])
+        if "apply_min_duration_to_episodes" in validated:
+            rules["apply_min_duration_to_episodes"] = validated["apply_min_duration_to_episodes"]
+        if "scrobble_mode" in validated:
+            rules["scrobble_mode"] = validated["scrobble_mode"]
+        for list_key in ("allowed_users", "allowed_libraries"):
+            if list_key in validated and isinstance(validated[list_key], (list, tuple)):
+                cleaned: list[str] = []
+                for item in validated[list_key]:
+                    s = str(item).strip()
+                    if s and s not in cleaned:
+                        cleaned.append(s)
+                rules[list_key] = cleaned
+        if "ignore_libraries" in validated and isinstance(validated["ignore_libraries"], (list, tuple)):
             clean_libs = []
-            for lib in data["ignore_libraries"]:
+            for lib in validated["ignore_libraries"]:
                 s = str(lib).strip()
                 if s and s not in clean_libs:
                     clean_libs.append(s)
             rules["ignore_libraries"] = clean_libs
-        if "ignore_path_patterns" in data and isinstance(data["ignore_path_patterns"], (list, tuple)):
+        if "ignore_path_patterns" in validated and isinstance(validated["ignore_path_patterns"], (list, tuple)):
             clean_patterns = []
-            for pat in data["ignore_path_patterns"]:
+            for pat in validated["ignore_path_patterns"]:
                 s = str(pat).strip()
                 if s:
                     try:
@@ -674,7 +796,7 @@ class SettingsManager:
         allowed_libs = []
         if requires_evidence:
             ignore_libs.extend(name.strip().lower() for name in self.config.EXCLUDED_LIBRARIES if name.strip())
-            allowed_libs = [name.strip().lower() for name in self.config.ALLOWED_LIBRARIES if name.strip()]
+            allowed_libs = [name.strip().lower() for name in self.get_allowed_libraries() if name.strip()]
 
         # 1. Check Library Name Exclusion
         lib_title = str(getattr(media, "library_section_title", "") or "").strip().lower()
@@ -749,6 +871,10 @@ class SettingsManager:
             },
             "sync_collection": self.is_sync_collection_enabled(),
             "sync_collection_info": self.get_sync_collection_info(),
+            "backup_retention_count": self.get_backup_retention_count(),
+            "anime_auto_detect": self.get_anime_auto_detect(),
+            "background_cloud_sync_interval_hours": self.get_background_cloud_sync_interval_hours(),
+            "max_event_history": self.get_max_event_history(),
         }
 
     def get_backup_schedule_settings(self) -> dict[str, Any]:
@@ -944,6 +1070,55 @@ class SettingsManager:
                 sync_collection_updated = True
             else:
                 raise ValueError("sync_collection must be a boolean or null.")
+
+        if "backup_retention_count" in data:
+            raw_ret = data["backup_retention_count"]
+            if raw_ret is None:
+                self._settings["backup_retention_count"] = None
+            elif isinstance(raw_ret, (bool, float)):
+                raise ValueError("backup_retention_count must be an integer or null.")
+            else:
+                try:
+                    self._settings["backup_retention_count"] = max(
+                        BACKUP_RETENTION_MIN, min(BACKUP_RETENTION_MAX, int(raw_ret))
+                    )
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("backup_retention_count must be an integer or null.") from exc
+
+        if "anime_auto_detect" in data:
+            raw_anime = data["anime_auto_detect"]
+            if raw_anime is None or type(raw_anime) is bool:
+                self._settings["anime_auto_detect"] = raw_anime
+            else:
+                raise ValueError("anime_auto_detect must be a boolean or null.")
+
+        if "background_cloud_sync_interval_hours" in data:
+            raw_bg = data["background_cloud_sync_interval_hours"]
+            if raw_bg is None:
+                self._settings["background_cloud_sync_interval_hours"] = None
+            elif isinstance(raw_bg, (bool, float)):
+                raise ValueError("background_cloud_sync_interval_hours must be an integer or null.")
+            else:
+                try:
+                    self._settings["background_cloud_sync_interval_hours"] = max(
+                        0, min(CLOUD_SYNC_INTERVAL_MAX_HOURS, int(raw_bg))
+                    )
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("background_cloud_sync_interval_hours must be an integer or null.") from exc
+
+        if "max_event_history" in data:
+            raw_max = data["max_event_history"]
+            if raw_max is None:
+                self._settings["max_event_history"] = None
+            elif isinstance(raw_max, (bool, float)):
+                raise ValueError("max_event_history must be an integer or null.")
+            else:
+                try:
+                    self._settings["max_event_history"] = max(
+                        MAX_EVENT_HISTORY_MIN, min(MAX_EVENT_HISTORY_MAX, int(raw_max))
+                    )
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("max_event_history must be an integer or null.") from exc
 
         self._save_settings()
         if sync_collection_updated:

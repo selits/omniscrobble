@@ -228,6 +228,7 @@ def build_services(
             mal_client=mal,
             transport_factory=transport_factory,
             match_override_mgr=match_overrides,
+            settings=settings,
         )
         loops = LoopPreventionManager(clock=clock)
         reconciliation = ReverseSyncManager(

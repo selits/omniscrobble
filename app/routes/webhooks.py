@@ -602,7 +602,8 @@ class WebhookHandlers:
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
 
-        username = self.config.PLEX_ALLOWED_USERS[0] if self.config.PLEX_ALLOWED_USERS else "admin"
+        allowed_users = self.settings_mgr.get_allowed_users()
+        username = allowed_users[0] if allowed_users else "admin"
         mock_payload = {
             "event": payload.event,
             "user": True,
@@ -631,8 +632,8 @@ class WebhookHandlers:
 
         parsed = parse_plex_webhook(
             mock_payload,
-            allowed_users=self.config.PLEX_ALLOWED_USERS,
-            allowed_libraries=self.config.ALLOWED_LIBRARIES,
+            allowed_users=allowed_users,
+            allowed_libraries=self.settings_mgr.get_allowed_libraries(),
             excluded_libraries=self.get_effective_excluded_libraries(),
         )
         if not parsed:
@@ -772,8 +773,8 @@ class WebhookHandlers:
             try:
                 parsed = providers[source](
                     raw,
-                    allowed_users=[] if is_demo else self.config.PLEX_ALLOWED_USERS,
-                    allowed_libraries=[] if is_demo else self.config.ALLOWED_LIBRARIES,
+                    allowed_users=[] if is_demo else self.settings_mgr.get_allowed_users(),
+                    allowed_libraries=[] if is_demo else self.settings_mgr.get_allowed_libraries(),
                     excluded_libraries=[] if is_demo else self.get_effective_excluded_libraries(),
                 )
             except (AttributeError, KeyError, TypeError, ValueError):
@@ -786,7 +787,9 @@ class WebhookHandlers:
             _, _, parsed = parse_radarr_webhook(raw)
         elif source in ("standalone", "player"):
             try:
-                parsed = StandaloneScrobblePayload(**raw).to_media([] if is_demo else self.config.PLEX_ALLOWED_USERS)
+                parsed = StandaloneScrobblePayload(**raw).to_media(
+                    [] if is_demo else self.settings_mgr.get_allowed_users()
+                )
             except Exception as e:
                 if guard is not None and guard.observation_guard_enabled:
                     return {"status": "error", "message": "Invalid media payload."}

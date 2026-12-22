@@ -109,6 +109,9 @@ class BackupManager:
     write_restored_file_fn: Callable[[Path, bytes], None] = write_restored_file
     backup_schedule_config_updated: asyncio.Event | None = None
     session_polling_config_updated: asyncio.Event | None = None
+    arr_watchlist_config_updated: asyncio.Event | None = None
+    cloud_sync_config_updated: asyncio.Event | None = None
+    on_max_event_history_changed: Callable[[], None] | None = None
     get_schedule_status: Callable[[], dict[str, Any]] | None = None
     match_override_mgr: MatchOverrideManager | None = None
 
@@ -481,6 +484,12 @@ class BackupManager:
         filename = f"omniscrobble-backup-{self.now().date().isoformat()}.zip"
         return zip_bytes, "application/zip", filename
 
+    def _effective_retention_count(self) -> int:
+        override = self.settings_mgr._settings.get("backup_retention_count")
+        if isinstance(override, int) and not isinstance(override, bool):
+            return max(1, min(50, override))
+        return max(1, min(50, int(getattr(self.config, "BACKUP_RETENTION_COUNT", 5) or 5)))
+
     def list_snapshots(self) -> dict[str, Any]:
         """List locally retained backup snapshots without exposing their contents."""
         directory = self.config.BASE_DIR / "data" / "backups"
@@ -500,7 +509,7 @@ class BackupManager:
                     )
         payload: dict[str, Any] = {
             "snapshots": snapshots,
-            "retention_count": self.config.BACKUP_RETENTION_COUNT,
+            "retention_count": self._effective_retention_count(),
         }
         if self.get_schedule_status is not None:
             payload["schedule"] = self.get_schedule_status()
@@ -529,7 +538,7 @@ class BackupManager:
                 key=lambda item: item.stat().st_mtime,
                 reverse=True,
             )
-            retention_count = self.config.BACKUP_RETENTION_COUNT
+            retention_count = self._effective_retention_count()
             for stale in snapshots[retention_count:]:
                 stale.unlink()
         finally:
@@ -722,6 +731,12 @@ class BackupManager:
                 self.backup_schedule_config_updated.set()
             if self.session_polling_config_updated is not None:
                 self.session_polling_config_updated.set()
+            if self.arr_watchlist_config_updated is not None:
+                self.arr_watchlist_config_updated.set()
+            if self.cloud_sync_config_updated is not None:
+                self.cloud_sync_config_updated.set()
+            if self.on_max_event_history_changed is not None:
+                self.on_max_event_history_changed()
         for name in PRIMARY_TOKENS.keys() & restored:
             reload(name, partial(self.reload_restore_token, name))
 

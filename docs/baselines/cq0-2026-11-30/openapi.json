@@ -2032,6 +2032,17 @@
       },
       "SettingsUpdateRequest": {
         "properties": {
+          "anime_auto_detect": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anime Auto Detect"
+          },
           "arr": {
             "anyOf": [
               {
@@ -2043,6 +2054,28 @@
               }
             ],
             "title": "Arr"
+          },
+          "background_cloud_sync_interval_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background Cloud Sync Interval Hours"
+          },
+          "backup_retention_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backup Retention Count"
           },
           "backup_schedule": {
             "anyOf": [
@@ -2106,6 +2139,17 @@
               }
             ],
             "title": "Logs"
+          },
+          "max_event_history": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Event History"
           },
           "multi_server_mirroring": {
             "anyOf": [
