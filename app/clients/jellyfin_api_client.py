@@ -5,6 +5,7 @@ from typing import Optional
 import httpx
 
 from app.clients.mediabrowser_api_client import BaseMediaBrowserClient
+from app.clocks import Clock
 from app.config import Config
 from app.transports import TransportFactory
 
@@ -19,6 +20,7 @@ class JellyfinApiClient(BaseMediaBrowserClient):
         user_id: Optional[str] = None,
         client: Optional[httpx.AsyncClient] = None,
         *,
+        clock: Clock | None = None,
         transport_factory: TransportFactory | None = None,
     ):
         target_url = base_url if base_url is not None else Config.JELLYFIN_URL
@@ -29,6 +31,7 @@ class JellyfinApiClient(BaseMediaBrowserClient):
             token=target_token,
             user_id=target_user_id,
             client=client,
+            clock=clock,
             transport_factory=transport_factory,
             server_type="jellyfin",
         )

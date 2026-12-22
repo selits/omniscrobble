@@ -60,15 +60,27 @@ function renderUpNextCard() {
         container.innerHTML = '<div class="u-color-text-muted u-font-size-12px">No recent episode history yet. Watch an episode to see what is up next.</div>';
         return;
     }
-    container.innerHTML = rows.map(item => `
+    container.innerHTML = rows.map(item => {
+        const sourceLabels = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby', sonarr: 'Sonarr' };
+        const srcLabel = sourceLabels[item.source] || '';
+        const metaParts = [];
+        if (item.episode_title) metaParts.push(escapeHtml(item.episode_title));
+        if (item.available && srcLabel) {
+            metaParts.push(`Available on ${escapeHtml(srcLabel)}`);
+        } else if (item.last_watched_code) {
+            metaParts.push(`Last watched ${escapeHtml(item.last_watched_code)}`);
+        }
+        const metaHtml = metaParts.join(' &bull; ');
+        return `
         <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px" style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;">
             <div>
                 <div class="u-font-size-13px u-font-weight-600 u-color-text-heading">${escapeHtml(item.show_title || '')}</div>
-                <div class="u-font-size-11px u-color-text-muted">Last watched ${escapeHtml(item.last_watched_code || '')} ${renderWatchListBadges(item.watch_lists)}</div>
+                <div class="u-font-size-11px u-color-text-muted">${metaHtml} ${renderWatchListBadges(item.watch_lists)}</div>
             </div>
             <div class="u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Next: ${escapeHtml(item.next_code || '')}</div>
         </div>
-    `).join('');
+    `;
+    }).join('');
 }
 
 export function switchUpNextTab(tab, btn) {

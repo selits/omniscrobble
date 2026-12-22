@@ -79,6 +79,7 @@ class SonarrClient:
         self._cached_calendar: list[dict[str, Any]] = []
         self._calendar_cache_key: tuple[str, str] | None = None
         self._calendar_cache_timestamp: float = 0.0
+        self._episodes_cache: dict[int, tuple[float, list[dict[str, Any]]]] = {}
 
     @property
     def is_configured(self) -> bool:
@@ -231,6 +232,56 @@ class SonarrClient:
             return list(items)
         except Exception as exc:
             logger.warning("Sonarr calendar fetch failed: %s", type(exc).__name__)
+            return []
+
+    async def get_episodes(
+        self,
+        series_id: int,
+        *,
+        client: Optional[httpx.AsyncClient] = None,
+        force_refresh: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Fetch episodes for a Sonarr series with short per-series in-memory caching."""
+        if not self.is_configured or series_id <= 0:
+            return []
+
+        now = self._clock()
+        cached = self._episodes_cache.get(series_id)
+        if not force_refresh and cached is not None and (now - cached[0] < self._cache_ttl):
+            return list(cached[1])
+
+        url = f"{self.base_url}/api/v3/episode"
+        active_client = client or self.get_client()
+        try:
+            resp = await active_client.get(
+                url,
+                params={"seriesId": series_id},
+                headers=self._get_headers(),
+            )
+            if resp.status_code != 200:
+                logger.warning("Sonarr episode list request returned HTTP %s", resp.status_code)
+                return []
+            data = resp.json()
+            if not isinstance(data, list):
+                return []
+            items: list[dict[str, Any]] = []
+            for entry in data:
+                if not isinstance(entry, dict):
+                    continue
+                items.append(
+                    {
+                        "season": entry.get("seasonNumber"),
+                        "episode": entry.get("episodeNumber"),
+                        "title": str(entry.get("title") or "").strip(),
+                        "has_file": bool(entry.get("hasFile", False)),
+                        "monitored": bool(entry.get("monitored", True)),
+                        "air_date": str(entry.get("airDateUtc") or entry.get("airDate") or ""),
+                    }
+                )
+            self._episodes_cache[series_id] = (now, items)
+            return list(items)
+        except Exception as exc:
+            logger.warning("Sonarr episode list fetch failed: %s", type(exc).__name__)
             return []
 
     async def search_series(
