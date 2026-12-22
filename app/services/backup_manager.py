@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from app.services.household_manager import HouseholdManager
     from app.services.incognito_manager import IncognitoManager
     from app.services.log_manager import LogManager
+    from app.services.match_override_manager import MatchOverrideManager
     from app.services.queue_manager import QueueManager
     from app.services.reverse_sync_manager import ReverseSyncManager
     from app.services.settings_manager import SettingsManager
@@ -109,6 +110,7 @@ class BackupManager:
     backup_schedule_config_updated: asyncio.Event | None = None
     session_polling_config_updated: asyncio.Event | None = None
     get_schedule_status: Callable[[], dict[str, Any]] | None = None
+    match_override_mgr: MatchOverrideManager | None = None
 
     def backup_target(self, name: str) -> Path:
         """Map a portable archive name to its configured owner."""
@@ -132,6 +134,8 @@ class BackupManager:
         }
         if self.cross_tracker_sync.provenance_file is not None:
             configured["data/cross_sync_provenance.json"] = self.cross_tracker_sync.provenance_file
+        if self.match_override_mgr is not None:
+            configured["data/match_overrides.json"] = self.match_override_mgr.file_path
         if name.startswith("data/tokens/"):
             return Path(self.user_mgr.tokens_dir) / name.removeprefix("data/tokens/")
         return Path(configured.get(name, self.config.BASE_DIR / name))
@@ -299,6 +303,7 @@ class BackupManager:
             "data/dashboard_accounts.json": ("version", 1),
             "data/automation_rules.json": ("version", 1),
             "data/cross_sync_provenance.json": ("version", 1),
+            "data/match_overrides.json": ("version", 1),
         }
         if name in versioned:
             field, maximum = versioned[name]
@@ -309,6 +314,7 @@ class BackupManager:
             "data/dashboard_accounts.json": "accounts",
             "data/automation_rules.json": "rules",
             "data/cross_sync_provenance.json": "records",
+            "data/match_overrides.json": "overrides",
         }
         if name in collections:
             rows = document.get(collections[name])
@@ -322,6 +328,8 @@ class BackupManager:
             elif name == "data/automation_rules.json":
                 for rule in document["rules"]:
                     self.automation_rules_mgr.validate_rule(rule, existing_id=str(rule.get("id") or ""))
+            elif name == "data/match_overrides.json" and self.match_override_mgr is not None:
+                self.match_override_mgr._validate_document(document)
         except (TypeError, ValueError) as exc:
             raise malformed() from exc
 
@@ -700,6 +708,8 @@ class BackupManager:
             "data/stats.json": reload_stats,
             "data/events.json": self.reload_recent_events_in_place,
         }
+        if self.match_override_mgr is not None:
+            affected_state["data/match_overrides.json"] = self.match_override_mgr.reload
         for name, callback in affected_state.items():
             if name in restored:
                 reload(name, callback)

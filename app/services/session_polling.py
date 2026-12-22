@@ -22,6 +22,7 @@ from app.plex_parser import (
 from app.services.playback_manager import measured_progress
 
 if TYPE_CHECKING:
+    from app.services.match_override_manager import MatchOverrideManager
     from app.services.playback_manager import PlaybackManager
     from app.services.settings_manager import SettingsManager
 
@@ -424,12 +425,14 @@ class SessionPollingWorker:
         process_media_event: Callable[[ParsedMedia, str], Awaitable[dict[str, Any]]],
         clients_getter: Callable[[], dict[str, SessionReader]],
         log_sanitizer: Callable[[str], str] | None = None,
+        match_override_mgr: MatchOverrideManager | None = None,
     ) -> None:
         self.settings_mgr = settings_mgr
         self.playback_mgr = playback_mgr
         self.process_media_event = process_media_event
         self.clients_getter = clients_getter
         self.log_sanitizer = log_sanitizer or (lambda text: text)
+        self.match_override_mgr = match_override_mgr
         self.tracked_sessions: dict[str, dict[str, PolledSession]] = {
             server: {} for server in SUPPORTED_POLLING_SERVERS
         }
@@ -530,6 +533,20 @@ class SessionPollingWorker:
                 continue
 
             server_errors.pop(server_type, None)
+            if self.match_override_mgr is not None:
+                enriched_sessions: list[PolledSession] = []
+                for session in sessions:
+                    enriched_media, _ = self.match_override_mgr.apply_to_media(session.media, record_hit=False)
+                    enriched_sessions.append(
+                        PolledSession(
+                            server_type=session.server_type,
+                            server_id=session.server_id,
+                            session_key=session.session_key,
+                            state=session.state,
+                            media=enriched_media,
+                        )
+                    )
+                sessions = enriched_sessions
             await self.reconcile_server_sessions(server_type, sessions, errors=errors)
             polled_servers.append(server_type)
 

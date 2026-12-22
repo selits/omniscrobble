@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from app.clients.trakt_client import TraktClient
     from app.config import Config
     from app.metrics import MetricsRegistry
+    from app.services.match_override_manager import MatchOverrideManager
     from app.services.multi_tracker import MultiTrackerManager
     from app.services.notifier import Notifier
     from app.services.playback_manager import PlaybackManager
@@ -68,6 +69,13 @@ class ManualScrobbleRequest(BaseModel):
     incognito_override_confirmed: bool = False
     watched_at: Optional[str] = None
     source_event_id: Optional[str] = None
+    remember_mapping: bool = False
+    match_server_type: Optional[str] = None
+    original_title: Optional[str] = None
+    original_show_title: Optional[str] = None
+    original_year: Optional[int] = None
+    original_show_year: Optional[int] = None
+    show_rating_key: Optional[str] = None
     media: Optional[dict[str, Any]] = None
 
     model_config = {"extra": "ignore"}
@@ -123,6 +131,7 @@ class ManualScrobbleWorkflow:
     _aggregate_delivery_status: Callable[[dict[str, str]], str]
     _tracker_delivery_from_result: Callable[[dict[str, Any], str], dict[str, str]]
     update_source_event_delivery: Callable[[str, dict[str, str], Optional[dict[str, Any]]], bool] | None = None
+    match_override_mgr: MatchOverrideManager | None = None
 
     async def scrobble(
         self, payload: ManualScrobbleRequest, admin_user: str, *, audit_override: Callable[[], None] | None = None
@@ -271,6 +280,51 @@ class ManualScrobbleWorkflow:
                     "reason": incognito.reason,
                     "override_available": override_target is not None and incognito.code == "manual_override_available",
                 }
+            saved_override: dict[str, Any] | None = None
+            if (
+                payload.remember_mapping
+                and self.match_override_mgr is not None
+                and not media_obj._incognito_override_confirmed
+            ):
+                if m_type == "episode":
+                    lookup_title = (payload.original_show_title or m_show_title or "").strip()
+                    # Never fall back from show_year to episode media.year.
+                    lookup_year = payload.original_show_year if payload.original_show_year is not None else None
+                    override_ids = dict(m_show_ids or {})
+                    if lookup_title and (override_ids or m_show_title or m_show_year is not None):
+                        try:
+                            saved_override = self.match_override_mgr.upsert_override(
+                                media_type="episode",
+                                match_title=lookup_title,
+                                server_type=payload.match_server_type or "any",
+                                match_year=lookup_year,
+                                show_rating_key=payload.show_rating_key,
+                                ids=override_ids,
+                                ids_scope="show",
+                                override_title=m_show_title,
+                                override_show_year=m_show_year,
+                            )
+                        except ValueError as exc:
+                            self.logger.warning("Could not save episode match override: %s", exc)
+                else:
+                    lookup_title = (payload.original_title or m_title or "").strip()
+                    lookup_year = payload.original_year if payload.original_year is not None else m_year
+                    override_ids = dict(m_ids or {})
+                    if lookup_title and (override_ids or m_title or m_year is not None):
+                        try:
+                            saved_override = self.match_override_mgr.upsert_override(
+                                media_type="movie",
+                                match_title=lookup_title,
+                                server_type=payload.match_server_type or "any",
+                                match_year=lookup_year,
+                                show_rating_key=payload.show_rating_key,
+                                ids=override_ids,
+                                ids_scope="auto",
+                                override_title=m_title,
+                                override_year=m_year,
+                            )
+                        except ValueError as exc:
+                            self.logger.warning("Could not save movie match override: %s", exc)
             self.playback_mgr.stop_playback(media_obj)
 
             dispatch_res = await self.multi_tracker.dispatch_manual_scrobble(
@@ -410,6 +464,11 @@ class ManualScrobbleWorkflow:
             if source_event_id:
                 response_body["source_event_id"] = source_event_id
                 response_body["source_event_updated"] = source_event_updated
+            if saved_override is not None:
+                response_body["match_override_saved"] = True
+                response_body["match_override_id"] = saved_override["id"]
+            elif payload.remember_mapping:
+                response_body["match_override_saved"] = False
             return response_body
 
     async def remove_history(self, payload: RemoveHistoryRequest, admin_user: str) -> dict[str, Any]:

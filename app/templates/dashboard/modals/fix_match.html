@@ -29,6 +29,11 @@
 
             <form id="fix-match-form" onsubmit="event.preventDefault();submitFixMatchResend();" class="u-display-flex u-flex-direction-column u-gap-10px u-margin-0">
                 <input type="hidden" id="fix-match-event-id" value="" />
+                <input type="hidden" id="fix-match-orig-title" value="" />
+                <input type="hidden" id="fix-match-orig-show-title" value="" />
+                <input type="hidden" id="fix-match-orig-year" value="" />
+                <input type="hidden" id="fix-match-server-type" value="" />
+                <input type="hidden" id="fix-match-show-rating-key" value="" />
 
                 <div class="u-display-flex u-gap-10px u-flex-wrap-wrap">
                     <div class="u-flex-1">
@@ -80,6 +85,22 @@
                         <input type="text" id="fix-match-tvdb" placeholder="e.g. 79480" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
                     </div>
                 </div>
+
+                <div class="u-display-flex u-gap-8px u-flex-wrap-wrap">
+                    <div class="u-flex-1">
+                        <label for="fix-match-anilist" class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">AniList ID</label>
+                        <input type="text" id="fix-match-anilist" placeholder="Optional" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
+                    </div>
+                    <div class="u-flex-1">
+                        <label for="fix-match-mal" class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">MAL ID</label>
+                        <input type="text" id="fix-match-mal" placeholder="Optional" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-outline-none" />
+                    </div>
+                </div>
+
+                <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-main u-cursor-pointer">
+                    <input type="checkbox" id="fix-match-remember" />
+                    <span id="fix-match-remember-label">Remember this mapping for future episodes</span>
+                </label>
 
                 <div>
                     <label for="fix-match-watched-at" class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">Original Watched At (UTC / ISO-8601)</label>

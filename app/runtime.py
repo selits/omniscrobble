@@ -119,6 +119,8 @@ from app.routes.integrations import (
     create_router as create_integrations_router,
 )
 from app.routes.manual import ManualScrobbleHandlers
+from app.routes.match_overrides import MatchOverrideHandlers
+from app.routes.match_overrides import create_router as create_match_overrides_router
 from app.routes.media import create_router as create_media_router
 from app.routes.queue import QueueHandlers, QueueInspectorStatus, QueueItemRetryRequest
 from app.routes.queue import QueuePruneRequest as QueuePruneRequest
@@ -549,6 +551,7 @@ class ProductionRuntime:
         self.anime_resolver = self.application_services.anime_resolver
         self.multi_tracker = self.application_services.multi_tracker
         self.watch_list_mgr = self.application_services.watch_lists
+        self.match_override_mgr = self.application_services.match_overrides
         self.automation_rules_mgr = self.application_services.automation_rules
         self.compatibility_mgr = self.application_services.compatibility
         self.digest_mgr = self.application_services.digest
@@ -591,6 +594,7 @@ class ProductionRuntime:
                 "emby": self.reverse_sync_mgr.emby,
             },
             log_sanitizer=self.log_mgr.sanitize_line,
+            match_override_mgr=self.match_override_mgr,
         )
         self.app = create_app(self.config, self.application_services, version=self.APP_VERSION, lifespan=self.lifespan)
         self.MAX_HISTORY = max(10, getattr(self.config, "MAX_EVENT_HISTORY", 100))
@@ -627,6 +631,21 @@ class ProductionRuntime:
                 }
             )
         )
+        if self.match_override_mgr is not None:
+            _match_override_handlers = MatchOverrideHandlers(
+                match_override_mgr=self.match_override_mgr,
+                demo_mgr=self.demo_mgr,
+                is_admin_request=self.is_admin_request,
+            )
+            self.app.include_router(
+                create_match_overrides_router(
+                    {
+                        "list_match_overrides": _match_override_handlers.list_match_overrides,
+                        "upsert_match_override": _match_override_handlers.upsert_match_override,
+                        "delete_match_override": _match_override_handlers.delete_match_override,
+                    }
+                )
+            )
         self.app.include_router(
             create_queue_router(
                 {
@@ -3364,6 +3383,7 @@ class ProductionRuntime:
             _tracker_delivery_from_result=self._tracker_delivery_from_result,
             record_queue_delivery=self.record_queue_delivery,
             refresh_plex_terminal_progress=self._refresh_plex_terminal_progress,
+            match_override_mgr=self.match_override_mgr,
             record_webhook_request=record_webhook_request,
         )
 
@@ -3763,6 +3783,7 @@ self.addEventListener('fetch', (event) => {{
             max_uncompressed_bytes=MAX_BACKUP_UNCOMPRESSED_BYTES,
             write_restored_file_fn=write_restored_file,
             get_schedule_status=self.get_backup_schedule_status,
+            match_override_mgr=self.match_override_mgr,
         )
 
     def _backup_handlers(self) -> BackupHandlers:
@@ -4054,6 +4075,7 @@ self.addEventListener('fetch', (event) => {{
             _aggregate_delivery_status=self._aggregate_delivery_status,
             _tracker_delivery_from_result=self._tracker_delivery_from_result,
             update_source_event_delivery=self.update_event_tracker_delivery,
+            match_override_mgr=self.match_override_mgr,
         )
         return ManualScrobbleHandlers(
             workflow=workflow,

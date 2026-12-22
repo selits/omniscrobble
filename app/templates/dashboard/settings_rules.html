@@ -77,4 +77,21 @@
                         </p>
                         <textarea id="settings-rules-ignore-paths" rows="3" placeholder="/extras/&#10;/behind the scenes/&#10;\\.sample\\." class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px u-font-family-monospace u-resize-vertical"></textarea>
                     </div>
+
+                    <!-- Persistent Catalog Match Overrides -->
+                    <div id="settings-match-overrides-section" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
+                        <div style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;" class="u-margin-bottom-8px">
+                            <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-display-flex u-align-items-center u-gap-6px">
+                                <span>🧩</span> Catalog Match Overrides
+                            </div>
+                            <button type="button" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-font-size-11px" onclick="loadMatchOverrides()">Refresh</button>
+                        </div>
+                        <p class="u-font-size-12px u-color-text-muted u-margin-0-0-10px u-line-height-1-4">
+                            Saved show and movie ID mappings created from Fix Match. Automatically applied to future webhooks, polling sessions, and reconciliation scans.
+                        </p>
+                        <div id="settings-match-overrides-status" class="u-display-none u-padding-6px-10px u-border-radius-6px u-font-size-12px u-margin-bottom-8px" aria-live="polite"></div>
+                        <div id="settings-match-overrides-list" class="u-display-flex u-flex-direction-column u-gap-6px">
+                            <div class="u-font-size-12px u-color-text-muted">Open this tab to load saved overrides.</div>
+                        </div>
+                    </div>
                 </div>

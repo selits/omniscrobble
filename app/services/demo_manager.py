@@ -1457,6 +1457,30 @@ class DemoManager:
             },
         }
 
+    def get_demo_match_overrides(self) -> list[dict[str, Any]]:
+        now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc).isoformat()
+        return [
+            {
+                "id": "demo-override-fnl",
+                "media_type": "episode",
+                "server_type": "plex",
+                "match_title": "Friday Night Lights",
+                "normalized_title": "friday night lights",
+                "match_year": 2006,
+                "show_rating_key": None,
+                "ids": {"imdb": "tt0758745", "tmdb": 2178, "tvdb": 79480},
+                "ids_scope": "show",
+                "override_title": "Friday Night Lights",
+                "override_show_year": 2006,
+                "override_year": None,
+                "notes": "Demo show-level catalog override",
+                "hit_count": 7,
+                "last_applied_at": now,
+                "created_at": now,
+                "updated_at": now,
+            }
+        ]
+
     def get_demo_analytics_summary(self, period: str = "all") -> dict[str, Any]:
         if self.analytics is not None:
             result: dict[str, Any] = self.analytics.get_summary(period=period, demo=True)

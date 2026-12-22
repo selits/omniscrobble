@@ -599,6 +599,12 @@
             if (epRow) epRow.style.display = isEpisode ? 'flex' : 'none';
             if (yearLabel) yearLabel.textContent = isEpisode ? 'Show Premiere Year' : 'Release Year';
             if (titleLabel) titleLabel.textContent = isEpisode ? 'Episode Title' : 'Movie Title';
+            const rememberLabel = document.getElementById('fix-match-remember-label');
+            if (rememberLabel) {
+                rememberLabel.textContent = isEpisode
+                    ? 'Remember this mapping for future episodes'
+                    : 'Remember this mapping for future watches';
+            }
         }
 
         function openFixMatchModal(eventId) {
@@ -619,6 +625,16 @@
             const yearValue = isEpisode ? (media.show_year ?? '') : (media.year ?? '');
 
             document.getElementById('fix-match-event-id').value = String(ev.event_id || '');
+            document.getElementById('fix-match-orig-title').value = title;
+            document.getElementById('fix-match-orig-show-title').value = showTitle;
+            document.getElementById('fix-match-orig-year').value = yearValue !== null && yearValue !== undefined ? String(yearValue) : '';
+            document.getElementById('fix-match-server-type').value = String(media.server_type || ev.server || 'any').toLowerCase();
+            const rawMeta = media.raw_payload && typeof media.raw_payload === 'object' ? media.raw_payload.Metadata : null;
+            const rawItem = media.raw_payload && typeof media.raw_payload === 'object' ? media.raw_payload.Item : null;
+            const showRk = isEpisode
+                ? (rawMeta?.grandparentRatingKey || rawItem?.SeriesId || '')
+                : (media.rating_key || '');
+            document.getElementById('fix-match-show-rating-key').value = showRk ? String(showRk) : '';
             document.getElementById('fix-match-type').value = mediaType;
             document.getElementById('fix-match-show-title').value = showTitle;
             document.getElementById('fix-match-title').value = title;
@@ -628,6 +644,12 @@
             document.getElementById('fix-match-imdb').value = idSource.imdb ? String(idSource.imdb) : '';
             document.getElementById('fix-match-tmdb').value = idSource.tmdb ? String(idSource.tmdb) : '';
             document.getElementById('fix-match-tvdb').value = idSource.tvdb ? String(idSource.tvdb) : '';
+            const anilistInput = document.getElementById('fix-match-anilist');
+            if (anilistInput) anilistInput.value = idSource.anilist ? String(idSource.anilist) : '';
+            const malInput = document.getElementById('fix-match-mal');
+            if (malInput) malInput.value = idSource.mal ? String(idSource.mal) : '';
+            const rememberEl = document.getElementById('fix-match-remember');
+            if (rememberEl) rememberEl.checked = false;
             document.getElementById('fix-match-watched-at').value = ev.timestamp ? String(ev.timestamp) : '';
             document.getElementById('fix-match-search-input').value = isEpisode ? (showTitle || title) : title;
             document.getElementById('fix-match-search-results').replaceChildren();
@@ -756,9 +778,21 @@
             const imdb = document.getElementById('fix-match-imdb')?.value.trim() || '';
             const tmdb = document.getElementById('fix-match-tmdb')?.value.trim() || '';
             const tvdb = document.getElementById('fix-match-tvdb')?.value.trim() || '';
+            const anilist = document.getElementById('fix-match-anilist')?.value.trim() || '';
+            const mal = document.getElementById('fix-match-mal')?.value.trim() || '';
             if (imdb) ids.imdb = imdb;
             if (tmdb) ids.tmdb = /^\d+$/.test(tmdb) ? parseInt(tmdb, 10) : tmdb;
             if (tvdb) ids.tvdb = /^\d+$/.test(tvdb) ? parseInt(tvdb, 10) : tvdb;
+            if (anilist) ids.anilist = /^\d+$/.test(anilist) ? parseInt(anilist, 10) : anilist;
+            if (mal) ids.mal = /^\d+$/.test(mal) ? parseInt(mal, 10) : mal;
+
+            const rememberMapping = Boolean(document.getElementById('fix-match-remember')?.checked);
+            const origTitle = document.getElementById('fix-match-orig-title')?.value.trim() || '';
+            const origShowTitle = document.getElementById('fix-match-orig-show-title')?.value.trim() || '';
+            const origYearRaw = document.getElementById('fix-match-orig-year')?.value.trim() || '';
+            const origYear = /^\d{4}$/.test(origYearRaw) ? parseInt(origYearRaw, 10) : undefined;
+            const matchServerType = document.getElementById('fix-match-server-type')?.value.trim() || 'any';
+            const showRatingKey = document.getElementById('fix-match-show-rating-key')?.value.trim() || undefined;
 
             const trackers = FIX_MATCH_TRACKERS.filter((t) => document.getElementById(`fix-match-trk-${t}`)?.checked);
             if (!trackers.length) {
@@ -787,6 +821,13 @@
                 show_ids: isEpisode ? ids : {},
                 watched_at: watchedAt,
                 source_event_id: eventId || undefined,
+                remember_mapping: rememberMapping,
+                match_server_type: rememberMapping ? matchServerType : undefined,
+                original_title: rememberMapping && !isEpisode && origTitle ? origTitle : undefined,
+                original_show_title: rememberMapping && isEpisode && origShowTitle ? origShowTitle : undefined,
+                original_year: rememberMapping && !isEpisode ? origYear : undefined,
+                original_show_year: rememberMapping && isEpisode ? origYear : undefined,
+                show_rating_key: rememberMapping ? showRatingKey : undefined,
                 trackers,
             };
 
@@ -820,7 +861,8 @@
                 await fetchEvents();
                 if (state === 'success' || state === 'queued') {
                     if (statusEl) {
-                        setStatusBanner(statusEl, state === 'success' ? '✓ Re-sent and updated originating Activity row.' : '↻ Saved for automatic retry.', { tone: state === 'success' ? 'success' : 'warning' });
+                        const savedSuffix = data?.match_override_saved ? ' and saved match override.' : '.';
+                        setStatusBanner(statusEl, state === 'success' ? `✓ Re-sent and updated originating Activity row${savedSuffix}` : `↻ Saved for automatic retry${savedSuffix}`, { tone: state === 'success' ? 'success' : 'warning' });
                     }
                     window.setTimeout(() => closeFixMatchModal(), 900);
                 } else if (state === 'skipped') {

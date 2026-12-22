@@ -298,11 +298,13 @@ class ParsedMedia(BaseModel):
             show_obj: dict[str, Any] = {"title": show_title}
             if show_year:
                 show_obj["year"] = show_year
+            if self.show_ids:
+                show_obj["ids"] = self.show_ids
             episode_obj: dict[str, Any] = {
                 "season": self.season if self.season is not None else 1,
                 "number": self.episode if self.episode is not None else 1,
             }
-            if self.ids:
+            if self.ids and self.ids_scope != "show":
                 episode_obj["ids"] = self.ids
             if self.title:
                 episode_obj["title"] = self.title

@@ -11,7 +11,7 @@ import json
 import logging
 import re
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from app.clients.anilist_client import AniListClient
 from app.clients.mal_client import MyAnimeListClient
@@ -20,6 +20,9 @@ from app.media_identity import positive_number, split_release_year, title_key
 from app.plex_parser import ParsedMedia
 from app.services.atomic_writer import atomic_write_json
 from app.transports import TransportFactory
+
+if TYPE_CHECKING:
+    from app.services.match_override_manager import MatchOverrideManager
 
 logger = logging.getLogger("omniscrobble.anime_resolver")
 
@@ -39,12 +42,14 @@ class AnimeResolver:
         cache_file: Optional[Path] = None,
         *,
         transport_factory: TransportFactory | None = None,
+        match_override_mgr: Optional[MatchOverrideManager] = None,
     ) -> None:
         self._transport_factory = transport_factory
         self.config = config
         self.anilist = anilist_client or AniListClient(config=config, transport_factory=self._transport_factory)
         self.mal = mal_client or MyAnimeListClient(config=config, transport_factory=self._transport_factory)
         self.cache_file = cache_file or config.ANIME_CACHE_FILE
+        self.match_override_mgr = match_override_mgr
         self._cache: dict[str, Any] = {}
         self.load_cache()
 
@@ -79,8 +84,8 @@ class AnimeResolver:
 
     def is_explicit_anime(self, media: ParsedMedia) -> bool:
         """Check if media is explicitly marked as anime through IDs, libraries, or GUIDs."""
-        # 1. Direct IDs
-        if any(k in media.ids for k in ("anilist", "mal", "anidb")):
+        # 1. Direct IDs (check show_ids as well so show-scoped episode overrides work)
+        if any(k in media.ids or k in media.show_ids for k in ("anilist", "mal", "anidb")):
             return True
 
         # 2. Library Section
@@ -101,12 +106,15 @@ class AnimeResolver:
 
         Returns None if media is determined not to be anime.
         """
+        has_anime_ids = any(positive_number(media.ids.get(k) or media.show_ids.get(k)) for k in ("anilist", "mal"))
+        if self.match_override_mgr is not None and not has_anime_ids:
+            media, _ = self.match_override_mgr.apply_to_media(media, record_hit=False)
         title = media.show_title or media.title
         release_year = media.show_year if media.media_type == "episode" else (media.show_year or media.year)
         search_title, year = split_release_year(title, release_year)
         clean_t = self.clean_title(search_title)
-        anilist_id = positive_number(media.ids.get("anilist"))
-        mal_id = positive_number(media.ids.get("mal"))
+        anilist_id = positive_number(media.ids.get("anilist")) or positive_number(media.show_ids.get("anilist"))
+        mal_id = positive_number(media.ids.get("mal")) or positive_number(media.show_ids.get("mal"))
         if not clean_t and not anilist_id:
             return None
 

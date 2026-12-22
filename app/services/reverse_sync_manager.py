@@ -5,12 +5,14 @@ detects discrepancies, and executes selective or automated bi-directional synchr
 while suppressing webhook echo loops.
 """
 
+from __future__ import annotations
+
 import asyncio
 import inspect
 import logging
 from collections.abc import Callable
 from functools import lru_cache
-from typing import Any, Literal, Optional
+from typing import TYPE_CHECKING, Any, Literal, Optional
 
 from app.clients.emby_api_client import EmbyApiClient
 from app.clients.jellyfin_api_client import JellyfinApiClient
@@ -38,6 +40,9 @@ from app.services.server_reconciliation import (
     trakt_rating_payload,
 )
 from app.transports import TransportFactory
+
+if TYPE_CHECKING:
+    from app.services.match_override_manager import MatchOverrideManager
 
 logger = logging.getLogger("omniscrobble.reverse_sync")
 
@@ -74,6 +79,7 @@ class ReverseSyncManager:
         eligibility_policy: EligibilityPolicy | None = None,
         active_viewing: Callable[[ParsedMedia, str | None], bool] | None = None,
         on_progress: Callable[[dict[str, Any]], Any] | None = None,
+        match_override_mgr: MatchOverrideManager | None = None,
     ):
         self._transport_factory = transport_factory
         self._sleep = resolve_sleep(sleep)
@@ -82,6 +88,7 @@ class ReverseSyncManager:
         self._settings = settings
         self._active_viewing = active_viewing
         self._on_progress = on_progress
+        self.match_override_mgr = match_override_mgr
         self.eligibility = eligibility_policy or EligibilityPolicy(
             media_filter=self.settings.is_media_allowed,
             tracker_enabled=lambda tracker: self.settings.is_tracker_enabled(tracker),
@@ -425,22 +432,25 @@ class ReverseSyncManager:
 
     async def _read_server_library(self, client: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Read all movie and episode rows from a media server library."""
+        server_name = str(getattr(client, "server_type", "plex") or "plex")
         movies: list[dict[str, Any]] = []
         episodes: list[dict[str, Any]] = []
         for section in await client.get_library_sections():
             section_type = section.get("type")
             if section_type == "movie":
                 rows = await client.get_movies(section["key"])
-                movies.extend(
-                    {**row, "library_section_title": row.get("library_section_title") or section.get("title")}
-                    for row in rows
-                )
+                for row in rows:
+                    item = {**row, "library_section_title": row.get("library_section_title") or section.get("title")}
+                    if self.match_override_mgr is not None:
+                        item = self.match_override_mgr.apply_to_library_row("movie", server_name, item)
+                    movies.append(item)
             elif section_type == "show":
                 rows = await client.get_episodes(section["key"])
-                episodes.extend(
-                    {**row, "library_section_title": row.get("library_section_title") or section.get("title")}
-                    for row in rows
-                )
+                for row in rows:
+                    item = {**row, "library_section_title": row.get("library_section_title") or section.get("title")}
+                    if self.match_override_mgr is not None:
+                        item = self.match_override_mgr.apply_to_library_row("episode", server_name, item)
+                    episodes.append(item)
         return movies, episodes
 
     async def scan_discrepancies(
@@ -587,10 +597,15 @@ class ReverseSyncManager:
                         kind, rows = "episode", await client.get_episodes(section["key"])
                     else:
                         continue
-                    source_rows = [
-                        {**row, "library_section_title": row.get("library_section_title") or section.get("title")}
-                        for row in rows
-                    ]
+                    source_rows = []
+                    for row in rows:
+                        row_item = {
+                            **row,
+                            "library_section_title": row.get("library_section_title") or section.get("title"),
+                        }
+                        if self.match_override_mgr is not None:
+                            row_item = self.match_override_mgr.apply_to_library_row(kind, server_name, row_item)
+                        source_rows.append(row_item)
                     diff.extend(
                         library.compare(
                             server_name,

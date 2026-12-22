@@ -37,6 +37,8 @@ class ManualScrobbleHandlers:
             if payload.source_event_id:
                 demo_response["source_event_id"] = payload.source_event_id
                 demo_response["source_event_updated"] = True
+            if payload.remember_mapping:
+                demo_response["match_override_saved"] = True
             return demo_response
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
