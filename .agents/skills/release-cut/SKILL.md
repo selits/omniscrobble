@@ -66,6 +66,8 @@ Follow this 6-step procedure whenever cutting a Semantic Versioning release (`vX
   git push origin vX.Y.Z
   ```
 
+- [ ] Verify the automated `Release & Multi-Arch Container Build` workflow succeeds and publishes the GitHub Release on `/releases` (if a release is missing, publish manually via `gh release create vX.Y.Z --title "Omniscrobble vX.Y.Z"`).
+
 ### 6. Update Obsidian Roadmap & Companion Plans
 - [ ] Update `MASTER_PLAN.md` in the Obsidian vault to reflect the released version and merged PRs.
 - [ ] Mark completed companion plans as `completed` / archived so remaining open plans stay accurate.
