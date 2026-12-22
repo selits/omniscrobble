@@ -1,5 +1,20 @@
 # Release Notes
 
+## v4.4.0 (2026-12-22)
+
+### Added
+
+- **Persistent Catalog Match Memory & Overrides (#151):** Persistent match override storage (`data/match_overrides.json`), resolution integration before fallback search, and dashboard management UI.
+- **Dashboard Runtime Settings Parity (#153):** Exposed runtime configuration controls in Settings Hub with `.env` fallback and source badges so existing `.env` setups remain fully backwards compatible.
+- **Tautulli Webhook Ingestion Support (#154):** Added `app/tautulli_parser.py`, `/webhook/tautulli` and `/tautulli` endpoints, `TAUTULLI_ENABLED=false` default, Settings Hub listener/template, and full downstream parity (Incognito, activity, decision trace).
+- **Trakt-Independent Simkl Reconciliation & Anime Cross-Sync (#155):** Added `server_to_simkl` library reconciliation and direct `trakt_to_anilist`, `simkl_to_anilist`, `trakt_to_mal`, and `simkl_to_mal` cross-tracker sync modes with serial pacing and Simkl-only execution.
+- **Up Next & Upcoming Releases Dashboard Card (#156):** Added `GET /api/up-next`, 5-minute cached Sonarr/Radarr calendar fetching, and the responsive Up Next / Calendar dashboard card with `mask_private` short-circuiting and Demo Mode parity.
+- **Custom Trakt Lists, Simkl Watchlist & MDBList Content Bridge (#157):** Added SSRF-safe multi-source Content Bridge list ingestion (`trakt_watchlist`, `trakt_list`, `simkl_watchlist` including movies/shows/anime, and HTTPS-only `mdblist_url` with DNS offload and 2 MiB size cap), per-source `*Arr` routing/tags, and admin-gated `/api/arr/sources` CRUD + UI.
+
+### Changed
+
+- **CI & Test Performance (#152, #158):** Added `pytest-xdist` parallel unit execution (`-n auto` in CI and release workflows), Playwright browser caching with 3-tier WebKit dependency fallback, and split `build`/`deploy` jobs in `.github/workflows/deploy-pages.yml` to prevent GitHub Pages artifact indexing races.
+
 ## v4.3.2 (2026-12-22)
 
 ### Changed
