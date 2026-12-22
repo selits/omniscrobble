@@ -14,7 +14,7 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import timezone
 from pathlib import Path
-from typing import Annotated, Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional, cast
 
 import httpx
 import uvicorn as uvicorn
@@ -41,7 +41,7 @@ from app.clients.sonarr_client import parse_radarr_webhook as parse_radarr_webho
 from app.clients.sonarr_client import parse_sonarr_webhook as parse_sonarr_webhook
 from app.clients.tmdb_client import TMDbClient as TMDbClient
 from app.clients.trakt_client import TraktClient as TraktClient
-from app.clocks import Sleep, resolve_sleep, wait_for_event
+from app.clocks import Clock, Sleep, resolve_sleep, wait_for_event
 from app.composition import ProductionServices, build_services
 from app.config import Config
 from app.dependencies import TrackerClients
@@ -55,7 +55,8 @@ from app.media_identity import (
     playback_source,
 )
 from app.metrics import MetricsRegistry
-from app.plex_parser import ParsedMedia, PlexItemState, PlexSessionObservation
+from app.plex_parser import ParsedMedia as _ParsedMedia
+from app.plex_parser import PlexItemState, PlexSessionObservation
 from app.plex_parser import parse_plex_webhook as parse_plex_webhook
 from app.resources import construction_scope
 from app.routes.accounts import DashboardAccountHandlers
@@ -438,7 +439,7 @@ class AdminUnlockRequest(BaseModel):
 class ProductionRuntime:
     """Own the complete route graph, state, policy callbacks and worker references."""
 
-    ParsedMedia = ParsedMedia
+    ParsedMedia = _ParsedMedia
     TEMPLATES_DIR = TEMPLATES_DIR
     COMPONENTS_DIR = COMPONENTS_DIR
     AUTH_LOCKED_HTML = AUTH_LOCKED_HTML
@@ -458,15 +459,15 @@ class ProductionRuntime:
 
     def __init__(
         self,
-        config,
+        config: Any,
         services: ProductionServices | None = None,
         *,
         version: str,
-        clock=None,
-        monotonic=None,
+        clock: Clock | None = None,
+        monotonic: Callable[[], float] | None = None,
         transport_factory: TransportFactory | None = None,
         sleep: Sleep | None = None,
-    ):
+    ) -> None:
         self.config = config
         self.Config = config
         self.APP_VERSION = version
@@ -504,7 +505,7 @@ class ProductionRuntime:
             resources.callback(setattr, archive, "backupCount", archive.backupCount)
             self._assemble()
 
-    def _assemble(self):
+    def _assemble(self) -> None:
         """Register the complete controller before publishing its graph bindings."""
         self.log_mgr = self.application_services.logs
         self.lifecycle = ApplicationLifecycle(
@@ -526,7 +527,7 @@ class ProductionRuntime:
         self.playback_mgr = self.application_services.playback
         self.queue_mgr = self.application_services.queue
         self.user_mgr = self.application_services.users
-        self.cowatch_mgr = self.household_mgr = self.application_services.household
+        self.cowatch_mgr = self.household_mgr = cast(HouseholdManager, self.application_services.household)
         self.reverse_sync_mgr = self.application_services.reconciliation
         self.notifier = self.application_services.notifications
         self.notifier._metrics = self.metrics_registry
@@ -982,7 +983,7 @@ class ProductionRuntime:
             is_admin_request=self.is_admin_request,
             mask_username=self.mask_username,
             anime_resolver=self.anime_resolver,
-            parsed_media_type=ParsedMedia,
+            parsed_media_type=_ParsedMedia,
             tmdb=self.tmdb,
             letterboxd=self.letterboxd,
             refresh_expired_diary_snapshot=self.refresh_diary_snapshot_if_expired,
@@ -1043,52 +1044,52 @@ class ProductionRuntime:
         self.application_services.activity = self.activity_delivery_mgr
 
     @property
-    def queue_worker_task(self):
+    def queue_worker_task(self) -> Any:
         return self.application_services.worker_tasks.get("queue")
 
     @property
-    def reverse_sync_worker_task(self):
+    def reverse_sync_worker_task(self) -> Any:
         return self.application_services.worker_tasks.get("reconciliation")
 
     @property
-    def scrobble_heartbeat_worker_task(self):
+    def scrobble_heartbeat_worker_task(self) -> Any:
         return self.application_services.worker_tasks.get("heartbeat")
 
     @property
-    def weekly_digest_worker_task(self):
+    def weekly_digest_worker_task(self) -> Any:
         return self.application_services.worker_tasks.get("digest")
 
     @property
-    def arr_watchlist_worker_task(self):
+    def arr_watchlist_worker_task(self) -> Any:
         return self.application_services.worker_tasks.get("acquisition")
 
     @property
-    def partner_refresh_worker_task(self):
+    def partner_refresh_worker_task(self) -> Any:
         return self.application_services.worker_tasks.get("partner_refresh")
 
     @property
-    def background_cloud_sync_task(self):
+    def background_cloud_sync_task(self) -> Any:
         return self.application_services.worker_tasks.get("cloud_sync")
 
     @property
-    def token_monitor_task(self):
+    def token_monitor_task(self) -> Any:
         return self.application_services.worker_tasks.get("token_monitor")
 
-    def now(self, tz=None):
+    def now(self, tz: datetime.tzinfo | None = None) -> datetime.datetime:
         return datetime.datetime.fromtimestamp(self.clock(), tz=tz)
 
-    def create_task(self, coroutine):
+    def create_task(self, coroutine: Any) -> asyncio.Task[Any]:
         return self.lifecycle.create_task(coroutine)
 
     @property
-    def pending_tasks(self):
+    def pending_tasks(self) -> Any:
         return self.lifecycle.pending_tasks
 
-    async def aclose(self):
+    async def aclose(self) -> None:
         await self.lifecycle.aclose()
 
     @asynccontextmanager
-    async def lifespan(self, app):
+    async def lifespan(self, app: Any) -> Any:
         self._event_loop = asyncio.get_running_loop()
         try:
             self.refresh_diary_snapshot()
@@ -1223,7 +1224,7 @@ class ProductionRuntime:
         except Exception as e:
             self.logger.warning(f"Could not save stats to {self.STATS_FILE}: {e}")
 
-    def record_watch_stat(self, media: ParsedMedia) -> None:
+    def record_watch_stat(self, media: _ParsedMedia) -> None:
         """Increment scrobble counters and accumulate exact or estimated watch minutes."""
         self.scrobble_stats["total"] = self.scrobble_stats.get("total", 0) + 1
         if media.media_type == "movie":
@@ -1390,7 +1391,7 @@ class ProductionRuntime:
             return named_profile_key(requested)
         return None
 
-    async def queue_worker_loop(self):
+    async def queue_worker_loop(self) -> None:
         """Background worker periodically checking and retrying offline queued events."""
         last_prune_time = 0.0
         while True:
@@ -1412,6 +1413,10 @@ class ProductionRuntime:
 
                 if not self.queue_mgr._future_schema_version and self.queue_mgr.get_pending_count() > 0:
                     self.logger.debug("Background queue worker draining pending offline items...")
+
+                    def _on_collection_recovered(trk: str, scope: str) -> None:
+                        self.create_task(self.notifier.record_recovery(trk, opaque_account_scope(scope), "collection"))
+
                     await self.process_queue(
                         self.trakt,
                         self.queue_mgr,
@@ -1422,9 +1427,7 @@ class ProductionRuntime:
                         settings_manager=self.settings_mgr,
                         collection_enabled=self.settings_mgr.is_sync_collection_enabled,
                         metrics_registry=self.metrics_registry,
-                        on_collection_recovered=lambda trk, scope: self.create_task(
-                            self.notifier.record_recovery(trk, opaque_account_scope(scope), "collection")
-                        ),
+                        on_collection_recovered=_on_collection_recovered,
                     )
                 if not self.queue_mgr._future_schema_version:
                     try:
@@ -1453,7 +1456,7 @@ class ProductionRuntime:
             finally:
                 self.queue_mgr.next_worker_check_at = None
 
-    async def reverse_sync_worker_loop(self):
+    async def reverse_sync_worker_loop(self) -> None:
         """Background worker periodically executing reverse sync reconciliation if enabled."""
         self.logger.info("Reverse sync background worker started...")
         while True:
@@ -1490,7 +1493,7 @@ class ProductionRuntime:
                 self.logger.error(self.log_mgr.sanitize_line(f"Error in periodic reverse sync worker: {e}"))
                 await self.sleep(5.0)
 
-    async def token_monitor_worker_loop(self):
+    async def token_monitor_worker_loop(self) -> None:
         """Background worker periodically evaluating token validity and dispatching proactive health alerts."""
         # Initial pause after boot before first proactive cycle
         await self.sleep(10.0)
@@ -1617,7 +1620,7 @@ class ProductionRuntime:
                 self.logger.error(self.log_mgr.sanitize_line(f"Error in session polling worker: {exc}"))
                 await self.sleep(10.0)
 
-    async def arr_watchlist_worker_loop(self):
+    async def arr_watchlist_worker_loop(self) -> None:
         """Background worker periodically polling Trakt Watchlist and adding missing items to Sonarr/Radarr."""
         if not self.config.AUTO_ADD_FROM_WATCHLIST or self.config.ARR_WATCHLIST_INTERVAL <= 0:
             return
@@ -1637,7 +1640,7 @@ class ProductionRuntime:
             except Exception as e:
                 self.logger.error(self.log_mgr.sanitize_line(f"Error in periodic Arr watchlist worker: {e}"))
 
-    async def partner_token_refresh_loop(self):
+    async def partner_token_refresh_loop(self) -> None:
         """Background worker periodically refreshing secondary partner and multi-user OAuth tokens before expiration."""
         while True:
             try:
@@ -1673,7 +1676,7 @@ class ProductionRuntime:
                         and getattr(simkl_client, "_reauth_required", False) is not True
                         and hasattr(simkl_client, "refresh_access_token")
                     ):
-                        simkl_info = getattr(simkl_client, "get_token_info", lambda: {})()
+                        simkl_info: dict[str, Any] = getattr(simkl_client, "get_token_info", lambda: {})()
                         if (
                             isinstance(simkl_info, dict)
                             and simkl_info.get("refreshable")
@@ -1684,8 +1687,8 @@ class ProductionRuntime:
                     # 3. Partner MAL token refresh
                     mal_client = self.user_mgr.get_tracker_client(target_user, "mal")
                     if mal_client and mal_client.is_authenticated() and hasattr(mal_client, "refresh_token"):
-                        token_info = getattr(mal_client, "get_token_info", lambda: {})()
-                        if token_info.get("expires_in", 999999) < 86400:
+                        mal_token_info: dict[str, Any] = getattr(mal_client, "get_token_info", lambda: {})()
+                        if int(mal_token_info.get("expires_in", 999999)) < 86400:
                             self.logger.info(f"Proactive token refresh: refreshing MAL token for @{target_user}...")
                             await mal_client.refresh_token()
             except asyncio.CancelledError:
@@ -1693,7 +1696,7 @@ class ProductionRuntime:
             except Exception as e:
                 self.logger.error(self.log_mgr.sanitize_line(f"Error in partner token refresh loop: {e}"))
 
-    async def background_cloud_sync_worker_loop(self):
+    async def background_cloud_sync_worker_loop(self) -> None:
         """Background worker periodically executing automated cloud reconciliation and Letterboxd diary export."""
         interval_hours = max(1, getattr(self.config, "BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS", 24))
         interval_seconds = interval_hours * 3600
@@ -1748,14 +1751,14 @@ class ProductionRuntime:
             return None
 
     @staticmethod
-    def _is_plex_server_owner(media: ParsedMedia) -> bool:
+    def _is_plex_server_owner(media: _ParsedMedia) -> bool:
         raw = media.raw_payload if isinstance(media.raw_payload, dict) else {}
         if raw.get("owner") is False:
             return False
         source = playback_source(media.server_type, media.username, media.player, media.device, media.raw_payload)
         return raw.get("owner") is True or normalize_plex_account_id(source.reference.source.account) == "1"
 
-    def _allows_plex_playback_poll(self, media: ParsedMedia) -> bool:
+    def _allows_plex_playback_poll(self, media: _ParsedMedia) -> bool:
         allowed_users = self.config.PLEX_ALLOWED_USERS
         return (
             self.settings_mgr.is_server_enabled("plex")
@@ -1819,7 +1822,7 @@ class ProductionRuntime:
                 elif not self.settings_mgr.is_server_enabled("plex"):
                     state = "listener_disabled"
                 else:
-                    deferred_starts: list[tuple[PlexStartDelivery, ParsedMedia]] = []
+                    deferred_starts: list[tuple[PlexStartDelivery, _ParsedMedia]] = []
                     self.playback_mgr.apply_plex_poll(
                         *playback,
                         candidates,
@@ -1835,12 +1838,12 @@ class ProductionRuntime:
                     for send, media in deferred_starts:
                         self.create_task(send(media))
                     for session, _ in candidates:
-                        gen = session.get("_generation")
+                        candidate_gen = session.get("_generation")
                         if (
-                            isinstance(gen, str)
+                            isinstance(candidate_gen, str)
                             and self.playback_mgr.viewing_progress_context(session["parsed_media"])[1] is not None
                         ):
-                            self._plex_awaiting_retry_counts.pop(gen, None)
+                            self._plex_awaiting_retry_counts.pop(candidate_gen, None)
                     if not outcomes:
                         state = "no_current_result"
                     elif not outcomes["measured"]:
@@ -1881,7 +1884,7 @@ class ProductionRuntime:
         self.logger.debug("Plex playback session poll state=%s.", state)
         return read_failure is None
 
-    async def _refresh_plex_terminal_progress(self, media: ParsedMedia) -> PlexTerminalProgress:
+    async def _refresh_plex_terminal_progress(self, media: _ParsedMedia) -> PlexTerminalProgress:
         """Look up measured progress and reserve a deferred check for unresolved completion events."""
         if not self.settings_mgr.is_server_enabled("plex") or not self.reverse_sync_mgr.plex.is_configured():
             return PlexTerminalProgress(media)
@@ -1891,11 +1894,11 @@ class ProductionRuntime:
         if media.event == "media.pause":
             deadline = self.monotonic() + PLEX_PLAYBACK_READ_TIMEOUT
             return PlexTerminalProgress(await self._lookup_plex_terminal_progress(media, candidate, deadline))
-        deadline = media._plex_terminal_retry_deadline
-        if deadline is not None:
-            if self.monotonic() >= deadline:
+        retry_deadline = media._plex_terminal_retry_deadline
+        if retry_deadline is not None:
+            if self.monotonic() >= retry_deadline:
                 return PlexTerminalProgress(media)
-            return PlexTerminalProgress(await self._lookup_plex_terminal_progress(media, candidate, deadline))
+            return PlexTerminalProgress(await self._lookup_plex_terminal_progress(media, candidate, retry_deadline))
 
         generation = candidate[1]["_generation"]
         deadline_epoch = self.clock() + PLEX_TERMINAL_RESOLUTION_WINDOW
@@ -1963,8 +1966,8 @@ class ProductionRuntime:
         return resumed
 
     async def _lookup_plex_terminal_progress(
-        self, media: ParsedMedia, candidate: PlexPollCandidate, deadline: float
-    ) -> ParsedMedia | None:
+        self, media: _ParsedMedia, candidate: PlexPollCandidate, deadline: float
+    ) -> _ParsedMedia | None:
         playback, _ = await self._read_plex_playback("terminal lookup", deadline - self.monotonic())
         current = self.playback_mgr.plex_terminal_poll_candidate(media, self.config.PLEX_ALLOWED_USERS)
         if (
@@ -2077,7 +2080,7 @@ class ProductionRuntime:
         self.logger.debug("Plex terminal lookup found no eligible measured playback position.")
         return media
 
-    async def _retry_plex_terminal_progress(self, media: ParsedMedia, generation: str, deadline: float) -> None:
+    async def _retry_plex_terminal_progress(self, media: _ParsedMedia, generation: str, deadline: float) -> None:
         """Give delayed observations one opportunity to settle without holding the webhook request."""
         await self.sleep(max(0.0, deadline - self.monotonic() - PLEX_PLAYBACK_READ_TIMEOUT))
         if (
@@ -2110,7 +2113,7 @@ class ProductionRuntime:
                     return PLEX_AWAITING_MEASUREMENT_RETRY_SECONDS
         return 60.0
 
-    async def scrobble_heartbeat_worker_loop(self):
+    async def scrobble_heartbeat_worker_loop(self) -> None:
         """Refresh measured Plex progress and send due Trakt keep-alives."""
         self.logger.info("Scrobble heartbeat worker started (checking active streaming sessions every 60s)...")
         while True:
@@ -2247,13 +2250,13 @@ class ProductionRuntime:
 
     async def execute_simkl_scrobble(
         self,
-        parsed: ParsedMedia,
+        parsed: _ParsedMedia,
         action_taken: str,
         event: str,
         *,
         event_id: str | None = None,
         prepared: PreparedSimklCompletion | None = None,
-    ):
+    ) -> Any:
         """Dispatch playback scrobble event asynchronously to Simkl."""
         decision = self.multi_tracker.completion_policy.decide(
             parsed.media_type,
@@ -2291,11 +2294,11 @@ class ProductionRuntime:
             if event_id is not None:
                 self.record_queue_delivery(event_id, item.event_type, item.item_id, item.state, item.reason, 1)
 
-        async def send_completion():
+        async def send_completion() -> Any:
             nonlocal retry
             assert watched_at is not None
 
-            def send():
+            def send() -> Any:
                 if native_stop:
                     return self.simkl.scrobble_stop(parsed, progress=parsed.progress)
                 return self.simkl.sync_history(parsed, watched_at=watched_at)
@@ -2372,14 +2375,14 @@ class ProductionRuntime:
 
     async def execute_multi_tracker_dispatch(
         self,
-        parsed: ParsedMedia,
+        parsed: _ParsedMedia,
         action_taken: str,
         event: str,
         progress: float,
         event_id: str | None = None,
         *,
         prepared_simkl: PreparedSimklCompletion | None = None,
-    ):
+    ) -> Any:
         """Dispatch live events asynchronously to the secondary trackers and local diary."""
         states = self.multi_tracker.tracker_states()
         media_eligibility = self.multi_tracker.eligibility.media(parsed)
@@ -2495,8 +2498,10 @@ class ProductionRuntime:
                                 }
                                 continue
                             if capability == "ratings":
-                                rating = float(parsed.rating or 10) if key == "anilist" else int(parsed.rating or 10)
-                                response = await client.update_rating(anime_id, rating)
+                                if isinstance(client, AniListClient):
+                                    response = await client.update_rating(anime_id, float(parsed.rating or 10))
+                                else:
+                                    response = await client.update_rating(anime_id, int(parsed.rating or 10))
                             else:
                                 response = await self.multi_tracker.eligibility.send_anime_progress(
                                     parsed,
@@ -2572,7 +2577,7 @@ class ProductionRuntime:
 
     def log_event(
         self,
-        media: ParsedMedia,
+        media: _ParsedMedia,
         action: str,
         result: dict[str, Any],
         cowatch_status: Optional[dict[str, Any]] = None,
@@ -2677,7 +2682,7 @@ class ProductionRuntime:
 
     async def execute_cowatch_sync(
         self,
-        parsed: ParsedMedia,
+        parsed: _ParsedMedia,
         action: str,
         targets: Optional[list[str]] = None,
         selected_trackers: Optional[list[str]] = None,
@@ -2687,7 +2692,7 @@ class ProductionRuntime:
         revalidate_targets: bool = False,
         source_service: str | None = None,
         session_override: str | None = None,
-    ):
+    ) -> Any:
         """Deliver watched history or ratings to partner or household profiles.
 
         Dispatch to each target's authenticated cloud trackers.
@@ -2750,11 +2755,19 @@ class ProductionRuntime:
 
         def trakt_payload() -> dict[str, Any]:
             if is_rating:
-                return parsed.to_trakt_rating_payload()
-            return parsed.to_trakt_history_payload(watched_at=watched_at_ts)
+                rating_payload: dict[str, Any] = parsed.to_trakt_rating_payload()
+                return rating_payload
+            history_payload: dict[str, Any] = parsed.to_trakt_history_payload(watched_at=watched_at_ts)
+            return history_payload
 
         def enqueue_household(
-            payload: dict[str, Any], reason: str, user: str, *, response=None, interrupted=False, attempted=False
+            payload: dict[str, Any],
+            reason: str,
+            user: str,
+            *,
+            response: Any = None,
+            interrupted: bool = False,
+            attempted: bool = False,
         ) -> str:
             status = "pending"
             if attempted:
@@ -2897,7 +2910,7 @@ class ProductionRuntime:
                 self.metrics_registry.record_cowatch(state)
             return state
 
-        async def track_outcome(call, user: str, tracker: str):
+        async def track_outcome(call: Any, user: str, tracker: str) -> Any:
             try:
                 status = await call
             except Exception:
@@ -2926,7 +2939,7 @@ class ProductionRuntime:
                 and getattr(cw_trakt, "_reauth_required", False) is not True
             ):
 
-                async def _sync_trakt(u=target_user, client=cw_trakt):
+                async def _sync_trakt(u: str = target_user, client: Any = cw_trakt) -> str:
                     if not write_allowed(u, "trakt", delivery_capability, client):
                         self.logger.info(
                             self.log_mgr.sanitize_line(
@@ -3072,7 +3085,7 @@ class ProductionRuntime:
                 and getattr(cw_simkl, "_reauth_required", False) is not True
             ):
 
-                async def _sync_simkl(u=target_user, client=cw_simkl):
+                async def _sync_simkl(u: str = target_user, client: Any = cw_simkl) -> str:
                     if not write_allowed(u, "simkl", delivery_capability, client):
                         return "skipped"
                     try:
@@ -3210,7 +3223,13 @@ class ProductionRuntime:
 
             if ani_auth or mal_auth:
 
-                async def _sync_anime(u=target_user, a_auth=ani_auth, m_auth=mal_auth, c_ani=cw_anilist, c_mal=cw_mal):
+                async def _sync_anime(
+                    u: str = target_user,
+                    a_auth: bool = ani_auth,
+                    m_auth: bool = mal_auth,
+                    c_ani: Any = cw_anilist,
+                    c_mal: Any = cw_mal,
+                ) -> str:
                     try:
                         if not is_rating:
                             viewing_decision = self.multi_tracker.eligibility.live_viewing(parsed)
@@ -3280,7 +3299,7 @@ class ProductionRuntime:
 
     async def execute_cowatch_sync_for_event(
         self,
-        parsed: ParsedMedia,
+        parsed: _ParsedMedia,
         action: str,
         targets: list[str],
         event_id: str,
@@ -3314,6 +3333,10 @@ class ProductionRuntime:
 
     def _media_event_processor(self, *, record_webhook_request: bool = True) -> MediaEventProcessor:
         """Bind current owned dependencies for one stateless workflow invocation."""
+
+        def _update_delivery(event_id: str, updates: dict[str, str], result: dict[str, Any]) -> None:
+            self.update_event_tracker_delivery(event_id, updates, result)
+
         return MediaEventProcessor(
             config=self.config,
             settings_mgr=self.settings_mgr,
@@ -3337,7 +3360,7 @@ class ProductionRuntime:
             execute_cowatch_sync_for_event=self.execute_cowatch_sync_for_event,
             execute_multi_tracker_dispatch=self.execute_multi_tracker_dispatch,
             record_mirror_delivery=self.record_mirror_delivery,
-            update_event_tracker_delivery=self.update_event_tracker_delivery,
+            update_event_tracker_delivery=_update_delivery,
             _tracker_delivery_from_result=self._tracker_delivery_from_result,
             record_queue_delivery=self.record_queue_delivery,
             refresh_plex_terminal_progress=self._refresh_plex_terminal_progress,
@@ -3356,7 +3379,7 @@ class ProductionRuntime:
             next_plex_receipt=self.playback_mgr.next_plex_receipt,
         )
 
-    def get_webhook_info(self):
+    def get_webhook_info(self) -> Any:
         "Friendly information endpoint when /webhook is visited in a browser (HTTP GET)."
         return self._webhooks_handlers().get_webhook_info()
 
@@ -3366,21 +3389,24 @@ class ProductionRuntime:
     async def extract_webhook_payload(
         self, request: Request, endpoint_name: str = "webhook"
     ) -> Optional[dict[str, Any]]:
-        return await self._ingestion_handlers().extract_webhook_payload(request, endpoint_name)
+        payload: Optional[dict[str, Any]] = await self._ingestion_handlers().extract_webhook_payload(
+            request, endpoint_name
+        )
+        return payload
 
     def get_effective_excluded_libraries(self) -> list[str]:
         """Combines static Config.EXCLUDED_LIBRARIES with dynamic rules ignore_libraries."""
         return self._ingestion_handlers().get_effective_excluded_libraries()
 
     async def execute_automation_route(
-        self, parsed: ParsedMedia, evaluation: dict[str, Any], endpoint_name: str
+        self, parsed: _ParsedMedia, evaluation: dict[str, Any], endpoint_name: str
     ) -> dict[str, Any]:
         """Dispatch one matched route rule through existing tracker and household services."""
         outcome = await self._media_event_processor().execute_automation_route(parsed, evaluation, endpoint_name)
         self._schedule_plex_playback_refresh(parsed)
         return outcome
 
-    def _schedule_plex_playback_refresh(self, media: ParsedMedia) -> None:
+    def _schedule_plex_playback_refresh(self, media: _ParsedMedia) -> None:
         """Coalesce a background session read after admitted offsetless Plex starts or pauses."""
         if (
             media.server_type != "plex"
@@ -3417,7 +3443,7 @@ class ProductionRuntime:
 
     async def process_media_event(
         self,
-        parsed: ParsedMedia,
+        parsed: _ParsedMedia,
         endpoint_name: str = "webhook",
         skip_automation_rules: bool = False,
     ) -> dict[str, Any]:
@@ -3425,47 +3451,47 @@ class ProductionRuntime:
         self._schedule_plex_playback_refresh(parsed)
         return outcome
 
-    async def plex_webhook(self, request: Request):
+    async def plex_webhook(self, request: Request) -> Any:
         """Receives multipart/form-data or json webhook notifications from Plex Media Server."""
         return await self._ingestion_handlers().plex_webhook(request)
 
-    def jellyfin_info(self):
+    def jellyfin_info(self) -> Any:
         "Information endpoint for Jellyfin Webhook plugin integration."
         return self._webhooks_handlers().jellyfin_info()
 
-    async def jellyfin_webhook(self, request: Request):
+    async def jellyfin_webhook(self, request: Request) -> Any:
         """Receives webhook notifications from Jellyfin Media Server."""
         return await self._ingestion_handlers().jellyfin_webhook(request)
 
-    def emby_info(self):
+    def emby_info(self) -> Any:
         "Information endpoint for Emby Server Webhooks integration."
         return self._webhooks_handlers().emby_info()
 
-    async def emby_webhook(self, request: Request):
+    async def emby_webhook(self, request: Request) -> Any:
         """Receives webhook notifications from Emby Media Server."""
         return await self._ingestion_handlers().emby_webhook(request)
 
-    def standalone_scrobble_info(self):
+    def standalone_scrobble_info(self) -> Any:
         "Information and contract specification for the Standalone Player Scrobble REST bridge."
         return self._webhooks_handlers().standalone_scrobble_info()
 
-    async def standalone_scrobble_endpoint(self, request: Request, payload: StandaloneScrobblePayload):
+    async def standalone_scrobble_endpoint(self, request: Request, payload: StandaloneScrobblePayload) -> Any:
         """Direct scrobble bridge endpoint for standalone players (Infuse, Kodi, VLC, Stremio)."""
         return await self._ingestion_handlers().standalone_scrobble_endpoint(request, payload)
 
-    def sonarr_info(self):
+    def sonarr_info(self) -> Any:
         "Friendly information endpoint for Sonarr webhook setup."
         return self._webhooks_handlers().sonarr_info()
 
-    async def sonarr_webhook(self, request: Request):
+    async def sonarr_webhook(self, request: Request) -> Any:
         "Receives webhooks from Sonarr for instant Trakt collection sync."
         return await self._webhooks_handlers().sonarr_webhook(request)
 
-    def radarr_info(self):
+    def radarr_info(self) -> Any:
         "Friendly information endpoint for Radarr webhook setup."
         return self._webhooks_handlers().radarr_info()
 
-    async def radarr_webhook(self, request: Request):
+    async def radarr_webhook(self, request: Request) -> Any:
         "Receives webhooks from Radarr for instant Trakt collection sync."
         return await self._webhooks_handlers().radarr_webhook(request)
 
@@ -3529,15 +3555,15 @@ class ProductionRuntime:
             demo_mgr=self.demo_mgr,
         )
 
-    async def health_check(self):
+    async def health_check(self) -> Any:
         return {"status": "healthy"}
 
-    async def get_health_details(self, request: Request):
+    async def get_health_details(self, request: Request) -> Any:
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Admin access is required to inspect health details.")
         return await self._recovery_diagnostics().health_check()
 
-    async def get_token_health(self, request: Request):
+    async def get_token_health(self, request: Request) -> Any:
         """Retrieve detailed expiration and health status across all configured tracker and partner tokens."""
         return await self._recovery_handlers().get_token_health(request)
 
@@ -3545,15 +3571,15 @@ class ProductionRuntime:
         """Validate effective local settings and report safe source metadata."""
         return self._recovery_diagnostics().configuration_diagnostics(active_trackers)
 
-    async def _get_recovery_health(self, request: Request):
+    async def _get_recovery_health(self, request: Request) -> Any:
         """Return a read-only, secret-free snapshot of local setup and recovery signals."""
         return await self._recovery_handlers().get_recovery_health(request)
 
-    async def _test_recovery_connection(self, payload: RecoveryConnectionTestRequest, request: Request):
+    async def _test_recovery_connection(self, payload: RecoveryConnectionTestRequest, request: Request) -> Any:
         """Explicitly test one configured integration and return a redacted result."""
         return await self._recovery_handlers().test_recovery_connection(payload, request)
 
-    async def _get_diagnostics_bundle(self, request: Request):
+    async def _get_diagnostics_bundle(self, request: Request) -> Any:
         """Download a read-only, redacted, Incognito-filtered diagnostic support bundle."""
         return await self._recovery_handlers().get_diagnostics_bundle(request)
 
@@ -3611,7 +3637,7 @@ self.addEventListener('fetch', (event) => {{
 }});
 """
 
-    def pwa_manifest(self):
+    def pwa_manifest(self) -> Any:
         """Serves Web App Manifest for mobile installation (PWA)."""
         root_path = getattr(self.config, "ROOT_PATH", "") or ""
         manifest = {
@@ -3640,7 +3666,7 @@ self.addEventListener('fetch', (event) => {{
         }
         return Response(content=json.dumps(manifest), media_type="application/manifest+json")
 
-    def service_worker(self):
+    def service_worker(self) -> Any:
         """Serves PWA service worker script with explicit no-cache headers."""
         return Response(
             content=self.get_sw_js(),
@@ -3652,11 +3678,11 @@ self.addEventListener('fetch', (event) => {{
             },
         )
 
-    def pwa_icon(self):
+    def pwa_icon(self) -> Any:
         """Serves dynamic scalable vector icon for PWA."""
         return Response(content=OMNISCROBBLE_ICON_SVG, media_type="image/svg+xml")
 
-    def dashboard_stylesheet(self):
+    def dashboard_stylesheet(self) -> Any:
         """Serves dashboard styles extracted from the HTML template."""
         return Response(
             content=STYLESHEET_PATH.read_text(encoding="utf-8"),
@@ -3664,7 +3690,7 @@ self.addEventListener('fetch', (event) => {{
             headers={"Cache-Control": "no-cache"},
         )
 
-    def dashboard_theme_stylesheet(self):
+    def dashboard_theme_stylesheet(self) -> Any:
         """Serves dashboard theme tokens, palettes, accents, and density rules."""
         return Response(
             content=THEME_STYLESHEET_PATH.read_text(encoding="utf-8"),
@@ -3672,7 +3698,7 @@ self.addEventListener('fetch', (event) => {{
             headers={"Cache-Control": "no-cache"},
         )
 
-    def dashboard_script(self):
+    def dashboard_script(self) -> Any:
         """Serves the dashboard interaction code extracted from the HTML template."""
         return Response(
             content=SCRIPT_PATH.read_text(encoding="utf-8"),
@@ -3680,7 +3706,7 @@ self.addEventListener('fetch', (event) => {{
             headers={"Cache-Control": "no-cache"},
         )
 
-    def get_metrics(self):
+    def get_metrics(self) -> Any:
         """Prometheus exposition metrics endpoint."""
         uptime_seconds = self.clock() - self.SERVER_START_TIME
         pending = 0 if self.queue_mgr._future_schema_version else self.queue_mgr.get_pending_count()
@@ -3747,7 +3773,7 @@ self.addEventListener('fetch', (event) => {{
 
     async def export_backup(
         self, request: Request, passphrase: Annotated[str | None, Header(alias="X-Backup-Passphrase")] = None
-    ):
+    ) -> Any:
         """Download a zip archive containing server configuration, tokens, and databases.
 
         If the x-backup-passphrase header or CONFIG_ENCRYPTION_KEY is provided,
@@ -3755,29 +3781,29 @@ self.addEventListener('fetch', (event) => {{
         """
         return await self._backup_handlers().export_backup(request, passphrase)
 
-    async def list_backup_snapshots(self, request: Request):
+    async def list_backup_snapshots(self, request: Request) -> Any:
         """List locally retained backup snapshots without exposing their contents."""
         return await self._backup_handlers().list_backup_snapshots(request)
 
-    async def create_backup_snapshot(self, request: Request):
+    async def create_backup_snapshot(self, request: Request) -> Any:
         """Create a local backup and apply the configured bounded retention count."""
         return await self._backup_handlers().create_backup_snapshot(request)
 
-    async def preview_backup_restore(self, request: Request):
+    async def preview_backup_restore(self, request: Request) -> Any:
         """Validate an uploaded backup and report what would be replaced or preserved."""
         return await self._backup_handlers().preview_backup_restore(request)
 
-    async def import_backup(self, request: Request):
+    async def import_backup(self, request: Request) -> Any:
         """Restore server configuration and tokens from an uploaded zip or encrypted backup."""
         return await self._backup_handlers().import_backup(request)
 
-    def get_events(self, request: Request, limit: Optional[int] = None, offset: int = 0):
+    def get_events(self, request: Request, limit: Optional[int] = None, offset: int = 0) -> Any:
         return self._activity_handlers().get_events(request, limit, offset)
 
-    def clear_events(self, request: Request):
+    def clear_events(self, request: Request) -> Any:
         return self._activity_handlers().clear_events(request)
 
-    async def retry_event_delivery(self, event_id: str, request: Request):
+    async def retry_event_delivery(self, event_id: str, request: Request) -> Any:
         "Retry one failed queued destination operation linked to an activity event."
         return await self._queue_handlers().retry_event_delivery(event_id, request)
 
@@ -3787,30 +3813,30 @@ self.addEventListener('fetch', (event) => {{
         status: QueueInspectorStatus = "all",
         limit: int = Query(50, ge=1, le=100),
         offset: int = Query(0, ge=0),
-    ):
+    ) -> Any:
         return self._queue_handlers().list_queue_items(request, status, limit, offset)
 
-    def retry_queue_item(self, item_id: int, request: Request, payload: QueueItemRetryRequest):
+    def retry_queue_item(self, item_id: int, request: Request, payload: QueueItemRetryRequest) -> Any:
         return self._queue_handlers().retry_queue_item(item_id, request, payload)
 
-    def discard_queue_item(self, item_id: int, request: Request):
+    def discard_queue_item(self, item_id: int, request: Request) -> Any:
         return self._queue_handlers().discard_queue_item(item_id, request)
 
-    def reset_stats_endpoint(self, request: Request):
+    def reset_stats_endpoint(self, request: Request) -> Any:
         "Reset scrobble statistics counters."
         return self._activity_handlers().reset_stats_endpoint(request)
 
-    async def trigger_queue_retry(self, request: Request):
+    async def trigger_queue_retry(self, request: Request) -> Any:
         return await self._queue_handlers().trigger_queue_retry(request)
 
-    def trigger_queue_clear(self, request: Request):
+    def trigger_queue_clear(self, request: Request) -> Any:
         return self._queue_handlers().trigger_queue_clear(request)
 
-    def trigger_queue_prune(self, request: Request, payload: Optional[QueuePruneRequest] = None):
+    def trigger_queue_prune(self, request: Request, payload: Optional[QueuePruneRequest] = None) -> Any:
         "Prune completed and old failed records from the offline retry queue."
         return self._queue_handlers().trigger_queue_prune(request, payload)
 
-    def get_playback_status(self, request: Request):
+    def get_playback_status(self, request: Request) -> Any:
         return self._activity_handlers().get_playback_status(request)
 
     async def get_system_logs(
@@ -3818,85 +3844,87 @@ self.addEventListener('fetch', (event) => {{
         request: Request,
         lines: int = 150,
         source: str = "auto",
-    ):
+    ) -> Any:
         "Return sanitized server logs from journalctl or in-memory ring buffer."
         return await self._activity_handlers().get_system_logs(request, lines, source)
 
-    def get_settings_endpoint(self, request: Request):
+    def get_settings_endpoint(self, request: Request) -> Any:
         "Retrieve current runtime enablement settings for servers and trackers."
         return self._settings_handlers().get_settings_endpoint(request)
 
-    def update_settings_endpoint(self, payload: SettingsUpdateRequest, request: Request):
+    def update_settings_endpoint(self, payload: SettingsUpdateRequest, request: Request) -> Any:
         "Update runtime settings, tracker credentials, reconciliation, or arr settings."
         result = self._settings_handlers().update_settings_endpoint(payload, request)
         if request.query_params.get("demo") != "true":
             self.refresh_diary_snapshot()
         return result
 
-    async def test_notification_endpoint(self, payload: NotificationTestRequest, request: Request):
+    async def test_notification_endpoint(self, payload: NotificationTestRequest, request: Request) -> Any:
         "Send an immediate test alert to verify notification channel setup."
         return await self._settings_handlers().test_notification_endpoint(payload, request)
 
-    async def preview_notification_route_endpoint(self, payload: NotificationRoutePreviewRequest, request: Request):
+    async def preview_notification_route_endpoint(
+        self, payload: NotificationRoutePreviewRequest, request: Request
+    ) -> Any:
         "Send a sample alert through one saved event route without creating a media event."
         return await self._settings_handlers().preview_notification_route_endpoint(payload, request)
 
-    def get_notification_incidents_endpoint(self, request: Request):
+    def get_notification_incidents_endpoint(self, request: Request) -> Any:
         "List redacted failure-alert incident deduplication status for admins."
         return self._settings_handlers().get_notification_incidents_endpoint(request)
 
-    def reset_notification_incident_endpoint(self, incident_key: str, request: Request):
+    def reset_notification_incident_endpoint(self, incident_key: str, request: Request) -> Any:
         "Resolve and reset one failure-alert incident."
         return self._settings_handlers().reset_notification_incident_endpoint(incident_key, request)
 
-    async def trigger_weekly_digest_endpoint(self, request: Request):
+    async def trigger_weekly_digest_endpoint(self, request: Request) -> Any:
         "Trigger an immediate dispatch of the weekly activity digest."
         return await self._settings_handlers().trigger_weekly_digest_endpoint(request)
 
-    def get_automation_rules(self, request: Request):
+    def get_automation_rules(self, request: Request) -> Any:
         return self._automation_handlers().get_automation_rules(request)
 
-    def replace_automation_rules(self, payload: list[dict[str, Any]], request: Request):
+    def replace_automation_rules(self, payload: list[dict[str, Any]], request: Request) -> Any:
         return self._automation_handlers().replace_automation_rules(payload, request)
 
-    def evaluate_automation_rules(self, payload: AutomationEvaluationRequest, request: Request):
+    def evaluate_automation_rules(self, payload: AutomationEvaluationRequest, request: Request) -> Any:
         return self._automation_handlers().evaluate_automation_rules(payload, request)
 
-    def preview_automation_rules(self, payload: AutomationRulesPreviewRequest, request: Request):
+    def preview_automation_rules(self, payload: AutomationRulesPreviewRequest, request: Request) -> Any:
         return self._automation_handlers().preview_automation_rules(payload, request)
 
-    def list_automation_review_events(self, request: Request):
+    def list_automation_review_events(self, request: Request) -> Any:
         return self._automation_handlers().list_automation_review_events(request)
 
-    async def decide_automation_review(self, event_id: str, payload: AutomationReviewDecision, request: Request):
+    async def decide_automation_review(self, event_id: str, payload: AutomationReviewDecision, request: Request) -> Any:
         return await self._automation_handlers().decide_automation_review(event_id, payload, request)
 
-    def save_all_settings_alias(self, payload: SettingsUpdateRequest, request: Request):
+    def save_all_settings_alias(self, payload: SettingsUpdateRequest, request: Request) -> Any:
         "Atomically save all Settings Hub configurations to data/settings.json."
         result = self._settings_handlers().save_all_settings_alias(payload, request)
         if request.query_params.get("demo") != "true":
             self.refresh_diary_snapshot()
         return result
 
-    def get_rules_endpoint(self, request: Request):
+    def get_rules_endpoint(self, request: Request) -> Any:
         "Retrieve current dynamic scrobble rules and filters configuration."
         return self._settings_handlers().get_rules_endpoint(request)
 
-    def update_rules_endpoint(self, payload: dict[str, Any], request: Request):
+    def update_rules_endpoint(self, payload: dict[str, Any], request: Request) -> Any:
         "Update dynamic scrobble rules and filters configuration."
         result = self._settings_handlers().update_rules_endpoint(payload, request)
         if request.query_params.get("demo") != "true":
             self.refresh_diary_snapshot()
         return result
 
-    def toggle_setting_endpoint(self, payload: SettingsToggleRequest, request: Request):
+    def toggle_setting_endpoint(self, payload: SettingsToggleRequest, request: Request) -> Any:
         "Toggle enablement state for a media server or tracker dynamically."
         result = self._settings_handlers().toggle_setting_endpoint(payload, request)
         if request.query_params.get("demo") != "true":
             self.refresh_diary_snapshot()
         return result
 
-    async def search_media_endpoint(self, query: str, type: Optional[str] = None, request: Request = None):
+    async def search_media_endpoint(self, request: Request, query: str, type: Optional[str] = None) -> Any:
         if request and request.query_params.get("demo") == "true":
             results = [
                 {
@@ -4035,25 +4063,27 @@ self.addEventListener('fetch', (event) => {{
             get_dashboard_principal=self.get_dashboard_principal,
         )
 
-    async def manual_scrobble(self, payload: ManualScrobbleRequest, request: Request):
+    async def manual_scrobble(self, payload: ManualScrobbleRequest, request: Request) -> Any:
         """Manually scrobble or start playback for a movie or episode across selected/all trackers."""
         return await self._manual_scrobble_handlers().manual_scrobble(payload, request)
 
-    async def remove_history_endpoint(self, payload: RemoveHistoryRequest, request: Request):
+    async def remove_history_endpoint(self, payload: RemoveHistoryRequest, request: Request) -> Any:
         """Remove a movie or episode from watched history across selected/all trackers with optional co-watch."""
         return await self._manual_scrobble_handlers().remove_history_endpoint(payload, request)
 
-    def _watch_list_operation(self, operation):
+    def _watch_list_operation(self, operation: Callable[[], Any]) -> Any:
         try:
             return operation()
         except WatchListError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    def _watch_list_actor(self, request: Request, *, mutate: bool = False):
+    def _watch_list_actor(self, request: Request, *, mutate: bool = False) -> Any:
         permission = "manage_shared_watch_lists" if mutate else "view_shared_watch_lists"
         return self.require_dashboard_permission(request, permission)
 
-    def _require_watch_list_access(self, list_id: str, principal, *, edit: bool = False, manage: bool = False) -> str:
+    def _require_watch_list_access(
+        self, list_id: str, principal: Any, *, edit: bool = False, manage: bool = False
+    ) -> str:
         try:
             role = self.watch_list_mgr.access_role(list_id, principal.username, is_admin=principal.role == "admin")
         except WatchListError as exc:
@@ -4069,7 +4099,7 @@ self.addEventListener('fetch', (event) => {{
             raise HTTPException(status_code=404, detail="Watch list not found")
         return role
 
-    def get_watch_lists(self, request: Request):
+    def get_watch_lists(self, request: Request) -> Any:
         principal = self._watch_list_actor(request)
         return {
             **self.watch_list_mgr.get_all_for(principal.username, is_admin=principal.role == "admin"),
@@ -4093,7 +4123,7 @@ self.addEventListener('fetch', (event) => {{
             "cowatch_available": bool(self.config.CO_WATCH_USER),
         }
 
-    async def search_watch_list_anime(self, title: str, request: Request, year: Optional[int] = None):
+    async def search_watch_list_anime(self, title: str, request: Request, year: Optional[int] = None) -> Any:
         self._watch_list_actor(request)
         clean_title = title.strip()
         if not clean_title or len(clean_title) > 200:
@@ -4111,24 +4141,24 @@ self.addEventListener('fetch', (event) => {{
             }
         }
 
-    def create_watch_list(self, payload: WatchListCreateRequest, request: Request):
+    def create_watch_list(self, payload: WatchListCreateRequest, request: Request) -> Any:
         principal = self._watch_list_actor(request, mutate=True)
         return self._watch_list_operation(
             lambda: self.watch_list_mgr.create_list(payload.name, owner=principal.username)
         )
 
-    def rename_watch_list(self, list_id: str, payload: WatchListCreateRequest, request: Request):
+    def rename_watch_list(self, list_id: str, payload: WatchListCreateRequest, request: Request) -> Any:
         principal = self._watch_list_actor(request, mutate=True)
         self._require_watch_list_access(list_id, principal, manage=True)
         return self._watch_list_operation(lambda: self.watch_list_mgr.rename_list(list_id, payload.name))
 
-    def delete_watch_list(self, list_id: str, request: Request):
+    def delete_watch_list(self, list_id: str, request: Request) -> Any:
         principal = self._watch_list_actor(request, mutate=True)
         self._require_watch_list_access(list_id, principal, manage=True)
         self._watch_list_operation(lambda: self.watch_list_mgr.delete_list(list_id))
         return {"status": "ok"}
 
-    async def add_watch_list_item(self, list_id: str, payload: WatchListItemRequest, request: Request):
+    async def add_watch_list_item(self, list_id: str, payload: WatchListItemRequest, request: Request) -> Any:
         principal = self._watch_list_actor(request, mutate=True)
         self._require_watch_list_access(list_id, principal, edit=True)
         item = self._watch_list_operation(lambda: self.watch_list_mgr.add_item(list_id, payload.model_dump()))
@@ -4142,25 +4172,27 @@ self.addEventListener('fetch', (event) => {{
             )
         return item
 
-    def reorder_watch_list_items(self, list_id: str, payload: WatchListOrderRequest, request: Request):
+    def reorder_watch_list_items(self, list_id: str, payload: WatchListOrderRequest, request: Request) -> Any:
         principal = self._watch_list_actor(request, mutate=True)
         self._require_watch_list_access(list_id, principal, edit=True)
         return self._watch_list_operation(lambda: self.watch_list_mgr.reorder(list_id, payload.item_ids))
 
-    def delete_watch_list_item(self, list_id: str, item_id: str, request: Request):
+    def delete_watch_list_item(self, list_id: str, item_id: str, request: Request) -> Any:
         principal = self._watch_list_actor(request, mutate=True)
         self._require_watch_list_access(list_id, principal, edit=True)
         self._watch_list_operation(lambda: self.watch_list_mgr.remove_item(list_id, item_id))
         return {"status": "ok"}
 
-    def update_watch_list_item(self, list_id: str, item_id: str, payload: WatchListItemUpdateRequest, request: Request):
+    def update_watch_list_item(
+        self, list_id: str, item_id: str, payload: WatchListItemUpdateRequest, request: Request
+    ) -> Any:
         principal = self._watch_list_actor(request, mutate=True)
         self._require_watch_list_access(list_id, principal, edit=True)
         return self._watch_list_operation(
             lambda: self.watch_list_mgr.update_item(list_id, item_id, payload.model_dump(exclude_unset=True))
         )
 
-    def set_watch_list_access(self, list_id: str, payload: WatchListAccessRequest, request: Request):
+    def set_watch_list_access(self, list_id: str, payload: WatchListAccessRequest, request: Request) -> Any:
         principal = self._watch_list_actor(request, mutate=True)
         self._require_watch_list_access(list_id, principal, manage=True)
         for username in payload.members:
@@ -4169,7 +4201,7 @@ self.addEventListener('fetch', (event) => {{
                 raise HTTPException(status_code=400, detail=f"'{username}' is not an enabled member account")
         return self._watch_list_operation(lambda: self.watch_list_mgr.set_members(list_id, payload.members))
 
-    def set_watch_list_automation(self, list_id: str, payload: WatchListAutomationRequest, request: Request):
+    def set_watch_list_automation(self, list_id: str, payload: WatchListAutomationRequest, request: Request) -> Any:
         principal = self._watch_list_actor(request, mutate=True)
         self._require_watch_list_access(list_id, principal, manage=True)
         if payload.action == "request" and not (
@@ -4191,7 +4223,10 @@ self.addEventListener('fetch', (event) => {{
         ids = item.get("ids") or {}
         if action == "request":
             try:
-                tmdb_id = int(ids.get("tmdb"))
+                raw_tmdb = ids.get("tmdb")
+                if raw_tmdb is None:
+                    raise ValueError
+                tmdb_id = int(raw_tmdb)
                 if tmdb_id <= 0:
                     raise ValueError
             except (TypeError, ValueError):
@@ -4280,7 +4315,7 @@ self.addEventListener('fetch', (event) => {{
             and str(item_id).strip().casefold() == str(library_id).strip().casefold()
         )
 
-    async def refresh_watch_list_availability(self, list_id: str, request: Request):
+    async def refresh_watch_list_availability(self, list_id: str, request: Request) -> Any:
         """Refresh per-item status from configured Sonarr, Radarr, and Overseerr services."""
         principal = self._watch_list_actor(request, mutate=True)
         self._require_watch_list_access(list_id, principal)
@@ -4320,7 +4355,10 @@ self.addEventListener('fetch', (event) => {{
         async def lookup_request_status(item: dict[str, Any], semaphore: asyncio.Semaphore) -> tuple[str, str]:
             ids = item.get("ids") or {}
             try:
-                tmdb_id = int(ids.get("tmdb"))
+                raw_tmdb = ids.get("tmdb")
+                if raw_tmdb is None:
+                    raise ValueError
+                tmdb_id = int(raw_tmdb)
                 if tmdb_id <= 0:
                     raise ValueError
             except (TypeError, ValueError):
@@ -4332,8 +4370,12 @@ self.addEventListener('fetch', (event) => {{
                     )
                     media_info = (details or {}).get("mediaInfo") or {}
                     status = media_info.get("status")
-                    return item["id"], {2: "requested", 3: "requested", 4: "partially_available", 5: "available"}.get(
-                        status, "missing"
+                    return item["id"], (
+                        {2: "requested", 3: "requested", 4: "partially_available", 5: "available"}.get(
+                            status, "missing"
+                        )
+                        if isinstance(status, int)
+                        else "missing"
                     )
                 except Exception:
                     self.logger.warning("Overseerr availability lookup failed for a watch-list item")
@@ -4390,7 +4432,7 @@ self.addEventListener('fetch', (event) => {{
                 request_result = request_results.get(item["id"], "unknown")
 
             candidates = [service_result, request_result]
-            status = next(
+            status: str | None = next(
                 (
                     state
                     for state in ("available", "partially_available", "requested", "in_library")
@@ -4414,7 +4456,7 @@ self.addEventListener('fetch', (event) => {{
             "availability": {item["id"]: item.get("availability") for item in saved["items"]},
         }
 
-    async def request_watch_list_item(self, list_id: str, item_id: str, request: Request):
+    async def request_watch_list_item(self, list_id: str, item_id: str, request: Request) -> Any:
         """Submit one selected movie/show to the configured Overseerr/Jellyseerr instance."""
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
@@ -4428,9 +4470,11 @@ self.addEventListener('fetch', (event) => {{
             raise HTTPException(status_code=404, detail="Watch-list item not found") from exc
         if not (self.settings_mgr.is_overseerr_enabled() and self.arr_bridge.overseerr.is_configured):
             raise HTTPException(status_code=409, detail="Overseerr/Jellyseerr requests are not enabled and configured")
-        tmdb_id = (item.get("ids") or {}).get("tmdb")
+        tmdb_raw = (item.get("ids") or {}).get("tmdb")
         try:
-            tmdb_id = int(tmdb_id)
+            if tmdb_raw is None:
+                raise ValueError
+            tmdb_id = int(tmdb_raw)
             if tmdb_id <= 0:
                 raise ValueError
         except (TypeError, ValueError):
@@ -4454,17 +4498,17 @@ self.addEventListener('fetch', (event) => {{
             "approval_flow": "managed_by_request_service",
         }
 
-    def preview_watch_list_import(self, payload: WatchListImportRequest, request: Request):
+    def preview_watch_list_import(self, payload: WatchListImportRequest, request: Request) -> Any:
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         return self._watch_list_operation(lambda: self.watch_list_mgr.preview_import(payload.data, payload.replace))
 
-    def import_watch_lists(self, payload: WatchListImportRequest, request: Request):
+    def import_watch_lists(self, payload: WatchListImportRequest, request: Request) -> Any:
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         return self._watch_list_operation(lambda: self.watch_list_mgr.apply_import(payload.data, payload.replace))
 
-    def export_watch_lists(self, request: Request, format: str = "json"):
+    def export_watch_lists(self, request: Request, format: str = "json") -> Any:
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         if format == "json":
@@ -4485,7 +4529,7 @@ self.addEventListener('fetch', (event) => {{
             content, media_type=media_type, headers={"Content-Disposition": f'attachment; filename="{filename}"'}
         )
 
-    async def add_to_watchlist(self, payload: WatchlistRequest, request: Request):
+    async def add_to_watchlist(self, payload: WatchlistRequest, request: Request) -> Any:
         if request and request.query_params.get("demo") == "true":
             return {
                 "status": "success",
@@ -4512,7 +4556,7 @@ self.addEventListener('fetch', (event) => {{
         else:
             watchlist_payload = {"shows": [item]}
 
-        media = ParsedMedia(
+        media = _ParsedMedia(
             event="watchlist.retry",
             username="default",
             media_type=payload.media_type,
@@ -4547,68 +4591,70 @@ self.addEventListener('fetch', (event) => {{
             is_temporary_error=self.is_temporary_error,
         )
 
-    def get_cowatch_details(self, request: Request):
+    def get_cowatch_details(self, request: Request) -> Any:
         return self._household_handlers().get_cowatch_details(request)
 
-    def add_cowatch_show(self, payload: AddShowRequest, request: Request):
+    def add_cowatch_show(self, payload: AddShowRequest, request: Request) -> Any:
         return self._household_handlers().add_cowatch_show(payload, request)
 
-    def delete_cowatch_show(self, show: str, request: Request):
+    def delete_cowatch_show(self, show: str, request: Request) -> Any:
         return self._household_handlers().delete_cowatch_show(show, request)
 
-    def add_cowatch_device(self, payload: AddDeviceRequest, request: Request):
+    def add_cowatch_device(self, payload: AddDeviceRequest, request: Request) -> Any:
         return self._household_handlers().add_cowatch_device(payload, request)
 
-    def delete_cowatch_device(self, device: str, request: Request):
+    def delete_cowatch_device(self, device: str, request: Request) -> Any:
         return self._household_handlers().delete_cowatch_device(device, request)
 
-    async def get_sonarr_shows(self, request: Request, q: str = "", limit: int = 15, exclude_shared: bool = True):
+    async def get_sonarr_shows(
+        self, request: Request, q: str = "", limit: int = 15, exclude_shared: bool = True
+    ) -> Any:
         """Search series from Sonarr for Co-Watch autocomplete, excluding already whitelisted shows."""
         return await self._household_handlers().get_sonarr_shows(request, q, limit, exclude_shared)
 
-    async def cowatch_manual_sync(self, payload: CowatchSyncRequest, request: Request):
+    async def cowatch_manual_sync(self, payload: CowatchSyncRequest, request: Request) -> Any:
         return await self._household_handlers().cowatch_manual_sync(payload, request)
 
-    def update_cowatch_settings(self, payload: CowatchSettingsRequest, request: Request):
+    def update_cowatch_settings(self, payload: CowatchSettingsRequest, request: Request) -> Any:
         return self._household_handlers().update_cowatch_settings(payload, request)
 
-    def set_cowatch_session_override(self, payload: CowatchSessionOverrideRequest, request: Request):
+    def set_cowatch_session_override(self, payload: CowatchSessionOverrideRequest, request: Request) -> Any:
         """Set or clear a live per-session Co-Watch override for an active movie playback."""
         return self._household_handlers().set_cowatch_session_override(payload, request)
 
-    def get_cowatch_trackers_status(self, request: Request):
+    def get_cowatch_trackers_status(self, request: Request) -> Any:
         """Return configured and authenticated trackers matrix for the co-watch partner."""
         return self._household_handlers().get_cowatch_trackers_status(request)
 
-    def get_household_rules(self, request: Request):
+    def get_household_rules(self, request: Request) -> Any:
         """Return configured household multi-tenant routing rules."""
         return self._household_handlers().get_household_rules(request)
 
-    def save_household_rule(self, payload: HouseholdRuleRequest, request: Request):
+    def save_household_rule(self, payload: HouseholdRuleRequest, request: Request) -> Any:
         """Create or update a household multi-tenant routing rule."""
         return self._household_handlers().save_household_rule(payload, request)
 
-    def delete_household_rule(self, rule_id: str, request: Request):
+    def delete_household_rule(self, rule_id: str, request: Request) -> Any:
         """Delete a household routing rule by ID."""
         return self._household_handlers().delete_household_rule(rule_id, request)
 
-    def toggle_household_rule(self, rule_id: str, request: Request):
+    def toggle_household_rule(self, rule_id: str, request: Request) -> Any:
         """Toggle enabled status of a household routing rule."""
         return self._household_handlers().toggle_household_rule(rule_id, request)
 
-    async def get_sync_settings(self, request: Request):
+    async def get_sync_settings(self, request: Request) -> Any:
         return await self.reconciliation_settings_handlers.get_settings(request)
 
-    async def save_sync_settings(self, payload: ReconcileSettingsRequest, request: Request):
+    async def save_sync_settings(self, payload: ReconcileSettingsRequest, request: Request) -> Any:
         result = await self.reconciliation_settings_handlers.save_settings(payload, request)
         if request.query_params.get("demo") != "true":
             self.arr_bridge.invalidate_public_status()
         return result
 
-    async def test_sync_connection(self, payload: MediaServerTestConnectionRequest, request: Request):
+    async def test_sync_connection(self, payload: MediaServerTestConnectionRequest, request: Request) -> Any:
         return await self.reconciliation_settings_handlers.test_connection(payload, request)
 
-    async def get_sync_status(self, request: Request, server: Optional[str] = None):
+    async def get_sync_status(self, request: Request, server: Optional[str] = None) -> Any:
         """Return status of two-way sync and media server direct connection."""
         is_demo = request.query_params.get("demo") == "true"
         if not is_demo and not self.is_admin_request(request):
@@ -4625,7 +4671,7 @@ self.addEventListener('fetch', (event) => {{
         target_server: Optional[str] = None,
         cursor: Optional[int] = None,
         limit: Optional[int] = None,
-    ):
+    ) -> Any:
         """Scan and return discrepancies between media server and Trakt or between two media servers."""
         norm_source: Optional[str] = None
         norm_target: Optional[str] = None
@@ -4694,67 +4740,67 @@ self.addEventListener('fetch', (event) => {{
             response["scan_warnings"] = scan_warnings
         return response
 
-    async def preview_reconciliation(self, payload: ReconcileRequest, request: Request):
+    async def preview_reconciliation(self, payload: ReconcileRequest, request: Request) -> Any:
         return await self.reconciliation_workflow_handlers.preview(payload, request)
 
-    async def trigger_reconciliation(self, payload: ReconcileRequest, request: Request):
+    async def trigger_reconciliation(self, payload: ReconcileRequest, request: Request) -> Any:
         return await self.reconciliation_workflow_handlers.execute(payload, request)
 
-    async def get_sync_progress(self, request: Request):
+    async def get_sync_progress(self, request: Request) -> Any:
         return await self.reconciliation_workflow_handlers.get_progress(request)
 
-    async def get_background_sync_status(self, request: Request):
+    async def get_background_sync_status(self, request: Request) -> Any:
         return await self.reconciliation_workflow_handlers.get_background_status(request)
 
-    async def trigger_background_sync(self, request: Request):
+    async def trigger_background_sync(self, request: Request) -> Any:
         return await self.reconciliation_workflow_handlers.trigger_background_sync(request)
 
-    async def register_server_webhook(self, payload: RegisterWebhookRequest, request: Request):
+    async def register_server_webhook(self, payload: RegisterWebhookRequest, request: Request) -> Any:
         return await self.media_server_webhook_handlers.register(payload, request)
 
-    async def lookup_arr_media(self, request: Request, type: str, term: str):
+    async def lookup_arr_media(self, request: Request, type: str, term: str) -> Any:
         return await self.acquisition_handlers.lookup_media(request, type, term)
 
-    async def get_arr_acquisition_config(self, request: Request):
+    async def get_arr_acquisition_config(self, request: Request) -> Any:
         return await self.acquisition_handlers.get_config(request)
 
-    async def add_arr_media(self, payload: ArrAddRequest, request: Request):
+    async def add_arr_media(self, payload: ArrAddRequest, request: Request) -> Any:
         return await self.acquisition_handlers.add_media(payload, request)
 
-    async def test_arr_connection(self, payload: ArrTestConnectionRequest, request: Request):
+    async def test_arr_connection(self, payload: ArrTestConnectionRequest, request: Request) -> Any:
         return await self.acquisition_handlers.test_connection(payload, request)
 
-    async def get_arr_status(self, request: Request):
+    async def get_arr_status(self, request: Request) -> Any:
         return await self.acquisition_handlers.get_status(request)
 
-    async def trigger_arr_sync(self, request: Request):
+    async def trigger_arr_sync(self, request: Request) -> Any:
         return await self.acquisition_handlers.trigger_sync(request)
 
-    async def get_ecosystem_status(self, request: Request):
+    async def get_ecosystem_status(self, request: Request) -> Any:
         return await self.acquisition_handlers.get_ecosystem_status(request)
 
     def invalidate_arr_acquisition_config_cache(self) -> None:
         self.acquisition_handlers.invalidate_config_cache()
 
-    async def get_cross_sync_status(self, request: Request):
+    async def get_cross_sync_status(self, request: Request) -> Any:
         return await self.cross_tracker_sync_handlers.get_status(request)
 
-    async def get_cross_sync_diff(self, request: Request, force: bool = False):
+    async def get_cross_sync_diff(self, request: Request, force: bool = False) -> Any:
         return await self.cross_tracker_sync_handlers.get_diff(request, force=force)
 
-    async def scan_cross_sync_discrepancies(self, request: Request):
+    async def scan_cross_sync_discrepancies(self, request: Request) -> Any:
         return await self.cross_tracker_sync_handlers.scan(request)
 
-    async def execute_cross_sync(self, payload: CrossSyncExecuteRequest, request: Request):
+    async def execute_cross_sync(self, payload: CrossSyncExecuteRequest, request: Request) -> Any:
         return await self.cross_tracker_sync_handlers.execute(payload, request)
 
-    async def get_cross_sync_progress(self, request: Request):
+    async def get_cross_sync_progress(self, request: Request) -> Any:
         return await self.cross_tracker_sync_handlers.get_progress(request)
 
-    async def get_cross_sync_provenance(self, request: Request, limit: int = 100):
+    async def get_cross_sync_provenance(self, request: Request, limit: int = 100) -> Any:
         return await self.cross_tracker_sync_handlers.get_provenance(request, limit=limit)
 
-    async def trigger_test_webhook(self, payload: TestWebhookRequest, request: Request):
+    async def trigger_test_webhook(self, payload: TestWebhookRequest, request: Request) -> Any:
         return await self._webhooks_handlers().trigger_test_webhook(payload, request)
 
     def check_unlock_rate_limit(self, client_ip: str) -> None:
@@ -4798,7 +4844,7 @@ self.addEventListener('fetch', (event) => {{
     def record_successful_unlock(self, client_ip: str) -> None:
         self._failed_unlock_attempts.pop(client_ip, None)
 
-    def admin_unlock(self, payload: AdminUnlockRequest, request: Request, response: Response):
+    def admin_unlock(self, payload: AdminUnlockRequest, request: Request, response: Response) -> Any:
         if not self.config.WEBHOOK_SECRET:
             if not getattr(self.config, "ALLOW_OPEN_ADMIN", False):
                 raise HTTPException(status_code=403, detail="Configure WEBHOOK_SECRET before enabling admin access.")
@@ -4815,7 +4861,10 @@ self.addEventListener('fetch', (event) => {{
         cookie_path = getattr(self.config, "ROOT_PATH", "") or "/"
         self.dashboard_auth_mgr.revoke_session(request.cookies.get("dashboard_session", ""))
         response.delete_cookie(key="dashboard_session", path=cookie_path)
-        samesite_policy = getattr(self.config, "COOKIE_SAMESITE", "lax") or "lax"
+        samesite_raw = str(getattr(self.config, "COOKIE_SAMESITE", "lax") or "lax").lower()
+        samesite_policy: Literal["lax", "strict", "none"] = (
+            "strict" if samesite_raw == "strict" else ("none" if samesite_raw == "none" else "lax")
+        )
         csrf_token = secrets.token_hex(16)
         response.set_cookie(
             key="admin_token",
@@ -4837,7 +4886,7 @@ self.addEventListener('fetch', (event) => {{
         )
         return {"status": "ok", "message": "Admin mode unlocked", "csrf_token": csrf_token}
 
-    def admin_lock(self, request: Request, response: Response):
+    def admin_lock(self, request: Request, response: Response) -> Any:
         if request.headers.get("sec-fetch-site") == "cross-site":
             raise HTTPException(status_code=403, detail="Cross-site lock request blocked.")
         cookie_path = getattr(self.config, "ROOT_PATH", "") or "/"
@@ -4847,87 +4896,87 @@ self.addEventListener('fetch', (event) => {{
         response.delete_cookie(key="csrf_token", path=cookie_path)
         return {"status": "ok", "message": "Admin mode locked"}
 
-    async def auth_start(self, request: Request, user: Optional[str] = None):
+    async def auth_start(self, request: Request, user: Optional[str] = None) -> Any:
         return await self.tracker_account_handlers.auth_start(request, user)
 
-    async def auth_poll(self, payload: DevicePollRequest, request: Request):
+    async def auth_poll(self, payload: DevicePollRequest, request: Request) -> Any:
         return await self.tracker_account_handlers.auth_poll(payload, request)
 
-    async def get_trakt_status(self, request: Request, user: Optional[str] = None):
+    async def get_trakt_status(self, request: Request, user: Optional[str] = None) -> Any:
         return await self.tracker_account_handlers.get_trakt_status(request, user)
 
-    async def disconnect_trakt(self, request: Request, user: Optional[str] = None):
+    async def disconnect_trakt(self, request: Request, user: Optional[str] = None) -> Any:
         return await self.tracker_account_handlers.disconnect_trakt(request, user)
 
-    async def get_simkl_status(self, request: Request):
+    async def get_simkl_status(self, request: Request) -> Any:
         return await self.tracker_account_handlers.get_simkl_status(request)
 
-    async def get_simkl_pin(self, request: Request):
+    async def get_simkl_pin(self, request: Request) -> Any:
         return await self.tracker_account_handlers.get_simkl_pin(request)
 
-    async def poll_simkl_pin(self, payload: SimklPollRequest, request: Request):
+    async def poll_simkl_pin(self, payload: SimklPollRequest, request: Request) -> Any:
         return await self.tracker_account_handlers.poll_simkl_pin(payload, request)
 
-    async def disconnect_simkl(self, request: Request):
+    async def disconnect_simkl(self, request: Request) -> Any:
         return await self.tracker_account_handlers.disconnect_simkl(request)
 
-    async def auth_simkl_page(self, request: Request):
+    async def auth_simkl_page(self, request: Request) -> Any:
         return await self.tracker_account_handlers.auth_simkl_page(request)
 
-    async def get_anilist_status(self, request: Request):
+    async def get_anilist_status(self, request: Request) -> Any:
         return await self.tracker_account_handlers.get_anilist_status(request)
 
-    async def save_anilist_token(self, payload: TokenSubmitRequest, request: Request):
+    async def save_anilist_token(self, payload: TokenSubmitRequest, request: Request) -> Any:
         return await self.tracker_account_handlers.save_anilist_token(payload, request)
 
-    async def disconnect_anilist(self, request: Request):
+    async def disconnect_anilist(self, request: Request) -> Any:
         return await self.tracker_account_handlers.disconnect_anilist(request)
 
-    async def auth_anilist_page(self, request: Request):
+    async def auth_anilist_page(self, request: Request) -> Any:
         return await self.tracker_account_handlers.auth_anilist_page(request)
 
-    async def get_mal_status(self, request: Request):
+    async def get_mal_status(self, request: Request) -> Any:
         return await self.tracker_account_handlers.get_mal_status(request)
 
-    async def save_mal_token(self, payload: TokenSubmitRequest, request: Request):
+    async def save_mal_token(self, payload: TokenSubmitRequest, request: Request) -> Any:
         return await self.tracker_account_handlers.save_mal_token(payload, request)
 
-    async def disconnect_mal(self, request: Request):
+    async def disconnect_mal(self, request: Request) -> Any:
         return await self.tracker_account_handlers.disconnect_mal(request)
 
-    async def auth_mal_page(self, request: Request):
+    async def auth_mal_page(self, request: Request) -> Any:
         return await self.tracker_account_handlers.auth_mal_page(request)
 
-    async def resolve_anime_api(self, request: Request, title: str, year: Optional[int] = None):
+    async def resolve_anime_api(self, request: Request, title: str, year: Optional[int] = None) -> Any:
         return await self.tracker_diagnostics_handlers.resolve_anime_api(request, title, year)
 
-    async def get_multi_trackers_status(self, request: Request):
+    async def get_multi_trackers_status(self, request: Request) -> Any:
         return await self.tracker_diagnostics_handlers.get_multi_trackers_status(request)
 
-    async def get_tmdb_status(self, request: Request):
+    async def get_tmdb_status(self, request: Request) -> Any:
         return await self.tracker_diagnostics_handlers.get_tmdb_status(request)
 
-    async def get_letterboxd_status(self, request: Request):
+    async def get_letterboxd_status(self, request: Request) -> Any:
         return await self.tracker_diagnostics_handlers.get_letterboxd_status(request)
 
-    async def export_letterboxd_csv(self, request: Request):
+    async def export_letterboxd_csv(self, request: Request) -> Any:
         return await self.tracker_diagnostics_handlers.export_letterboxd_csv(request)
 
-    async def get_letterboxd_diary(self, request: Request):
+    async def get_letterboxd_diary(self, request: Request) -> Any:
         return await self.tracker_diagnostics_handlers.get_letterboxd_diary(request)
 
-    def get_listen_status(self, request: Request, since: float | None = None, after: int | None = None):
+    def get_listen_status(self, request: Request, since: float | None = None, after: int | None = None) -> Any:
         return self._webhooks_handlers().get_listen_status(request, since, after)
 
-    async def get_debug_webhooks(self, request: Request, limit: int = 15, demo: bool = False):
+    async def get_debug_webhooks(self, request: Request, limit: int = 15, demo: bool = False) -> Any:
         "Retrieve recent captured raw webhook payloads for in-browser inspection."
         return await self._webhooks_handlers().get_debug_webhooks(request, limit, demo)
 
-    async def clear_debug_webhooks(self, request: Request):
+    async def clear_debug_webhooks(self, request: Request) -> Any:
         "Purge the in-memory raw webhook ring buffer."
         return await self._webhooks_handlers().clear_debug_webhooks(request)
 
-    async def replay_debug_webhook(self, request: Request, body: ReplayWebhookRequest):
+    async def replay_debug_webhook(self, request: Request, body: ReplayWebhookRequest) -> Any:
         "Replay or simulate a captured webhook payload through parser and pipeline."
         return await self._webhooks_handlers().replay_debug_webhook(request, body)
 
@@ -4961,7 +5010,7 @@ self.addEventListener('fetch', (event) => {{
         server: Optional[str] = None,
         tracker: Optional[str] = None,
         viewing: Optional[str] = None,
-    ):
+    ) -> Any:
         """Retrieve viewing analytics metrics across a given time window (all, year, month, week)."""
         return await self._analytics_handlers().get_analytics_summary(
             request, period, demo, start_date, end_date, profile, media_type, server, tracker, viewing
@@ -4979,22 +5028,22 @@ self.addEventListener('fetch', (event) => {{
         server: Optional[str] = None,
         tracker: Optional[str] = None,
         viewing: Optional[str] = None,
-    ):
+    ) -> Any:
         """Export filtered activity or dashboard-consistent analytics as CSV or versioned JSON."""
         return await self._analytics_handlers().export_analytics(
             request, format, kind, start_date, end_date, profile, media_type, server, tracker, viewing
         )
 
-    async def auth_page(self, request: Request, user: Optional[str] = None):
+    async def auth_page(self, request: Request, user: Optional[str] = None) -> Any:
         return await self._auth_page_handlers().auth_page(request, user)
 
-    async def dashboard_login_page(self, request: Request):
+    async def dashboard_login_page(self, request: Request) -> Any:
         return await self._auth_page_handlers().dashboard_login_page(request)
 
-    async def demo_dashboard(self, request: Request, response: Response):
+    async def demo_dashboard(self, request: Request, response: Response) -> Any:
         return await self.render_dashboard_response(request, response, is_demo=True)
 
-    async def dashboard(self, request: Request, response: Response):
+    async def dashboard(self, request: Request, response: Response) -> Any:
         is_demo = request.query_params.get("demo") == "true"
         return await self.render_dashboard_response(request, response, is_demo=is_demo)
 
@@ -5160,7 +5209,7 @@ self.addEventListener('fetch', (event) => {{
         if session_skipped:
             self.event_bus.publish("playback", {"reason": "updated"}, audience="all")
 
-    async def stream_events(self, request: Request):
+    async def stream_events(self, request: Request) -> Any:
         return await self.stream_handlers.stream_events(request)
 
 
@@ -5188,10 +5237,10 @@ def create_production_app(
 class RuntimeContextMiddleware:
     """Keep logging context active through streaming responses and spawned tasks."""
 
-    def __init__(self, app, runtime):
+    def __init__(self, app: Any, runtime: Any) -> None:
         self.app = app
         self.runtime = runtime
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         with self.runtime.log_mgr.capture_context():
             await self.app(scope, receive, send)

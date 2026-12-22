@@ -1,5 +1,17 @@
 # Release Notes
 
+## v4.3.2 (2026-12-22)
+
+### Changed
+
+- **100% Strict `mypy` Coverage Across `app/` (`123 → 124` Source Units):** Typed all remaining functions, methods, and closures in `app/runtime.py`, resolved `ProductionRuntime.ParsedMedia` class-attribute annotation shadowing, added `app/runtime.py` to `[tool.mypy] files`, and deleted the final `[[tool.mypy.overrides]]` (`follow_imports = "silent"`) block from `pyproject.toml`. Zero blanket `# type: ignore` or `# noqa` comments added.
+- **OpenAPI Contract Baseline Updated:** Regenerated `docs/baselines/cq0-2026-11-30/openapi.json` to match newly annotated route handler return types in `app/runtime.py`.
+
+### Fixed
+
+- **FastAPI `Request` Parameter Annotation:** Updated `search_media_endpoint` in `app/runtime.py` from `request: Request = None` to required `request: Request` (preventing FastAPI/Pydantic from rejecting `Request | None` as a response/query field type).
+- **Runtime Type Narrowing:** Fixed `AniListClient` vs `MyAnimeListClient` rating type narrowing (`isinstance(client, AniListClient)`), `COOKIE_SAMESITE` literal narrowing, and `None`-safe `int()` guards on watch-list TMDb ID lookups.
+
 ## v4.3.1 (2026-12-21)
 
 ### Changed
