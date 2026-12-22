@@ -1096,6 +1096,10 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                 if (parts[3] === 'items' && parts.length === 5 && method === 'DELETE') {{ list.items=list.items.filter(item=>item.id!==parts[4]); return jsonResp({{status:'ok'}}); }}
             }}
 
+            if (path.endsWith('/api/arr/sources')) {{
+                return jsonResp({{sources:[{{id:'demo-trakt-watchlist',source_type:'trakt_watchlist',name:'Trakt Watchlist',enabled:true,tags:[]}},{{id:'demo-simkl-ptw',source_type:'simkl_watchlist',name:'Simkl Plan to Watch',enabled:true,tags:[1]}}]}});
+            }}
+
             if (path.endsWith('/api/arr/lookup')) {{
                 const term = url.searchParams.get('term') || 'Sample title';
                 const type = url.searchParams.get('type') === 'movie' ? 'movie' : 'series';

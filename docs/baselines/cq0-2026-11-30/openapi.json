@@ -101,6 +101,103 @@
         "title": "ArrAddRequest",
         "type": "object"
       },
+      "ArrListSourceRequest": {
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "list_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "List Slug"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "quality_profile_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Profile Id"
+          },
+          "root_folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root Folder"
+          },
+          "source_type": {
+            "title": "Source Type",
+            "type": "string"
+          },
+          "tags": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "source_type",
+          "name"
+        ],
+        "title": "ArrListSourceRequest",
+        "type": "object"
+      },
       "ArrTestConnectionRequest": {
         "properties": {
           "api_key": {
@@ -3973,6 +4070,117 @@
           }
         },
         "summary": "Lookup Arr Media",
+        "tags": [
+          "Acquisition"
+        ]
+      }
+    },
+    "/api/arr/sources": {
+      "get": {
+        "description": "Return configured Content Bridge list sources.",
+        "operationId": "list_arr_sources_api_arr_sources_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Arr Sources Api Arr Sources Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Arr Sources",
+        "tags": [
+          "Acquisition"
+        ]
+      },
+      "post": {
+        "description": "Create or update a Content Bridge list source.",
+        "operationId": "upsert_arr_source_api_arr_sources_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArrListSourceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Upsert Arr Source Api Arr Sources Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upsert Arr Source",
+        "tags": [
+          "Acquisition"
+        ]
+      }
+    },
+    "/api/arr/sources/{source_id}": {
+      "delete": {
+        "description": "Delete a Content Bridge list source by ID.",
+        "operationId": "delete_arr_source_api_arr_sources__source_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Delete Arr Source Api Arr Sources  Source Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Arr Source",
         "tags": [
           "Acquisition"
         ]

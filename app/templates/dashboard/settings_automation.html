@@ -107,5 +107,21 @@
                                 <input type="number" id="settings-arr-watchlist-interval" min="0" max="86400" value="0" class="u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px" style="width: 90px;" />
                             </label>
                         </div>
+                        <div class="u-border-top-1px-solid-334155 u-padding-top-10px">
+                            <div class="u-font-size-12px u-font-weight-600 u-color-text-heading u-margin-bottom-6px">Content Bridge List Sources</div>
+                            <div id="settings-arr-sources-list" class="u-display-flex u-flex-direction-column u-gap-6px u-margin-bottom-8px"></div>
+                            <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+                                <select id="arr-source-type" aria-label="List source type" class="u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px">
+                                    <option value="trakt_watchlist">Trakt Watchlist</option>
+                                    <option value="trakt_list">Custom Trakt List</option>
+                                    <option value="simkl_watchlist">Simkl Plan-to-Watch</option>
+                                    <option value="mdblist_url">MDBList JSON URL</option>
+                                </select>
+                                <input type="text" id="arr-source-name" placeholder="Name" aria-label="Source name" class="u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px" />
+                                <input type="text" id="arr-source-target" placeholder="List slug or https:// URL" aria-label="List slug or MDBList URL" class="u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px" />
+                                <input type="text" id="arr-source-tags" placeholder="Tag IDs (e.g. 1,2)" aria-label="Arr tag IDs" class="u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px" style="width: 120px;" />
+                                <button type="button" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-6px-10px u-font-size-12px" onclick="addArrListSource()">+ Add Source</button>
+                            </div>
+                        </div>
                     </div>
                 </div>

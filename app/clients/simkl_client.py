@@ -965,6 +965,22 @@ class SimklClient:
             raise RuntimeError("Simkl library snapshot did not contain a recognized collection.")
         return res
 
+    async def get_watchlist(self, media_type: str = "movies") -> list[dict[str, Any]]:
+        """Fetch Simkl Plan-to-Watch items for movies, shows, or anime."""
+        type_key = media_type.lower() if media_type.lower() in ("movies", "shows", "anime") else "movies"
+        data = await self.get_all_items(type_key)
+        if not isinstance(data, dict):
+            return []
+        raw_items = data.get(type_key)
+        if not isinstance(raw_items, list):
+            return []
+        return [
+            item
+            for item in raw_items
+            if isinstance(item, dict)
+            and str(item.get("status") or "").strip().lower() in {"plantowatch", "plan_to_watch"}
+        ]
+
     async def get_activities(self) -> dict[str, Any]:
         """Fetch last activity timestamps for user's library."""
         if not self.is_authenticated():

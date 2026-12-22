@@ -1059,6 +1059,9 @@ class ProductionRuntime:
                     "test_arr_connection": self.acquisition_handlers.test_connection,
                     "get_arr_status": self.acquisition_handlers.get_status,
                     "trigger_arr_sync": self.acquisition_handlers.trigger_sync,
+                    "list_arr_sources": self.acquisition_handlers.list_sources,
+                    "upsert_arr_source": self.acquisition_handlers.upsert_source,
+                    "delete_arr_source": self.acquisition_handlers.delete_source,
                     "get_ecosystem_status": self.acquisition_handlers.get_ecosystem_status,
                 }
             )
@@ -4851,6 +4854,15 @@ self.addEventListener('fetch', (event) => {{
 
     async def trigger_arr_sync(self, request: Request) -> Any:
         return await self.acquisition_handlers.trigger_sync(request)
+
+    async def list_arr_sources(self, request: Request) -> Any:
+        return await self.acquisition_handlers.list_sources(request)
+
+    async def upsert_arr_source(self, payload: Any, request: Request) -> Any:
+        return await self.acquisition_handlers.upsert_source(payload, request)
+
+    async def delete_arr_source(self, source_id: str, request: Request) -> Any:
+        return await self.acquisition_handlers.delete_source(source_id, request)
 
     async def get_ecosystem_status(self, request: Request) -> Any:
         return await self.acquisition_handlers.get_ecosystem_status(request)

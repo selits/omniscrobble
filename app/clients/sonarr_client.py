@@ -328,6 +328,7 @@ class SonarrClient:
         monitored: bool = True,
         search_for_missing_episodes: bool = True,
         monitor_option: str = "all",
+        tags: Optional[list[int]] = None,
     ) -> dict[str, Any]:
         """Add a TV series to Sonarr library."""
         if not self.is_configured:
@@ -360,6 +361,8 @@ class SonarrClient:
         payload["addOptions"] = {
             "searchForMissingEpisodes": search_for_missing_episodes,
         }
+        if tags:
+            payload["tags"] = [int(t) for t in tags]
 
         url = f"{self.base_url}/api/v3/series"
         client = self.get_client()

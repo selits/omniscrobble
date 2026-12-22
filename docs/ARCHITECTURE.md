@@ -318,6 +318,7 @@ omniscrobble/
 │   │   ├── anime_resolver.py        # Anime detection heuristics, title normalization & GUID caching
 │   │   ├── watch_list_manager.py    # Versioned local watch lists and JSON/TXT interchange
 │   │   ├── up_next_manager.py       # Next-episode progression & Sonarr/Radarr calendar aggregation
+│   │   ├── list_sources.py          # Content Bridge list-source validation & SSRF-safe MDBList fetcher
 │   │   ├── match_override_manager.py # Persistent catalog match overrides and scoping
 │   │   ├── arr_bridge.py            # Content Bridge manager for Trakt watchlist sync & ecosystem health
 │   │   ├── atomic_writer.py         # Crash-resilient atomic JSON/text file persistence with fsync
@@ -400,7 +401,7 @@ omniscrobble/
 │   └── tautulli_parser.py           # Tautulli JSON webhook parsing & episode ID scoping
 ├── docs/                            # Documentation & GitHub Pages static demo
 │   ├── index.html                   # Standalone GitHub Pages demo with client-side API simulator
-│   ├── API.md                       # REST API specification (209 method/path operations, 174 paths)
+│   ├── API.md                       # REST API specification (212 method/path operations, 176 paths)
 │   ├── ARCHITECTURE_VERIFICATION.md # Phase 7 baseline-vs-final comparison, risk decisions & release checklist
 │   ├── ARCHITECTURE.md              # Architectural blueprint & component design (this file)
 │   ├── FEATURES.md                  # In-depth feature guides (Co-Watch, Reconciliation, Content Bridge)

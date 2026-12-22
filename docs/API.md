@@ -2,7 +2,7 @@
 
 This document provides the complete API reference for **Omniscrobble**, including HTTP methods, paths, authorization requirements, payload structures, and sample responses.
 
-The application registers **209 method/path operations across 174 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
+The application registers **212 method/path operations across 176 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
 
 <p align="center">
   <a href="../README.md"><b>Overview</b></a> •
@@ -412,7 +412,10 @@ background worker and returns its initial progress.
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
 | **`/api/arr/status`** | `GET` | Public | **Content Bridge Status**: Public and member responses show setup flags and connection results from admin checks less than five minutes old. Without a recent check, `status_checked` is false and connection fields are null. Administrators also receive service versions, library totals, and watchlist sync results. |
-| **`/api/arr/sync`** | `POST` | Admin | **Sync Watchlist Now**: Scans Trakt watchlist and sends missing media to Overseerr/Sonarr/Radarr. |
+| **`/api/arr/sync`** | `POST` | Admin | **Sync Watchlist Now**: Scans configured list sources (Trakt Watchlist, custom Trakt lists, Simkl Plan-to-Watch, and optional MDBList JSON URLs) and sends missing media to Overseerr/Sonarr/Radarr. |
+| **`/api/arr/sources`** | `GET` | Admin | **List Content Bridge Sources**: Returns configured list sources (`trakt_watchlist`, `trakt_list`, `simkl_watchlist`, `mdblist_url`) with optional per-source `root_folder`, `quality_profile_id`, and `tags`. Supports `?demo=true`. |
+| **`/api/arr/sources`** | `POST` | Admin | **Upsert Content Bridge Source**: Creates or updates a list source. Validates HTTPS-only, non-private/loopback MDBList URLs (`HTTP 422` on invalid config). |
+| **`/api/arr/sources/{source_id}`** | `DELETE` | Admin | **Delete Content Bridge Source**: Removes a configured list source by ID (`HTTP 404` if not found). |
 | **`/api/arr/test-connection`** | `POST` | Admin | **Test *Arr / Overseerr Connection**: Tests connectivity to Sonarr, Radarr, or Overseerr/Jellyseerr. A changed base URL requires an explicitly entered API key when a saved key exists. Invalid URLs and mismatched saved credentials return HTTP 400. |
 | **`/api/arr/lookup`** | `GET` | Admin | **Interactive *Arr Catalog Search**: Searches Sonarr series or Radarr movies and flags existing library items. Query: `type=series\|movie&term=<query>`. |
 | **`/api/arr/config`** | `GET` | Admin | **Acquisition Options**: Returns configured root folders and quality profiles for Sonarr and Radarr, cached for five minutes. Includes the co-watch partner label for the admin UI. |

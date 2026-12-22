@@ -630,6 +630,7 @@
                 if (arrSearchAddCheck) arrSearchAddCheck.checked = Boolean(arr.search_on_add);
                 const arrWlIntervalInput = document.getElementById('settings-arr-watchlist-interval');
                 if (arrWlIntervalInput) arrWlIntervalInput.value = String(arr.watchlist_interval_seconds !== undefined ? arr.watchlist_interval_seconds : 0);
+                loadArrListSources();
 
                 // 5. Notifications
                 const notifs = data.notifications || {};
@@ -1975,14 +1976,95 @@
             }
         }
 
+        async function loadArrListSources() {
+            const listEl = document.getElementById('settings-arr-sources-list');
+            if (!listEl) return;
+            try {
+                const res = await apiFetch(isDemo ? '/api/arr/sources?demo=true' : '/api/arr/sources');
+                if (!res.ok) return;
+                const data = await res.json();
+                const sources = Array.isArray(data.sources) ? data.sources : [];
+                if (sources.length === 0) {
+                    listEl.innerHTML = '<div class="u-font-size-11px u-color-text-muted">Using default Trakt Watchlist. Add custom Trakt lists, Simkl Plan-to-Watch, or MDBList URLs below.</div>';
+                    return;
+                }
+                listEl.innerHTML = sources.map(src => {
+                    const meta = src.source_type === 'mdblist_url'
+                        ? (src.url || '')
+                        : (src.list_slug ? `slug: ${src.list_slug}` : src.source_type);
+                    const tagsLabel = Array.isArray(src.tags) && src.tags.length ? ` • tags: ${src.tags.join(',')}` : '';
+                    return `
+                        <div class="u-background-bg-subtle u-border-1px-solid-1e293b u-border-radius-6px u-padding-6px-8px" style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;">
+                            <div class="u-font-size-11px u-color-text-main"><strong>${escapeHtml(src.name || '')}</strong> <span class="u-color-text-muted">(${escapeHtml(meta)}${escapeHtml(tagsLabel)})</span></div>
+                            <button type="button" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-font-size-11px" onclick="deleteArrListSource('${escapeHtml(src.id || '')}')">Remove</button>
+                        </div>
+                    `;
+                }).join('');
+            } catch (_err) {
+                listEl.innerHTML = '<div class="u-font-size-11px u-color-text-muted">Could not load list sources.</div>';
+            }
+        }
+
+        async function addArrListSource() {
+            const typeEl = document.getElementById('arr-source-type');
+            const nameEl = document.getElementById('arr-source-name');
+            const targetEl = document.getElementById('arr-source-target');
+            const tagsEl = document.getElementById('arr-source-tags');
+            const statusEl = document.getElementById('settings-modal-status-msg');
+            const sourceType = typeEl ? typeEl.value : 'trakt_watchlist';
+            const name = nameEl ? nameEl.value.trim() : '';
+            const target = targetEl ? targetEl.value.trim() : '';
+            const tags = (tagsEl && tagsEl.value.trim())
+                ? tagsEl.value.split(',').map(v => parseInt(v.trim(), 10)).filter(n => Number.isFinite(n) && n > 0)
+                : [];
+            const payload = { source_type: sourceType, name: name || sourceType, enabled: true, tags };
+            if (sourceType === 'trakt_list') payload.list_slug = target;
+            if (sourceType === 'mdblist_url') payload.url = target;
+            try {
+                const res = await apiFetch(isDemo ? '/api/arr/sources?demo=true' : '/api/arr/sources', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+                const body = await res.json();
+                if (!res.ok) throw new Error(body.detail || 'Could not add list source.');
+                if (nameEl) nameEl.value = '';
+                if (targetEl) targetEl.value = '';
+                if (tagsEl) tagsEl.value = '';
+                if (statusEl) setStatusBanner(statusEl, 'Content Bridge list source saved.', { tone: 'success' });
+                await loadArrListSources();
+            } catch (err) {
+                if (statusEl) setStatusBanner(statusEl, err.message || 'Could not add list source.', { tone: 'error' });
+            }
+        }
+
+        async function deleteArrListSource(sourceId) {
+            if (!sourceId) return;
+            const statusEl = document.getElementById('settings-modal-status-msg');
+            try {
+                const res = await apiFetch(
+                    (isDemo ? `/api/arr/sources/${encodeURIComponent(sourceId)}?demo=true` : `/api/arr/sources/${encodeURIComponent(sourceId)}`),
+                    { method: 'DELETE' }
+                );
+                if (!res.ok) throw new Error('Could not remove list source.');
+                if (statusEl) setStatusBanner(statusEl, 'Content Bridge list source removed.', { tone: 'success' });
+                await loadArrListSources();
+            } catch (err) {
+                if (statusEl) setStatusBanner(statusEl, err.message || 'Could not remove list source.', { tone: 'error' });
+            }
+        }
+
         export {
+            addArrListSource,
             closeReconcileSettingsModal,
             closeSettingsModal,
             copySettingsField,
             copyTautulliTemplate,
+            deleteArrListSource,
             deleteMatchOverride,
             filterHubTrackers,
             filterSettingsTrackers,
+            loadArrListSources,
             loadMatchOverrides,
             openReconcileSettingsModal,
             openSettingsModal,

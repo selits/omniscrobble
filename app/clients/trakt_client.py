@@ -688,6 +688,27 @@ class TraktClient:
         res = await self._get_authenticated(url)
         return res if isinstance(res, list) else []
 
+    async def get_user_lists(self) -> list[dict[str, Any]]:
+        """GET /users/me/lists - Fetch custom lists owned by the authenticated Trakt user."""
+        url = f"{self.api_url}/users/me/lists"
+        res = await self._get_authenticated(url)
+        return res if isinstance(res, list) else []
+
+    async def get_list_items(
+        self, list_slug: str, media_type: str = "movies", *, username: str | None = None
+    ) -> list[dict[str, Any]]:
+        """GET /users/{owner}/lists/{slug}/items/{type} - Fetch items from a custom Trakt list."""
+        slug = str(list_slug or "").strip()
+        if not slug or "/" in slug or "\\" in slug or ".." in slug or any(ch.isspace() for ch in slug):
+            raise ValueError("Invalid Trakt list slug.")
+        owner = str(username or "me").strip() or "me"
+        if "/" in owner or "\\" in owner or ".." in owner or any(ch.isspace() for ch in owner):
+            raise ValueError("Invalid Trakt username.")
+        subpath = media_type if media_type in ("movies", "shows", "seasons", "episodes") else "movies"
+        url = f"{self.api_url}/users/{owner}/lists/{slug}/items/{subpath}"
+        res = await self._get_authenticated(url)
+        return res if isinstance(res, list) else []
+
     async def get_user_settings(self) -> Optional[dict[str, Any]]:
         """GET /users/settings - Retrieve authenticated user profile information."""
         if not self.is_authenticated():

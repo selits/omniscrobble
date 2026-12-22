@@ -10,6 +10,22 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from app.services.connection_target import connection_target
+from app.services.list_sources import ListSourceError
+
+
+class ArrListSourceRequest(BaseModel):
+    id: Optional[str] = None
+    source_type: str
+    name: str
+    enabled: bool = True
+    list_slug: Optional[str] = None
+    username: Optional[str] = None
+    url: Optional[str] = None
+    root_folder: Optional[str] = None
+    quality_profile_id: Optional[int] = None
+    tags: list[int] = []
+
+    model_config = {"extra": "ignore"}
 
 
 class ArrTestConnectionRequest(BaseModel):
@@ -265,6 +281,60 @@ class AcquisitionHandlers:
             return self.arr_bridge.get_public_ecosystem_status()
         return await self.arr_bridge.get_ecosystem_status(demo=demo, **self.ecosystem_clients)
 
+    async def list_sources(self, request: Request) -> dict[str, Any]:
+        """Return configured Content Bridge list sources."""
+        if request.query_params.get("demo") == "true":
+            return {
+                "sources": [
+                    {
+                        "id": "demo-trakt-watchlist",
+                        "source_type": "trakt_watchlist",
+                        "name": "Trakt Watchlist",
+                        "enabled": True,
+                        "root_folder": None,
+                        "quality_profile_id": None,
+                        "tags": [],
+                    },
+                    {
+                        "id": "demo-simkl-ptw",
+                        "source_type": "simkl_watchlist",
+                        "name": "Simkl Plan to Watch",
+                        "enabled": True,
+                        "root_folder": None,
+                        "quality_profile_id": None,
+                        "tags": [1],
+                    },
+                ]
+            }
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        return {"sources": self.settings_mgr.get_arr_list_sources()}
+
+    async def upsert_source(self, payload: ArrListSourceRequest, request: Request) -> dict[str, Any]:
+        """Create or update a Content Bridge list source."""
+        if request.query_params.get("demo") == "true":
+            return {"status": "ok", "sources": [payload.model_dump()]}
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        try:
+            sources = await asyncio.to_thread(
+                self.settings_mgr.upsert_arr_list_source, payload.model_dump(exclude_none=True)
+            )
+        except ListSourceError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {"status": "ok", "sources": sources}
+
+    async def delete_source(self, source_id: str, request: Request) -> dict[str, Any]:
+        """Delete a Content Bridge list source by ID."""
+        if request.query_params.get("demo") == "true":
+            return {"status": "deleted", "id": source_id}
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        removed = self.settings_mgr.delete_arr_list_source(source_id)
+        if not removed:
+            raise HTTPException(status_code=404, detail="List source not found")
+        return {"status": "deleted", "id": source_id}
+
 
 _ROUTES = (
     ("/api/arr/lookup", "lookup_arr_media", ["GET"]),
@@ -273,6 +343,9 @@ _ROUTES = (
     ("/api/arr/test-connection", "test_arr_connection", ["POST"]),
     ("/api/arr/status", "get_arr_status", ["GET"]),
     ("/api/arr/sync", "trigger_arr_sync", ["POST"]),
+    ("/api/arr/sources", "list_arr_sources", ["GET"]),
+    ("/api/arr/sources", "upsert_arr_source", ["POST"]),
+    ("/api/arr/sources/{source_id}", "delete_arr_source", ["DELETE"]),
     ("/api/ecosystem", "get_ecosystem_status", ["GET"]),
 )
 
