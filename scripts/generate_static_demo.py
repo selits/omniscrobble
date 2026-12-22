@@ -40,6 +40,7 @@ def generate_static_demo(output_dir: Path = None) -> Path:
     demo_shows = demo_mgr.get_demo_cowatch_shows()
     demo_devices = demo_mgr.get_demo_cowatch_devices()
     demo_events = demo_mgr.get_demo_events()
+    demo_up_next = demo_mgr.get_demo_up_next()
     demo_shows_lower = {s.lower() for s in demo_shows}
     for ev in demo_events:
         show = ev.get("show_title") or (ev.get("title") if ev.get("type") == "show" else None)
@@ -787,6 +788,9 @@ def generate_static_demo(output_dir: Path = None) -> Path:
         "{{ADMIN_BTN}}": admin_btn,
         "{{INCOGNITO_BTN}}": "",
         "{{ACTIVE_PLAYBACK_CARD}}": active_playback_card_html,
+        "{{UP_NEXT_CARD}}": (PROJECT_ROOT / "app" / "templates" / "dashboard" / "cards" / "up_next.html").read_text(
+            encoding="utf-8"
+        ),
         "{{ACCOUNT_DISPLAY}}": "@demo_viewer",
         "{{TOKEN_HEALTH_CLASS}}": "healthy",
         "{{TOKEN_HEALTH_STR}}": "Healthy • Auto-renews in 84d",
@@ -1111,6 +1115,10 @@ def generate_static_demo(output_dir: Path = None) -> Path:
             }}
 
             // 2. Events list
+            if (path.endsWith('/api/up-next')) {{
+                return jsonResp({json.dumps(demo_up_next)});
+            }}
+
             if (path.endsWith('/api/events')) {{
                 const showsLower = (clientState.shows || []).map(s => s.toLowerCase());
                 const evs = (clientState.events || []).map(ev => {{

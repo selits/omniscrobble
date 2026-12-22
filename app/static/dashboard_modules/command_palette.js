@@ -8,6 +8,7 @@
         } from './activity.js';
         import { apiFetch, appUrl, isAdmin, isDemo } from './api.js';
         import { openAddArrModal } from './arr.js';
+        import { fetchUpNext } from './up_next.js';
         import { loadAutomationRules } from './automation_rules.js';
         import { openManualScrobbleModal } from './core.js';
         import { loadBackupSnapshotStatus } from './cowatch.js';
@@ -587,6 +588,7 @@
             initWorkspaces();
             resetCowatchScroll();
             fetchEvents();
+            fetchUpNext();
             updateDynamicSubtitle();
         }
         window.addEventListener('pageshow', resetCowatchScroll);

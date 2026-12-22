@@ -1,0 +1,16 @@
+        <section class="card" id="card-up-next" aria-labelledby="up-next-title">
+            <div style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;" class="u-margin-bottom-10px">
+                <div>
+                    <h3 id="up-next-title" class="u-margin-0">Up Next &amp; Upcoming</h3>
+                    <p class="u-color-text-muted u-font-size-12px u-margin-4px-0-0">Next episodes from watch history and 7-day Sonarr/Radarr drops.</p>
+                </div>
+                <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+                    <button type="button" id="up-next-tab-next" class="btn-sm up-next-tab u-background-bg-surface u-color-text-heading" style="border: 1px solid var(--accent-color); font-weight: 600;" aria-pressed="true" onclick="switchUpNextTab('up_next', this)">Up Next (<span id="up-next-count">0</span>)</button>
+                    <button type="button" id="up-next-tab-upcoming" class="btn-sm up-next-tab u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading" aria-pressed="false" onclick="switchUpNextTab('upcoming', this)">Upcoming (<span id="upcoming-count">0</span>)</button>
+                    <button type="button" id="up-next-refresh-btn" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading" onclick="fetchUpNext(true)" title="Refresh Up Next &amp; Upcoming">&#x21bb; Refresh</button>
+                </div>
+            </div>
+            <div id="up-next-content" class="u-display-flex u-flex-direction-column u-gap-8px" aria-live="polite">
+                <div class="u-color-text-muted u-font-size-12px">Loading Up Next suggestions...</div>
+            </div>
+        </section>

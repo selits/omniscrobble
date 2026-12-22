@@ -243,6 +243,7 @@ from app.services.retained_activity import (
 from app.services.session_polling import SessionPollingWorker
 from app.services.token_health_monitor import TokenHealthMonitor
 from app.services.tracker_adapters import SimklDeliveryAdapter
+from app.services.up_next_manager import UpNextManager
 from app.services.user_manager import is_valid_named_profile, named_profile_key
 from app.services.watch_list_manager import WatchListError
 from app.services.watch_list_manager import WatchListManager as WatchListManager
@@ -563,6 +564,13 @@ class ProductionRuntime:
         self.event_bus = self.application_services.event_bus or EventBus()
         self.sonarr = self.application_services.sonarr
         self.radarr = self.application_services.radarr
+        self.up_next_mgr = UpNextManager(
+            sonarr=self.sonarr,
+            radarr=self.radarr,
+            watch_list_mgr=self.watch_list_mgr,
+            project_activity=self.incognito_mgr.visible_activity,
+            clock=self.clock,
+        )
         self.SERVER_START_TIME = self.clock()
         self.STATS_FILE = self.config.BASE_DIR / "data" / "stats.json"
         self.EVENTS_FILE = self.config.BASE_DIR / "data" / "events.json"
@@ -627,6 +635,7 @@ class ProductionRuntime:
             create_activity_router(
                 {
                     "get_events": self.get_events,
+                    "get_up_next": self.get_up_next,
                     "clear_events": self.clear_events,
                     "reset_stats_endpoint": self.reset_stats_endpoint,
                     "get_playback_status": self.get_playback_status,
@@ -3861,6 +3870,9 @@ self.addEventListener('fetch', (event) => {{
     def get_events(self, request: Request, limit: Optional[int] = None, offset: int = 0) -> Any:
         return self._activity_handlers().get_events(request, limit, offset)
 
+    async def get_up_next(self, request: Request, days: int = 7, force: bool = False) -> Any:
+        return await self._activity_handlers().get_up_next(request, days=days, force=force)
+
     def clear_events(self, request: Request) -> Any:
         return self._activity_handlers().clear_events(request)
 
@@ -5126,6 +5138,7 @@ self.addEventListener('fetch', (event) => {{
             save_recent_events=self.save_recent_events,
             save_scrobble_stats=self.save_scrobble_stats,
             project_activity=self.incognito_mgr.visible_activity,
+            up_next_mgr=self.up_next_mgr,
             on_events_cleared=lambda: self.event_bus.publish("activity", {"action": "cleared"}, audience="all"),
         )
 

@@ -689,6 +689,67 @@ class DemoManager:
             },
         ]
 
+    def get_demo_up_next(self) -> dict[str, Any]:
+        """Return simulated Up Next episodes and upcoming 7-day Sonarr/Radarr drops."""
+        return {
+            "up_next": [
+                {
+                    "show_title": "Severance",
+                    "last_season": 2,
+                    "last_episode": 1,
+                    "last_watched_code": "S02E01",
+                    "next_season": 2,
+                    "next_episode": 2,
+                    "next_code": "S02E02",
+                    "last_watched_at": "2026-12-21T21:15:00Z",
+                    "watch_lists": ["Friday Night"],
+                },
+                {
+                    "show_title": "Frieren: Beyond Journey's End",
+                    "last_season": 1,
+                    "last_episode": 12,
+                    "last_watched_code": "S01E12",
+                    "next_season": 1,
+                    "next_episode": 13,
+                    "next_code": "S01E13",
+                    "last_watched_at": "2026-12-20T19:40:00Z",
+                    "watch_lists": ["Anime Queue"],
+                },
+            ],
+            "upcoming": [
+                {
+                    "source": "sonarr",
+                    "media_type": "episode",
+                    "title": "Severance",
+                    "subtitle": "S02E02 · Goodbye, Mrs. Selvig",
+                    "series_title": "Severance",
+                    "episode_title": "Goodbye, Mrs. Selvig",
+                    "season": 2,
+                    "episode": 2,
+                    "date": "2026-12-24T05:00:00Z",
+                    "has_file": False,
+                    "monitored": True,
+                    "watch_lists": ["Friday Night"],
+                },
+                {
+                    "source": "radarr",
+                    "media_type": "movie",
+                    "title": "Dune: Part Two",
+                    "subtitle": "2024",
+                    "year": 2024,
+                    "date": "2026-12-26T00:00:00Z",
+                    "has_file": True,
+                    "monitored": True,
+                    "watch_lists": ["Movie Night"],
+                },
+            ],
+            "up_next_count": 2,
+            "upcoming_count": 2,
+            "masked": False,
+            "sources": {"sonarr": True, "radarr": True},
+            "days": 7,
+        }
+
     def get_demo_simkl_reconciliation(self, server: str = "plex") -> list[dict[str, Any]]:
         """Return simulated Media Server <-> Simkl reconciliation discrepancies for demo mode."""
         srv = (server or "plex").strip().lower()

@@ -2050,7 +2050,7 @@ async def test_es_module_bundle_registers_explicit_exports_and_encapsulates_priv
         };
     }""")
 
-    assert result["moduleCount"] == 20
+    assert result["moduleCount"] == 21
     assert result["hasPriorityModules"] is True
     assert result["apiExportsValid"] is True
     assert result["incognitoExportsValid"] is True

@@ -2,6 +2,7 @@
         import { apiFetch, encodeURIComponentForInlineJs, escapeHtml, isAdmin, isDemo } from './api.js';
         import { toggleCommandPalette } from './command_palette.js';
         import { fetchPlayback } from './playback.js';
+        import { fetchUpNext } from './up_next.js';
         import {
             closeAllModals,
             closeModal,
@@ -396,6 +397,7 @@
                     btn.disabled = !skipped;
                     fetchEvents();
                     fetchPlayback();
+                    fetchUpNext();
                     if (successful || queued) setTimeout(() => closeScrobbleModal(), 1800);
                     else alert(skipped
                         ? (data.reason || Object.values(data.result?.skipped || {})[0]?.reason || 'Viewing progress was skipped.')
@@ -600,6 +602,7 @@
                     }
                     fetchEvents();
                     fetchPlayback();
+                    fetchUpNext();
                     if (successful || queued) setTimeout(() => closeScrobbleModal(), 1800);
                 } else {
                     const err = await res.json();

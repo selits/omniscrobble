@@ -15,6 +15,7 @@ DOCS_OUTPUT = ROOT / "docs" / "assets" / "dashboard.js"
 MODULES = (
     "api.js",
     "ui.js",
+    "up_next.js",
     "incognito.js",
     "core.js",
     "accounts.js",

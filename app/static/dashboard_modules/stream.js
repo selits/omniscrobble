@@ -2,6 +2,7 @@
         import { appUrl, isDemo } from './api.js';
         import { refreshIncognitoModalData, refreshIncognitoStatus } from './incognito.js';
         import { fetchPlayback } from './playback.js';
+        import { fetchUpNext } from './up_next.js';
 
         let streamEnabled = false;
         let eventSource = null;
@@ -118,7 +119,10 @@
                 scheduleChannel('playback', () => fetchPlayback());
             });
             source.addEventListener('activity', () => {
-                scheduleChannel('activity', () => fetchEvents());
+                scheduleChannel('activity', () => {
+                    fetchEvents();
+                    fetchUpNext();
+                });
             });
             source.addEventListener('incognito', () => {
                 scheduleChannel('incognito', async () => {
