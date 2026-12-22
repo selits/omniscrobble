@@ -1413,6 +1413,10 @@ class ProductionRuntime:
 
                 if not self.queue_mgr._future_schema_version and self.queue_mgr.get_pending_count() > 0:
                     self.logger.debug("Background queue worker draining pending offline items...")
+
+                    def _on_collection_recovered(trk: str, scope: str) -> None:
+                        self.create_task(self.notifier.record_recovery(trk, opaque_account_scope(scope), "collection"))
+
                     await self.process_queue(
                         self.trakt,
                         self.queue_mgr,
@@ -1423,12 +1427,7 @@ class ProductionRuntime:
                         settings_manager=self.settings_mgr,
                         collection_enabled=self.settings_mgr.is_sync_collection_enabled,
                         metrics_registry=self.metrics_registry,
-                        on_collection_recovered=lambda trk, scope: (
-                            self.create_task(
-                                self.notifier.record_recovery(trk, opaque_account_scope(scope), "collection")
-                            ),
-                            None,
-                        )[1],
+                        on_collection_recovered=_on_collection_recovered,
                     )
                 if not self.queue_mgr._future_schema_version:
                     try:
