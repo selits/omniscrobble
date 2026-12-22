@@ -156,19 +156,33 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: python -m playwright install ${{ matrix.browser }}
 
-      - name: Install system dependencies for WebKit
-        if: matrix.browser == 'webkit'
-        run: python -m playwright install-deps webkit
-
       - name: Verify ${{ matrix.browser }} launch (install-deps fallback)
-        if: matrix.browser != 'webkit'
         env:
           PLAYWRIGHT_BROWSER: ${{ matrix.browser }}
         run: |
-          if ! python -c "import os; from playwright.sync_api import sync_playwright; p = sync_playwright().start(); b = getattr(p, os.environ['PLAYWRIGHT_BROWSER']).launch(); b.close(); p.stop()"; then
-            echo "Browser launch failed; falling back to playwright install-deps $PLAYWRIGHT_BROWSER..."
-            python -m playwright install-deps "$PLAYWRIGHT_BROWSER"
+          launch_check() {
+            python -c "import os; from playwright.sync_api import sync_playwright; p = sync_playwright().start(); b = getattr(p, os.environ['PLAYWRIGHT_BROWSER']).launch(); b.close(); p.stop()"
+          }
+          if launch_check; then
+            exit 0
           fi
+          if [ "$PLAYWRIGHT_BROWSER" = "webkit" ]; then
+            echo "WebKit launch failed; installing minimal WebKit shared libraries..."
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends \
+              libavif16 libenchant-2-2 libepoxy0 libevent-2.1-7t64 libflite1 \
+              libgles2 libgstreamer-gl1.0-0 libgstreamer-plugins-bad1.0-0 \
+              libgstreamer-plugins-base1.0-0 libgstreamer1.0-0 libgtk-4-1 \
+              libharfbuzz-icu0 libhyphen0 libicu74 libmanette-0.2-0 libopus0 \
+              libsecret-1-0 libvpx9 libwayland-client0 libwayland-egl1 \
+              libwayland-server0 libwebp7 libwebpdemux2 libwoff1 libx264-164 \
+              libxslt1.1 || true
+            if launch_check; then
+              exit 0
+            fi
+          fi
+          echo "Browser launch failed; falling back to playwright install-deps $PLAYWRIGHT_BROWSER..."
+          python -m playwright install-deps "$PLAYWRIGHT_BROWSER"
 
       - name: Run Playwright browser and accessibility suite
         env:
