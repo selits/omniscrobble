@@ -3318,7 +3318,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Export Analytics Api Analytics Export Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -3479,7 +3481,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Analytics Summary Api Analytics Summary Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -4151,7 +4155,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Export Backup Api Backup Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -4178,7 +4184,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response List Backup Snapshots Api Backup Snapshots Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -4193,7 +4201,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Create Backup Snapshot Api Backup Snapshots Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -4209,7 +4219,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Cowatch Details Api Cowatch Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -4236,7 +4248,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Delete Cowatch Device Api Cowatch Devices Delete"
+                }
               }
             },
             "description": "Successful Response"
@@ -4270,7 +4284,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Add Cowatch Device Api Cowatch Devices Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -4307,7 +4323,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Set Cowatch Session Override Api Cowatch Session Override Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -4343,7 +4361,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Update Cowatch Settings Api Cowatch Settings Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -4380,7 +4400,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Delete Cowatch Show Api Cowatch Shows Delete"
+                }
               }
             },
             "description": "Successful Response"
@@ -4414,7 +4436,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Add Cowatch Show Api Cowatch Shows Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -4450,7 +4474,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Cowatch Manual Sync Api Cowatch Sync Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -4477,7 +4503,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Cowatch Trackers Status Api Cowatch Trackers Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -5000,7 +5028,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Health Details Api Health Details Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -5077,7 +5107,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Token Health Api Health Tokens Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -5104,7 +5136,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Remove History Endpoint Api History Remove Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -5131,7 +5165,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Household Rules Api Household Rules Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -5156,7 +5192,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Save Household Rule Api Household Rules Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -5194,7 +5232,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Delete Household Rule Api Household Rules  Rule Id  Delete"
+                }
               }
             },
             "description": "Successful Response"
@@ -5232,7 +5272,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Toggle Household Rule Api Household Rules  Rule Id  Toggle Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -6791,7 +6833,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Import Backup Api Restore Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -6808,7 +6852,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Preview Backup Restore Api Restore Preview Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -6887,7 +6933,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Manual Scrobble Api Scrobble Manual Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -6940,7 +6988,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Search Media Endpoint Api Search Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -7318,7 +7368,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Sonarr Shows Api Sonarr Shows Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -7361,7 +7413,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Stream Events Api Stream Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -7528,7 +7582,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Sync Diff Api Sync Diff Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -7786,7 +7842,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Sync Status Api Sync Status Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -8033,7 +8091,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Watch Lists Api Watch Lists Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -8060,7 +8120,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Create Watch List Api Watch Lists Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -8116,7 +8178,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Search Watch List Anime Api Watch Lists Anime Search Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -8157,7 +8221,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Export Watch Lists Api Watch Lists Export Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -8196,7 +8262,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Import Watch Lists Api Watch Lists Import Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -8235,7 +8303,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Preview Watch List Import Api Watch Lists Import Preview Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -8275,7 +8345,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Delete Watch List Api Watch Lists  List Id  Delete"
+                }
               }
             },
             "description": "Successful Response"
@@ -8323,7 +8395,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Rename Watch List Api Watch Lists  List Id  Patch"
+                }
               }
             },
             "description": "Successful Response"
@@ -8373,7 +8447,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Set Watch List Access Api Watch Lists  List Id  Access Put"
+                }
               }
             },
             "description": "Successful Response"
@@ -8423,7 +8499,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Set Watch List Automation Api Watch Lists  List Id  Automation Put"
+                }
               }
             },
             "description": "Successful Response"
@@ -8464,7 +8542,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Refresh Watch List Availability Api Watch Lists  List Id  Availability Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -8514,7 +8594,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Add Watch List Item Api Watch Lists  List Id  Items Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -8564,7 +8646,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Reorder Watch List Items Api Watch Lists  List Id  Items Order Patch"
+                }
               }
             },
             "description": "Successful Response"
@@ -8613,7 +8697,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Delete Watch List Item Api Watch Lists  List Id  Items  Item Id  Delete"
+                }
               }
             },
             "description": "Successful Response"
@@ -8670,7 +8756,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Update Watch List Item Api Watch Lists  List Id  Items  Item Id  Patch"
+                }
               }
             },
             "description": "Successful Response"
@@ -8720,7 +8808,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Request Watch List Item Api Watch Lists  List Id  Items  Item Id  Request Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -8759,7 +8849,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Add To Watchlist Api Watchlist Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -8944,7 +9036,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Health Check Health Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -9011,7 +9105,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Pwa Manifest Manifest Json Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -9028,7 +9124,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Metrics Metrics Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -9109,7 +9207,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Dashboard Theme Stylesheet Static Dashboard Theme Css Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -9126,7 +9226,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Dashboard Stylesheet Static Dashboard Css Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -9143,7 +9245,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Dashboard Script Static Dashboard Js Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -9160,7 +9264,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Pwa Icon Static Icons Icon 192 Svg Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -9177,7 +9283,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Pwa Icon Static Icons Icon 512 Svg Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -9194,7 +9302,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Service Worker Sw Js Get"
+                }
               }
             },
             "description": "Successful Response"
