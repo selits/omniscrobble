@@ -565,10 +565,10 @@ class SessionPollingWorker:
         """Diff consecutive snapshots and emit normalized transition events."""
         dispatch_errors = errors if errors is not None else {}
         config = self.settings_mgr.config
-        allowed_users = list(getattr(config, "PLEX_ALLOWED_USERS", ()) or ())
-        allowed_libraries = list(getattr(config, "ALLOWED_LIBRARIES", ()) or ())
+        allowed_users = self.settings_mgr.get_allowed_users()
+        allowed_libraries = self.settings_mgr.get_allowed_libraries()
         excluded_libraries = list(getattr(config, "EXCLUDED_LIBRARIES", ()) or ())
-        watched_only_mode = str(getattr(config, "SCROBBLE_MODE", "scrobble")).strip().lower() == "watched_only"
+        watched_only_mode = self.settings_mgr.get_scrobble_mode() == "watched_only"
         tracked = self.tracked_sessions[server_type]
         scrobbled_keys = self._scrobbled_keys[server_type]
         current_map: dict[str, PolledSession] = {

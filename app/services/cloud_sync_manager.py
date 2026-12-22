@@ -393,7 +393,11 @@ class CloudSyncManager:
             if errors:
                 cycle_status = "error" if len(errors) == len(task_results) and not items_reconciled else "partial_error"
 
-            interval_hours = int(getattr(self.config, "BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS", 24))
+            interval_hours = (
+                self.settings.get_background_cloud_sync_interval_hours()
+                if self.settings is not None
+                else int(getattr(self.config, "BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS", 24))
+            )
             next_run = (end_time + timedelta(hours=interval_hours)).isoformat() if interval_hours > 0 else None
 
             self._last_state = sanitize_diagnostic_data(

@@ -730,7 +730,7 @@ URL, token notifications provide manual instructions and omit action links.
 | **`WEBHOOK_SECRET`** | `""` | String | No | Secret token protecting webhooks and enabling admin access. Admin access is denied when unset. |
 | **`ALLOW_OPEN_ADMIN`** | `false` | Boolean | No | Explicitly enables legacy unauthenticated admin access. Use only in isolated local environments. |
 | **`CONFIG_ENCRYPTION_KEY`** | `""` | String | No | Passphrase for AES-256-GCM authenticated encryption of tokens, credentials, and settings at rest. |
-| **`BACKUP_RETENTION_COUNT`** | `5` | Integer | No | Number of newest local backup snapshots to retain in `data/backups/`; values are bounded to `1`–`50`. |
+| **`BACKUP_RETENTION_COUNT`** | `5` | Integer | No | Number of newest local backup snapshots to retain in `data/backups/`; values are bounded to `1`–`50`. Overridable in **Settings Hub → General**. |
 | **`BACKUP_SCHEDULE_ENABLED`** | `false` | Boolean | **Yes** | Opt-in scheduled local backup snapshots in `data/backups/`. Configurable in Settings Hub → General. |
 | **`BACKUP_SCHEDULE_INTERVAL_HOURS`** | `24` | Integer | **Yes** | Interval in hours between automated local backup snapshots (bounded to `1`–`168`). Configurable in Settings Hub → General. |
 | **`LOG_ARCHIVE_MAX_BYTES`** | `10485760` | Integer (bytes) | No | Default maximum size of the active sanitized log before rotation; bounded to 1 MiB–64 MiB. |
@@ -739,16 +739,16 @@ URL, token notifications provide manual instructions and omit action links.
 | **`PLEX_ENABLED`** | `false` | Boolean | **Yes** | Enables ingestion of incoming Plex webhooks (`/webhook`). |
 | **`JELLYFIN_ENABLED`** | `false` | Boolean | **Yes** | Enables ingestion of incoming Jellyfin webhooks (`/webhook/jellyfin`). |
 | **`EMBY_ENABLED`** | `false` | Boolean | **Yes** | Enables ingestion of incoming Emby webhooks (`/webhook/emby`). |
-| **`PLEX_ALLOWED_USERS`** | `""` | String (CSV) | **Yes** | Comma-separated usernames allowed to scrobble. If empty, all users scrobble. |
-| **`ALLOWED_LIBRARIES`** | `""` | String (CSV) | **Yes** | Whitelist of library section names to track (e.g., `Movies, TV Shows`). |
+| **`PLEX_ALLOWED_USERS`** | `""` | String (CSV) | No | Comma-separated usernames allowed to scrobble. If empty, all users scrobble. Overridable in **Settings Hub → Rules & Filters**. |
+| **`ALLOWED_LIBRARIES`** | `""` | String (CSV) | No | Whitelist of library section names to track (e.g., `Movies, TV Shows`). Overridable in **Settings Hub → Rules & Filters**. |
 | **`EXCLUDED_LIBRARIES`** | `Home Videos...` | String (CSV) | **Yes** | Blacklist of library section names to ignore (e.g., `Fitness, Home Videos`). |
 | **`MIN_DURATION_SECONDS`** | `300` | Integer | **Yes** | Minimum playback duration in seconds required to scrobble (bypasses trailers, short clips). |
 | **`APPLY_MIN_DURATION_TO_EPISODES`** | `false` | Boolean | **Yes** | Whether minimum duration filter applies to TV episodes in addition to movies. |
 | **`IGNORED_PATH_PATTERNS`** | `""` | String (CSV) | **Yes** | Comma-separated regex patterns to ignore based on media file path (e.g., `/extras/, \.sample\.`). |
-| **`SCROBBLE_MODE`** | `scrobble` | String | **Yes** | `scrobble` (real-time play/pause/stop) or `watched_only` (marks watched at threshold). |
+| **`SCROBBLE_MODE`** | `scrobble` | String | No | `scrobble` (real-time play/pause/stop) or `watched_only` (marks watched at threshold). Overridable in **Settings Hub → Rules & Filters**. |
 | **`EPISODE_SCROBBLE_THRESHOLD`** | `80.0` | Float (0–100) | **Yes** | Default completion percentage required for automatic episode history; runtime Settings can override it. |
 | **`MOVIE_SCROBBLE_THRESHOLD`** | `90.0` | Float (0–100) | **Yes** | Default completion percentage required for automatic movie history; runtime Settings can override it. |
-| **`MAX_EVENT_HISTORY`** | `100` | Integer | **Yes** | Maximum scrobble events retained in memory and persisted to `data/events.json`. |
+| **`MAX_EVENT_HISTORY`** | `100` | Integer | No | Maximum scrobble events retained in memory and persisted to `data/events.json` (`10`–`5000`). Overridable in **Settings Hub → General**. |
 | **`SYNC_COLLECTION`** | `true` | Boolean | **Yes** | Default for automatic Trakt collection adds (`library.new`, Sonarr, Radarr). Runtime **Settings Hub → Trackers & Scrobblers → Automatic collection adds** overrides this without editing `.env` or restarting (persists across restarts and backup/restore; holds queued collection items pending while disabled). Separate from `NOTIFY_ON_COLLECTION`. |
 | **`TRAKT_CLIENT_ID`** | `""` | String | **Yes** | Trakt API OAuth Application Client ID. Configurable live in Settings Hub. |
 | **`TRAKT_CLIENT_SECRET`** | `""` | String | **Yes** | Trakt API OAuth Application Client Secret. Configurable live in Settings Hub. |
@@ -763,7 +763,7 @@ URL, token notifications provide manual instructions and omit action links.
 | **`REVERSE_SYNC_INTERVAL`** | `0` | Integer | **Yes** | Periodic reconciliation interval in seconds (`0` = manual via UI only). |
 | **`REVERSE_SYNC_ON_STARTUP`** | `false` | Boolean | **Yes** | Run library reconciliation scan automatically on service startup. |
 | **`REVERSE_SYNC_RATINGS`** | `true` | Boolean | **Yes** | Reconcile numerical and star ratings between media servers and Trakt. |
-| **`BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS`** | `24` | Integer | **Yes** | Frequency of automated background cloud synchronization and Letterboxd diary export in hours (`0` = disabled). |
+| **`BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS`** | `24` | Integer | No | Frequency of automated background cloud synchronization and Letterboxd diary export in hours (`0` = disabled, max `168`). Overridable in **Settings Hub → Trackers**. |
 | **`MULTI_SERVER_MIRRORING`** | `false` | Boolean | **Yes** | Real-time multi-server mirroring (Plex ⇄ Jellyfin / Emby) on scrobble completion and ratings. |
 | **`SESSION_POLLING_ENABLED`** | `false` | Boolean | **Yes** | Opt-in periodic session polling fallback using Plex/Jellyfin/Emby APIs (works without Plex Pass). |
 | **`SESSION_POLLING_INTERVAL`** | `20` | Integer | **Yes** | Active session polling interval in seconds (`5`–`300`). Configurable in Settings Hub → Media Servers. |
@@ -776,12 +776,12 @@ URL, token notifications provide manual instructions and omit action links.
 | **`OVERSEERR_ENABLED`** | `false` | Boolean | **Yes** | Routes Trakt Watchlist bookmarks to Overseerr/Jellyseerr media requests. |
 | **`AUTO_ADD_FROM_WATCHLIST`** | `false` | Boolean | **Yes** | Automatically grab movies/shows added to your Trakt watchlist. |
 | **`SEARCH_ON_ADD`** | `true` | Boolean | **Yes** | Trigger immediate download searches in Sonarr/Radarr when importing. |
-| **`ARR_WATCHLIST_INTERVAL`** | `0` | Integer | **Yes** | Watchlist sync polling frequency in seconds (`0` = manual, `1800` = 30m). |
+| **`ARR_WATCHLIST_INTERVAL`** | `0` | Integer | No | Watchlist sync polling frequency in seconds (`0` = manual, `1800` = 30m, max `86400`). Overridable in **Settings Hub → Automation & Arrs**. |
 | **`ARR_NOTIFY_ON_ADD`** | `true` | Boolean | **Yes** | Dispatches a notification when Content Bridge adds a movie or series to Overseerr, Sonarr, or Radarr. |
 | **`SIMKL_ENABLED`** | `false` | Boolean | **Yes** | Enables secondary scrobbling and sync to Simkl. |
 | **`SIMKL_CLIENT_ID`** | `""` | String | **Yes** | Simkl OAuth developer application Client ID. Configurable live in Settings Hub. |
 | **`SIMKL_CLIENT_SECRET`** | `""` | String | **Yes** | Simkl OAuth developer application Client Secret. Configurable live in Settings Hub. |
-| **`ANIME_AUTO_DETECT`** | `true` | Boolean | **Yes** | Detects anime titles and activates GraphQL AniList ID resolution. |
+| **`ANIME_AUTO_DETECT`** | `true` | Boolean | No | Detects anime titles and activates GraphQL AniList ID resolution. Overridable in **Settings Hub → Trackers**. |
 | **`ANILIST_ENABLED`** | `false` | Boolean | **Yes** | Enables dispatch to AniList. |
 | **`ANILIST_CLIENT_ID`** | `""` | String | **Yes** | AniList API Client ID. Configurable live in Settings Hub. |
 | **`ANILIST_CLIENT_SECRET`** | `""` | String | **Yes** | AniList API Client Secret. Configurable live in Settings Hub. |

@@ -367,7 +367,9 @@ class ArrBridgeManager:
             "overseerr_enabled": self.settings.is_overseerr_enabled(),
             "auto_add_enabled": self.config.AUTO_ADD_FROM_WATCHLIST,
             "search_on_add": self.config.SEARCH_ON_ADD,
-            "interval_seconds": self.config.ARR_WATCHLIST_INTERVAL,
+            "interval_seconds": self.settings.get_arr_watchlist_interval()
+            if self.settings is not None
+            else self.config.ARR_WATCHLIST_INTERVAL,
             "last_sync_time": self._last_sync_time,
             "is_syncing": self._is_syncing,
             "last_result": self._last_sync_result,

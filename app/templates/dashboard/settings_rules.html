@@ -56,6 +56,33 @@
                         </div>
                     </div>
 
+                    <!-- Scrobble Mode & Allowlists -->
+                    <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
+                        <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-margin-bottom-8px u-display-flex u-align-items-center u-gap-6px">
+                            <span>🎛️</span> Scrobble Mode &amp; Allowlists
+                        </div>
+                        <p class="u-font-size-12px u-color-text-muted u-margin-0-0-10px u-line-height-1-4">
+                            Choose whether live play/pause updates are sent or only completed watches, and optionally restrict ingestion to specific users or library sections.
+                        </p>
+                        <div class="u-display-grid u-grid-template-columns-repeat-auto-fit-minmax-240px-1fr u-gap-10px">
+                            <div>
+                                <label for="settings-rules-scrobble-mode" class="u-font-size-11px u-color-text-muted u-display-block u-margin-bottom-4px">Scrobble Mode</label>
+                                <select id="settings-rules-scrobble-mode" class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px">
+                                    <option value="scrobble">Real-time scrobble (play, pause, stop, watched)</option>
+                                    <option value="watched_only">Watched only (skip real-time play/pause)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="settings-rules-allowed-users" class="u-font-size-11px u-color-text-muted u-display-block u-margin-bottom-4px">Allowed Plex Users (comma-separated, empty = all)</label>
+                                <input type="text" id="settings-rules-allowed-users" placeholder="Leave empty to allow all users" class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px" />
+                            </div>
+                        </div>
+                        <div class="u-margin-top-10px">
+                            <label for="settings-rules-allowed-libraries" class="u-font-size-11px u-color-text-muted u-display-block u-margin-bottom-4px">Allowed Library Sections (comma-separated, empty = all)</label>
+                            <input type="text" id="settings-rules-allowed-libraries" placeholder="Leave empty to allow all libraries" class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-12px" />
+                        </div>
+                    </div>
+
                     <!-- Library Name Exclusions -->
                     <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
                         <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-margin-bottom-8px u-display-flex u-align-items-center u-gap-6px">

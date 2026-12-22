@@ -212,19 +212,11 @@ class ApplicationLifecycle:
             try:
                 for name in ("queue", "reconciliation", "heartbeat", "digest"):
                     self._start_worker(name, workers[name])
-                if (
-                    self.config.AUTO_ADD_FROM_WATCHLIST
-                    and self.config.ARR_WATCHLIST_INTERVAL > 0
-                    and (
-                        self.services.acquisition.sonarr.is_configured
-                        or self.services.acquisition.radarr.is_configured
-                        or self.services.acquisition.overseerr.is_configured
-                    )
-                ):
+                if "acquisition" in workers:
                     self._start_worker("acquisition", workers["acquisition"])
                 for name in ("partner_refresh", "token_monitor"):
                     self._start_worker(name, workers[name])
-                if self.config.BACKGROUND_CLOUD_SYNC_INTERVAL_HOURS > 0:
+                if "cloud_sync" in workers:
                     self._start_worker("cloud_sync", workers["cloud_sync"])
                 if "backup_schedule" in workers:
                     self._start_worker("backup_schedule", workers["backup_schedule"])

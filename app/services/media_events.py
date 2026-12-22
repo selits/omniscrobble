@@ -1673,7 +1673,7 @@ class MediaEventProcessor:
                 )
                 self.scrobble_stats["ratings"] += 1
 
-            elif self.config.SCROBBLE_MODE == "scrobble":
+            elif self.settings_mgr.get_scrobble_mode() == "scrobble":
                 if event in ("media.play", "media.resume"):
                     action_taken = "scrobble_start"
                     if self.playback_mgr.is_scrobbled(parsed) or self.playback_mgr.is_completion_in_flight(parsed):
@@ -1780,7 +1780,7 @@ class MediaEventProcessor:
                     media_type=parsed.media_type,
                     progress=parsed.progress,
                     threshold=threshold,
-                    scrobble_mode=self.config.SCROBBLE_MODE,
+                    scrobble_mode=self.settings_mgr.get_scrobble_mode(),
                 )
                 if skip_step:
                     trace.append(skip_step)
@@ -1868,12 +1868,12 @@ class MediaEventProcessor:
                 media_type=parsed.media_type,
                 progress=self._completion_progress_value(playback_media),
                 threshold=threshold,
-                scrobble_mode=self.config.SCROBBLE_MODE,
+                scrobble_mode=self.settings_mgr.get_scrobble_mode(),
                 sync_collection=sync_collection_enabled,
                 sync_collection_detail=sync_collection_detail,
                 corroborated_plex_watched=(parsed.event == "media.scrobble" and parsed._plex_corroborated_watched),
             )
-            if pause_recovered_from_plex and self.config.SCROBBLE_MODE == "scrobble":
+            if pause_recovered_from_plex and self.settings_mgr.get_scrobble_mode() == "scrobble":
                 threshold_step = make_trace_step("threshold", "pass", "Plex session position used for realtime pause")
             if threshold_step:
                 trace.append(threshold_step)

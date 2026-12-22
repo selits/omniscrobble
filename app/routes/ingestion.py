@@ -208,7 +208,7 @@ class IngestionHandlers:
         """Direct scrobble bridge endpoint for standalone players (Infuse, Kodi, VLC, Stremio)."""
         self.verify_webhook_token(request, "api_scrobble")
 
-        parsed = payload.to_media(self.config.PLEX_ALLOWED_USERS)
+        parsed = payload.to_media(self.settings_mgr.get_allowed_users())
         if not self._observes(parsed, "api_scrobble"):
             self.metrics_registry.record_request("api_scrobble", 200)
             return {"status": "ignored", "reason": OBSERVATION_EXCLUDED_REASON}
@@ -315,8 +315,8 @@ class IngestionHandlers:
         try:
             parsed = parser(
                 raw_data,
-                allowed_users=self.config.PLEX_ALLOWED_USERS,
-                allowed_libraries=self.config.ALLOWED_LIBRARIES,
+                allowed_users=self.settings_mgr.get_allowed_users(),
+                allowed_libraries=self.settings_mgr.get_allowed_libraries(),
                 excluded_libraries=self.get_effective_excluded_libraries(),
             )
         except (AttributeError, KeyError, TypeError, ValueError):

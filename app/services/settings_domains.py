@@ -65,6 +65,7 @@ class AcquisitionSettings(TypedDict, total=False):
     overseerr_enabled: bool
     auto_add_from_watchlist: bool
     search_on_add: bool
+    watchlist_interval_seconds: int
     sonarr_quality_profile_id: int | None
     sonarr_root_folder: str | None
     radarr_quality_profile_id: int | None
@@ -84,6 +85,9 @@ class MediaRules(TypedDict, total=False):
     apply_min_duration_to_episodes: bool
     ignore_libraries: list[str]
     ignore_path_patterns: list[str]
+    scrobble_mode: Literal["scrobble", "watched_only"]
+    allowed_users: list[str]
+    allowed_libraries: list[str]
 
 
 class NotificationRoute(TypedDict, total=False):
@@ -130,6 +134,12 @@ class NotificationSettings(TypedDict, total=False):
 
 BACKUP_SCHEDULE_INTERVAL_MIN_HOURS = 1
 BACKUP_SCHEDULE_INTERVAL_MAX_HOURS = 168
+BACKUP_RETENTION_MIN = 1
+BACKUP_RETENTION_MAX = 50
+MAX_EVENT_HISTORY_MIN = 10
+MAX_EVENT_HISTORY_MAX = 5000
+ARR_WATCHLIST_INTERVAL_MAX = 86400
+CLOUD_SYNC_INTERVAL_MAX_HOURS = 168
 SESSION_POLLING_INTERVAL_MIN_SECONDS = 5
 SESSION_POLLING_INTERVAL_MAX_SECONDS = 300
 
