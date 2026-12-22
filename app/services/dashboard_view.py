@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from app.services.dashboard_cards.html_utils import esc
@@ -655,6 +656,9 @@ class DashboardViewBuilder:
             "{{ADMIN_BTN}}": admin_btn,
             "{{INCOGNITO_BTN}}": incognito_header_btn,
             "{{ACTIVE_PLAYBACK_CARD}}": active_playback_card_html,
+            "{{UP_NEXT_CARD}}": (
+                Path(__file__).resolve().parents[1] / "templates" / "dashboard" / "cards" / "up_next.html"
+            ).read_text(encoding="utf-8"),
             "{{ACCOUNT_DISPLAY}}": (
                 "@" + esc(display_username) if display_username else "Connected" if auth_status else "Not Connected"
             ),

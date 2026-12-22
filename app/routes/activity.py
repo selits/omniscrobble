@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from app.services.household_manager import HouseholdManager
     from app.services.log_manager import LogManager
     from app.services.playback_manager import PlaybackManager
+    from app.services.up_next_manager import UpNextManager
 
 
 @dataclass(kw_only=True)
@@ -34,6 +35,7 @@ class ActivityHandlers:
     save_recent_events: Callable[[], None]
     save_scrobble_stats: Callable[[], None]
     project_activity: Callable[[list[dict[str, Any]]], list[dict[str, Any]]]
+    up_next_mgr: UpNextManager | None = None
     on_events_cleared: Callable[[], Any] | None = None
 
     def get_events(self, request: Request, limit: Optional[int] = None, offset: int = 0) -> dict[str, Any]:
@@ -150,9 +152,35 @@ class ActivityHandlers:
         result["archive_settings"] = self.log_mgr.get_archive_settings()
         return result
 
+    async def get_up_next(self, request: Request, days: int = 7, force: bool = False) -> dict[str, Any]:
+        """Return Up Next episode suggestions and upcoming Sonarr/Radarr releases."""
+        if request.query_params.get("demo") == "true":
+            return self.demo_mgr.get_demo_up_next()
+        principal = self.get_dashboard_principal(request)
+        is_admin = bool(principal and principal.role == "admin")
+        is_member = bool(principal and principal.role == "member")
+        if self.up_next_mgr is None:
+            return {
+                "up_next": [],
+                "upcoming": [],
+                "up_next_count": 0,
+                "upcoming_count": 0,
+                "masked": not (is_admin or is_member),
+                "sources": {"sonarr": False, "radarr": False},
+                "days": max(1, min(int(days), 30)),
+            }
+        return await self.up_next_mgr.get_up_next(
+            list(self.recent_events),
+            days=days,
+            username=principal.username if is_member and principal else None,
+            mask_private=not (is_admin or is_member),
+            force_refresh=bool(force and is_admin),
+        )
+
 
 _ROUTES = (
     ("/api/events", "get_events", ["GET"]),
+    ("/api/up-next", "get_up_next", ["GET"]),
     ("/api/events/clear", "clear_events", ["POST"]),
     ("/api/stats/reset", "reset_stats_endpoint", ["POST"]),
     ("/api/playback", "get_playback_status", ["GET"]),

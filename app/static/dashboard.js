@@ -611,6 +611,117 @@ __registerModule('./ui.js', (__exports, __require, __export) => {
         });
 });
 
+// ---- up_next.js ----
+__registerModule('./up_next.js', (__exports, __require, __export) => {
+    __export(__exports, { switchUpNextTab: () => switchUpNextTab, fetchUpNext: () => fetchUpNext });
+    const { apiFetch, escapeHtml, isDemo } = __require('./api.js');
+
+let upNextData = { up_next: [], upcoming: [], up_next_count: 0, upcoming_count: 0, masked: false, sources: {} };
+let activeUpNextTab = 'up_next';
+
+function formatShortDate(raw) {
+    if (!raw) return 'TBA';
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return String(raw).slice(0, 10);
+    return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+function renderWatchListBadges(lists) {
+    if (!Array.isArray(lists) || lists.length === 0) return '';
+    return lists
+        .map(name => `<span class="u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-padding-1px-6px u-border-radius-4px u-font-size-10px">${escapeHtml(name)}</span>`)
+        .join(' ');
+}
+
+function renderUpNextCard() {
+    const container = document.getElementById('up-next-content');
+    const nextCount = document.getElementById('up-next-count');
+    const upcomingCount = document.getElementById('upcoming-count');
+    if (nextCount) nextCount.textContent = String(upNextData.up_next_count ?? (upNextData.up_next || []).length);
+    if (upcomingCount) upcomingCount.textContent = String(upNextData.upcoming_count ?? (upNextData.upcoming || []).length);
+    if (!container) return;
+
+    if (upNextData.masked) {
+        container.innerHTML = '<div class="u-color-text-muted u-font-size-12px">Sign in to view Up Next episodes and upcoming releases.</div>';
+        return;
+    }
+
+    if (activeUpNextTab === 'upcoming') {
+        const rows = Array.isArray(upNextData.upcoming) ? upNextData.upcoming : [];
+        if (rows.length === 0) {
+            const hasArr = Boolean(upNextData.sources && (upNextData.sources.sonarr || upNextData.sources.radarr));
+            container.innerHTML = hasArr
+                ? '<div class="u-color-text-muted u-font-size-12px">No upcoming Sonarr or Radarr releases in the next 7 days.</div>'
+                : '<div class="u-color-text-muted u-font-size-12px">Connect Sonarr or Radarr to display upcoming 7-day releases here.</div>';
+            return;
+        }
+        container.innerHTML = rows.map(item => {
+            const sourceBadge = item.source === 'sonarr' ? 'Sonarr' : 'Radarr';
+            const statusText = item.has_file ? 'Downloaded' : 'Scheduled';
+            return `
+                <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px" style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;">
+                    <div>
+                        <div class="u-font-size-13px u-font-weight-600 u-color-text-heading">${escapeHtml(item.title || '')}</div>
+                        <div class="u-font-size-11px u-color-text-muted">${escapeHtml(item.subtitle || '')} &bull; ${escapeHtml(sourceBadge)} &bull; ${escapeHtml(statusText)} ${renderWatchListBadges(item.watch_lists)}</div>
+                    </div>
+                    <div class="u-font-size-11px u-color-text-heading u-font-weight-600">${escapeHtml(formatShortDate(item.date))}</div>
+                </div>
+            `;
+        }).join('');
+        return;
+    }
+
+    const rows = Array.isArray(upNextData.up_next) ? upNextData.up_next : [];
+    if (rows.length === 0) {
+        container.innerHTML = '<div class="u-color-text-muted u-font-size-12px">No recent episode history yet. Watch an episode to see what is up next.</div>';
+        return;
+    }
+    container.innerHTML = rows.map(item => `
+        <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px" style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;">
+            <div>
+                <div class="u-font-size-13px u-font-weight-600 u-color-text-heading">${escapeHtml(item.show_title || '')}</div>
+                <div class="u-font-size-11px u-color-text-muted">Last watched ${escapeHtml(item.last_watched_code || '')} ${renderWatchListBadges(item.watch_lists)}</div>
+            </div>
+            <div class="u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Next: ${escapeHtml(item.next_code || '')}</div>
+        </div>
+    `).join('');
+}
+
+function switchUpNextTab(tab, btn) {
+    activeUpNextTab = tab === 'upcoming' ? 'upcoming' : 'up_next';
+    document.querySelectorAll('.up-next-tab').forEach(el => {
+        el.style.background = 'var(--bg-surface)';
+        el.style.color = 'var(--text-heading)';
+        el.style.border = '1px solid var(--border-color)';
+        el.style.fontWeight = '400';
+        el.setAttribute('aria-pressed', 'false');
+    });
+    if (btn) {
+        btn.style.border = '1px solid var(--accent-color)';
+        btn.style.fontWeight = '600';
+        btn.setAttribute('aria-pressed', 'true');
+    }
+    renderUpNextCard();
+}
+
+async function fetchUpNext(force = false) {
+    try {
+        const params = new URLSearchParams();
+        if (isDemo) params.set('demo', 'true');
+        if (force) params.set('force', 'true');
+        const query = params.toString();
+        const url = query ? `/api/up-next?${query}` : '/api/up-next';
+        const res = await apiFetch(url);
+        if (!res.ok) return;
+        upNextData = await res.json();
+        renderUpNextCard();
+    } catch (_err) {
+        const container = document.getElementById('up-next-content');
+        if (container) container.innerHTML = '<div class="u-color-text-muted u-font-size-12px">Could not load Up Next data right now.</div>';
+    }
+}
+});
+
 // ---- incognito.js ----
 __registerModule('./incognito.js', (__exports, __require, __export) => {
     __export(__exports, { closeIncognitoControls: () => closeIncognitoControls, createIncognitoRule: () => createIncognitoRule, createIncognitoSchedule: () => createIncognitoSchedule, deleteIncognitoRule: () => deleteIncognitoRule, deleteIncognitoSchedule: () => deleteIncognitoSchedule, enableIncognitoPause: () => enableIncognitoPause, onIncognitoDurationChange: () => onIncognitoDurationChange, openIncognitoControls: () => openIncognitoControls, refreshIncognitoModalData: () => refreshIncognitoModalData, refreshIncognitoRules: () => refreshIncognitoRules, refreshIncognitoSchedules: () => refreshIncognitoSchedules, refreshIncognitoSessions: () => refreshIncognitoSessions, refreshIncognitoStatus: () => refreshIncognitoStatus, resumeIncognitoTracking: () => resumeIncognitoTracking, searchIncognitoMedia: () => searchIncognitoMedia, skipIncognitoSession: () => skipIncognitoSession, switchIncognitoTab: () => switchIncognitoTab, toggleIncognitoRule: () => toggleIncognitoRule, toggleIncognitoSchedule: () => toggleIncognitoSchedule, toggleIncognitoScheduleDay: () => toggleIncognitoScheduleDay, updateIncognitoSchedulePreview: () => updateIncognitoSchedulePreview, updateIncognitoSkipButton: () => updateIncognitoSkipButton });
@@ -1555,6 +1666,7 @@ __registerModule('./core.js', (__exports, __require, __export) => {
     const { apiFetch, encodeURIComponentForInlineJs, escapeHtml, isAdmin, isDemo } = __require('./api.js');
     const toggleCommandPalette = (...__args) => __omniExports['./command_palette.js'].toggleCommandPalette(...__args);
     const fetchPlayback = (...__args) => __omniExports['./playback.js'].fetchPlayback(...__args);
+    const { fetchUpNext } = __require('./up_next.js');
     const { closeAllModals, closeModal, confirmAction, hideStatusBanner, openModal, registerModal, setStatusBanner } = __require('./ui.js');
 
         function copyWebhookUrl() {
@@ -1941,6 +2053,7 @@ __registerModule('./core.js', (__exports, __require, __export) => {
                     btn.disabled = !skipped;
                     fetchEvents();
                     fetchPlayback();
+                    fetchUpNext();
                     if (successful || queued) setTimeout(() => closeScrobbleModal(), 1800);
                     else alert(skipped
                         ? (data.reason || Object.values(data.result?.skipped || {})[0]?.reason || 'Viewing progress was skipped.')
@@ -2145,6 +2258,7 @@ __registerModule('./core.js', (__exports, __require, __export) => {
                     }
                     fetchEvents();
                     fetchPlayback();
+                    fetchUpNext();
                     if (successful || queued) setTimeout(() => closeScrobbleModal(), 1800);
                 } else {
                     const err = await res.json();
@@ -6981,6 +7095,7 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
         // Dashboard Card Visibility Controls
         const DASHBOARD_CARDS = [
             { id: 'active-playback-card', workspace: 'operations', label: 'Active Playback Stream', desc: 'Live sessions, progress bar, ambient backdrop' },
+            { id: 'card-up-next', workspace: 'operations', label: 'Up Next & Upcoming', desc: 'Next episodes from watch history and 7-day Sonarr/Radarr drops' },
             { id: 'card-activity', workspace: 'operations', label: 'Live Activity History', desc: 'Real-time telemetry event stream and search' },
             { id: 'card-watch-lists', workspace: 'watch-lists', label: 'Shared Watch Lists', desc: 'Household lists and collection tools' },
             { id: 'card-server-config', workspace: 'trackers', label: 'Server & Account Status', desc: 'Account pairing, endpoints, and sync controls' },
@@ -7011,7 +7126,7 @@ __registerModule('./webhook_tests.js', (__exports, __require, __export) => {
         }
 
         const workspaceCards = {
-            operations: ['active-playback-card', 'card-activity'],
+            operations: ['active-playback-card', 'card-up-next', 'card-activity'],
             'watch-lists': ['card-watch-lists'],
             trackers: ['card-server-config', 'card-ecosystem', 'card-multi-tracker', 'card-reconciliation'],
             automation: ['card-cowatch', 'automation-rules-card', 'card-arr-bridge'],
@@ -9980,6 +10095,7 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
     const { fetchEvents, getAllEvents, retryQueue, setActivityFilter, setActivitySearch, setActivityUser } = __require('./activity.js');
     const { apiFetch, appUrl, isAdmin, isDemo } = __require('./api.js');
     const { openAddArrModal } = __require('./arr.js');
+    const { fetchUpNext } = __require('./up_next.js');
     const { loadAutomationRules } = __require('./automation_rules.js');
     const { openManualScrobbleModal } = __require('./core.js');
     const { loadBackupSnapshotStatus } = __require('./cowatch.js');
@@ -10559,6 +10675,7 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
             initWorkspaces();
             resetCowatchScroll();
             fetchEvents();
+            fetchUpNext();
             updateDynamicSubtitle();
         }
         window.addEventListener('pageshow', resetCowatchScroll);
@@ -10585,6 +10702,7 @@ __registerModule('./stream.js', (__exports, __require, __export) => {
     const { appUrl, isDemo } = __require('./api.js');
     const { refreshIncognitoModalData, refreshIncognitoStatus } = __require('./incognito.js');
     const { fetchPlayback } = __require('./playback.js');
+    const { fetchUpNext } = __require('./up_next.js');
 
         let streamEnabled = false;
         let eventSource = null;
@@ -10701,7 +10819,10 @@ __registerModule('./stream.js', (__exports, __require, __export) => {
                 scheduleChannel('playback', () => fetchPlayback());
             });
             source.addEventListener('activity', () => {
-                scheduleChannel('activity', () => fetchEvents());
+                scheduleChannel('activity', () => {
+                    fetchEvents();
+                    fetchUpNext();
+                });
             });
             source.addEventListener('incognito', () => {
                 scheduleChannel('incognito', async () => {
@@ -10797,6 +10918,7 @@ __registerModule('./stream.js', (__exports, __require, __export) => {
     // Initialize ES modules in declared order and publish explicit DOM/public function exports.
     __exposeModuleFunctions(__require('./api.js'));
     __exposeModuleFunctions(__require('./ui.js'));
+    __exposeModuleFunctions(__require('./up_next.js'));
     __exposeModuleFunctions(__require('./incognito.js'));
     __exposeModuleFunctions(__require('./core.js'));
     __exposeModuleFunctions(__require('./accounts.js'));

@@ -355,6 +355,7 @@
         // Dashboard Card Visibility Controls
         const DASHBOARD_CARDS = [
             { id: 'active-playback-card', workspace: 'operations', label: 'Active Playback Stream', desc: 'Live sessions, progress bar, ambient backdrop' },
+            { id: 'card-up-next', workspace: 'operations', label: 'Up Next & Upcoming', desc: 'Next episodes from watch history and 7-day Sonarr/Radarr drops' },
             { id: 'card-activity', workspace: 'operations', label: 'Live Activity History', desc: 'Real-time telemetry event stream and search' },
             { id: 'card-watch-lists', workspace: 'watch-lists', label: 'Shared Watch Lists', desc: 'Household lists and collection tools' },
             { id: 'card-server-config', workspace: 'trackers', label: 'Server & Account Status', desc: 'Account pairing, endpoints, and sync controls' },
@@ -385,7 +386,7 @@
         }
 
         export const workspaceCards = {
-            operations: ['active-playback-card', 'card-activity'],
+            operations: ['active-playback-card', 'card-up-next', 'card-activity'],
             'watch-lists': ['card-watch-lists'],
             trackers: ['card-server-config', 'card-ecosystem', 'card-multi-tracker', 'card-reconciliation'],
             automation: ['card-cowatch', 'automation-rules-card', 'card-arr-bridge'],

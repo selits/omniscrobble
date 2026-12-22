@@ -76,6 +76,9 @@ class SonarrClient:
         self._cached_series: list[dict[str, Any]] = []
         self._cache_timestamp: float = 0.0
         self._cache_ttl: float = 300.0  # 5 minutes in-memory cache
+        self._cached_calendar: list[dict[str, Any]] = []
+        self._calendar_cache_key: tuple[str, str] | None = None
+        self._calendar_cache_timestamp: float = 0.0
 
     @property
     def is_configured(self) -> bool:
@@ -163,6 +166,72 @@ class SonarrClient:
             logger.error(f"Failed to fetch series from Sonarr ({url}): {e}")
 
         return self._cached_series
+
+    async def get_calendar(
+        self,
+        start: str,
+        end: str,
+        *,
+        client: Optional[httpx.AsyncClient] = None,
+        force_refresh: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Fetch upcoming episodes from Sonarr calendar API with short in-memory caching."""
+        if not self.is_configured:
+            return []
+
+        key = (str(start), str(end))
+        now = self._clock()
+        if (
+            not force_refresh
+            and self._calendar_cache_key == key
+            and self._cached_calendar
+            and (now - self._calendar_cache_timestamp < self._cache_ttl)
+        ):
+            return list(self._cached_calendar)
+
+        url = f"{self.base_url}/api/v3/calendar"
+        active_client = client or self.get_client()
+        try:
+            resp = await active_client.get(
+                url,
+                params={"start": key[0], "end": key[1], "includeSeries": "true"},
+                headers=self._get_headers(),
+            )
+            if resp.status_code != 200:
+                logger.warning("Sonarr calendar request returned HTTP %s", resp.status_code)
+                return []
+            data = resp.json()
+            if not isinstance(data, list):
+                return []
+            items: list[dict[str, Any]] = []
+            for entry in data:
+                if not isinstance(entry, dict):
+                    continue
+                series_raw = entry.get("series")
+                series: dict[str, Any] = series_raw if isinstance(series_raw, dict) else {}
+                air_date = entry.get("airDateUtc") or entry.get("airDate") or ""
+                items.append(
+                    {
+                        "series_title": str(series.get("title") or entry.get("seriesTitle") or "").strip(),
+                        "episode_title": str(entry.get("title") or "").strip(),
+                        "season": entry.get("seasonNumber"),
+                        "episode": entry.get("episodeNumber"),
+                        "air_date": str(air_date),
+                        "has_file": bool(entry.get("hasFile", False)),
+                        "monitored": bool(entry.get("monitored", True)),
+                        "tvdb_id": series.get("tvdbId"),
+                        "imdb_id": series.get("imdbId"),
+                        "source": "sonarr",
+                        "media_type": "episode",
+                    }
+                )
+            self._cached_calendar = items
+            self._calendar_cache_key = key
+            self._calendar_cache_timestamp = now
+            return list(items)
+        except Exception as exc:
+            logger.warning("Sonarr calendar fetch failed: %s", type(exc).__name__)
+            return []
 
     async def search_series(
         self,

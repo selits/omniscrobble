@@ -38,6 +38,9 @@ class RadarrClient:
         self._cached_movies: list[dict[str, Any]] = []
         self._cache_timestamp: float = 0.0
         self._cache_ttl: float = 300.0  # 5 minutes in-memory cache
+        self._cached_calendar: list[dict[str, Any]] = []
+        self._calendar_cache_key: tuple[str, str] | None = None
+        self._calendar_cache_timestamp: float = 0.0
 
     @property
     def is_configured(self) -> bool:
@@ -126,6 +129,70 @@ class RadarrClient:
             logger.error(f"Failed to fetch movies from Radarr ({url}): {e}")
 
         return self._cached_movies
+
+    async def get_calendar(
+        self,
+        start: str,
+        end: str,
+        *,
+        client: Optional[httpx.AsyncClient] = None,
+        force_refresh: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Fetch upcoming movies from Radarr calendar API with short in-memory caching."""
+        if not self.is_configured:
+            return []
+
+        key = (str(start), str(end))
+        now = self._clock()
+        if (
+            not force_refresh
+            and self._calendar_cache_key == key
+            and self._cached_calendar
+            and (now - self._calendar_cache_timestamp < self._cache_ttl)
+        ):
+            return list(self._cached_calendar)
+
+        url = f"{self.base_url}/api/v3/calendar"
+        active_client = client or self.get_client()
+        try:
+            resp = await active_client.get(
+                url,
+                params={"start": key[0], "end": key[1]},
+                headers=self._get_headers(),
+            )
+            if resp.status_code != 200:
+                logger.warning("Radarr calendar request returned HTTP %s", resp.status_code)
+                return []
+            data = resp.json()
+            if not isinstance(data, list):
+                return []
+            items: list[dict[str, Any]] = []
+            for entry in data:
+                if not isinstance(entry, dict):
+                    continue
+                release_date = (
+                    entry.get("digitalRelease") or entry.get("physicalRelease") or entry.get("inCinemas") or ""
+                )
+                items.append(
+                    {
+                        "title": str(entry.get("title") or "").strip(),
+                        "year": entry.get("year"),
+                        "release_date": str(release_date),
+                        "has_file": bool(entry.get("hasFile", False)),
+                        "monitored": bool(entry.get("monitored", True)),
+                        "tmdb_id": entry.get("tmdbId"),
+                        "imdb_id": entry.get("imdbId"),
+                        "source": "radarr",
+                        "media_type": "movie",
+                    }
+                )
+            self._cached_calendar = items
+            self._calendar_cache_key = key
+            self._calendar_cache_timestamp = now
+            return list(items)
+        except Exception as exc:
+            logger.warning("Radarr calendar fetch failed: %s", type(exc).__name__)
+            return []
 
     async def search_movies(
         self,
