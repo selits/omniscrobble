@@ -2891,6 +2891,7 @@ async def test_incognito_v2_tabs_custom_duration_rules_and_schedules(
     await expect(page.locator("#incognito-tab-exclusions")).to_have_text("Exclusions (1)")
 
     await page.locator("#incognito-rules-list button:has-text('Pause rule')").click()
+    await expect(page.locator("#incognito-tab-exclusions")).to_have_text("Exclusions")
     await page.locator("#incognito-show-inactive").check()
     await expect(page.locator("#incognito-rules-list button:has-text('Resume rule')")).to_be_visible()
     await page.locator("#incognito-rules-list button:has-text('Remove')").click()
