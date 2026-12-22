@@ -4,6 +4,7 @@ Automatically monitors Trakt Watchlists, searches for missing movies and TV show
 and adds them to Radarr and Sonarr with automatic quality profile and root folder assignment.
 Also provides unified multi-server ecosystem observability.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -100,7 +101,7 @@ class ArrBridgeManager:
         notifier_service: Optional[Notifier] = None,
         *,
         config: type[Config] = Config,
-        settings=None,
+        settings: Any = None,
         clock: Clock | None = None,
         transport_factory: TransportFactory | None = None,
         sleep: Sleep | None = None,
@@ -138,6 +139,7 @@ class ArrBridgeManager:
         self.trakt = trakt_client
         if notifier_service is None:
             from app.services.notifier import notifier
+
             notifier_service = notifier
         self.notifier = notifier_service
 
@@ -150,10 +152,11 @@ class ArrBridgeManager:
         self._status_generation = 0
 
     @property
-    def settings(self):
+    def settings(self) -> Any:
         if self._settings is not None:
             return self._settings
         from app.services.settings_manager import settings_mgr
+
         return settings_mgr
 
     def update_config(
@@ -232,6 +235,7 @@ class ArrBridgeManager:
     def get_trakt(self) -> TraktClient:
         if self.trakt is None:
             from app.main import trakt
+
             self.trakt = trakt
         return self.trakt
 
@@ -294,7 +298,14 @@ class ArrBridgeManager:
                     "skipped": {"movies": 3, "shows": 2},
                     "items": [
                         {"title": "Dune: Part Two", "year": 2024, "type": "movie", "status": "added", "app": "Radarr"},
-                        {"title": "Severance", "year": 2022, "type": "show", "status": "skipped", "reason": "Already in Sonarr", "app": "Sonarr"},
+                        {
+                            "title": "Severance",
+                            "year": 2022,
+                            "type": "show",
+                            "status": "skipped",
+                            "reason": "Already in Sonarr",
+                            "app": "Sonarr",
+                        },
                     ],
                 },
             }
@@ -378,7 +389,7 @@ class ArrBridgeManager:
         """Return unified ecosystem health matrix for all media and tracker integrations."""
         generation = self._status_generation
         if demo:
-            servers = [
+            servers: list[dict[str, Any]] = [
                 {
                     "id": "plex",
                     "name": "Plex Media Server",
@@ -446,7 +457,11 @@ class ArrBridgeManager:
             service_order = ["plex", "jellyfin", "emby", "overseerr", "sonarr", "radarr"]
             servers.sort(
                 key=lambda s: (
-                    1 if not s.get("enabled", True) or s.get("status") == "disabled" or s.get("badge") in ("Disabled", "Paused") else 0,
+                    1
+                    if not s.get("enabled", True)
+                    or s.get("status") == "disabled"
+                    or s.get("badge") in ("Disabled", "Paused")
+                    else 0,
                     service_order.index(s["id"]) if s.get("id") in service_order else 99,
                 )
             )
@@ -472,188 +487,218 @@ class ArrBridgeManager:
                 if plex_client is None:
                     await plex.close()
             if p_conn.get("status") == "connected":
-                servers.append({
-                    "id": "plex",
-                    "name": "Plex Media Server",
-                    "category": "Media Server",
-                    "status": "connected",
-                    "badge": "Online",
-                    "version": p_conn.get("version", "Active"),
-                    "details": f"Server: {p_conn.get('friendly_name', 'Plex')}",
-                    "icon": "plex",
-                })
+                servers.append(
+                    {
+                        "id": "plex",
+                        "name": "Plex Media Server",
+                        "category": "Media Server",
+                        "status": "connected",
+                        "badge": "Online",
+                        "version": p_conn.get("version", "Active"),
+                        "details": f"Server: {p_conn.get('friendly_name', 'Plex')}",
+                        "icon": "plex",
+                    }
+                )
             else:
-                servers.append({
-                    "id": "plex",
-                    "name": "Plex Media Server",
-                    "category": "Media Server",
-                    "status": "error",
-                    "badge": "Offline",
-                    "version": "Configured",
-                    "details": p_conn.get("message", "Connection failed"),
-                    "icon": "plex",
-                })
+                servers.append(
+                    {
+                        "id": "plex",
+                        "name": "Plex Media Server",
+                        "category": "Media Server",
+                        "status": "error",
+                        "badge": "Offline",
+                        "version": "Configured",
+                        "details": p_conn.get("message", "Connection failed"),
+                        "icon": "plex",
+                    }
+                )
         else:
-            servers.append({
-                "id": "plex",
-                "name": "Plex Webhook",
-                "category": "Media Server",
-                "status": "available",
-                "badge": "Listener Active",
-                "version": "Endpoint Ready",
-                "details": "/webhook (Direct API not configured)",
-                "icon": "plex",
-            })
+            servers.append(
+                {
+                    "id": "plex",
+                    "name": "Plex Webhook",
+                    "category": "Media Server",
+                    "status": "available",
+                    "badge": "Listener Active",
+                    "version": "Endpoint Ready",
+                    "details": "/webhook (Direct API not configured)",
+                    "icon": "plex",
+                }
+            )
 
         # 2. Jellyfin
         if jellyfin_client and jellyfin_client.is_configured():
             jf_conn = await jellyfin_client.check_connection()
             if jf_conn.get("status") == "connected":
-                servers.append({
-                    "id": "jellyfin",
-                    "name": "Jellyfin",
-                    "category": "Media Server",
-                    "status": "connected",
-                    "badge": "Online",
-                    "version": jf_conn.get("version", "Active"),
-                    "details": f"Server: {jf_conn.get('server_name', 'Jellyfin')}",
-                    "icon": "jellyfin",
-                })
+                servers.append(
+                    {
+                        "id": "jellyfin",
+                        "name": "Jellyfin",
+                        "category": "Media Server",
+                        "status": "connected",
+                        "badge": "Online",
+                        "version": jf_conn.get("version", "Active"),
+                        "details": f"Server: {jf_conn.get('server_name', 'Jellyfin')}",
+                        "icon": "jellyfin",
+                    }
+                )
             else:
-                servers.append({
+                servers.append(
+                    {
+                        "id": "jellyfin",
+                        "name": "Jellyfin",
+                        "category": "Media Server",
+                        "status": "error",
+                        "badge": "Offline",
+                        "version": "Configured",
+                        "details": jf_conn.get("message", "Connection failed"),
+                        "icon": "jellyfin",
+                    }
+                )
+        else:
+            servers.append(
+                {
                     "id": "jellyfin",
                     "name": "Jellyfin",
                     "category": "Media Server",
-                    "status": "error",
-                    "badge": "Offline",
-                    "version": "Configured",
-                    "details": jf_conn.get("message", "Connection failed"),
+                    "status": "available",
+                    "badge": "Listener Active",
+                    "version": "Endpoint Ready",
+                    "details": "/webhook/jellyfin (Direct API not configured)",
                     "icon": "jellyfin",
-                })
-        else:
-            servers.append({
-                "id": "jellyfin",
-                "name": "Jellyfin",
-                "category": "Media Server",
-                "status": "available",
-                "badge": "Listener Active",
-                "version": "Endpoint Ready",
-                "details": "/webhook/jellyfin (Direct API not configured)",
-                "icon": "jellyfin",
-            })
+                }
+            )
 
         # 3. Emby
         if emby_client and emby_client.is_configured():
             emby_conn = await emby_client.check_connection()
             if emby_conn.get("status") == "connected":
-                servers.append({
-                    "id": "emby",
-                    "name": "Emby Server",
-                    "category": "Media Server",
-                    "status": "connected",
-                    "badge": "Online",
-                    "version": emby_conn.get("version", "Active"),
-                    "details": f"Server: {emby_conn.get('server_name', 'Emby')}",
-                    "icon": "emby",
-                })
+                servers.append(
+                    {
+                        "id": "emby",
+                        "name": "Emby Server",
+                        "category": "Media Server",
+                        "status": "connected",
+                        "badge": "Online",
+                        "version": emby_conn.get("version", "Active"),
+                        "details": f"Server: {emby_conn.get('server_name', 'Emby')}",
+                        "icon": "emby",
+                    }
+                )
             else:
-                servers.append({
+                servers.append(
+                    {
+                        "id": "emby",
+                        "name": "Emby Server",
+                        "category": "Media Server",
+                        "status": "error",
+                        "badge": "Offline",
+                        "version": "Configured",
+                        "details": emby_conn.get("message", "Connection failed"),
+                        "icon": "emby",
+                    }
+                )
+        else:
+            servers.append(
+                {
                     "id": "emby",
                     "name": "Emby Server",
                     "category": "Media Server",
-                    "status": "error",
-                    "badge": "Offline",
-                    "version": "Configured",
-                    "details": emby_conn.get("message", "Connection failed"),
+                    "status": "available",
+                    "badge": "Listener Active",
+                    "version": "Endpoint Ready",
+                    "details": "/webhook/emby (Direct API not configured)",
                     "icon": "emby",
-                })
-        else:
-            servers.append({
-                "id": "emby",
-                "name": "Emby Server",
-                "category": "Media Server",
-                "status": "available",
-                "badge": "Listener Active",
-                "version": "Endpoint Ready",
-                "details": "/webhook/emby (Direct API not configured)",
-                "icon": "emby",
-            })
+                }
+            )
 
         # 4. Sonarr
         if self.sonarr.is_configured:
             s_conn = await self.sonarr.check_connection()
             if s_conn.get("status") == "connected":
                 s_list = await self.sonarr.get_series()
-                servers.append({
-                    "id": "sonarr",
-                    "name": "Sonarr",
-                    "category": "Acquisition",
-                    "status": "connected",
-                    "badge": "Online",
-                    "version": s_conn.get("version", "v4"),
-                    "details": f"{len(s_list)} Series Monitored",
-                    "icon": "sonarr",
-                })
+                servers.append(
+                    {
+                        "id": "sonarr",
+                        "name": "Sonarr",
+                        "category": "Acquisition",
+                        "status": "connected",
+                        "badge": "Online",
+                        "version": s_conn.get("version", "v4"),
+                        "details": f"{len(s_list)} Series Monitored",
+                        "icon": "sonarr",
+                    }
+                )
             else:
-                servers.append({
+                servers.append(
+                    {
+                        "id": "sonarr",
+                        "name": "Sonarr",
+                        "category": "Acquisition",
+                        "status": "error",
+                        "badge": "Offline",
+                        "version": "Configured",
+                        "details": s_conn.get("message", "Connection failed"),
+                        "icon": "sonarr",
+                    }
+                )
+        else:
+            servers.append(
+                {
                     "id": "sonarr",
                     "name": "Sonarr",
                     "category": "Acquisition",
-                    "status": "error",
-                    "badge": "Offline",
-                    "version": "Configured",
-                    "details": s_conn.get("message", "Connection failed"),
+                    "status": "unconfigured",
+                    "badge": "Disabled",
+                    "version": "N/A",
+                    "details": "Set SONARR_URL and SONARR_API_KEY in .env",
                     "icon": "sonarr",
-                })
-        else:
-            servers.append({
-                "id": "sonarr",
-                "name": "Sonarr",
-                "category": "Acquisition",
-                "status": "unconfigured",
-                "badge": "Disabled",
-                "version": "N/A",
-                "details": "Set SONARR_URL and SONARR_API_KEY in .env",
-                "icon": "sonarr",
-            })
+                }
+            )
 
         # 5. Radarr
         if self.radarr.is_configured:
             r_conn = await self.radarr.check_connection()
             if r_conn.get("status") == "connected":
                 r_list = await self.radarr.get_movies()
-                servers.append({
-                    "id": "radarr",
-                    "name": "Radarr",
-                    "category": "Acquisition",
-                    "status": "connected",
-                    "badge": "Online",
-                    "version": r_conn.get("version", "v5"),
-                    "details": f"{len(r_list)} Movies Monitored",
-                    "icon": "radarr",
-                })
+                servers.append(
+                    {
+                        "id": "radarr",
+                        "name": "Radarr",
+                        "category": "Acquisition",
+                        "status": "connected",
+                        "badge": "Online",
+                        "version": r_conn.get("version", "v5"),
+                        "details": f"{len(r_list)} Movies Monitored",
+                        "icon": "radarr",
+                    }
+                )
             else:
-                servers.append({
+                servers.append(
+                    {
+                        "id": "radarr",
+                        "name": "Radarr",
+                        "category": "Acquisition",
+                        "status": "error",
+                        "badge": "Offline",
+                        "version": "Configured",
+                        "details": r_conn.get("message", "Connection failed"),
+                        "icon": "radarr",
+                    }
+                )
+        else:
+            servers.append(
+                {
                     "id": "radarr",
                     "name": "Radarr",
                     "category": "Acquisition",
-                    "status": "error",
-                    "badge": "Offline",
-                    "version": "Configured",
-                    "details": r_conn.get("message", "Connection failed"),
+                    "status": "unconfigured",
+                    "badge": "Disabled",
+                    "version": "N/A",
+                    "details": "Set RADARR_URL and RADARR_API_KEY in .env",
                     "icon": "radarr",
-                })
-        else:
-            servers.append({
-                "id": "radarr",
-                "name": "Radarr",
-                "category": "Acquisition",
-                "status": "unconfigured",
-                "badge": "Disabled",
-                "version": "N/A",
-                "details": "Set RADARR_URL and RADARR_API_KEY in .env",
-                "icon": "radarr",
-            })
+                }
+            )
 
         # 6. Overseerr
         if self.overseerr.is_configured:
@@ -661,38 +706,44 @@ class ArrBridgeManager:
             if o_conn.get("status") == "connected":
                 counts = await self.overseerr.get_request_counts()
                 app_name = o_conn.get("app_name", "Overseerr")
-                servers.append({
-                    "id": "overseerr",
-                    "name": app_name,
-                    "category": "Requests",
-                    "status": "connected",
-                    "badge": "Online",
-                    "version": o_conn.get("version", "Active"),
-                    "details": f"{counts.get('total', 0)} Requests Monitored",
-                    "icon": "overseerr",
-                })
+                servers.append(
+                    {
+                        "id": "overseerr",
+                        "name": app_name,
+                        "category": "Requests",
+                        "status": "connected",
+                        "badge": "Online",
+                        "version": o_conn.get("version", "Active"),
+                        "details": f"{counts.get('total', 0)} Requests Monitored",
+                        "icon": "overseerr",
+                    }
+                )
             else:
-                servers.append({
+                servers.append(
+                    {
+                        "id": "overseerr",
+                        "name": "Overseerr",
+                        "category": "Requests",
+                        "status": "error",
+                        "badge": "Offline",
+                        "version": "Configured",
+                        "details": o_conn.get("message", "Connection failed"),
+                        "icon": "overseerr",
+                    }
+                )
+        else:
+            servers.append(
+                {
                     "id": "overseerr",
                     "name": "Overseerr",
                     "category": "Requests",
-                    "status": "error",
-                    "badge": "Offline",
-                    "version": "Configured",
-                    "details": o_conn.get("message", "Connection failed"),
+                    "status": "unconfigured",
+                    "badge": "Disabled",
+                    "version": "N/A",
+                    "details": "Set OVERSEERR_URL and OVERSEERR_API_KEY in .env",
                     "icon": "overseerr",
-                })
-        else:
-            servers.append({
-                "id": "overseerr",
-                "name": "Overseerr",
-                "category": "Requests",
-                "status": "unconfigured",
-                "badge": "Disabled",
-                "version": "N/A",
-                "details": "Set OVERSEERR_URL and OVERSEERR_API_KEY in .env",
-                "icon": "overseerr",
-            })
+                }
+            )
 
         for s in servers:
             sid = s.get("id", "")
@@ -837,51 +888,61 @@ class ArrBridgeManager:
 
                             if not tmdb_id:
                                 errors.append(f"Could not resolve TMDB ID for movie: {title}")
-                                items_summary.append({
-                                    "title": title,
-                                    "year": year,
-                                    "type": "movie",
-                                    "status": "error",
-                                    "reason": "Missing TMDB ID for Overseerr",
-                                    "app": "Overseerr",
-                                })
+                                items_summary.append(
+                                    {
+                                        "title": title,
+                                        "year": year,
+                                        "type": "movie",
+                                        "status": "error",
+                                        "reason": "Missing TMDB ID for Overseerr",
+                                        "app": "Overseerr",
+                                    }
+                                )
                                 continue
 
                             has_m = await self.overseerr.has_media("movie", int(tmdb_id))
                             if has_m:
                                 skipped_movies.append({"title": title, "year": year})
-                                items_summary.append({
-                                    "title": title,
-                                    "year": year,
-                                    "type": "movie",
-                                    "status": "skipped",
-                                    "reason": "Already in Overseerr",
-                                    "app": "Overseerr",
-                                })
+                                items_summary.append(
+                                    {
+                                        "title": title,
+                                        "year": year,
+                                        "type": "movie",
+                                        "status": "skipped",
+                                        "reason": "Already in Overseerr",
+                                        "app": "Overseerr",
+                                    }
+                                )
                                 continue
 
                             req_res = await self.overseerr.request_media("movie", int(tmdb_id))
                             if req_res.get("success"):
                                 if req_res.get("skipped"):
                                     skipped_movies.append({"title": title, "year": year})
-                                    items_summary.append({
-                                        "title": title,
-                                        "year": year,
-                                        "type": "movie",
-                                        "status": "skipped",
-                                        "reason": req_res.get("reason", "Already requested"),
-                                        "app": "Overseerr",
-                                    })
+                                    items_summary.append(
+                                        {
+                                            "title": title,
+                                            "year": year,
+                                            "type": "movie",
+                                            "status": "skipped",
+                                            "reason": req_res.get("reason", "Already requested"),
+                                            "app": "Overseerr",
+                                        }
+                                    )
                                 else:
                                     added_movies.append({"title": title, "year": year})
-                                    items_summary.append({
-                                        "title": title,
-                                        "year": year,
-                                        "type": "movie",
-                                        "status": "added",
-                                        "app": "Overseerr",
-                                    })
-                                    logger.info(f"Requested movie '{title}' ({year}) via Overseerr from Trakt Watchlist")
+                                    items_summary.append(
+                                        {
+                                            "title": title,
+                                            "year": year,
+                                            "type": "movie",
+                                            "status": "added",
+                                            "app": "Overseerr",
+                                        }
+                                    )
+                                    logger.info(
+                                        f"Requested movie '{title}' ({year}) via Overseerr from Trakt Watchlist"
+                                    )
                                     if self.config.ARR_NOTIFY_ON_ADD:
                                         try:
                                             p_media = ParsedMedia(
@@ -898,14 +959,16 @@ class ArrBridgeManager:
                             else:
                                 err_msg = req_res.get("error", "Unknown error")
                                 errors.append(f"Overseerr request failed for '{title}': {err_msg}")
-                                items_summary.append({
-                                    "title": title,
-                                    "year": year,
-                                    "type": "movie",
-                                    "status": "error",
-                                    "reason": err_msg,
-                                    "app": "Overseerr",
-                                })
+                                items_summary.append(
+                                    {
+                                        "title": title,
+                                        "year": year,
+                                        "type": "movie",
+                                        "status": "error",
+                                        "reason": err_msg,
+                                        "app": "Overseerr",
+                                    }
+                                )
                     except Exception as e:
                         logger.error(f"Error processing movies watchlist in Overseerr: {e}")
                         errors.append(f"Overseerr movies watchlist sync error: {e}")
@@ -932,50 +995,58 @@ class ArrBridgeManager:
 
                             if not tmdb_id:
                                 errors.append(f"Could not resolve TMDB ID for show: {title}")
-                                items_summary.append({
-                                    "title": title,
-                                    "year": year,
-                                    "type": "show",
-                                    "status": "error",
-                                    "reason": "Missing TMDB ID for Overseerr",
-                                    "app": "Overseerr",
-                                })
+                                items_summary.append(
+                                    {
+                                        "title": title,
+                                        "year": year,
+                                        "type": "show",
+                                        "status": "error",
+                                        "reason": "Missing TMDB ID for Overseerr",
+                                        "app": "Overseerr",
+                                    }
+                                )
                                 continue
 
                             has_s = await self.overseerr.has_media("tv", int(tmdb_id))
                             if has_s:
                                 skipped_shows.append({"title": title, "year": year})
-                                items_summary.append({
-                                    "title": title,
-                                    "year": year,
-                                    "type": "show",
-                                    "status": "skipped",
-                                    "reason": "Already in Overseerr",
-                                    "app": "Overseerr",
-                                })
+                                items_summary.append(
+                                    {
+                                        "title": title,
+                                        "year": year,
+                                        "type": "show",
+                                        "status": "skipped",
+                                        "reason": "Already in Overseerr",
+                                        "app": "Overseerr",
+                                    }
+                                )
                                 continue
 
                             req_res = await self.overseerr.request_media("tv", int(tmdb_id), seasons="all")
                             if req_res.get("success"):
                                 if req_res.get("skipped"):
                                     skipped_shows.append({"title": title, "year": year})
-                                    items_summary.append({
-                                        "title": title,
-                                        "year": year,
-                                        "type": "show",
-                                        "status": "skipped",
-                                        "reason": req_res.get("reason", "Already requested"),
-                                        "app": "Overseerr",
-                                    })
+                                    items_summary.append(
+                                        {
+                                            "title": title,
+                                            "year": year,
+                                            "type": "show",
+                                            "status": "skipped",
+                                            "reason": req_res.get("reason", "Already requested"),
+                                            "app": "Overseerr",
+                                        }
+                                    )
                                 else:
                                     added_shows.append({"title": title, "year": year})
-                                    items_summary.append({
-                                        "title": title,
-                                        "year": year,
-                                        "type": "show",
-                                        "status": "added",
-                                        "app": "Overseerr",
-                                    })
+                                    items_summary.append(
+                                        {
+                                            "title": title,
+                                            "year": year,
+                                            "type": "show",
+                                            "status": "added",
+                                            "app": "Overseerr",
+                                        }
+                                    )
                                     logger.info(f"Requested show '{title}' ({year}) via Overseerr from Trakt Watchlist")
                                     if self.config.ARR_NOTIFY_ON_ADD:
                                         try:
@@ -994,14 +1065,16 @@ class ArrBridgeManager:
                             else:
                                 err_msg = req_res.get("error", "Unknown error")
                                 errors.append(f"Overseerr request failed for '{title}': {err_msg}")
-                                items_summary.append({
-                                    "title": title,
-                                    "year": year,
-                                    "type": "show",
-                                    "status": "error",
-                                    "reason": err_msg,
-                                    "app": "Overseerr",
-                                })
+                                items_summary.append(
+                                    {
+                                        "title": title,
+                                        "year": year,
+                                        "type": "show",
+                                        "status": "error",
+                                        "reason": err_msg,
+                                        "app": "Overseerr",
+                                    }
+                                )
                     except Exception as e:
                         logger.error(f"Error processing shows watchlist in Overseerr: {e}")
                         errors.append(f"Overseerr shows watchlist sync error: {e}")
@@ -1023,37 +1096,41 @@ class ArrBridgeManager:
                                     continue
 
                                 # Check if already exists in Radarr
-                                exists = await self.radarr.has_movie(
-                                    tmdb_id=tmdb_id, imdb_id=imdb_id, title=title
-                                )
+                                exists = await self.radarr.has_movie(tmdb_id=tmdb_id, imdb_id=imdb_id, title=title)
                                 if exists:
                                     skipped_movies.append({"title": title, "year": year})
-                                    items_summary.append({
-                                        "title": title,
-                                        "year": year,
-                                        "type": "movie",
-                                        "status": "skipped",
-                                        "reason": "Already in Radarr",
-                                        "app": "Radarr",
-                                    })
+                                    items_summary.append(
+                                        {
+                                            "title": title,
+                                            "year": year,
+                                            "type": "movie",
+                                            "status": "skipped",
+                                            "reason": "Already in Radarr",
+                                            "app": "Radarr",
+                                        }
+                                    )
                                     continue
 
                                 # Lookup in Radarr to get full metadata structure
-                                lookup_term = f"tmdb:{tmdb_id}" if tmdb_id else (f"imdb:{imdb_id}" if imdb_id else title)
+                                lookup_term = (
+                                    f"tmdb:{tmdb_id}" if tmdb_id else (f"imdb:{imdb_id}" if imdb_id else title)
+                                )
                                 candidates = await self.radarr.lookup_movie(lookup_term)
                                 if not candidates and title:
                                     candidates = await self.radarr.lookup_movie(title)
 
                                 if not candidates:
                                     errors.append(f"Radarr lookup found no results for movie: {title}")
-                                    items_summary.append({
-                                        "title": title,
-                                        "year": year,
-                                        "type": "movie",
-                                        "status": "error",
-                                        "reason": "Lookup failed in Radarr",
-                                        "app": "Radarr",
-                                    })
+                                    items_summary.append(
+                                        {
+                                            "title": title,
+                                            "year": year,
+                                            "type": "movie",
+                                            "status": "error",
+                                            "reason": "Lookup failed in Radarr",
+                                            "app": "Radarr",
+                                        }
+                                    )
                                     continue
 
                                 # Pick best candidate matching tmdbId or title
@@ -1071,14 +1148,16 @@ class ArrBridgeManager:
                                 )
                                 if add_res.get("success"):
                                     added_movies.append({"title": title, "year": year})
-                                    items_summary.append({
-                                        "title": title,
-                                        "year": year,
-                                        "type": "movie",
-                                        "status": "added",
-                                        "app": "Radarr",
-                                        "search_triggered": self.config.SEARCH_ON_ADD,
-                                    })
+                                    items_summary.append(
+                                        {
+                                            "title": title,
+                                            "year": year,
+                                            "type": "movie",
+                                            "status": "added",
+                                            "app": "Radarr",
+                                            "search_triggered": self.config.SEARCH_ON_ADD,
+                                        }
+                                    )
                                     logger.info(f"Added movie '{title}' ({year}) to Radarr from Trakt Watchlist")
 
                                     # Send push alert if enabled
@@ -1098,14 +1177,16 @@ class ArrBridgeManager:
                                 else:
                                     err_msg = add_res.get("error", "Unknown add error")
                                     errors.append(f"Failed to add '{title}' to Radarr: {err_msg}")
-                                    items_summary.append({
-                                        "title": title,
-                                        "year": year,
-                                        "type": "movie",
-                                        "status": "error",
-                                        "reason": err_msg,
-                                        "app": "Radarr",
-                                    })
+                                    items_summary.append(
+                                        {
+                                            "title": title,
+                                            "year": year,
+                                            "type": "movie",
+                                            "status": "error",
+                                            "reason": err_msg,
+                                            "app": "Radarr",
+                                        }
+                                    )
                         except Exception as e:
                             logger.error(f"Error processing movies watchlist in Radarr: {e}")
                             errors.append(f"Movies Watchlist sync error: {e}")
@@ -1126,37 +1207,41 @@ class ArrBridgeManager:
                                     continue
 
                                 # Check if already exists in Sonarr
-                                exists = await self.sonarr.has_series(
-                                    tvdb_id=tvdb_id, imdb_id=imdb_id, title=title
-                                )
+                                exists = await self.sonarr.has_series(tvdb_id=tvdb_id, imdb_id=imdb_id, title=title)
                                 if exists:
                                     skipped_shows.append({"title": title, "year": year})
-                                    items_summary.append({
-                                        "title": title,
-                                        "year": year,
-                                        "type": "show",
-                                        "status": "skipped",
-                                        "reason": "Already in Sonarr",
-                                        "app": "Sonarr",
-                                    })
+                                    items_summary.append(
+                                        {
+                                            "title": title,
+                                            "year": year,
+                                            "type": "show",
+                                            "status": "skipped",
+                                            "reason": "Already in Sonarr",
+                                            "app": "Sonarr",
+                                        }
+                                    )
                                     continue
 
                                 # Lookup in Sonarr to get full series metadata structure
-                                lookup_term = f"tvdb:{tvdb_id}" if tvdb_id else (f"imdb:{imdb_id}" if imdb_id else title)
+                                lookup_term = (
+                                    f"tvdb:{tvdb_id}" if tvdb_id else (f"imdb:{imdb_id}" if imdb_id else title)
+                                )
                                 candidates = await self.sonarr.lookup_series(lookup_term)
                                 if not candidates and title:
                                     candidates = await self.sonarr.lookup_series(title)
 
                                 if not candidates:
                                     errors.append(f"Sonarr lookup found no results for show: {title}")
-                                    items_summary.append({
-                                        "title": title,
-                                        "year": year,
-                                        "type": "show",
-                                        "status": "error",
-                                        "reason": "Lookup failed in Sonarr",
-                                        "app": "Sonarr",
-                                    })
+                                    items_summary.append(
+                                        {
+                                            "title": title,
+                                            "year": year,
+                                            "type": "show",
+                                            "status": "error",
+                                            "reason": "Lookup failed in Sonarr",
+                                            "app": "Sonarr",
+                                        }
+                                    )
                                     continue
 
                                 selected = candidates[0]
@@ -1173,14 +1258,16 @@ class ArrBridgeManager:
                                 )
                                 if add_res.get("success"):
                                     added_shows.append({"title": title, "year": year})
-                                    items_summary.append({
-                                        "title": title,
-                                        "year": year,
-                                        "type": "show",
-                                        "status": "added",
-                                        "app": "Sonarr",
-                                        "search_triggered": self.config.SEARCH_ON_ADD,
-                                    })
+                                    items_summary.append(
+                                        {
+                                            "title": title,
+                                            "year": year,
+                                            "type": "show",
+                                            "status": "added",
+                                            "app": "Sonarr",
+                                            "search_triggered": self.config.SEARCH_ON_ADD,
+                                        }
+                                    )
                                     logger.info(f"Added TV show '{title}' ({year}) to Sonarr from Trakt Watchlist")
 
                                     # Send push alert if enabled
@@ -1201,14 +1288,16 @@ class ArrBridgeManager:
                                 else:
                                     err_msg = add_res.get("error", "Unknown add error")
                                     errors.append(f"Failed to add '{title}' to Sonarr: {err_msg}")
-                                    items_summary.append({
-                                        "title": title,
-                                        "year": year,
-                                        "type": "show",
-                                        "status": "error",
-                                        "reason": err_msg,
-                                        "app": "Sonarr",
-                                    })
+                                    items_summary.append(
+                                        {
+                                            "title": title,
+                                            "year": year,
+                                            "type": "show",
+                                            "status": "error",
+                                            "reason": err_msg,
+                                            "app": "Sonarr",
+                                        }
+                                    )
                         except Exception as e:
                             logger.error(f"Error processing shows watchlist in Sonarr: {e}")
                             errors.append(f"Shows Watchlist sync error: {e}")
@@ -1227,13 +1316,13 @@ class ArrBridgeManager:
 
 
 @lru_cache(maxsize=1)
-def _legacy_default():
+def _legacy_default() -> ArrBridgeManager:
     """Construct the compatibility default only when explicitly requested."""
     Config.ensure_environment()
     return ArrBridgeManager()
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "arr_bridge":
         return _legacy_default()
     raise AttributeError(name)

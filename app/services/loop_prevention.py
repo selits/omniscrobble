@@ -3,8 +3,9 @@
 import logging
 import threading
 import time
+from collections.abc import Callable
 from functools import lru_cache
-from typing import Optional
+from typing import Any, Optional
 
 logger = logging.getLogger("omniscrobble.loop_prevention")
 
@@ -12,7 +13,7 @@ logger = logging.getLogger("omniscrobble.loop_prevention")
 class LoopPreventionManager:
     """Tracks media items recently updated by Omniscrobble to suppress bounce-back webhooks."""
 
-    def __init__(self, default_ttl: float = 120.0, clock=None):
+    def __init__(self, default_ttl: float = 120.0, clock: Callable[[], float] | None = None):
         self._clock = clock or (lambda: time.time())
         self.default_ttl = default_ttl
         self._lock = threading.Lock()
@@ -71,12 +72,12 @@ class LoopPreventionManager:
 
 
 @lru_cache(maxsize=1)
-def _legacy_default():
+def _legacy_default() -> LoopPreventionManager:
     """Construct the compatibility default only when explicitly requested."""
     return LoopPreventionManager()
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "loop_prevention":
         return _legacy_default()
     raise AttributeError(name)

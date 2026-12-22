@@ -4,6 +4,7 @@ Aggregates 7-day scrobble telemetry, watch times, completed movies/episodes,
 active devices, and co-watched sessions, and dispatches rich visual summaries
 across configured notification channels (Discord, Telegram, Ntfy, Pushover, Gotify, Matrix).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -25,7 +26,6 @@ from app.services.retained_activity import visible_activity_rows
 logger = logging.getLogger("omniscrobble.digest_manager")
 
 
-
 class DigestManager:
     """Computes weekly viewing statistics and formats multi-channel digest reports."""
 
@@ -34,7 +34,7 @@ class DigestManager:
         events_file: Optional[Any] = None,
         *,
         config: type[Config] = Config,
-        notifier_service=None,
+        notifier_service: Any = None,
         clock: Clock | None = None,
         sleep: Sleep | None = None,
         project_activity: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] = list,
@@ -48,10 +48,11 @@ class DigestManager:
         self._last_digest_sent: float = 0.0
 
     @property
-    def notifier(self):
+    def notifier(self) -> Any:
         if self._notifier is not None:
             return self._notifier
         from app.services.notifier import notifier
+
         return notifier
 
     def generate_digest_stats(self, days: int = 7, demo: bool = False) -> dict[str, Any]:
@@ -180,27 +181,33 @@ class DigestManager:
     def format_discord_digest(self, stats: dict[str, Any]) -> dict[str, Any]:
         """Construct a Discord rich embed payload for the weekly digest."""
         time_frame = f"{stats.get('start_date')} – {stats.get('end_date')}"
-        embed = {
+        fields: list[dict[str, Any]] = [
+            {
+                "name": "⏱️ Watch Time",
+                "value": f"**{stats.get('watch_time_formatted', '0m')}**",
+                "inline": True,
+            },
+            {
+                "name": "🎬 Media Completed",
+                "value": (
+                    f"**{stats.get('total_scrobbles', 0)}** "
+                    f"({stats.get('movies_watched', 0)} movies, {stats.get('episodes_watched', 0)} eps)"
+                ),
+                "inline": True,
+            },
+            {
+                "name": "⭐ Ratings & Collection",
+                "value": (
+                    f"⭐ {stats.get('total_ratings', 0)} ratings • 💿 {stats.get('total_collections', 0)} collected"
+                ),
+                "inline": True,
+            },
+        ]
+        embed: dict[str, Any] = {
             "title": "📊 Omniscrobble Weekly Activity Digest",
             "description": f"Here is your personal media consumption and scrobble report for **{time_frame}**.",
             "color": DISCORD_COLOR_COWATCH,
-            "fields": [
-                {
-                    "name": "⏱️ Watch Time",
-                    "value": f"**{stats.get('watch_time_formatted', '0m')}**",
-                    "inline": True,
-                },
-                {
-                    "name": "🎬 Media Completed",
-                    "value": f"**{stats.get('total_scrobbles', 0)}** ({stats.get('movies_watched', 0)} movies, {stats.get('episodes_watched', 0)} eps)",
-                    "inline": True,
-                },
-                {
-                    "name": "⭐ Ratings & Collection",
-                    "value": f"⭐ {stats.get('total_ratings', 0)} ratings • 💿 {stats.get('total_collections', 0)} collected",
-                    "inline": True,
-                },
-            ],
+            "fields": fields,
             "footer": {"text": "Omniscrobble • Scheduled Weekly Digest"},
             "timestamp": datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc).isoformat(),
         }
@@ -212,19 +219,19 @@ class DigestManager:
             val_text = f"**{cw_count}** sessions"
             if shows_str:
                 val_text += f" ({shows_str})"
-            embed["fields"].append({"name": "👥 Co-Watched Sessions", "value": val_text, "inline": False})
+            fields.append({"name": "👥 Co-Watched Sessions", "value": val_text, "inline": False})
 
         # Top media titles
         top_media = stats.get("top_media", [])
         if top_media:
             media_list = "\n".join(f"• {m}" for m in top_media[:5])
-            embed["fields"].append({"name": "🏆 Highlights & Completed", "value": media_list, "inline": False})
+            fields.append({"name": "🏆 Highlights & Completed", "value": media_list, "inline": False})
 
         # Media Servers
         servers = stats.get("top_servers", {})
         if servers:
             srv_list = " • ".join(f"{k}: {v}" for k, v in servers.items())
-            embed["fields"].append({"name": "📡 Active Servers", "value": srv_list, "inline": True})
+            fields.append({"name": "📡 Active Servers", "value": srv_list, "inline": True})
 
         return {
             "username": "Omniscrobble Weekly Digest",
@@ -235,11 +242,13 @@ class DigestManager:
         """Construct an HTML formatted digest report for Telegram and Matrix."""
         time_frame = f"{stats.get('start_date')} – {stats.get('end_date')}"
         lines = [
-            f"📊 <b>Omniscrobble Weekly Activity Digest</b>",
+            "📊 <b>Omniscrobble Weekly Activity Digest</b>",
             f"📅 <i>{html.escape(time_frame)}</i>\n",
             f"⏱️ <b>Total Watch Time:</b> <code>{html.escape(stats.get('watch_time_formatted', '0m'))}</code>",
-            f"🎬 <b>Completed:</b> <code>{stats.get('total_scrobbles', 0)}</code> ({stats.get('movies_watched', 0)} movies, {stats.get('episodes_watched', 0)} episodes)",
-            f"⭐ <b>Rated:</b> <code>{stats.get('total_ratings', 0)}</code> | 💿 <b>Collected:</b> <code>{stats.get('total_collections', 0)}</code>",
+            f"🎬 <b>Completed:</b> <code>{stats.get('total_scrobbles', 0)}</code> "
+            f"({stats.get('movies_watched', 0)} movies, {stats.get('episodes_watched', 0)} episodes)",
+            f"⭐ <b>Rated:</b> <code>{stats.get('total_ratings', 0)}</code> | "
+            f"💿 <b>Collected:</b> <code>{stats.get('total_collections', 0)}</code>",
         ]
 
         cw_count = stats.get("cowatch_sessions", 0)
@@ -261,7 +270,8 @@ class DigestManager:
         lines = [
             f"📊 Omniscrobble Weekly Digest ({time_frame})",
             f"⏱️ Watch Time: {stats.get('watch_time_formatted', '0m')}",
-            f"🎬 Completed: {stats.get('total_scrobbles', 0)} ({stats.get('movies_watched', 0)} movies, {stats.get('episodes_watched', 0)} episodes)",
+            f"🎬 Completed: {stats.get('total_scrobbles', 0)} "
+            f"({stats.get('movies_watched', 0)} movies, {stats.get('episodes_watched', 0)} episodes)",
             f"⭐ Rated: {stats.get('total_ratings', 0)} | 💿 Collected: {stats.get('total_collections', 0)}",
         ]
         cw_count = stats.get("cowatch_sessions", 0)
@@ -418,13 +428,13 @@ class DigestManager:
 
 
 @lru_cache(maxsize=1)
-def _legacy_default():
+def _legacy_default() -> DigestManager:
     """Construct the compatibility default only when explicitly requested."""
     Config.ensure_environment()
     return DigestManager()
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "digest_mgr":
         return _legacy_default()
     raise AttributeError(name)

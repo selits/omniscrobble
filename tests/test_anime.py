@@ -24,9 +24,15 @@ pytestmark = pytest.mark.usefixtures("_ensure_servers_enabled_for_tests")
 @pytest.mark.asyncio
 async def test_anime_progress_rechecks_policy_after_lookup_and_between_writes(runtime, monkeypatch, dispatch, change):
     media = ParsedMedia(
-        event="media.scrobble", username="viewer", media_type="episode",
-        title="Example Episode", show_title="Example Show", season=1, episode=3,
-        progress=100, library_section_title="Test Library",
+        event="media.scrobble",
+        username="viewer",
+        media_type="episode",
+        title="Example Episode",
+        show_title="Example Show",
+        season=1,
+        episode=3,
+        progress=100,
+        library_section_title="Test Library",
     )
     runtime.settings_mgr.set_tracker_enabled("anilist", True)
     runtime.settings_mgr.set_tracker_enabled("mal", True)
@@ -127,9 +133,9 @@ async def test_anime_progress_does_not_imply_private_episode(
     monkeypatch.setattr(
         runtime.anime_resolver,
         "resolve",
-        AsyncMock(return_value={
-            "is_anime": True, "anilist_id": 11, "mal_id": 22, "episode_number": episode, "episodes": 12
-        }),
+        AsyncMock(
+            return_value={"is_anime": True, "anilist_id": 11, "mal_id": 22, "episode_number": episode, "episodes": 12}
+        ),
     )
     if dispatch == "live":
         await runtime.execute_multi_tracker_dispatch(media, "mark_watched", media.event, media.progress)

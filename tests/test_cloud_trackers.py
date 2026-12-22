@@ -349,17 +349,27 @@ async def test_letterboxd_download_feed_and_snapshot_use_current_row_eligibility
     runtime.settings_mgr.update_all_settings({"letterboxd_local_diary": True})
     runtime.settings_mgr.set_tracker_enabled("letterboxd", True)
     film = ParsedMedia(
-        event="media.scrobble", media_type="movie", title="Example Film", year=2024, username="viewer",
-        duration_ms=5_400_000, library_section_title="Shared", file_path="/media/shared/example.mkv",
+        event="media.scrobble",
+        media_type="movie",
+        title="Example Film",
+        year=2024,
+        username="viewer",
+        duration_ms=5_400_000,
+        library_section_title="Shared",
+        file_path="/media/shared/example.mkv",
         server_type="jellyfin",
         raw_payload={"ServerId": "server-id", "UserId": "source-id", "PlaySessionId": "session-id"},
     )
     selections = {"selected_trackers": ["letterboxd"]}
     await runtime.multi_tracker.dispatch_scrobble("scrobble", film, runtime.trakt, 100.0, **selections)
-    private = film.model_copy(update={
-        "library_section_title": "Private", "rating": 10, "username": "other-viewer",
-        "raw_payload": {"ServerId": "server-id", "UserId": "other-id", "PlaySessionId": "other-session"},
-    })
+    private = film.model_copy(
+        update={
+            "library_section_title": "Private",
+            "rating": 10,
+            "username": "other-viewer",
+            "raw_payload": {"ServerId": "server-id", "UserId": "other-id", "PlaySessionId": "other-session"},
+        }
+    )
     await runtime.multi_tracker.dispatch_manual_scrobble(private, runtime.trakt, **selections)
     path_filtered = film.model_copy(update={"title": "Path filtered", "file_path": "/media/restricted/example.mkv"})
     result = await runtime.multi_tracker.dispatch_rating(path_filtered, runtime.trakt, 8, **selections)
@@ -370,9 +380,12 @@ async def test_letterboxd_download_feed_and_snapshot_use_current_row_eligibility
     assert stored[1]["_source_context"]["account"] == "other-id"
     assert "_source_context" not in stored[3]
 
-    runtime.settings_mgr.update_rules_settings({
-        "ignore_libraries": ["Private"], "ignore_path_patterns": ["restricted"],
-    })
+    runtime.settings_mgr.update_rules_settings(
+        {
+            "ignore_libraries": ["Private"],
+            "ignore_path_patterns": ["restricted"],
+        }
+    )
     async with make_async_test_client(runtime.app) as client:
         for enabled in (True, False):
             runtime.settings_mgr.set_tracker_enabled("letterboxd", enabled)
@@ -405,8 +418,13 @@ async def test_letterboxd_state_controls_new_delivery_and_preserves_history(runt
 
     async def complete(title):
         media = ParsedMedia(
-            event="media.scrobble", media_type="movie", title=title, username="fixture-viewer",
-            progress=100, view_offset_ms=5_400_000, duration_ms=5_400_000,
+            event="media.scrobble",
+            media_type="movie",
+            title=title,
+            username="fixture-viewer",
+            progress=100,
+            view_offset_ms=5_400_000,
+            duration_ms=5_400_000,
         )
         assert (await runtime.process_media_event(media))["action"] == "mark_watched"
         await drain_runtime_tasks(runtime)
@@ -415,8 +433,12 @@ async def test_letterboxd_state_controls_new_delivery_and_preserves_history(runt
     async with make_async_test_client(runtime.app) as client:
         settings = (await client.get("/api/settings")).json()["settings"]
         assert settings["tracker_states"] == {
-            "trakt": "active", "simkl": "active", "tmdb": "unconfigured", "anilist": "unconfigured",
-            "mal": "unconfigured", "letterboxd": "unconfigured",
+            "trakt": "active",
+            "simkl": "active",
+            "tmdb": "unconfigured",
+            "anilist": "unconfigured",
+            "mal": "unconfigured",
+            "letterboxd": "unconfigured",
         }
         assert "letterboxd" not in (await complete("Unconfigured Film"))["tracker_delivery"]
         assert not runtime.letterboxd.data_file.exists()
@@ -459,8 +481,13 @@ async def test_letterboxd_state_controls_new_delivery_and_preserves_history(runt
 @pytest.mark.asyncio
 async def test_letterboxd_route_can_retry_after_configuring_diary(runtime, offline_anime_resolution):
     film = ParsedMedia(
-        event="media.scrobble", media_type="movie", title="Route fixture", username="fixture-viewer",
-        progress=100, view_offset_ms=5_400_000, duration_ms=5_400_000,
+        event="media.scrobble",
+        media_type="movie",
+        title="Route fixture",
+        username="fixture-viewer",
+        progress=100,
+        view_offset_ms=5_400_000,
+        duration_ms=5_400_000,
     )
     evaluation = {"decision": "route", "trackers": ["letterboxd"], "reason": "Fixture route"}
 
@@ -646,10 +673,16 @@ async def test_cloud_sync_manager_run_cycle_and_letterboxd_export(tmp_path, runt
     simkl_only = {"title": "Simkl Only", "year": 2021, "ids": {"tmdb": 101}}
     monkeypatch.setattr(plex, "is_configured", lambda: True)
     monkeypatch.setattr(plex, "get_library_sections", AsyncMock(return_value=[{"key": "1", "type": "movie"}]))
-    monkeypatch.setattr(plex, "get_movies", AsyncMock(return_value=[
-        {**movie, "rating_key": "1", "is_watched": False},
-        {**server_only, "rating_key": "3", "is_watched": True},
-    ]))
+    monkeypatch.setattr(
+        plex,
+        "get_movies",
+        AsyncMock(
+            return_value=[
+                {**movie, "rating_key": "1", "is_watched": False},
+                {**server_only, "rating_key": "3", "is_watched": True},
+            ]
+        ),
+    )
     mark_watched = AsyncMock(return_value=True)
     monkeypatch.setattr(plex, "mark_as_watched", mark_watched)
     monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
@@ -664,9 +697,7 @@ async def test_cloud_sync_manager_run_cycle_and_letterboxd_export(tmp_path, runt
         "get_all_items",
         AsyncMock(
             side_effect=lambda kind: (
-                {"movies": [{"movie": simkl_only, "status": "completed"}]}
-                if kind == "movies"
-                else {kind: []}
+                {"movies": [{"movie": simkl_only, "status": "completed"}]} if kind == "movies" else {kind: []}
             )
         ),
     )
@@ -702,13 +733,15 @@ async def test_cloud_sync_manager_run_cycle_and_letterboxd_export(tmp_path, runt
         ),
         patch.object(runtime.settings_mgr, "is_tracker_enabled", return_value=True),
     ):
-        cycle = asyncio.create_task(mgr.run_sync_cycle(
-            trigger="test_runner",
-            letterboxd_client=mock_lb,
-            reverse_sync_mgr=reverse,
-            cross_tracker_sync=cross,
-            arr_bridge=mock_arr,
-        ))
+        cycle = asyncio.create_task(
+            mgr.run_sync_cycle(
+                trigger="test_runner",
+                letterboxd_client=mock_lb,
+                reverse_sync_mgr=reverse,
+                cross_tracker_sync=cross,
+                arr_bridge=mock_arr,
+            )
+        )
         if cross_outcome != "scan_failure":
             try:
                 await asyncio.wait_for(started.wait(), timeout=2)
@@ -774,22 +807,26 @@ async def test_cloud_sync_persists_server_to_trakt_history_import_attribution(tm
     reverse = MagicMock()
     reverse.plex.is_configured.return_value = True
     reverse.scan_discrepancies = AsyncMock(return_value=[{"id": "plex:movie:42"}])
-    reverse.execute_reconciliation = AsyncMock(return_value={
-        "status": "success",
-        "reconciled": 1,
-        "failed": 0,
-        "items": [{
-            "id": "plex:movie:42",
-            "action": "sync_to_trakt",
+    reverse.execute_reconciliation = AsyncMock(
+        return_value={
             "status": "success",
-            "source_server": "plex",
-            "media_type": "movie",
-            "title": "Imported Film",
-            "year": 2024,
-            "ids": {"tmdb": 42},
-            "source_watched_at": "2026-12-09T11:40:16Z",
-        }],
-    })
+            "reconciled": 1,
+            "failed": 0,
+            "items": [
+                {
+                    "id": "plex:movie:42",
+                    "action": "sync_to_trakt",
+                    "status": "success",
+                    "source_server": "plex",
+                    "media_type": "movie",
+                    "title": "Imported Film",
+                    "year": 2024,
+                    "ids": {"tmdb": 42},
+                    "source_watched_at": "2026-12-09T11:40:16Z",
+                }
+            ],
+        }
+    )
     cross = MagicMock()
     cross.simkl.is_authenticated.return_value = False
     arr = MagicMock()
@@ -797,9 +834,14 @@ async def test_cloud_sync_persists_server_to_trakt_history_import_attribution(tm
     arr.radarr.is_configured = False
     letterboxd = MagicMock()
     letterboxd.generate_csv.return_value = "Date,Name,Year\n"
-    monkeypatch.setattr(runtime.settings_mgr, "get_reconciliation_settings", lambda **_: {
-        "server_type": "plex", "direction_default": "all",
-    })
+    monkeypatch.setattr(
+        runtime.settings_mgr,
+        "get_reconciliation_settings",
+        lambda **_: {
+            "server_type": "plex",
+            "direction_default": "all",
+        },
+    )
     monkeypatch.setattr(runtime.settings_mgr, "is_tracker_enabled", lambda _: False)
 
     await manager.run_sync_cycle(
@@ -911,8 +953,7 @@ async def test_background_sync_limits_public_details_and_redacts_saved_diagnosti
     monkeypatch.setattr(runtime.settings_mgr, "is_tracker_enabled", lambda _: False)
     manager = runtime.cloud_sync_mgr
     raw_error = (
-        "GET http://media.example.test:44000/library?token=fixture-query "
-        f"failed with Bearer private+/= {secret}"
+        f"GET http://media.example.test:44000/library?token=fixture-query failed with Bearer private+/= {secret}"
     )
     error = "GET http://media.example.test:44000/library?token=●●●●●●●● failed with Bearer ●●●●●●●● ●●●●●●●●"
     letterboxd = MagicMock()
@@ -921,11 +962,16 @@ async def test_background_sync_limits_public_details_and_redacts_saved_diagnosti
     reverse.plex.is_configured.return_value = False
     arr = MagicMock()
     arr.sonarr.is_configured = True
-    arr.sync_watchlist = AsyncMock(return_value={
-        "items": [{"title": "Private watchlist title", "reason": raw_error, "api_key": "fixture-key"}],
-    })
+    arr.sync_watchlist = AsyncMock(
+        return_value={
+            "items": [{"title": "Private watchlist title", "reason": raw_error, "api_key": "fixture-key"}],
+        }
+    )
     await manager.run_sync_cycle(
-        letterboxd_client=letterboxd, reverse_sync_mgr=reverse, cross_tracker_sync=MagicMock(), arr_bridge=arr,
+        letterboxd_client=letterboxd,
+        reverse_sync_mgr=reverse,
+        cross_tracker_sync=MagicMock(),
+        arr_bridge=arr,
     )
     state = json.loads(manager.state_file.read_text(encoding="utf-8"))
     assert state["tasks"]["letterboxd_export"]["error"] == error

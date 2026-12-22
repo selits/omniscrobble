@@ -21,7 +21,6 @@ from app.services.persistence_guard import persisted_mutation
 logger = logging.getLogger("omniscrobble.watch_list_manager")
 
 
-
 class WatchListError(ValueError):
     """Invalid watch-list operation or imported data."""
 
@@ -68,7 +67,11 @@ class WatchListManager:
             return {"version": self.VERSION, "lists": []}
 
     def _validate_document(self, value: Any) -> dict[str, Any]:
-        if not isinstance(value, dict) or value.get("version") != self.VERSION or not isinstance(value.get("lists"), list):
+        if (
+            not isinstance(value, dict)
+            or value.get("version") != self.VERSION
+            or not isinstance(value.get("lists"), list)
+        ):
             raise WatchListError("Unsupported watch-list document")
         lists = []
         item_count = 0
@@ -93,11 +96,20 @@ class WatchListManager:
                 if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{2,31}", clean_username) or role not in {"editor", "viewer"}:
                     raise WatchListError("List members must have valid usernames and editor or viewer access")
                 members[clean_username] = role
-            lists.append({"id": str(raw.get("id") or self._id()), "name": name,
-                          "owner": owner.strip().lower() if owner else None, "members": members,
-                          "auto_action": raw.get("auto_action") if raw.get("auto_action") in {"manual", "request", "acquire"} else "manual",
-                          "created_at": raw.get("created_at") or self._now(),
-                          "updated_at": raw.get("updated_at") or self._now(), "items": items})
+            lists.append(
+                {
+                    "id": str(raw.get("id") or self._id()),
+                    "name": name,
+                    "owner": owner.strip().lower() if owner else None,
+                    "members": members,
+                    "auto_action": raw.get("auto_action")
+                    if raw.get("auto_action") in {"manual", "request", "acquire"}
+                    else "manual",
+                    "created_at": raw.get("created_at") or self._now(),
+                    "updated_at": raw.get("updated_at") or self._now(),
+                    "items": items,
+                }
+            )
         if len(lists) > self.MAX_LISTS or item_count > self.MAX_ITEMS:
             raise WatchListError("Watch-list document exceeds supported limits")
         return {"version": self.VERSION, "lists": lists}
@@ -129,10 +141,15 @@ class WatchListManager:
             val = ids.get(key)
             if isinstance(val, (int, str)) and str(val).strip() and len(str(val)) <= 40:
                 clean_ids[key] = val
-        item = {"id": str(raw.get("id") or self._id()), "title": title,
-                "media_type": media_type, "year": year, "ids": clean_ids,
-                "added_at": raw.get("added_at") or self._now(),
-                "position": int(raw.get("position", 0)) if str(raw.get("position", 0)).lstrip("-").isdigit() else 0}
+        item = {
+            "id": str(raw.get("id") or self._id()),
+            "title": title,
+            "media_type": media_type,
+            "year": year,
+            "ids": clean_ids,
+            "added_at": raw.get("added_at") or self._now(),
+            "position": int(raw.get("position", 0)) if str(raw.get("position", 0)).lstrip("-").isdigit() else 0,
+        }
         raw_tags = raw.get("tags", [])
         if not isinstance(raw_tags, list) or len(raw_tags) > 20:
             raise WatchListError("Item tags must be an array with at most 20 entries")
@@ -170,7 +187,11 @@ class WatchListManager:
             checked_at = automation.get("checked_at")
             reason = automation.get("reason")
             if isinstance(checked_at, str) and isinstance(reason, str):
-                item["automation"] = {"status": automation["status"], "checked_at": checked_at[:40], "reason": reason[:200]}
+                item["automation"] = {
+                    "status": automation["status"],
+                    "checked_at": checked_at[:40],
+                    "reason": reason[:200],
+                }
         return item
 
     @staticmethod
@@ -184,7 +205,8 @@ class WatchListManager:
         atomic_write_json(self.file_path, self._document)
 
     def get_all(self) -> dict[str, Any]:
-        return json.loads(json.dumps(self._document))
+        data: dict[str, Any] = json.loads(json.dumps(self._document))
+        return data
 
     def find_shared_movie_list(
         self,
@@ -270,7 +292,8 @@ class WatchListManager:
         watch_list["members"] = clean
         watch_list["updated_at"] = self._now()
         self._save()
-        return json.loads(json.dumps(watch_list))
+        data: dict[str, Any] = json.loads(json.dumps(watch_list))
+        return data
 
     @persisted_mutation("_document", WatchListError)
     def set_auto_action(self, list_id: str, action: str) -> dict[str, Any]:
@@ -280,7 +303,8 @@ class WatchListManager:
         watch_list["auto_action"] = action
         watch_list["updated_at"] = self._now()
         self._save()
-        return json.loads(json.dumps(watch_list))
+        data: dict[str, Any] = json.loads(json.dumps(watch_list))
+        return data
 
     @persisted_mutation("_document", WatchListError)
     def set_item_automation(self, list_id: str, item_id: str, result: dict[str, str]) -> dict[str, Any]:
@@ -289,12 +313,17 @@ class WatchListManager:
         if item is None:
             raise WatchListError("Watch-list item not found")
         status, checked_at, reason = result.get("status"), result.get("checked_at"), result.get("reason")
-        if status not in {"acquired", "requested", "skipped", "failed"} or not isinstance(checked_at, str) or not isinstance(reason, str):
+        if (
+            status not in {"acquired", "requested", "skipped", "failed"}
+            or not isinstance(checked_at, str)
+            or not isinstance(reason, str)
+        ):
             raise WatchListError("Invalid automatic action result")
         item["automation"] = {"status": status, "checked_at": checked_at[:40], "reason": reason[:200]}
         watch_list["updated_at"] = self._now()
         self._save()
-        return json.loads(json.dumps(item))
+        data: dict[str, Any] = json.loads(json.dumps(item))
+        return data
 
     @persisted_mutation("_document", WatchListError)
     def set_availability(self, list_id: str, availability: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -318,7 +347,8 @@ class WatchListManager:
             }
         watch_list["updated_at"] = self._now()
         self._save()
-        return json.loads(json.dumps(watch_list))
+        data: dict[str, Any] = json.loads(json.dumps(watch_list))
+        return data
 
     def access_role(self, list_id: str, username: str, is_admin: bool = False) -> str | None:
         watch_list = self._find(list_id)
@@ -327,12 +357,14 @@ class WatchListManager:
             return "admin"
         if watch_list.get("owner") == name:
             return "owner"
-        return watch_list.get("members", {}).get(name)
+        role = watch_list.get("members", {}).get(name)
+        return str(role) if role is not None else None
 
     def _find(self, list_id: str) -> dict[str, Any]:
         for watch_list in self._document["lists"]:
             if watch_list["id"] == list_id:
-                return watch_list
+                result: dict[str, Any] = watch_list
+                return result
         raise WatchListError("Watch list not found")
 
     @persisted_mutation("_document", WatchListError)
@@ -340,8 +372,16 @@ class WatchListManager:
         name = self._clean_text(name, 100, "List name")
         if len(self._document["lists"]) >= self.MAX_LISTS:
             raise WatchListError("Maximum number of watch lists reached")
-        watch_list = {"id": self._id(), "name": name, "owner": owner.strip().lower(), "members": {}, "auto_action": "manual",
-                      "created_at": self._now(), "updated_at": self._now(), "items": []}
+        watch_list = {
+            "id": self._id(),
+            "name": name,
+            "owner": owner.strip().lower(),
+            "members": {},
+            "auto_action": "manual",
+            "created_at": self._now(),
+            "updated_at": self._now(),
+            "items": [],
+        }
         self._document["lists"].append(watch_list)
         self._save()
         return watch_list
@@ -381,16 +421,20 @@ class WatchListManager:
         item = next((entry for entry in watch_list["items"] if entry["id"] == item_id), None)
         if item is None:
             raise WatchListError("Watch-list item not found")
-        updated = self._clean_item({**item, **updates, "id": item_id,
-                                    "added_at": item["added_at"], "position": item["position"]})
-        if any(entry["id"] != item_id and self._duplicate_key(entry) == self._duplicate_key(updated)
-               for entry in watch_list["items"]):
+        updated = self._clean_item(
+            {**item, **updates, "id": item_id, "added_at": item["added_at"], "position": item["position"]}
+        )
+        if any(
+            entry["id"] != item_id and self._duplicate_key(entry) == self._duplicate_key(updated)
+            for entry in watch_list["items"]
+        ):
             raise WatchListError("This item is already in the list")
         updated["id"] = item_id
         watch_list["items"][watch_list["items"].index(item)] = updated
         watch_list["updated_at"] = self._now()
         self._save()
-        return json.loads(json.dumps(updated))
+        data: dict[str, Any] = json.loads(json.dumps(updated))
+        return data
 
     @persisted_mutation("_document", WatchListError)
     def remove_item(self, list_id: str, item_id: str) -> None:
@@ -423,7 +467,11 @@ class WatchListManager:
             for item in watch_list["items"]:
                 year = str(item.get("year") or "")
                 metadata = {key: item[key] for key in ("tags", "notes") if key in item}
-                suffix = "\t" + urllib.parse.quote(json.dumps(metadata, ensure_ascii=False, separators=(",", ":")), safe="") if metadata else ""
+                suffix = (
+                    "\t" + urllib.parse.quote(json.dumps(metadata, ensure_ascii=False, separators=(",", ":")), safe="")
+                    if metadata
+                    else ""
+                )
                 lines.append(f"[{item['media_type']}]\t{item['title']}\t{year}{suffix}")
             lines.append("")
         return "\n".join(lines).rstrip() + "\n"
@@ -432,7 +480,7 @@ class WatchListManager:
         if len(text.encode("utf-8")) > 2_000_000:
             raise WatchListError("Import is too large (2 MB maximum)")
         lists: list[dict[str, Any]] = []
-        current = None
+        current: dict[str, Any] | None = None
         for line in text.splitlines():
             line = line.strip()
             if not line or line == "# Omniscrobble Watch Lists v1" or line.startswith("# "):
@@ -445,10 +493,15 @@ class WatchListManager:
                 current = {"name": "Imported", "items": []}
                 lists.append(current)
             columns = line.split("\t")
-            column_match = re.fullmatch(r"\[(movie|tv|anime)\]", columns[0].strip(), re.I) if len(columns) >= 3 else None
+            column_match = (
+                re.fullmatch(r"\[(movie|tv|anime)\]", columns[0].strip(), re.I) if len(columns) >= 3 else None
+            )
             if column_match:
-                item = {"title": columns[1].strip(), "media_type": column_match.group(1).lower(),
-                        "year": int(columns[2]) if re.fullmatch(r"\d{4}", columns[2].strip()) else None}
+                item = {
+                    "title": columns[1].strip(),
+                    "media_type": column_match.group(1).lower(),
+                    "year": int(columns[2]) if re.fullmatch(r"\d{4}", columns[2].strip()) else None,
+                }
                 if len(columns) >= 4 and columns[3].strip():
                     try:
                         metadata = json.loads(urllib.parse.unquote(columns[3]))
@@ -460,7 +513,13 @@ class WatchListManager:
                 continue
             match = re.match(r"^\[(movie|tv|anime)\]\s*(?:\t|\s{2,}|:)\s*(.+?)(?:\s*\t\s*(\d{4}))?$", line, re.I)
             if match:
-                current["items"].append({"title": match.group(2).strip(), "media_type": match.group(1).lower(), "year": int(match.group(3)) if match.group(3) else None})
+                current["items"].append(
+                    {
+                        "title": match.group(2).strip(),
+                        "media_type": match.group(1).lower(),
+                        "year": int(match.group(3)) if match.group(3) else None,
+                    }
+                )
             else:
                 current["items"].append({"title": line.removeprefix("- ").strip(), "media_type": "movie"})
         return self._validate_import({"version": self.VERSION, "lists": lists})
@@ -502,10 +561,13 @@ class WatchListManager:
         if not isinstance(value, dict):
             raise WatchListError("Import must be a JSON object or watch-list text")
         document = self._validate_import(value)
-        return {"lists": document["lists"], "list_count": len(document["lists"]),
-                "item_count": sum(len(item["items"]) for item in document["lists"]),
-                "duplicates_skipped": sum(item.get("duplicates_skipped", 0) for item in document["lists"]),
-                "replace": bool(replace)}
+        return {
+            "lists": document["lists"],
+            "list_count": len(document["lists"]),
+            "item_count": sum(len(item["items"]) for item in document["lists"]),
+            "duplicates_skipped": sum(item.get("duplicates_skipped", 0) for item in document["lists"]),
+            "replace": bool(replace),
+        }
 
     @persisted_mutation("_document", WatchListError)
     def apply_import(self, value: Any, replace: bool = False) -> dict[str, Any]:
@@ -517,7 +579,14 @@ class WatchListManager:
             self._document["lists"] = incoming
         else:
             for watch_list in incoming:
-                existing = next((item for item in self._document["lists"] if item["name"].casefold() == watch_list["name"].casefold()), None)
+                existing = next(
+                    (
+                        item
+                        for item in self._document["lists"]
+                        if item["name"].casefold() == watch_list["name"].casefold()
+                    ),
+                    None,
+                )
                 if existing:
                     seen = {self._duplicate_key(item) for item in existing["items"]}
                     for item in watch_list["items"]:
@@ -531,7 +600,10 @@ class WatchListManager:
                     existing["updated_at"] = self._now()
                 else:
                     self._document["lists"].append(watch_list)
-        if len(self._document["lists"]) > self.MAX_LISTS or sum(len(item["items"]) for item in self._document["lists"]) > self.MAX_ITEMS:
+        if (
+            len(self._document["lists"]) > self.MAX_LISTS
+            or sum(len(item["items"]) for item in self._document["lists"]) > self.MAX_ITEMS
+        ):
             self._document["lists"] = original_lists
             raise WatchListError("Imported data would exceed supported watch-list limits")
         self._save()

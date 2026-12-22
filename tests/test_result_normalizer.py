@@ -30,7 +30,9 @@ def test_normalizes_transient_http_and_network_errors():
 def test_normalizes_permanent_and_authorization_errors():
     unauthorized = normalize_result({"status": "error", "code": 401, "detail": "private response"})
     assert (unauthorized.state, unauthorized.category, unauthorized.retryable) == (
-        "failed", "authorization_or_configuration", False
+        "failed",
+        "authorization_or_configuration",
+        False,
     )
     assert normalize_result({"status": 404, "error": "Not found"}).category == "permanent"
 

@@ -19,7 +19,6 @@ _MEDIA_TYPES = {"movie", "episode", "show"}
 _DAYS = {"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
 
 
-
 class AutomationRuleError(ValueError):
     """Raised when a rule is invalid or unsafe to save."""
 
@@ -99,10 +98,11 @@ class AutomationRulesManager:
         if not any((servers, libraries, media_types, devices, users, clean_window)):
             raise AutomationRuleError("Add at least one condition; match-all rules are not allowed.")
         if not clean_window and not any(
-            values and "*" not in values
-            for values in (servers, libraries, media_types, devices, users)
+            values and "*" not in values for values in (servers, libraries, media_types, devices, users)
         ):
-            raise AutomationRuleError("Wildcard-only conditions match every event; add a specific condition to narrow the rule.")
+            raise AutomationRuleError(
+                "Wildcard-only conditions match every event; add a specific condition to narrow the rule."
+            )
         trackers = [value.lower() for value in cls._clean_list(payload.get("trackers"), "trackers", _TRACKERS)]
         profiles = cls._clean_list(payload.get("profiles"), "profiles")
         if action == "route" and not trackers and not profiles:
@@ -137,12 +137,17 @@ class AutomationRulesManager:
         self._future_schema_version = None
         try:
             import json
+
             payload = json.loads(self.rules_file.read_text(encoding="utf-8"))
             version = payload.get("version", 0) if isinstance(payload, dict) else None
             if type(version) is int and version > 1:
                 self._future_schema_version = version
             items = payload.get("rules", []) if isinstance(payload, dict) else []
-            self._rules = [self.validate_rule(item, existing_id=str(item.get("id") or "")) for item in items if isinstance(item, dict)]
+            self._rules = [
+                self.validate_rule(item, existing_id=str(item.get("id") or ""))
+                for item in items
+                if isinstance(item, dict)
+            ]
         except FileNotFoundError:
             self._rules = []
         except (OSError, ValueError, TypeError):
@@ -150,12 +155,16 @@ class AutomationRulesManager:
 
     def _save(self) -> None:
         if self._future_schema_version is not None:
-            raise AutomationRuleError("Automation rules use a newer schema; refusing to overwrite them with this version.")
+            raise AutomationRuleError(
+                "Automation rules use a newer schema; refusing to overwrite them with this version."
+            )
         atomic_write_json(self.rules_file, {"version": 1, "rules": self._rules})
 
     def list_rules(self) -> list[dict[str, Any]]:
         with self._lock:
-            return [dict(rule) for rule in sorted(self._rules, key=lambda rule: (rule["priority"], self._rules.index(rule)))]
+            return [
+                dict(rule) for rule in sorted(self._rules, key=lambda rule: (rule["priority"], self._rules.index(rule)))
+            ]
 
     @persisted_mutation("_rules", AutomationRuleError)
     def replace_rules(self, payload: Any) -> list[dict[str, Any]]:
@@ -176,7 +185,9 @@ class AutomationRulesManager:
         if len(ids) != len(set(ids)):
             raise AutomationRuleError("Rule IDs must be unique.")
         for index, rule in enumerate(validated):
-            if rule["action"] == "suppress" and any(other["priority"] == rule["priority"] and other["action"] != "suppress" for other in validated[:index]):
+            if rule["action"] == "suppress" and any(
+                other["priority"] == rule["priority"] and other["action"] != "suppress" for other in validated[:index]
+            ):
                 raise AutomationRuleError("A suppress rule cannot follow a non-suppress rule at the same priority.")
         return validated
 
@@ -189,7 +200,9 @@ class AutomationRulesManager:
         actual_text = str(actual).strip()
         if "*" in values:
             return True
-        return any((value == actual_text if case_sensitive else value.lower() == actual_text.lower()) for value in values)
+        return any(
+            (value == actual_text if case_sensitive else value.lower() == actual_text.lower()) for value in values
+        )
 
     @classmethod
     def _matches(cls, rule: dict[str, Any], event: dict[str, Any], now: datetime) -> tuple[bool, list[str]]:
@@ -209,7 +222,9 @@ class AutomationRulesManager:
                 reasons.append(f"{field.replace('_', ' ')} matched {actual}")
         expected_devices = conditions.get("devices") or []
         actual_devices = [event.get("device"), event.get("player")]
-        if expected_devices and not any(cls._value_matches(expected_devices, actual) for actual in actual_devices if actual):
+        if expected_devices and not any(
+            cls._value_matches(expected_devices, actual) for actual in actual_devices if actual
+        ):
             return False, []
         if expected_devices:
             reasons.append("device/player matched")
@@ -234,7 +249,9 @@ class AutomationRulesManager:
     def evaluate(self, event: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
         return self.evaluate_rules(event, rules=None, now=now)
 
-    def evaluate_rules(self, event: dict[str, Any], rules: list[dict[str, Any]] | None, now: datetime | None = None) -> dict[str, Any]:
+    def evaluate_rules(
+        self, event: dict[str, Any], rules: list[dict[str, Any]] | None, now: datetime | None = None
+    ) -> dict[str, Any]:
         now = now or datetime.fromtimestamp(self._clock()).astimezone()
         with self._lock:
             selected_rules = self._rules if rules is None else rules
@@ -247,7 +264,12 @@ class AutomationRulesManager:
             if does_match:
                 matched.append((rule, reasons))
         if not matched:
-            return {"decision": "allow", "reason": "No automation rule matched; default action is allow.", "matched_rule": None, "conflicts": []}
+            return {
+                "decision": "allow",
+                "reason": "No automation rule matched; default action is allow.",
+                "matched_rule": None,
+                "conflicts": [],
+            }
         winner, reasons = matched[0]
         conflicts = [
             {"id": rule["id"], "name": rule["name"], "action": rule["action"], "priority": rule["priority"]}
@@ -260,7 +282,12 @@ class AutomationRulesManager:
         return {
             "decision": winner["action"],
             "reason": reason,
-            "matched_rule": {"id": winner["id"], "name": winner["name"], "priority": winner["priority"], "action": winner["action"]},
+            "matched_rule": {
+                "id": winner["id"],
+                "name": winner["name"],
+                "priority": winner["priority"],
+                "action": winner["action"],
+            },
             "trackers": list(winner["trackers"]),
             "profiles": list(winner["profiles"]),
             "conflicts": conflicts,

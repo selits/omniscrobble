@@ -75,8 +75,10 @@ class CompletionPolicy:
             threshold = float(self.fallback_config.get_threshold(normalized_type))
         else:
             threshold = 90.0 if normalized_type == "movie" else 80.0
+        value: float | None
+        raw_progress: Any = progress
         try:
-            value = float(progress)
+            value = float(raw_progress)
             if not isfinite(value):
                 value = None
         except (TypeError, ValueError):

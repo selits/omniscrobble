@@ -39,9 +39,7 @@ def test_normalize_external_url_rejects_unsafe_or_malformed_values(value):
 
 
 def test_resolver_never_falls_back_to_bind_address():
-    resolver = ExternalUrlResolver(
-        SimpleNamespace(EXTERNAL_URL="", SERVER_HOST="0.0.0.0", SERVER_PORT=14149)
-    )
+    resolver = ExternalUrlResolver(SimpleNamespace(EXTERNAL_URL="", SERVER_HOST="0.0.0.0", SERVER_PORT=14149))
     assert resolver.build("/auth/simkl") is None
 
 
@@ -65,4 +63,3 @@ def test_resolver_uses_dashboard_override_and_encodes_query_parameters():
 )
 def test_action_url_validation(value, expected):
     assert is_safe_external_action_url(value) is expected
-

@@ -259,7 +259,7 @@ class ParsedMedia(BaseModel):
 
         if self.media_type == "episode":
             if self.ids and self.ids_scope != "show":
-                ep_obj = {"ids": self.ids}
+                ep_obj: dict[str, Any] = {"ids": self.ids}
                 ep_obj.update(meta)
                 return {"episodes": [ep_obj]}
 
@@ -530,9 +530,7 @@ class PlexSessionObservation:
     session_key: str | None = None
 
 
-def parse_plex_session(
-    item: object, *, rejected_rows: Counter[str] | None = None
-) -> PlexSessionObservation | None:
+def parse_plex_session(item: object, *, rejected_rows: Counter[str] | None = None) -> PlexSessionObservation | None:
     row = mapping(item)
     player = mapping(row.get("Player"))
     user = mapping(row.get("User"))

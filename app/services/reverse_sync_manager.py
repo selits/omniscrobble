@@ -67,7 +67,7 @@ class ReverseSyncManager:
         loop_prevention_mgr: Optional[LoopPreventionManager] = None,
         *,
         config: type[Config] = Config,
-        settings=None,
+        settings: Any = None,
         clock: Clock | None = None,
         transport_factory: TransportFactory | None = None,
         sleep: Sleep | None = None,
@@ -137,22 +137,25 @@ class ReverseSyncManager:
     def _notify_progress(self) -> None:
         if self._on_progress is None:
             return
-        self._on_progress({
-            "mode": "reconcile",
-            "status": str(self._sync_progress.get("status") or "idle"),
-            "in_progress": bool(self._sync_progress.get("in_progress")),
-            "processed": int(self._sync_progress.get("current") or 0),
-            "total": int(self._sync_progress.get("total") or 0),
-        })
+        self._on_progress(
+            {
+                "mode": "reconcile",
+                "status": str(self._sync_progress.get("status") or "idle"),
+                "in_progress": bool(self._sync_progress.get("in_progress")),
+                "processed": int(self._sync_progress.get("current") or 0),
+                "total": int(self._sync_progress.get("total") or 0),
+            }
+        )
 
     @property
-    def settings(self):
+    def settings(self) -> Any:
         if self._settings is not None:
             return self._settings
         from app.services.settings_manager import settings_mgr
+
         return settings_mgr
 
-    def get_server_client(self, server: Optional[str] = None):
+    def get_server_client(self, server: Optional[str] = None) -> Any:
         """Return the API client corresponding to the specified server name."""
         if server:
             target = server.lower().strip()
@@ -259,6 +262,7 @@ class ReverseSyncManager:
     ) -> dict[str, Any]:
         """Test connection to specified media server with provided or active credentials."""
         srv = (server or "plex").lower().strip()
+        test_client: Any
         if srv == "jellyfin":
             target_url = (url if url is not None else self.jellyfin.base_url or "").rstrip("/")
             target_token = token if token is not None else (self.jellyfin.token or "")
@@ -292,7 +296,8 @@ class ReverseSyncManager:
             return {"status": "error", "message": "Server URL must start with http:// or https://"}
 
         try:
-            return await test_client.check_connection()
+            result: dict[str, Any] = await test_client.check_connection()
+            return result
         finally:
             await test_client.close()
 
@@ -302,6 +307,7 @@ class ReverseSyncManager:
     def get_trakt(self) -> TraktClient:
         if self.trakt is None:
             from app.main import trakt
+
             self.trakt = trakt
         return self.trakt
 
@@ -321,7 +327,7 @@ class ReverseSyncManager:
             source, target = normalize_server_pair(source_server, target_server)
         except ValueError:
             return False
-        return self.get_server_client(source).is_configured() and self.get_server_client(target).is_configured()
+        return bool(self.get_server_client(source).is_configured() and self.get_server_client(target).is_configured())
 
     async def get_status(self, demo: bool = False, server: Optional[str] = None) -> dict[str, Any]:
         """Return real-time operational status and diagnostics."""
@@ -571,7 +577,7 @@ class ReverseSyncManager:
             self._last_diff = []
             try:
                 logger.info("Starting library reconciliation scan between %s and Trakt...", server_name.capitalize())
-                diff: list[dict[str, Any]] = []
+                diff = []
 
                 library = await self._load_trakt_library(trakt_client, warnings_out=scan_warnings)
                 for section in await client.get_library_sections():
@@ -611,9 +617,7 @@ class ReverseSyncManager:
             finally:
                 self._is_scanning = False
 
-    async def _load_trakt_library(
-        self, client: TraktClient, *, warnings_out: list[str] | None = None
-    ) -> TraktLibrary:
+    async def _load_trakt_library(self, client: TraktClient, *, warnings_out: list[str] | None = None) -> TraktLibrary:
         library = TraktLibrary()
         library.add_history(await client.get_watched_movies(), await client.get_watched_shows())
         if self._sync_ratings_enabled():
@@ -650,9 +654,11 @@ class ReverseSyncManager:
         action = item.get("action_recommended", "")
         if item.get("mode") == "server_to_server":
             origin_server = str(item.get("origin_server") or item.get("source_server") or "plex").strip().lower()
-            dest_server = str(
-                item.get("destination_server") or item.get("server") or item.get("target_server") or "jellyfin"
-            ).strip().lower()
+            dest_server = (
+                str(item.get("destination_server") or item.get("server") or item.get("target_server") or "jellyfin")
+                .strip()
+                .lower()
+            )
             media = self._reconciliation_media(item, origin_server)
             viewing = action.startswith("mark_") and action.endswith("_watched")
             if viewing:
@@ -744,6 +750,8 @@ class ReverseSyncManager:
         trigger: Literal["manual", "startup", "periodic", "cloud"] = "manual",
     ) -> dict[str, Any]:
         """Execute reconciliation actions for selected or all discrepancies."""
+        norm_source: Optional[str]
+        norm_target: Optional[str]
         if mode == "server_to_server":
             norm_source, norm_target = normalize_server_pair(source_server, target_server)
         else:
@@ -869,12 +877,14 @@ class ReverseSyncManager:
                 decision = check()
                 if not decision.eligible:
                     self._sync_progress["skipped"] += 1
-                    item_results.append({
-                        "id": item.get("id"),
-                        "action": action,
-                        "status": "skipped",
-                        "reason": decision.reason,
-                    })
+                    item_results.append(
+                        {
+                            "id": item.get("id"),
+                            "action": action,
+                            "status": "skipped",
+                            "reason": decision.reason,
+                        }
+                    )
                     continue
 
                 def ignore_echo() -> None:
@@ -929,10 +939,14 @@ class ReverseSyncManager:
                         hold_reason = tracker_result.get("retry_blocked") or tracker_result.get("reason")
                         if outcome.state == "skipped" or tracker_result.get("retry_blocked"):
                             self._sync_progress["skipped"] += 1
-                            item_results.append({
-                                "id": item["id"], "action": action, "status": "skipped",
-                                "reason": str(hold_reason or "Tracker skipped this operation."),
-                            })
+                            item_results.append(
+                                {
+                                    "id": item["id"],
+                                    "action": action,
+                                    "status": "skipped",
+                                    "reason": str(hold_reason or "Tracker skipped this operation."),
+                                }
+                            )
                             continue
                         success = outcome.state == "success"
 
@@ -1107,12 +1121,14 @@ class ReverseSyncManager:
                 success = await send_with_eligibility(mirror_decision, client.mark_as_watched(rating_key))
                 if success:
                     logger.info(
-                        f"Multi-Server Mirroring: Marked '{getattr(media, 'title', '')}' as watched on {srv_name} (key: {rating_key})"
+                        f"Multi-Server Mirroring: Marked '{getattr(media, 'title', '')}' "
+                        f"as watched on {srv_name} (key: {rating_key})"
                     )
                     results["mirrored"].append({"server": srv_name, "rating_key": rating_key})
                 else:
                     logger.warning(
-                        f"Multi-Server Mirroring: Failed to mark '{getattr(media, 'title', '')}' as watched on {srv_name}"
+                        f"Multi-Server Mirroring: Failed to mark '{getattr(media, 'title', '')}' "
+                        f"as watched on {srv_name}"
                     )
                     results["failed"].append({"server": srv_name, "rating_key": rating_key, "error": "api_call_failed"})
             except MediaSendHeld as exc:
@@ -1168,7 +1184,8 @@ class ReverseSyncManager:
                 success = await client.set_user_rating(rating_key, rating_10)
                 if success:
                     logger.info(
-                        f"Multi-Server Mirroring: Set rating {rating_10}/10 for '{getattr(media, 'title', '')}' on {srv_name} (key: {rating_key})"
+                        f"Multi-Server Mirroring: Set rating {rating_10}/10 for "
+                        f"'{getattr(media, 'title', '')}' on {srv_name} (key: {rating_key})"
                     )
                     results["mirrored"].append({"server": srv_name, "rating_key": rating_key})
                 else:
@@ -1214,18 +1231,18 @@ class ReverseSyncManager:
             }
             target_url = path_map.get(target, "/webhook")
 
-        return await client.register_webhook(target_url)
+        result: dict[str, Any] = await client.register_webhook(target_url)
+        return result
 
 
 @lru_cache(maxsize=1)
-def _legacy_default():
+def _legacy_default() -> ReverseSyncManager:
     """Construct the compatibility default only when explicitly requested."""
     Config.ensure_environment()
     return ReverseSyncManager()
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "reverse_sync_mgr":
         return _legacy_default()
     raise AttributeError(name)
-

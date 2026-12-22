@@ -51,7 +51,6 @@ _SIMKL_DIRECTIONS = {"trakt_to_simkl", "simkl_to_trakt"}
 _TMDB_DIRECTIONS = {"trakt_to_tmdb", "tmdb_to_trakt"}
 
 
-
 class CrossTrackerSyncManager:
     """Reconciles Trakt and Simkl history, plus Trakt/TMDb ratings."""
 
@@ -62,7 +61,7 @@ class CrossTrackerSyncManager:
         tmdb_client: Optional[TMDbClient] = None,
         provenance_file: Optional[Path] = None,
         *,
-        task_factory=None,
+        task_factory: Any = None,
         clock: Clock | None = None,
         sleep: Sleep | None = None,
         eligibility_policy: EligibilityPolicy | None = None,
@@ -101,13 +100,15 @@ class CrossTrackerSyncManager:
     def _notify_progress(self) -> None:
         if self._on_progress is None:
             return
-        self._on_progress({
-            "mode": "cross_sync",
-            "status": str(self._sync_progress.get("status") or "idle"),
-            "in_progress": bool(self._sync_progress.get("in_progress")),
-            "processed": int(self._sync_progress.get("current") or 0),
-            "total": int(self._sync_progress.get("total") or 0),
-        })
+        self._on_progress(
+            {
+                "mode": "cross_sync",
+                "status": str(self._sync_progress.get("status") or "idle"),
+                "in_progress": bool(self._sync_progress.get("in_progress")),
+                "processed": int(self._sync_progress.get("current") or 0),
+                "total": int(self._sync_progress.get("total") or 0),
+            }
+        )
 
     def _load_provenance(self) -> list[dict[str, Any]]:
         if not self.provenance_file or not self.provenance_file.exists():
@@ -122,10 +123,12 @@ class CrossTrackerSyncManager:
 
     def get_provenance(self, limit: int = 100, *, include_watched: bool = True) -> list[dict[str, Any]]:
         """Return recent credential-free records of applied history and rating syncs."""
-        records = self._provenance if include_watched else [
-            record for record in self._provenance if record.get("sync_type") != "watched"
-        ]
-        return [dict(record) for record in records[-max(1, min(limit, 500)):]][::-1]
+        records = (
+            self._provenance
+            if include_watched
+            else [record for record in self._provenance if record.get("sync_type") != "watched"]
+        )
+        return [dict(record) for record in records[-max(1, min(limit, 500)) :]][::-1]
 
     def _record_provenance(self, items: list[dict[str, Any]]) -> None:
         now = datetime.fromtimestamp(self._clock(), timezone.utc).isoformat()
@@ -133,40 +136,44 @@ class CrossTrackerSyncManager:
             sync_type = item.get("sync_type")
             direction = str(item.get("direction") or "")
             if sync_type == "watched" and direction in {"simkl_to_trakt", "trakt_to_simkl"}:
-                self._provenance.append({
-                    "item_id": item.get("id"),
-                    "sync_type": "watched",
-                    "media_type": item.get("media_type"),
-                    "title": item.get("title"),
-                    "year": item.get("year"),
-                    "ids": dict(item.get("ids") or {}),
-                    "direction": direction,
-                    "source": direction.split("_to_", 1)[0],
-                    "destination": direction.rsplit("_to_", 1)[-1],
-                    "source_watched_at": item.get("watched_at"),
-                    "applied_at": now,
-                })
+                self._provenance.append(
+                    {
+                        "item_id": item.get("id"),
+                        "sync_type": "watched",
+                        "media_type": item.get("media_type"),
+                        "title": item.get("title"),
+                        "year": item.get("year"),
+                        "ids": dict(item.get("ids") or {}),
+                        "direction": direction,
+                        "source": direction.split("_to_", 1)[0],
+                        "destination": direction.rsplit("_to_", 1)[-1],
+                        "source_watched_at": item.get("watched_at"),
+                        "applied_at": now,
+                    }
+                )
                 continue
             if not item.get("rating_conflict_key"):
                 continue
-            self._provenance.append({
-                "item_id": item.get("id"),
-                "sync_type": "rating",
-                "conflict_key": item.get("rating_conflict_key"),
-                "media_type": item.get("media_type"),
-                "title": item.get("title"),
-                "year": item.get("year"),
-                "direction": item.get("direction"),
-                "source": item.get("direction", "").split("_to_", 1)[0],
-                "policy": item.get("resolution_policy", "manual"),
-                "rating": item.get("source_rating"),
-                "applied_rating": (
-                    trakt_rating(item["source_rating"])
-                    if item.get("direction", "").endswith("_to_trakt")
-                    else item.get("source_rating")
-                ),
-                "applied_at": now,
-            })
+            self._provenance.append(
+                {
+                    "item_id": item.get("id"),
+                    "sync_type": "rating",
+                    "conflict_key": item.get("rating_conflict_key"),
+                    "media_type": item.get("media_type"),
+                    "title": item.get("title"),
+                    "year": item.get("year"),
+                    "direction": item.get("direction"),
+                    "source": item.get("direction", "").split("_to_", 1)[0],
+                    "policy": item.get("resolution_policy", "manual"),
+                    "rating": item.get("source_rating"),
+                    "applied_rating": (
+                        trakt_rating(item["source_rating"])
+                        if item.get("direction", "").endswith("_to_trakt")
+                        else item.get("source_rating")
+                    ),
+                    "applied_at": now,
+                }
+            )
         self._provenance = self._provenance[-500:]
         if self.provenance_file:
             atomic_write_json(self.provenance_file, {"version": 1, "records": self._provenance})
@@ -258,7 +265,11 @@ class CrossTrackerSyncManager:
         self._scan_connection = None
 
     async def scan_discrepancies(
-        self, force: bool = False, demo: bool = False, *, require_fresh: bool = False,
+        self,
+        force: bool = False,
+        demo: bool = False,
+        *,
+        require_fresh: bool = False,
     ) -> list[dict[str, Any]]:
         """Scan both trackers, compare watched states & ratings, and compute discrepancies."""
         if demo:
@@ -320,7 +331,8 @@ class CrossTrackerSyncManager:
                 if failures:
                     return diff
                 logger.info(
-                    "Cross-tracker reconciliation completed: %d total discrepancies found (%d Trakt->Simkl, %d Simkl->Trakt).",
+                    "Cross-tracker reconciliation completed: %d total discrepancies "
+                    "(%d Trakt->Simkl, %d Simkl->Trakt).",
                     len(diff),
                     len([d for d in diff if d["direction"] == "trakt_to_simkl"]),
                     len([d for d in diff if d["direction"] == "simkl_to_trakt"]),
@@ -330,6 +342,8 @@ class CrossTrackerSyncManager:
                 self._is_scanning = False
 
     async def _scan_trakt_simkl(self) -> list[dict[str, Any]]:
+        if self.trakt is None or self.simkl is None:
+            return []
         trakt_movies = await self.trakt.get_watched_movies()
         trakt_shows = await self.trakt.get_watched_shows()
         trakt_ratings = await self.trakt.get_ratings("movies")
@@ -432,8 +446,15 @@ class CrossTrackerSyncManager:
 
         has_tmdb_actions = any(item.get("direction") in _TMDB_DIRECTIONS for item in candidates)
         has_simkl_actions = any(item.get("direction") in _SIMKL_DIRECTIONS for item in candidates)
-        if not (self.trakt and self.trakt.is_authenticated()) or (has_tmdb_actions and not self._tmdb_ratings_ready()) or (has_simkl_actions and not self.is_configured()):
-            return {"status": "error", "message": "The source and destination trackers for these actions must be authenticated."}
+        if (
+            not (self.trakt and self.trakt.is_authenticated())
+            or (has_tmdb_actions and not self._tmdb_ratings_ready())
+            or (has_simkl_actions and not self.is_configured())
+        ):
+            return {
+                "status": "error",
+                "message": "The source and destination trackers for these actions must be authenticated.",
+            }
 
         total_items = len(candidates)
         self._is_syncing = True
@@ -477,17 +498,25 @@ class CrossTrackerSyncManager:
 
             # TMDb writes are serial. Policy can change during the pacing delay.
             for item in batches.get(("trakt_to_tmdb", "rating"), []):
+                if self.tmdb is None:
+                    break
                 if self._sync_progress["current"]:
                     await self._sleep(0.05)
                 if not self._filter_execution_items([item]):
                     continue
                 ids = item.get("ids") or {}
+                tmdb_id = ids.get("tmdb")
+                source_rating = item.get("source_rating")
+                if tmdb_id is None or source_rating is None:
+                    failed_count += 1
+                    self._update_progress(1, len(success_ids), failed_count)
+                    continue
                 response = await send_with_eligibility(
                     lambda: self._scan_write_eligibility(item, connection),
                     self.tmdb.sync_rating(
                         media_type="tv" if item.get("media_type") == "show" else "movie",
-                        tmdb_id=ids.get("tmdb"),
-                        rating=item.get("source_rating"),
+                        tmdb_id=tmdb_id,
+                        rating=source_rating,
                     ),
                 )
                 if response.get("status") == "success":
@@ -518,11 +547,13 @@ class CrossTrackerSyncManager:
 
             # Remove resolved items from cached diff
             resolved_conflicts = {
-                conflict_group(item) for item in items
+                conflict_group(item)
+                for item in items
                 if item.get("id") in success_ids and conflict_group(item) is not None
             }
             self._last_diff = [
-                d for d in self._last_diff
+                d
+                for d in self._last_diff
                 if d.get("id") not in success_ids and conflict_group(d) not in resolved_conflicts
             ]
             try:
@@ -535,12 +566,12 @@ class CrossTrackerSyncManager:
             self._sync_progress["status"] = "completed"
             self._sync_progress["in_progress"] = False
             skipped_conflicts = int(self._sync_progress.get("manual_conflicts_skipped", 0))
-            manual_note = f" {skipped_conflicts} rating conflicts were left for manual selection." if skipped_conflicts else ""
+            manual_note = (
+                f" {skipped_conflicts} rating conflicts were left for manual selection." if skipped_conflicts else ""
+            )
             eligibility_skips = int(self._sync_progress.get("skipped", 0))
             eligibility_note = (
-                f" {eligibility_skips} items were skipped by current eligibility settings."
-                if eligibility_skips
-                else ""
+                f" {eligibility_skips} items were skipped by current eligibility settings." if eligibility_skips else ""
             )
             provenance_note = " Conflict provenance could not be saved." if provenance_warning else ""
             rescan_note = " Scan again before retrying unresolved history." if needs_rescan else ""
@@ -574,10 +605,14 @@ class CrossTrackerSyncManager:
     ) -> str:
         simkl_destination = direction == "trakt_to_simkl"
         if simkl_destination:
+            if self.simkl is None:
+                return "failed"
             if sync_type == "watched":
                 request = self.simkl.bulk_sync_history(build_simkl_history_payload(batch))
             else:
                 request = self.simkl.bulk_sync_ratings(build_simkl_ratings_payload(batch))
+        elif self.trakt is None:
+            return "failed"
         elif sync_type == "watched":
             request = self.trakt.sync_history(build_trakt_history_payload(batch))
         else:

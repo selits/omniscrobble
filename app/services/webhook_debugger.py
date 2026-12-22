@@ -340,12 +340,12 @@ class WebhookDebugger:
 
 
 @lru_cache(maxsize=1)
-def _legacy_default():
+def _legacy_default() -> WebhookDebugger:
     """Construct the compatibility default only when explicitly requested."""
     return WebhookDebugger()
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "webhook_debugger":
         return _legacy_default()
     raise AttributeError(name)

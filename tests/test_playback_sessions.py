@@ -218,12 +218,11 @@ async def test_heartbeat_expires_and_persists_stale_slots_without_a_dashboard_re
 
 
 @pytest.mark.asyncio
-async def test_offsetless_plex_start_schedules_one_coalesced_background_refresh(
-    runtime, monkeypatch, plex_movie_event
-):
+async def test_offsetless_plex_start_schedules_one_coalesced_background_refresh(runtime, monkeypatch, plex_movie_event):
     monkeypatch.setattr(runtime.settings_mgr, "is_server_enabled", lambda server: server == "plex")
     monkeypatch.setattr(runtime.reverse_sync_mgr.plex, "is_configured", lambda: True)
     monkeypatch.setattr(runtime, "_allows_plex_playback_poll", lambda _media: True)
+
     async def refresh(*, kind):
         runtime._plex_poll_status.update(kind=kind, state="measured", elapsed_ms=25)
         return True
@@ -548,12 +547,15 @@ async def test_active_plex_progress_distinguishes_estimate_and_stale_measurement
     runtime.playback_mgr.update_playback(parse_plex_webhook(plex_movie_event("play", 4_806_000)))
 
     async with make_async_test_client(runtime.app) as client:
+
         async def playback():
             return (await client.get("/api/playback")).json()["active_sessions"][0]
 
         measured = await playback()
         assert (measured["progress"], measured["progress_estimated"], measured["progress_stale"]) == (
-            89.0, False, False
+            89.0,
+            False,
+            False,
         )
 
         now += 108
@@ -568,12 +570,16 @@ async def test_active_plex_progress_distinguishes_estimate_and_stale_measurement
         runtime.playback_mgr.update_playback(parse_plex_webhook(plex_movie_event("pause", 1_890_000)), state="paused")
         corrected = await playback()
         assert (corrected["progress"], corrected["progress_estimated"], corrected["progress_stale"]) == (
-            35.0, False, False
+            35.0,
+            False,
+            False,
         )
         now += 121
         old_pause = await playback()
         assert (old_pause["progress"], old_pause["progress_estimated"], old_pause["progress_stale"]) == (
-            35.0, False, True
+            35.0,
+            False,
+            True,
         )
 
         runtime.playback_mgr.update_playback(parse_plex_webhook(plex_movie_event("resume", 5_400_000)))
@@ -700,12 +706,15 @@ async def test_plex_terminal_lookup_uses_only_current_verified_position(
             assert result["progress"] == pytest.approx(89.99 if lookup == "below_threshold" else 0.0)
 
 
-@pytest.mark.parametrize(("terminal_status", "terminal_offset", "expected_progress"), [
-    (200, 4_860_000, 90.0),
-    (503, None, 95.0),
-    (200, None, 95.0),
-    (200, 4_859_460, 89.99),
-])
+@pytest.mark.parametrize(
+    ("terminal_status", "terminal_offset", "expected_progress"),
+    [
+        (200, 4_860_000, 90.0),
+        (503, None, 95.0),
+        (200, None, 95.0),
+        (200, 4_859_460, 89.99),
+    ],
+)
 @pytest.mark.asyncio
 async def test_plex_terminal_lookup_overlapping_heartbeat(
     runtime, monkeypatch, plex_movie_event, terminal_status, terminal_offset, expected_progress
@@ -802,9 +811,7 @@ async def test_plex_progress_trace_distinguishes_unknown_from_measured_zero(
 @pytest.mark.parametrize("routed", [False, True], ids=["default", "automation"])
 @pytest.mark.parametrize("event", ["pause", "scrobble", "stop"])
 @pytest.mark.asyncio
-async def test_plex_offsetless_runtime_change_cannot_complete(
-    runtime, monkeypatch, plex_movie_event, routed, event
-):
+async def test_plex_offsetless_runtime_change_cannot_complete(runtime, monkeypatch, plex_movie_event, routed, event):
     monkeypatch.setattr(runtime.config, "PLEX_ALLOWED_USERS", ["fixture-viewer"])
     monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: True)
     monkeypatch.setattr(runtime.user_mgr, "get_client", lambda _: runtime.trakt)
@@ -958,7 +965,8 @@ async def test_plex_poll_delivers_deferred_start_only_for_current_routed_viewing
 ):
     if routing == "simkl_only":
         monkeypatch.setattr(
-            runtime.automation_rules_mgr, "evaluate",
+            runtime.automation_rules_mgr,
+            "evaluate",
             lambda _: {"decision": "route", "trackers": ["simkl"], "reason": "Fixture route"},
         )
     trakt, simkl = plex_start_trackers
@@ -966,6 +974,7 @@ async def test_plex_poll_delivers_deferred_start_only_for_current_routed_viewing
     release_trakt = asyncio.Event()
     changes_during_send = routing in {"pause_during_send", "runtime_change", "newer_position"}
     if changes_during_send:
+
         async def send_trakt(*_args):
             trakt_started.set()
             await release_trakt.wait()
@@ -1212,9 +1221,16 @@ async def test_plex_deferred_automation_uses_new_library_before_second_send(
     read = AsyncMock(side_effect=[("fixture-server", [parse_plex_session(row)]) for row in (first, second)])
     monkeypatch.setattr(runtime.reverse_sync_mgr.plex, "get_playback_sessions", read)
     async with make_async_test_client(runtime.app) as client:
-        updated = await client.put("/api/automation/rules", json=[{
-            "name": "Suppress Fixture", "conditions": {"libraries": ["Suppressed Fixture"]}, "action": "suppress",
-        }])
+        updated = await client.put(
+            "/api/automation/rules",
+            json=[
+                {
+                    "name": "Suppress Fixture",
+                    "conditions": {"libraries": ["Suppressed Fixture"]},
+                    "action": "suppress",
+                }
+            ],
+        )
         assert updated.status_code == 200
         await client.post("/webhook", json=plex_movie_event("play"))
         try:
@@ -1387,8 +1403,12 @@ async def test_consecutive_plex_episodes_deliver_primary_and_cowatch_once(runtim
     def episode(event, number, offset):
         payload = plex_movie_event(event, offset)
         payload["Metadata"].update(
-            type="episode", ratingKey=str(number), grandparentTitle="Fixture Series", parentIndex=3,
-            index=number, duration=2_400_000 if number == 7 else 3_000_000,
+            type="episode",
+            ratingKey=str(number),
+            grandparentTitle="Fixture Series",
+            parentIndex=3,
+            index=number,
+            duration=2_400_000 if number == 7 else 3_000_000,
         )
         return payload
 
@@ -1410,15 +1430,17 @@ async def test_consecutive_plex_episodes_deliver_primary_and_cowatch_once(runtim
         await drain_runtime_tasks(runtime)
 
     assert [call.args[0]["episode"]["number"] for call in primary.await_args_list] == [7, 8]
-    assert [
-        call.args[0]["shows"][0]["seasons"][0]["episodes"][0]["number"] for call in household.await_args_list
-    ] == [7, 8]
+    assert [call.args[0]["shows"][0]["seasons"][0]["episodes"][0]["number"] for call in household.await_args_list] == [
+        7,
+        8,
+    ]
 
 
 @pytest.mark.parametrize("routed", [False, True], ids=["default", "automation"])
 @pytest.mark.parametrize("event", ["play", "resume", "pause", "stop"])
 @pytest.mark.parametrize(
-    ("offset", "duration_known"), [(None, True), (0, False), (0, True)],
+    ("offset", "duration_known"),
+    [(None, True), (0, False), (0, True)],
     ids=["missing-offset", "missing-duration", "measured-zero"],
 )
 @pytest.mark.asyncio
@@ -1436,7 +1458,8 @@ async def test_plex_realtime_routes_require_a_measured_position(
     runtime.settings_mgr.set_tracker_enabled("simkl", True)
     if routed:
         monkeypatch.setattr(
-            runtime.automation_rules_mgr, "evaluate",
+            runtime.automation_rules_mgr,
+            "evaluate",
             lambda _: {"decision": "route", "trackers": ["trakt", "simkl"], "reason": "Fixture route"},
         )
     trakt = AsyncMock(return_value={"action": "start"})
@@ -1534,18 +1557,21 @@ async def test_plex_offsetless_transition_checks_current_position(
         return httpx.Response(201, json={"action": "start" if path.endswith("/start") else "pause"})
 
     app = create_production_app(
-        config, version="fixture", clock=lambda: now, monotonic=lambda: now,
+        config,
+        version="fixture",
+        clock=lambda: now,
+        monotonic=lambda: now,
         transport_factory=lambda: httpx.MockTransport(transport),
     )
     runtime = app.state.runtime
     runtime.settings_mgr.set_server_enabled("plex", True)
     runtime.settings_mgr.set_tracker_enabled("trakt", True)
-    runtime.trakt.save_tokens(
-        {"access_token": "fixture-trakt-token", "created_at": int(now), "expires_in": 604_800}
-    )
+    runtime.trakt.save_tokens({"access_token": "fixture-trakt-token", "created_at": int(now), "expires_in": 604_800})
     if routed:
         runtime.automation_rules_mgr.evaluate = lambda _: {
-            "decision": "route", "trackers": ["trakt"], "reason": "Fixture route",
+            "decision": "route",
+            "trackers": ["trakt"],
+            "reason": "Fixture route",
         }
 
     try:
@@ -2215,7 +2241,8 @@ async def test_unsent_simkl_completion_is_recovered_after_trakt_interruption(
         monkeypatch.setattr(owner.simkl, simkl_action, AsyncMock(return_value={"status": "success"}))
         if routed:
             monkeypatch.setattr(
-                owner.automation_rules_mgr, "evaluate",
+                owner.automation_rules_mgr,
+                "evaluate",
                 lambda _: {"decision": "route", "reason": "Fixture route", "trackers": ["trakt", "simkl"]},
             )
         try:
@@ -2238,8 +2265,7 @@ async def test_unsent_simkl_completion_is_recovered_after_trakt_interruption(
             await asyncio.wait_for(entered_trakt.wait(), timeout=5)
             async with start() as (after, recovered):
                 rows = {
-                    row["event_type"]: row
-                    for row in after.queue_mgr.list_inspectable_items("all", limit=10, offset=0)
+                    row["event_type"]: row for row in after.queue_mgr.list_inspectable_items("all", limit=10, offset=0)
                 }
                 trakt_row = rows["scrobble_stop"]
                 simkl_row = rows[f"simkl_{simkl_action}"]
@@ -2250,8 +2276,12 @@ async def test_unsent_simkl_completion_is_recovered_after_trakt_interruption(
 
                 now += QUEUE_CLAIM_LEASE_SECONDS
                 result = await process_queue(
-                    after.trakt, after.queue_mgr, user_mgr=after.user_mgr, simkl_client=after.simkl,
-                    settings_manager=after.settings_mgr, eligibility_policy=after.multi_tracker.eligibility,
+                    after.trakt,
+                    after.queue_mgr,
+                    user_mgr=after.user_mgr,
+                    simkl_client=after.simkl,
+                    settings_manager=after.settings_mgr,
+                    eligibility_policy=after.multi_tracker.eligibility,
                 )
                 assert result == {"processed": 1, "succeeded": 1, "failed": 0}
                 call = getattr(after.simkl, simkl_action)

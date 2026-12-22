@@ -48,12 +48,12 @@ from app.services import (
     webhook_debugger as _debugger_module,
 )
 
-APP_VERSION = "4.3.0"
+APP_VERSION = "4.3.1"
 REPO_URL = _implementation.REPO_URL
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 Config.load_environment()
-runtime = _implementation.ProductionRuntime(Config, version=APP_VERSION)
-app = runtime.app
+runtime: Any = _implementation.ProductionRuntime(Config, version=APP_VERSION)
+app: Any = runtime.app
 
 
 def __getattr__(name: str) -> Any:

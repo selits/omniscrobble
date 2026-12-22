@@ -1,5 +1,6 @@
 import logging
-from typing import Any, Optional
+from typing import Any, Literal, Optional
+
 from app.plex_parser import ParsedMedia
 
 logger = logging.getLogger("jellyfin_parser")
@@ -8,7 +9,7 @@ logger = logging.getLogger("jellyfin_parser")
 def _extract_provider_ids(provider_ids: dict[str, Any], raw_payload: dict[str, Any]) -> dict[str, Any]:
     """Extract standard trakt ids (imdb, tmdb, tvdb) from Jellyfin provider IDs."""
     ids: dict[str, Any] = {}
-    
+
     # Check ProviderIds dict (case-insensitive keys)
     if isinstance(provider_ids, dict):
         for k, v in provider_ids.items():
@@ -99,14 +100,19 @@ def parse_jellyfin_webhook(
         "playbackstop": "media.stop",
         "itemadded": "library.new",
     }
-    
+
     event_lower = event_raw.lower()
     if event_lower in event_map:
         event = event_map[event_lower]
     elif event_lower == "userdatasaved":
         # Check if saved due to playback finish or rating
         user_data = payload.get("UserData", {}) if isinstance(payload.get("UserData"), dict) else {}
-        if payload.get("PlayedToCompletion") or payload.get("Played") or payload.get("SaveReason") == "PlaybackFinished" or user_data.get("Played"):
+        if (
+            payload.get("PlayedToCompletion")
+            or payload.get("Played")
+            or payload.get("SaveReason") == "PlaybackFinished"
+            or user_data.get("Played")
+        ):
             event = "media.scrobble"
         elif (
             payload.get("Rating") is not None
@@ -136,7 +142,8 @@ def parse_jellyfin_webhook(
         return None
 
     # Resolve item container (either nested 'Item' or top-level)
-    item = payload.get("Item") if isinstance(payload.get("Item"), dict) else payload
+    raw_item = payload.get("Item")
+    item: dict[str, Any] = raw_item if isinstance(raw_item, dict) else payload
     item_type = str(item.get("Type") or payload.get("ItemType") or "").lower()
 
     if item_type in ("movie",):
@@ -177,7 +184,9 @@ def parse_jellyfin_webhook(
 
     if media_type == "episode":
         show_title = str(item.get("SeriesName") or payload.get("SeriesName") or "").strip()
-        season_val = item.get("ParentIndexNumber") if item.get("ParentIndexNumber") is not None else payload.get("SeasonNumber")
+        season_val = (
+            item.get("ParentIndexNumber") if item.get("ParentIndexNumber") is not None else payload.get("SeasonNumber")
+        )
         episode_val = item.get("IndexNumber") if item.get("IndexNumber") is not None else payload.get("EpisodeNumber")
         if season_val is not None:
             try:
@@ -207,21 +216,21 @@ def parse_jellyfin_webhook(
     if not isinstance(provider_ids, dict):
         provider_ids = {}
     ids = _extract_provider_ids(provider_ids, payload)
-    series_provider_ids = (
-        item.get("SeriesProviderIds")
-        or payload.get("SeriesProviderIds")
-        or {}
-    )
+    series_provider_ids = item.get("SeriesProviderIds") or payload.get("SeriesProviderIds") or {}
     show_ids = (
         _extract_provider_ids(series_provider_ids, {})
         if media_type == "episode" and isinstance(series_provider_ids, dict)
         else {}
     )
-    ids_scope = "episode" if media_type == "episode" else "auto"
+    ids_scope: Literal["auto", "show", "episode"] = "episode" if media_type == "episode" else "auto"
 
     # Resolve Playback Progress & Duration
     # Jellyfin uses 10,000,000 ticks per second (10,000 ticks per millisecond)
-    pos_ticks = payload.get("PlaybackPositionTicks") if payload.get("PlaybackPositionTicks") is not None else item.get("PlaybackPositionTicks")
+    pos_ticks = (
+        payload.get("PlaybackPositionTicks")
+        if payload.get("PlaybackPositionTicks") is not None
+        else item.get("PlaybackPositionTicks")
+    )
     runtime_ticks = payload.get("RunTimeTicks") if payload.get("RunTimeTicks") is not None else item.get("RunTimeTicks")
 
     duration_ms: Optional[int] = None
@@ -243,12 +252,7 @@ def parse_jellyfin_webhook(
     # Resolve Rating
     user_data = payload.get("UserData", {}) if isinstance(payload.get("UserData"), dict) else {}
     rating: Optional[int] = None
-    rating_raw = (
-        payload.get("Rating")
-        or payload.get("UserRating")
-        or user_data.get("Rating")
-        or item.get("Rating")
-    )
+    rating_raw = payload.get("Rating") or payload.get("UserRating") or user_data.get("Rating") or item.get("Rating")
     if rating_raw is not None:
         try:
             r = float(rating_raw)
@@ -268,7 +272,9 @@ def parse_jellyfin_webhook(
     imdb_id = ids.get("imdb")
     poster_url = None
     backdrop_url = None
-    primary_tag = item.get("PrimaryImageTag") or payload.get("PrimaryImageTag") or item.get("ImageUrl") or payload.get("ImageUrl")
+    primary_tag = (
+        item.get("PrimaryImageTag") or payload.get("PrimaryImageTag") or item.get("ImageUrl") or payload.get("ImageUrl")
+    )
     backdrop_tag = item.get("BackdropImageTag") or payload.get("BackdropImageTag")
     if primary_tag and str(primary_tag).startswith(("http://", "https://")):
         poster_url = str(primary_tag)

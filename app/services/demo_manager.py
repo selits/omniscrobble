@@ -10,7 +10,7 @@ from app.clocks import Clock, resolve_clock
 class DemoManager:
     """Provides realistic simulated data for Demo Mode previews."""
 
-    def __init__(self, *, analytics=None, clock: Clock | None = None):
+    def __init__(self, *, analytics: Any = None, clock: Clock | None = None) -> None:
         self._clock = resolve_clock(clock)
         self.analytics = analytics
 
@@ -29,7 +29,7 @@ class DemoManager:
         "Widow's Bay",
     ]
 
-    SONARR_CATALOG = [
+    SONARR_CATALOG: list[dict[str, Any]] = [
         {"title": "Severance", "year": 2022, "status": "continuing"},
         {"title": "Lanterns", "year": 2026, "status": "continuing"},
         {"title": "Succession", "year": 2018, "status": "ended"},
@@ -91,7 +91,7 @@ class DemoManager:
         self.DEMO_DEVICES = [d for d in self.DEMO_DEVICES if d.strip().lower() != clean]
         return list(self.DEMO_DEVICES)
 
-    DEMO_HOUSEHOLD_RULES = [
+    DEMO_HOUSEHOLD_RULES: list[dict[str, Any]] = [
         {
             "id": "rule_living_room",
             "name": "Family Living Room",
@@ -137,7 +137,7 @@ class DemoManager:
         for r in self.DEMO_HOUSEHOLD_RULES:
             if r["id"] == rule_id:
                 r["enabled"] = not r["enabled"]
-                return r["enabled"]
+                return bool(r["enabled"])
         return None
 
     def get_demo_users(self) -> list[dict[str, Any]]:
@@ -161,6 +161,7 @@ class DemoManager:
                 "authenticated": True,
             },
         ]
+
     def get_demo_events(self) -> list[dict[str, Any]]:
         now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
         fmt = "%Y-%m-%d %H:%M:%S"
@@ -168,7 +169,7 @@ class DemoManager:
         def _time_ago(minutes: int) -> str:
             return (now - datetime.timedelta(minutes=minutes)).strftime(fmt)
 
-        events = [
+        events: list[dict[str, Any]] = [
             {
                 "timestamp": _time_ago(22),
                 "user": "demo_viewer",
@@ -573,26 +574,45 @@ class DemoManager:
     def get_demo_logs(self, lines: int = 40) -> list[str]:
         now = datetime.datetime.fromtimestamp(self._clock())
         date_str = now.strftime("%b %d")
+        iso = now.strftime("%Y-%m-%d")
+        prefix = f"{date_str} 08:"
+        prefix9 = f"{date_str} 09:"
+        log_pfx = f"mediaserver python[5678]: {iso}"
         logs = [
             f"{date_str} 08:00:01 mediaserver systemd[1]: Started Plex to Trakt Webhook Scrobbler.",
-            f"{date_str} 08:00:02 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 08:00:02 [INFO] plex_trakt_scrobbler: Startup Diagnostics: Token health verified (valid for 84 days).",
-            f"{date_str} 08:00:02 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 08:00:02 [INFO] plex_trakt_scrobbler: Startup Diagnostics: Multi-user co-watching enabled for partner @demo_partner.",
-            f"{date_str} 08:00:02 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 08:00:02 [INFO] plex_trakt_scrobbler: Startup Diagnostics: Sonarr integration enabled (https://sonarr.demo.internal).",
-            f"{date_str} 08:00:02 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 08:00:02 [INFO] uvicorn.error: Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)",
-            f"{date_str} 08:15:32 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 08:15:32 [INFO] plex_trakt_scrobbler: Webhook received: media.play for 'Lanterns S01E01 - Pilot' by user 'demo_viewer'",
-            f"{date_str} 08:15:33 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 08:15:33 [INFO] plex_trakt_scrobbler: Trakt scrobble: start payload dispatched for Lanterns S01E01",
-            f"{date_str} 08:15:33 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 08:15:33 [INFO] plex_trakt_scrobbler: Trakt scrobble response: 201 Created",
-            f"{date_str} 08:48:12 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 08:48:12 [INFO] plex_trakt_scrobbler: Webhook received: media.scrobble for 'Lanterns S01E01 - Pilot' (progress: 100.0%)",
-            f"{date_str} 08:48:12 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 08:48:12 [INFO] plex_trakt_scrobbler: Co-watching dual-sync triggering for partner @demo_partner: Lanterns",
-            f"{date_str} 08:48:13 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 08:48:13 [INFO] plex_trakt_scrobbler: Co-watch dual-sync succeeded for partner @demo_partner: Lanterns",
-            f"{date_str} 08:48:13 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 08:48:13 [INFO] plex_trakt_scrobbler: Trakt scrobble response: 201 Created",
-            f"{date_str} 08:55:01 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 08:55:01 [INFO] plex_trakt_scrobbler: Webhook received: media.rate for 'Dune: Part Two (2024)' (rating: 9/10)",
-            f"{date_str} 08:55:02 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 08:55:02 [INFO] plex_trakt_scrobbler: Trakt rating successfully submitted: 201 Created",
-            f"{date_str} 09:02:45 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 09:02:45 [INFO] plex_trakt_scrobbler: Webhook received: media.play for 'Severance S02E01 - Hello, Kier' by user 'demo_viewer'",
-            f"{date_str} 09:02:46 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 09:02:46 [INFO] plex_trakt_scrobbler: Trakt scrobble: start dispatched for Severance S02E01",
-            f"{date_str} 09:02:46 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 09:02:46 [INFO] plex_trakt_scrobbler: Trakt scrobble response: 201 Created",
-            f"{date_str} 09:18:20 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 09:18:20 [INFO] plex_trakt_scrobbler: Webhook received: media.pause for 'Severance S02E01 - Hello, Kier' (progress: 68.4%)",
-            f"{date_str} 09:18:21 mediaserver python[5678]: {now.strftime('%Y-%m-%d')} 09:18:21 [INFO] plex_trakt_scrobbler: Trakt scrobble: pause dispatched for Severance S02E01",
+            f"{prefix}00:02 {log_pfx} 08:00:02 [INFO] plex_trakt_scrobbler: "
+            "Startup Diagnostics: Token health verified (valid for 84 days).",
+            f"{prefix}00:02 {log_pfx} 08:00:02 [INFO] plex_trakt_scrobbler: "
+            "Startup Diagnostics: Multi-user co-watching enabled for partner @demo_partner.",
+            f"{prefix}00:02 {log_pfx} 08:00:02 [INFO] plex_trakt_scrobbler: "
+            "Startup Diagnostics: Sonarr integration enabled (https://sonarr.demo.internal).",
+            f"{prefix}00:02 {log_pfx} 08:00:02 [INFO] uvicorn.error: "
+            "Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)",
+            f"{prefix}15:32 {log_pfx} 08:15:32 [INFO] plex_trakt_scrobbler: "
+            "Webhook received: media.play for 'Lanterns S01E01 - Pilot' by user 'demo_viewer'",
+            f"{prefix}15:33 {log_pfx} 08:15:33 [INFO] plex_trakt_scrobbler: "
+            "Trakt scrobble: start payload dispatched for Lanterns S01E01",
+            f"{prefix}15:33 {log_pfx} 08:15:33 [INFO] plex_trakt_scrobbler: Trakt scrobble response: 201 Created",
+            f"{prefix}48:12 {log_pfx} 08:48:12 [INFO] plex_trakt_scrobbler: "
+            "Webhook received: media.scrobble for 'Lanterns S01E01 - Pilot' (progress: 100.0%)",
+            f"{prefix}48:12 {log_pfx} 08:48:12 [INFO] plex_trakt_scrobbler: "
+            "Co-watching dual-sync triggering for partner @demo_partner: Lanterns",
+            f"{prefix}48:13 {log_pfx} 08:48:13 [INFO] plex_trakt_scrobbler: "
+            "Co-watch dual-sync succeeded for partner @demo_partner: Lanterns",
+            f"{prefix}48:13 {log_pfx} 08:48:13 [INFO] plex_trakt_scrobbler: Trakt scrobble response: 201 Created",
+            f"{prefix}55:01 {log_pfx} 08:55:01 [INFO] plex_trakt_scrobbler: "
+            "Webhook received: media.rate for 'Dune: Part Two (2024)' (rating: 9/10)",
+            f"{prefix}55:02 {log_pfx} 08:55:02 [INFO] plex_trakt_scrobbler: "
+            "Trakt rating successfully submitted: 201 Created",
+            f"{prefix9}02:45 {log_pfx} 09:02:45 [INFO] plex_trakt_scrobbler: "
+            "Webhook received: media.play for 'Severance S02E01 - Hello, Kier' by user 'demo_viewer'",
+            f"{prefix9}02:46 {log_pfx} 09:02:46 [INFO] plex_trakt_scrobbler: "
+            "Trakt scrobble: start dispatched for Severance S02E01",
+            f"{prefix9}02:46 {log_pfx} 09:02:46 [INFO] plex_trakt_scrobbler: Trakt scrobble response: 201 Created",
+            f"{prefix9}18:20 {log_pfx} 09:18:20 [INFO] plex_trakt_scrobbler: "
+            "Webhook received: media.pause for 'Severance S02E01 - Hello, Kier' (progress: 68.4%)",
+            f"{prefix9}18:21 {log_pfx} 09:18:21 [INFO] plex_trakt_scrobbler: "
+            "Trakt scrobble: pause dispatched for Severance S02E01",
         ]
         return logs[-lines:]
 
@@ -1246,7 +1266,7 @@ class DemoManager:
             },
         ]
 
-    def get_demo_diagnostics_bundle(self, app_version: str = "4.3.0") -> dict[str, Any]:
+    def get_demo_diagnostics_bundle(self, app_version: str = "4.3.1") -> dict[str, Any]:
         """Return a synthetic, secret-free diagnostic support bundle for Demo Mode."""
         now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
         return {
@@ -1439,18 +1459,21 @@ class DemoManager:
 
     def get_demo_analytics_summary(self, period: str = "all") -> dict[str, Any]:
         if self.analytics is not None:
-            return self.analytics.get_summary(period=period, demo=True)
+            result: dict[str, Any] = self.analytics.get_summary(period=period, demo=True)
+            return result
         from app.services.analytics_manager import analytics_mgr
-        return analytics_mgr.get_summary(period=period, demo=True)
+
+        fallback: dict[str, Any] = analytics_mgr.get_summary(period=period, demo=True)
+        return fallback
 
 
 @lru_cache(maxsize=1)
-def _legacy_default():
+def _legacy_default() -> DemoManager:
     """Construct the compatibility default only when explicitly requested."""
     return DemoManager()
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "demo_mgr":
         return _legacy_default()
     raise AttributeError(name)

@@ -11,8 +11,11 @@ from tempfile import TemporaryDirectory
 from typing import Any, Optional, cast
 from uuid import uuid4
 
+from app.clients.trakt_client import TraktClient
 from app.clocks import Clock, resolve_clock
+from app.config import Config
 from app.operations import TimeValue
+from app.plex_parser import ParsedMedia
 from app.services.atomic_writer import atomic_write_text
 from app.services.completion_policy import NATIVE_WATCH_THRESHOLD, CompletionPolicy
 from app.services.eligibility import (
@@ -24,28 +27,13 @@ from app.services.eligibility import (
 from app.services.log_manager import sanitize_credentials
 from app.services.operation_conversion import ELIGIBILITY_MEDIA_KEY as ELIGIBILITY_MEDIA_KEY
 from app.services.operation_conversion import LegacyQueueOperation, from_queue_record, source_facts_from_media
+from app.services.result_normalizer import (
+    RetryDisposition,
+    delivery_outcome,
+    trakt_history_result,
+    trakt_rating_result,
+)
 from app.services.user_manager import is_valid_named_profile
-
-try:
-    from app.clients.trakt_client import TraktClient
-    from app.config import Config
-    from app.plex_parser import ParsedMedia
-    from app.services.result_normalizer import (
-        RetryDisposition,
-        delivery_outcome,
-        trakt_history_result,
-        trakt_rating_result,
-    )
-except ImportError:
-    from config import Config
-    from plex_parser import ParsedMedia
-    from services.result_normalizer import (
-        RetryDisposition,
-        delivery_outcome,
-        trakt_history_result,
-        trakt_rating_result,
-    )
-    from trakt_client import TraktClient
 
 logger = logging.getLogger("queue_manager")
 # Version 4 protects profile-scoped Simkl writes from v3 workers, which
@@ -634,6 +622,7 @@ class QueueManager:
         exclude_household: bool = False,
     ) -> str:
         """Summarize linked queue items for one source activity event."""
+        event_types: tuple[str, ...]
         if tracker in {"simkl", "trakt"}:
             comparison = "IN" if tracker == "simkl" else "NOT IN"
             event_filter = f"AND event_type {comparison} (?, ?)"
@@ -738,7 +727,8 @@ class QueueManager:
             if event_type in DUPLICATE_SENSITIVE_EVENT_TYPES and not confirm_duplicate_history:
                 return "confirmation_required"
             conn.execute(
-                "UPDATE queued_events SET status = 'pending', retry_count = 0, last_error = '', claimed_at = NULL WHERE id = ?",
+                "UPDATE queued_events SET status = 'pending', retry_count = 0, "
+                "last_error = '', claimed_at = NULL WHERE id = ?",
                 (item_id,),
             )
             conn.commit()
@@ -809,7 +799,8 @@ class QueueManager:
             item_ids = [int(row["id"]) for row in rows]
             if item_ids:
                 conn.executemany(
-                    "UPDATE queued_events SET status = 'processing', claimed_at = ? WHERE id = ? AND status = 'pending'",
+                    "UPDATE queued_events SET status = 'processing', claimed_at = ? "
+                    "WHERE id = ? AND status = 'pending'",
                     [(now, item_id) for item_id in item_ids],
                 )
             conn.commit()
@@ -1459,10 +1450,14 @@ async def process_queue(
             queued_media._requires_filter_evidence = eligibility_data.get("require_filter_evidence") is True
             viewing = capability in {"history", "realtime_playback"}
 
-            def queued_media_decision():
+            def queued_media_decision() -> EligibilityDecision:
+                if eligibility_policy is None:
+                    return EligibilityDecision(True, "Allowed", "eligible")
                 if viewing:
-                    return eligibility_policy.saved_viewing(queued_media, context=operation.context)
-                return eligibility_policy.media(queued_media)
+                    return cast(
+                        EligibilityDecision, eligibility_policy.saved_viewing(queued_media, context=operation.context)
+                    )
+                return cast(EligibilityDecision, eligibility_policy.media(queued_media))
 
             media_decision = queued_media_decision()
             if not media_decision.eligible:
@@ -1552,22 +1547,27 @@ async def process_queue(
 
             if queued_media is not None:
 
-                def recheck_queue_delivery():
+                def recheck_queue_delivery() -> EligibilityDecision:
                     decision = queued_media_decision()
                     if not decision.eligible:
                         return decision
                     if event_type == "sync_collection" and not is_collection_enabled():
                         return EligibilityDecision(False, "Collection sync is disabled.", "collection_disabled")
-                    return eligibility_policy.destination(tracker, capability, queued_media.media_type)
+                    if eligibility_policy is None:
+                        return EligibilityDecision(True, "Allowed", "eligible")
+                    return cast(
+                        EligibilityDecision,
+                        eligibility_policy.destination(tracker, capability, queued_media.media_type),
+                    )
 
                 res = await send_with_eligibility(recheck_queue_delivery, request)
             elif event_type == "sync_collection":
 
-                def recheck_collection_delivery():
+                def recheck_collection_delivery() -> EligibilityDecision:
                     if not is_collection_enabled():
                         return EligibilityDecision(False, "Collection sync is disabled.", "collection_disabled")
                     if eligibility_policy is not None:
-                        return eligibility_policy.destination("trakt", "collection", "movie")
+                        return cast(EligibilityDecision, eligibility_policy.destination("trakt", "collection", "movie"))
                     return EligibilityDecision(True, "Allowed", "eligible")
 
                 res = await send_with_eligibility(recheck_collection_delivery, request)

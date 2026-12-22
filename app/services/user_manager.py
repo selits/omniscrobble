@@ -8,21 +8,13 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional
 
+from app.clients.anilist_client import AniListClient
+from app.clients.mal_client import MyAnimeListClient
+from app.clients.simkl_client import SimklClient
+from app.clients.trakt_client import TraktClient
 from app.clocks import Clock, Sleep, resolve_clock, resolve_sleep
+from app.config import Config
 from app.transports import TransportFactory
-
-try:
-    from app.clients.anilist_client import AniListClient
-    from app.clients.mal_client import MyAnimeListClient
-    from app.clients.simkl_client import SimklClient
-    from app.clients.trakt_client import TraktClient
-    from app.config import Config
-except ImportError:
-    from anilist_client import AniListClient
-    from config import Config
-    from mal_client import MyAnimeListClient
-    from simkl_client import SimklClient
-    from trakt_client import TraktClient
 
 logger = logging.getLogger("user_manager")
 
@@ -110,8 +102,8 @@ class UserClientManager:
         tokens_dir: Optional[Path] = None,
         *,
         primary_trackers: dict[str, SimklClient | AniListClient | MyAnimeListClient] | None = None,
-        settings=None,
-        crypto=None,
+        settings: Any = None,
+        crypto: Any = None,
         clock: Clock | None = None,
         transport_factory: TransportFactory | None = None,
         sleep: Sleep | None = None,
@@ -218,6 +210,7 @@ class UserClientManager:
             None if ns == PRIMARY_PROFILE_KEY else ns, tracker=t_id, allow_primary=allow_primary
         )
 
+        client: Any
         if t_id == "trakt":
             client = self.get_client(None if ns == PRIMARY_PROFILE_KEY else ns, allow_primary=allow_primary)
             self._tracker_clients[cache_key] = client
@@ -649,13 +642,13 @@ class UserClientManager:
 
 
 @lru_cache(maxsize=1)
-def _legacy_default():
+def _legacy_default() -> UserClientManager:
     """Construct the compatibility default only when explicitly requested."""
     Config.ensure_environment()
     return UserClientManager()
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "user_mgr":
         return _legacy_default()
     raise AttributeError(name)

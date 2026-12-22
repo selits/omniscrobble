@@ -33,7 +33,6 @@ async def test_plex_api_client_operations():
     assert not await unconf.mark_as_watched("123")
     assert not await unconf.set_user_rating("123", 8.0)
 
-
     # 2. Mock HTTP transport for configured client
     async def mock_handler(request: httpx.Request):
         url_str = str(request.url)
@@ -235,9 +234,7 @@ async def test_trakt_ratings_reader_counts_invalid_media_without_accepting_parti
 
 
 @pytest.mark.asyncio
-async def test_reverse_scan_keeps_history_findings_but_disables_ratings_for_incomplete_snapshot(
-    runtime, monkeypatch
-):
+async def test_reverse_scan_keeps_history_findings_but_disables_ratings_for_incomplete_snapshot(runtime, monkeypatch):
     manager = runtime.reverse_sync_mgr
     server = MagicMock()
     server.server_type = "plex"
@@ -347,6 +344,7 @@ async def test_reverse_sync_manager_scan_and_reconciliation(runtime, write_outco
     from app.clients.trakt_client import TraktClient
     from app.services.loop_prevention import LoopPreventionManager
     from app.services.reverse_sync_manager import ReverseSyncManager
+
     runtime.settings_mgr.update_rules_settings({"min_duration_seconds": 0})
     matched = write_outcome == "matched"
 
@@ -761,19 +759,38 @@ async def test_automatic_reconciliation_rechecks_playback_before_server_post(run
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("direction,expected_action,paused", [
-    ("server_to_trakt", "sync_rating_to_trakt", False),
-    ("trakt_to_server", "sync_rating_to_plex", False),
-    ("server_to_trakt", "sync_rating_to_trakt", True),
-    ("trakt_to_server", "sync_rating_to_plex", True),
-])
+@pytest.mark.parametrize(
+    "direction,expected_action,paused",
+    [
+        ("server_to_trakt", "sync_rating_to_trakt", False),
+        ("trakt_to_server", "sync_rating_to_plex", False),
+        ("server_to_trakt", "sync_rating_to_trakt", True),
+        ("trakt_to_server", "sync_rating_to_plex", True),
+    ],
+)
 async def test_rating_reconciliation_preview_and_apply_keep_direction_and_recheck_pause(
     runtime, monkeypatch, direction, expected_action, paused
 ):
-    server_rating = {"id": "from-plex", "title": "Fixture", "type": "movie", "year": 2030, "server": "plex",
-                     "ids": {"tmdb": 42}, "server_rating": 7, "action_recommended": "sync_rating_to_trakt"}
-    trakt_rating = {"id": "from-trakt", "title": "Fixture", "type": "movie", "server": "plex", "rating_key": "9",
-                    "ids": {"tmdb": 42}, "trakt_rating": 8, "action_recommended": "sync_rating_to_plex"}
+    server_rating = {
+        "id": "from-plex",
+        "title": "Fixture",
+        "type": "movie",
+        "year": 2030,
+        "server": "plex",
+        "ids": {"tmdb": 42},
+        "server_rating": 7,
+        "action_recommended": "sync_rating_to_trakt",
+    }
+    trakt_rating = {
+        "id": "from-trakt",
+        "title": "Fixture",
+        "type": "movie",
+        "server": "plex",
+        "rating_key": "9",
+        "ids": {"tmdb": 42},
+        "trakt_rating": 8,
+        "action_recommended": "sync_rating_to_plex",
+    }
     manager = runtime.reverse_sync_mgr
     monkeypatch.setattr(manager, "scan_discrepancies", AsyncMock(return_value=[server_rating, trakt_rating]))
     send_to_trakt = AsyncMock(return_value={"added": {"movies": 1}})
@@ -788,15 +805,17 @@ async def test_rating_reconciliation_preview_and_apply_keep_direction_and_rechec
         elif paused:
             runtime.settings_mgr.set_server_enabled("plex", False)
         applied = await client.post(
-            "/api/sync/reconcile", json={"direction": direction, "preview_id": preview.json()["preview_id"]},
+            "/api/sync/reconcile",
+            json={"direction": direction, "preview_id": preview.json()["preview_id"]},
         )
     assert applied.status_code == 200
     result = applied.json()
     assert result["reconciled"] == int(not paused) and result["skipped"] == int(paused)
     assert [item["action"] for item in result["items"]] == [expected_action]
     if not paused and direction == "server_to_trakt":
-        send_to_trakt.assert_awaited_once_with({"movies": [{"title": "Fixture", "year": 2030,
-                                                          "ids": {"tmdb": 42}, "rating": 7}]})
+        send_to_trakt.assert_awaited_once_with(
+            {"movies": [{"title": "Fixture", "year": 2030, "ids": {"tmdb": 42}, "rating": 7}]}
+        )
     else:
         send_to_trakt.assert_not_awaited()
     if not paused and direction == "trakt_to_server":
@@ -1038,9 +1057,7 @@ async def test_sync_settings_api_and_connection_test(runtime):
                 assert mock_test.call_args.kwargs.get("token") == "test-new-token-9999"
     finally:
         clear_missing = {
-            f"clear_{key}": True
-            for key in ("plex_token", "jellyfin_token", "emby_token")
-            if not orig_recon.get(key)
+            f"clear_{key}": True for key in ("plex_token", "jellyfin_token", "emby_token") if not orig_recon.get(key)
         }
         runtime.settings_mgr.update_reconciliation_settings({**orig_recon, **clear_missing})
         runtime.reverse_sync_mgr.update_config(
@@ -1055,7 +1072,7 @@ async def test_sync_settings_api_and_connection_test(runtime):
 
 @pytest.mark.asyncio
 async def test_mediabrowser_api_client_operations():
-    """Verify JellyfinApiClient and EmbyApiClient connection checks, user resolution, library views, and played status."""
+    """Verify JellyfinApiClient and EmbyApiClient connection, user lookup, library views, and played status."""
     from app.clients.emby_api_client import EmbyApiClient
     from app.clients.jellyfin_api_client import JellyfinApiClient
 
@@ -1212,6 +1229,7 @@ async def test_multi_server_reverse_sync_manager(runtime):
     from app.services.eligibility import require_media_send
     from app.services.loop_prevention import LoopPreventionManager
     from app.services.reverse_sync_manager import ReverseSyncManager
+
     runtime.settings_mgr.update_rules_settings({"min_duration_seconds": 0})
 
     loop_prev = LoopPreventionManager()
@@ -1240,6 +1258,7 @@ async def test_multi_server_reverse_sync_manager(runtime):
         },
     ]
     mock_jf.get_episodes.return_value = []
+
     async def mark_watched(_key):
         require_media_send()
         return True

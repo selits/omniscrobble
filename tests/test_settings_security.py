@@ -618,7 +618,7 @@ def test_log_sanitization_and_buffer(runtime):
             test_log.warning(test_msg)
 
         buffer_lines = runtime.log_mgr.get_buffer_logs(lines=50)
-        assert any(test_msg in l for l in buffer_lines)
+        assert any(test_msg in line for line in buffer_lines)
     finally:
         runtime.Config.WEBHOOK_SECRET = orig_secret
 

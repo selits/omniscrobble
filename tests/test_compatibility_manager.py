@@ -1,10 +1,11 @@
 import json
+
 import pytest
 
 from app.config import Config
+from app.services.automation_rules import AutomationRuleError, AutomationRulesManager
 from app.services.compatibility_manager import CompatibilityManager
 from app.services.settings_manager import SettingsManager
-from app.services.automation_rules import AutomationRuleError, AutomationRulesManager
 
 
 def test_unknown_and_newer_schema_versions_are_distinguished():
@@ -20,17 +21,27 @@ def test_sonarr_rule_marks_documented_majors_supported_and_unknown_versions_unkn
     manager = CompatibilityManager()
     manager.record_integration_check("sonarr", "connected", "4.0.9")
     report = manager.inspect(
-        app_version="3.2.0", python_version=(3, 12), settings_version=1, settings_exists=True,
-        watch_lists_path=tmp_path / "watch_lists.json", automation_path=tmp_path / "rules.json",
-        accounts_path=tmp_path / "accounts.json", queue_path=tmp_path / "queue.db",
+        app_version="3.2.0",
+        python_version=(3, 12),
+        settings_version=1,
+        settings_exists=True,
+        watch_lists_path=tmp_path / "watch_lists.json",
+        automation_path=tmp_path / "rules.json",
+        accounts_path=tmp_path / "accounts.json",
+        queue_path=tmp_path / "queue.db",
     )
     assert report["integrations"]["sonarr"]["compatibility"] == "supported"
     assert report["ruleset"]["integration_rules"]["sonarr"]["supported_major_versions"] == [3, 4]
     manager.record_integration_check("sonarr", "connected", "5.0.0")
     report = manager.inspect(
-        app_version="3.2.0", python_version=(3, 12), settings_version=1, settings_exists=True,
-        watch_lists_path=tmp_path / "watch_lists.json", automation_path=tmp_path / "rules.json",
-        accounts_path=tmp_path / "accounts.json", queue_path=tmp_path / "queue.db",
+        app_version="3.2.0",
+        python_version=(3, 12),
+        settings_version=1,
+        settings_exists=True,
+        watch_lists_path=tmp_path / "watch_lists.json",
+        automation_path=tmp_path / "rules.json",
+        accounts_path=tmp_path / "accounts.json",
+        queue_path=tmp_path / "queue.db",
     )
     assert report["integrations"]["sonarr"]["compatibility"] == "unknown"
 
@@ -69,9 +80,14 @@ def test_newer_settings_schema_is_preserved_when_save_is_attempted(tmp_path):
 def test_compatibility_inspection_does_not_contact_integrations(tmp_path):
     manager = CompatibilityManager()
     report = manager.inspect(
-        app_version="3.2.0", python_version=(3, 12), settings_version=1, settings_exists=True,
-        watch_lists_path=tmp_path / "watch_lists.json", automation_path=tmp_path / "rules.json",
-        accounts_path=tmp_path / "accounts.json", queue_path=tmp_path / "queue.db",
+        app_version="3.2.0",
+        python_version=(3, 12),
+        settings_version=1,
+        settings_exists=True,
+        watch_lists_path=tmp_path / "watch_lists.json",
+        automation_path=tmp_path / "rules.json",
+        accounts_path=tmp_path / "accounts.json",
+        queue_path=tmp_path / "queue.db",
     )
 
     assert report["status"] == "compatible"

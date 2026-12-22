@@ -98,7 +98,7 @@ class AnimeResolver:
 
     async def resolve(self, media: ParsedMedia) -> Optional[dict[str, Any]]:
         """Resolve anime metadata, returning AniList & MAL identifiers if matched.
-        
+
         Returns None if media is determined not to be anime.
         """
         title = media.show_title or media.title
@@ -194,11 +194,8 @@ class AnimeResolver:
         self.save_cache()
         return None
 
-
     @classmethod
-    def _matches_anime_search(
-        cls, result: dict[str, Any], title: str, year: int | None, mal_id: int | None
-    ) -> bool:
+    def _matches_anime_search(cls, result: dict[str, Any], title: str, year: int | None, mal_id: int | None) -> bool:
         if mal_id is not None:
             return positive_number(result.get("idMal")) == mal_id
         if year is None or positive_number(result.get("year"), minimum=1000) != year:

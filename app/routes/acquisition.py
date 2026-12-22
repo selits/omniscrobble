@@ -67,7 +67,7 @@ class AcquisitionHandlers:
     def invalidate_config_cache(self) -> None:
         self._config_cache.update({"expires_at": 0.0, "data": None})
 
-    async def lookup_media(self, request: Request, type: str, term: str):
+    async def lookup_media(self, request: Request, type: str, term: str) -> dict[str, Any]:
         """Search the Sonarr/Radarr catalog and flag items already in the library."""
         if request.query_params.get("demo") == "true":
             return {"results": []}
@@ -114,7 +114,7 @@ class AcquisitionHandlers:
             )
         return {"results": results, "configured": True}
 
-    async def get_config(self, request: Request):
+    async def get_config(self, request: Request) -> Any:
         """Return configured root folders and quality profiles for both services."""
         if request.query_params.get("demo") == "true":
             return {
@@ -128,7 +128,7 @@ class AcquisitionHandlers:
             return cached
         arr_settings = self.settings_mgr.get_arr_settings(mask=False)
 
-        async def details(client, root_default, profile_default):
+        async def details(client: Any, root_default: Any, profile_default: Any) -> dict[str, Any]:
             if not client.is_configured:
                 return {
                     "configured": False,
@@ -162,7 +162,7 @@ class AcquisitionHandlers:
         self._config_cache.update({"expires_at": self.monotonic() + 300.0, "data": config})
         return config
 
-    async def add_media(self, payload: ArrAddRequest, request: Request):
+    async def add_media(self, payload: ArrAddRequest, request: Request) -> dict[str, Any]:
         """Add a selected catalog item and optionally enroll a show for Co-Watch."""
         if request.query_params.get("demo") == "true":
             return {"status": "ok", "success": True, "cowatch_enrolled": False}
@@ -218,7 +218,7 @@ class AcquisitionHandlers:
             "item_id": (result.get("data") or {}).get("id"),
         }
 
-    async def test_connection(self, payload: ArrTestConnectionRequest, request: Request):
+    async def test_connection(self, payload: ArrTestConnectionRequest, request: Request) -> Any:
         """Test Sonarr, Radarr, or Overseerr/Jellyseerr using supplied or saved settings."""
         app_type = (payload.app or "sonarr").lower().strip()
         if request.query_params.get("demo") == "true":
@@ -244,21 +244,21 @@ class AcquisitionHandlers:
         finally:
             await client.close()
 
-    async def get_status(self, request: Request):
+    async def get_status(self, request: Request) -> Any:
         """Return Sonarr/Radarr and Trakt Watchlist automation status."""
         demo = request.query_params.get("demo") == "true"
         if not demo and not self.is_admin_request(request):
             return self.arr_bridge.get_public_arr_status()
         return await self.arr_bridge.get_status(demo=demo)
 
-    async def trigger_sync(self, request: Request):
+    async def trigger_sync(self, request: Request) -> Any:
         """Run a Trakt Watchlist synchronization into Sonarr and Radarr."""
         demo = request.query_params.get("demo") == "true"
         if not demo and not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         return await self.arr_bridge.sync_watchlist(demo=demo)
 
-    async def get_ecosystem_status(self, request: Request):
+    async def get_ecosystem_status(self, request: Request) -> Any:
         """Return current media server and tracker ecosystem status."""
         demo = request.query_params.get("demo") == "true"
         if not demo and not self.is_admin_request(request):
@@ -277,7 +277,7 @@ _ROUTES = (
 )
 
 
-def create_router(handlers: Mapping[str, Any]):
+def create_router(handlers: Mapping[str, Any]) -> APIRouter:
     router = APIRouter(tags=["Acquisition"])
     for path, name, methods in _ROUTES:
         if name not in handlers:

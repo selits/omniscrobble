@@ -220,7 +220,7 @@ class DashboardAuthManager:
 
     @staticmethod
     def _public_account(account: dict[str, Any]) -> dict[str, Any]:
-        public = {
+        public: dict[str, Any] = {
             key: account[key] for key in ("username", "role", "enabled", "created_at", "updated_at") if key in account
         }
         if account.get("username") in RESERVED_USERNAMES:
@@ -390,7 +390,7 @@ class DashboardAuthManager:
                 self._failed_logins[client_key] = attempts
                 return None
             account = self._accounts.get(name)
-            password_record = account.get("password_hash") if account else _DUMMY_PASSWORD_RECORD
+            password_record = str(account.get("password_hash") or "") if account else _DUMMY_PASSWORD_RECORD
             password_matches = self._verify_password(password, password_record)
             if not account or not account.get("enabled") or not password_matches:
                 if not attempts and len(self._failed_login_audit_times) < _FAILED_LOGIN_AUDIT_PER_MINUTE:
@@ -520,7 +520,7 @@ class DashboardAuthManager:
             self._retired_usernames.add(name)
             self._save()
             self._revoke_user_sessions(name)
-            return account.get("privacy_owner", name)
+            return str(account.get("privacy_owner", name))
 
     def _revoke_user_sessions(self, username: str) -> None:
         for token_hash, session in list(self._sessions.items()):

@@ -95,7 +95,8 @@ class BaseMediaBrowserClient:
         if self.token:
             headers["X-Emby-Token"] = self.token
             headers["Authorization"] = (
-                f'MediaBrowser Client="Omniscrobble", Device="Omniscrobble", DeviceId="omniscrobble", Version="1.5.0", Token="{self.token}"'
+                'MediaBrowser Client="Omniscrobble", Device="Omniscrobble", '
+                f'DeviceId="omniscrobble", Version="1.5.0", Token="{self.token}"'
             )
         return headers
 
@@ -180,11 +181,13 @@ class BaseMediaBrowserClient:
                     sec_type = "show"
 
                 if sec_type:
-                    sections.append({
-                        "key": str(item.get("Id")),
-                        "title": item.get("Name", ""),
-                        "type": sec_type,
-                    })
+                    sections.append(
+                        {
+                            "key": str(item.get("Id")),
+                            "title": item.get("Name", ""),
+                            "type": sec_type,
+                        }
+                    )
             return sections
         except httpx.RequestError as exc:
             logger.error("Network error fetching %s library sections: %s", self.product_name, exc)
@@ -249,18 +252,22 @@ class BaseMediaBrowserClient:
                 last_viewed_at = user_data.get("LastPlayedDate")
                 user_rating = user_data.get("Rating") or user_data.get("UserRating")
 
-                movies.append({
-                    "rating_key": rating_key,
-                    "title": title,
-                    "year": year,
-                    "ids": ids,
-                    "view_count": view_count,
-                    "is_watched": is_watched,
-                    "last_viewed_at": last_viewed_at,
-                    "duration_ms": item["RunTimeTicks"] // 10_000 if type(item.get("RunTimeTicks")) is int else None,
-                    "user_rating": user_rating,
-                    "rating": user_rating,
-                })
+                movies.append(
+                    {
+                        "rating_key": rating_key,
+                        "title": title,
+                        "year": year,
+                        "ids": ids,
+                        "view_count": view_count,
+                        "is_watched": is_watched,
+                        "last_viewed_at": last_viewed_at,
+                        "duration_ms": item["RunTimeTicks"] // 10_000
+                        if type(item.get("RunTimeTicks")) is int
+                        else None,
+                        "user_rating": user_rating,
+                        "rating": user_rating,
+                    }
+                )
             return movies
         except httpx.RequestError as exc:
             logger.error("Network error fetching movies from %s: %s", self.product_name, exc)
@@ -295,20 +302,19 @@ class BaseMediaBrowserClient:
             if parent_ids:
                 try:
                     parent_response = await client.get(
-                        url, headers=self._get_headers(),
+                        url,
+                        headers=self._get_headers(),
                         params={
-                            "ParentId": section_key, "IncludeItemTypes": "Series", "Recursive": "true",
+                            "ParentId": section_key,
+                            "IncludeItemTypes": "Series",
+                            "Recursive": "true",
                             "Fields": "ProviderIds,ProductionYear",
                         },
                     )
                     parent_items = _mediabrowser_items(
                         parent_response, f"{self.product_name} series in section {section_key}"
                     )
-                    parents = {
-                        str(row["Id"]): row
-                        for row in parent_items
-                        if str(row.get("Id")) in parent_ids
-                    }
+                    parents = {str(row["Id"]): row for row in parent_items if str(row.get("Id")) in parent_ids}
                 except httpx.RequestError:
                     raise RuntimeError(f"{self.product_name} series identities could not be read completely.")
             episodes = []
@@ -329,25 +335,29 @@ class BaseMediaBrowserClient:
                 last_viewed_at = user_data.get("LastPlayedDate")
                 user_rating = user_data.get("Rating") or user_data.get("UserRating")
 
-                episodes.append({
-                    "rating_key": rating_key,
-                    "series_title": series_title,
-                    "series_year": item.get("SeriesProductionYear") or series.get("ProductionYear"),
-                    "series_ids": _extract_provider_ids(
-                        item.get("SeriesProviderIds") or series.get("ProviderIds") or {}, {}
-                    ),
-                    "season": season_index,
-                    "episode": episode_index,
-                    "title": episode_title,
-                    "year": year,
-                    "ids": ids,
-                    "view_count": view_count,
-                    "is_watched": is_watched,
-                    "last_viewed_at": last_viewed_at,
-                    "duration_ms": item["RunTimeTicks"] // 10_000 if type(item.get("RunTimeTicks")) is int else None,
-                    "user_rating": user_rating,
-                    "rating": user_rating,
-                })
+                episodes.append(
+                    {
+                        "rating_key": rating_key,
+                        "series_title": series_title,
+                        "series_year": item.get("SeriesProductionYear") or series.get("ProductionYear"),
+                        "series_ids": _extract_provider_ids(
+                            item.get("SeriesProviderIds") or series.get("ProviderIds") or {}, {}
+                        ),
+                        "season": season_index,
+                        "episode": episode_index,
+                        "title": episode_title,
+                        "year": year,
+                        "ids": ids,
+                        "view_count": view_count,
+                        "is_watched": is_watched,
+                        "last_viewed_at": last_viewed_at,
+                        "duration_ms": item["RunTimeTicks"] // 10_000
+                        if type(item.get("RunTimeTicks")) is int
+                        else None,
+                        "user_rating": user_rating,
+                        "rating": user_rating,
+                    }
+                )
             return episodes
         except httpx.RequestError as exc:
             logger.error("Network error fetching episodes from %s: %s", self.product_name, exc)
@@ -421,7 +431,8 @@ class BaseMediaBrowserClient:
                         body = None
                 persisted: Any = None
                 if isinstance(body, dict):
-                    user_data = body.get("UserData") if isinstance(body.get("UserData"), dict) else {}
+                    raw_user_data = body.get("UserData")
+                    user_data: dict[str, Any] = raw_user_data if isinstance(raw_user_data, dict) else {}
                     for container in (body, user_data):
                         for key in ("Rating", "UserRating"):
                             if container.get(key) is not None:
@@ -462,7 +473,9 @@ class BaseMediaBrowserClient:
         item_type = "Episode" if is_episode else "Movie"
         search_title = getattr(media, "title", "")
         if is_episode:
-            search_title = getattr(media, "show_title", None) or getattr(media, "grandparent_title", None) or search_title
+            search_title = (
+                getattr(media, "show_title", None) or getattr(media, "grandparent_title", None) or search_title
+            )
 
         params = {
             "SearchTerm": search_title,
@@ -484,7 +497,7 @@ class BaseMediaBrowserClient:
                     params={"SearchTerm": search_title, "IncludeItemTypes": "Series", "Recursive": "true"},
                 )
                 if series_resp.status_code == 200:
-                    series_index: IdentityIndex[dict] = IdentityIndex()
+                    series_index: IdentityIndex[dict[str, Any]] = IdentityIndex()
                     for series in series_resp.json().get("Items", []):
                         identity = match_identity(
                             "show", series.get("ProviderIds"), series.get("Name"), series.get("ProductionYear")
@@ -503,7 +516,9 @@ class BaseMediaBrowserClient:
                                 "Recursive": "true",
                                 "ParentIndexNumber": getattr(media, "season", 1),
                                 "IndexNumber": getattr(media, "episode", 1),
-                                "Fields": "ProviderIds,UserData,SeriesName,IndexNumber,ParentIndexNumber,ProductionYear",
+                                "Fields": (
+                                    "ProviderIds,UserData,SeriesName,IndexNumber,ParentIndexNumber,ProductionYear"
+                                ),
                             },
                         )
                         if ep_resp.status_code == 200:
@@ -622,7 +637,10 @@ class BaseMediaBrowserClient:
                     return {
                         "success": False,
                         "server": "jellyfin",
-                        "error": "Jellyfin Webhook plugin is not installed. Please install it from Dashboard > Plugins > Catalog.",
+                        "error": (
+                            "Jellyfin Webhook plugin is not installed. "
+                            "Please install it from Dashboard > Plugins > Catalog."
+                        ),
                     }
 
                 plugin_id = webhook_plugin.get("Id")
@@ -673,5 +691,3 @@ class BaseMediaBrowserClient:
             except Exception as exc:
                 logger.error("Failed to register webhook on Jellyfin: %s", exc)
                 return {"success": False, "server": "jellyfin", "error": str(exc)}
-
-

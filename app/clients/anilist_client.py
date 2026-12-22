@@ -31,8 +31,8 @@ class AniListClient:
         tokens_file: Optional[Path] = None,
         access_token: Optional[str] = None,
         *,
-        settings=None,
-        crypto=None,
+        settings: Any = None,
+        crypto: Any = None,
         transport_factory: TransportFactory | None = None,
     ) -> None:
         self._transport_factory = transport_factory
@@ -50,17 +50,19 @@ class AniListClient:
         self.load_tokens()
 
     @property
-    def settings(self):
+    def settings(self) -> Any:
         if self._settings is not None:
             return self._settings
         from app.services.settings_manager import settings_mgr
+
         return settings_mgr
 
     @property
-    def crypto(self):
+    def crypto(self) -> Any:
         if self._crypto is not None:
             return self._crypto
         from app.services.crypto_manager import crypto_mgr
+
         return crypto_mgr
 
     def load_tokens(self) -> None:
@@ -121,9 +123,9 @@ class AniListClient:
     def is_enabled(self) -> bool:
         """Check if AniList tracking is enabled in configuration."""
         try:
-            return self.settings.is_tracker_enabled("anilist")
+            return bool(self.settings.is_tracker_enabled("anilist"))
         except Exception:
-            return self.config.ANILIST_ENABLED
+            return bool(self.config.ANILIST_ENABLED)
 
     def _get_headers(self, auth: bool = True) -> dict[str, str]:
         """Construct headers for GraphQL request."""
@@ -175,7 +177,8 @@ class AniListClient:
             return {"errors": [{"message": "Unauthorized", "status": 401}]}
 
         try:
-            return resp.json()
+            data: dict[str, Any] = resp.json()
+            return data
         except Exception:
             return {"errors": [{"message": f"HTTP {resp.status_code}: {resp.text}"}]}
 
@@ -234,12 +237,14 @@ class AniListClient:
         avatar_obj = viewer.get("avatar") or {}
         self.user_avatar = avatar_obj.get("large") or avatar_obj.get("medium")
 
-        self.save_tokens({
-            "access_token": self.access_token,
-            "user_name": self.user_name,
-            "user_avatar": self.user_avatar,
-            "user_id": self.user_id,
-        })
+        self.save_tokens(
+            {
+                "access_token": self.access_token,
+                "user_name": self.user_name,
+                "user_avatar": self.user_avatar,
+                "user_id": self.user_id,
+            }
+        )
 
         return {
             "configured": True,
@@ -257,7 +262,7 @@ class AniListClient:
         year: Optional[int] = None,
     ) -> Optional[dict[str, Any]]:
         """Search AniList for an anime by title and optional release year.
-        
+
         Public endpoint - does not require user authentication.
         """
         query = """
@@ -358,7 +363,7 @@ class AniListClient:
         total_episodes: Optional[int] = None,
     ) -> dict[str, Any]:
         """Update episode progress and completion status on AniList.
-        
+
         Args:
             media_id: AniList Media ID
             episode: Episode number watched
@@ -404,7 +409,7 @@ class AniListClient:
 
     async def update_rating(self, media_id: int, rating: float) -> dict[str, Any]:
         """Sync user rating to AniList.
-        
+
         Args:
             media_id: AniList Media ID
             rating: Rating on 1-10 scale

@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.clocks import Clock, Sleep, resolve_clock, resolve_sleep
+from app.config import Config
 from app.services.eligibility import blocked_media_send
 from app.services.tracker_reconciliation import (
     validate_account_rating,
@@ -17,11 +18,6 @@ from app.services.tracker_reconciliation import (
     validate_tracker_seasons,
 )
 from app.transports import TransportFactory, create_http_client
-
-try:
-    from app.config import Config
-except ImportError:
-    from config import Config
 
 logger = logging.getLogger("trakt_client")
 
@@ -102,8 +98,8 @@ class TraktClient:
         client_id: Optional[str] = None,
         client_secret: Optional[str] = None,
         *,
-        settings=None,
-        crypto=None,
+        settings: Any = None,
+        crypto: Any = None,
         clock: Clock | None = None,
         transport_factory: TransportFactory | None = None,
         sleep: Sleep | None = None,
@@ -137,7 +133,7 @@ class TraktClient:
         self._collection_limit_until: float | None = None
 
     @property
-    def settings(self):
+    def settings(self) -> Any:
         if self._settings is not None:
             return self._settings
         from app.services.settings_manager import settings_mgr
@@ -145,7 +141,7 @@ class TraktClient:
         return settings_mgr
 
     @property
-    def crypto(self):
+    def crypto(self) -> Any:
         if self._crypto is not None:
             return self._crypto
         from app.services.crypto_manager import crypto_mgr
@@ -166,10 +162,10 @@ class TraktClient:
         try:
             val = self.settings.get_tracker_credentials("trakt", mask=False).get("client_id", "")
             if val:
-                return val
+                return str(val)
         except Exception:
             pass
-        return getattr(self.config, "TRAKT_CLIENT_ID", "")
+        return str(getattr(self.config, "TRAKT_CLIENT_ID", ""))
 
     @property
     def effective_client_secret(self) -> str:
@@ -178,17 +174,17 @@ class TraktClient:
         try:
             val = self.settings.get_tracker_credentials("trakt", mask=False).get("client_secret", "")
             if val:
-                return val
+                return str(val)
         except Exception:
             pass
-        return getattr(self.config, "TRAKT_CLIENT_SECRET", "")
+        return str(getattr(self.config, "TRAKT_CLIENT_SECRET", ""))
 
     def is_enabled(self) -> bool:
         """Check if Trakt tracking is enabled in dynamic settings or configuration."""
         try:
-            return self.settings.is_tracker_enabled("trakt")
+            return bool(self.settings.is_tracker_enabled("trakt"))
         except Exception:
-            return getattr(self.config, "TRAKT_ENABLED", True)
+            return bool(getattr(self.config, "TRAKT_ENABLED", True))
 
     def _clear_reauth_state(self) -> None:
         self._reauth_required = False
@@ -386,7 +382,8 @@ class TraktClient:
         res = await client.post(url, json={"client_id": cid})
         if res.status_code != 200:
             raise RuntimeError(f"Failed to generate device code ({res.status_code}): {res.text}")
-        return res.json()
+        data: dict[str, Any] = res.json()
+        return data
 
     async def poll_for_token(self, device_code: str) -> dict[str, Any]:
         """Poll Trakt token endpoint for user approval of device code.
@@ -411,7 +408,7 @@ class TraktClient:
         res = await client.post(url, json=payload)
 
         if res.status_code == 200:
-            tokens = res.json()
+            tokens: dict[str, Any] = res.json()
             if "created_at" not in tokens:
                 tokens["created_at"] = int(self._clock())
             self.save_tokens(tokens)
@@ -475,7 +472,7 @@ class TraktClient:
             if res.status_code == 200:
                 if generation != self.account_generation:
                     return None
-                new_tokens = res.json()
+                new_tokens: dict[str, Any] = res.json()
                 if "created_at" not in new_tokens:
                     new_tokens["created_at"] = int(self._clock())
                 self._clear_reauth_state()
@@ -512,15 +509,15 @@ class TraktClient:
     ) -> dict[str, Any]:
         """Convert ParsedMedia or dict to Trakt scrobble payload format."""
         if hasattr(media_payload, "to_trakt_scrobble_payload"):
-            payload = media_payload.to_trakt_scrobble_payload()
+            payload: dict[str, Any] = media_payload.to_trakt_scrobble_payload()
             if progress is not None:
                 payload["progress"] = round(float(progress), 1)
             return payload
         if isinstance(media_payload, dict):
-            payload = dict(media_payload)
+            result: dict[str, Any] = dict(media_payload)
             if progress is not None:
-                payload["progress"] = round(float(progress), 1)
-            return payload
+                result["progress"] = round(float(progress), 1)
+            return result
         return {}
 
     async def scrobble_start(self, media_payload: Any, progress: Optional[float] = None) -> dict[str, Any]:
@@ -701,14 +698,16 @@ class TraktClient:
         try:
             res = await client.get(url, headers=headers)
             if res.status_code == 200:
-                return res.json()
+                settings_data: dict[str, Any] = res.json()
+                return settings_data
             elif res.status_code == 401:
                 refreshed = await self.refresh_token()
                 if refreshed:
                     headers = await self._get_headers(authenticated=True)
                     retry_res = await client.get(url, headers=headers)
                     if retry_res.status_code == 200:
-                        return retry_res.json()
+                        retry_data: dict[str, Any] = retry_res.json()
+                        return retry_data
         except Exception as e:
             logger.warning(f"Failed to fetch user settings from Trakt: {e}")
         return None
@@ -724,7 +723,8 @@ class TraktClient:
             headers = await self._get_headers(authenticated=False)
             res = await client.get(url, headers=headers, params=params)
             if res.status_code == 200:
-                return res.json()
+                shows: list[dict[str, Any]] = res.json()
+                return shows
         except Exception as e:
             logger.warning(f"Error searching show '{title}': {e}")
         return []
@@ -740,9 +740,11 @@ class TraktClient:
             headers = await self._get_headers(authenticated=False)
             res = await client.get(url, headers=headers, params=params)
             if res.status_code == 200:
-                return res.json()
+                movies: list[dict[str, Any]] = res.json()
+                return movies
         except Exception as e:
             logger.warning(f"Error searching movie '{title}': {e}")
+        return []
 
     async def search_media(self, query: str, media_type: Optional[str] = None) -> list[dict[str, Any]]:
         """Search Trakt catalog for movies and/or shows."""
@@ -754,7 +756,8 @@ class TraktClient:
             headers = await self._get_headers(authenticated=False)
             res = await client.get(url, headers=headers, params=params)
             if res.status_code == 200:
-                return res.json()
+                results: list[dict[str, Any]] = res.json()
+                return results
         except Exception as e:
             logger.warning(f"Error searching media '{query}': {e}")
         return []
@@ -788,7 +791,8 @@ class TraktClient:
             if res.status_code == 204:
                 return {"status": 204}
             if res.status_code in (200, 201):
-                return res.json()
+                body: dict[str, Any] = res.json()
+                return body
             elif res.status_code == 409:
                 # Trakt returns 409 if already scrobbled or conflict
                 logger.info(f"Trakt 409 Conflict/Already scrobbled for {url}")

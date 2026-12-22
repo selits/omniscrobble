@@ -31,10 +31,14 @@ async def test_auth_waits_log_one_warning_per_tracker_and_interval(tmp_path, cap
     for now in (1000.0, 1005.0, 1300.0):
         assert await process_queue(trakt, queue, simkl_client=simkl) == {"processed": 0, "succeeded": 0, "failed": 0}
 
-    assert caplog.messages == [
-        "Offline queue: 3 item(s) waiting for Trakt authentication or reauthorization.",
-        "Offline queue: 3 item(s) waiting for Simkl authentication or reauthorization.",
-    ] * 2
+    assert (
+        caplog.messages
+        == [
+            "Offline queue: 3 item(s) waiting for Trakt authentication or reauthorization.",
+            "Offline queue: 3 item(s) waiting for Simkl authentication or reauthorization.",
+        ]
+        * 2
+    )
     assert queue.get_pending_count() == 6
     assert all(item["retry_count"] == 0 for item in queue.get_pending())
     trakt.sync_ratings.assert_not_called()

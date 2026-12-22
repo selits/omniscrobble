@@ -1,7 +1,8 @@
 import logging
-from typing import Any, Optional
-from app.plex_parser import ParsedMedia
+from typing import Any, Literal, Optional
+
 from app.jellyfin_parser import _extract_provider_ids
+from app.plex_parser import ParsedMedia
 
 logger = logging.getLogger("emby_parser")
 
@@ -120,11 +121,13 @@ def parse_emby_webhook(
                 pass
 
     # Resolve external IDs
-    provider_ids = item.get("ProviderIds") if isinstance(item.get("ProviderIds"), dict) else {}
+    raw_provider_ids = item.get("ProviderIds")
+    provider_ids: dict[str, Any] = raw_provider_ids if isinstance(raw_provider_ids, dict) else {}
     ids = _extract_provider_ids(provider_ids, payload)
-    series_provider_ids = item.get("SeriesProviderIds") if isinstance(item.get("SeriesProviderIds"), dict) else {}
+    raw_series_provider_ids = item.get("SeriesProviderIds")
+    series_provider_ids: dict[str, Any] = raw_series_provider_ids if isinstance(raw_series_provider_ids, dict) else {}
     show_ids = _extract_provider_ids(series_provider_ids, {}) if media_type == "episode" else {}
-    ids_scope = "episode" if media_type == "episode" else "auto"
+    ids_scope: Literal["auto", "show", "episode"] = "episode" if media_type == "episode" else "auto"
 
     # Resolve PlaybackInfo & Ticks
     playback_info = payload.get("PlaybackInfo", {}) if isinstance(payload.get("PlaybackInfo"), dict) else {}
@@ -171,7 +174,9 @@ def parse_emby_webhook(
     imdb_id = ids.get("imdb")
     poster_url = None
     backdrop_url = None
-    primary_tag = item.get("PrimaryImageTag") or payload.get("PrimaryImageTag") or item.get("ImageUrl") or payload.get("ImageUrl")
+    primary_tag = (
+        item.get("PrimaryImageTag") or payload.get("PrimaryImageTag") or item.get("ImageUrl") or payload.get("ImageUrl")
+    )
     backdrop_tag = item.get("BackdropImageTag") or payload.get("BackdropImageTag")
     if primary_tag and str(primary_tag).startswith(("http://", "https://")):
         poster_url = str(primary_tag)

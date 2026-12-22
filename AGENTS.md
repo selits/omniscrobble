@@ -34,7 +34,7 @@ This is the canonical instruction file for all autonomous and pair-programming a
 - **Workflow & Quality Gate:**
   - Create a new branch branched from up-to-date `main`.
   - Develop changes and verify all unit tests pass (`.venv/bin/pytest`).
-  - Before committing or pushing changes, run `./scripts/check_ci_quality.sh` — the single local/CI quality gate invoked by `.github/workflows/ci.yml` (`scripts/check_quality.py`, both `ruff format --check` lists, `mypy`, `scripts/build_dashboard_bundle.py --check`, `npm run lint:js`, and `./scripts/lint_markdown.sh`). Rerun it after final edits.
+  - Before committing or pushing changes, run `./scripts/check_ci_quality.sh` — the single local/CI quality gate invoked by `.github/workflows/ci.yml` (`scripts/check_quality.py`, full-repo `ruff format --check`, `mypy`, `scripts/build_dashboard_bundle.py --check`, `npm run lint:js`, and `./scripts/lint_markdown.sh`). Rerun it after final edits.
   - When changing API request/response schemas, regenerate the contract baseline with `.venv/bin/python scripts/update_openapi_baseline.py` (never patch `docs/baselines/cq0-2026-11-30/openapi.json` inline inside tests).
   - Install the split git hooks with:
 

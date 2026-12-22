@@ -52,7 +52,7 @@ class SettingsManager:
         settings_file: Path | None = None,
         data_dir: Path | None = None,
         *,
-        crypto=None,
+        crypto: Any = None,
     ):
         self._crypto = crypto
         self._lock = threading.RLock()
@@ -92,12 +92,12 @@ class SettingsManager:
             "sync_collection": None,
         }
         self._startup_defaults = deepcopy(self._settings)
-        self._loaded_schema_version = self.SCHEMA_VERSION
+        self._loaded_schema_version: int | None = self.SCHEMA_VERSION
         self._future_schema_version: int | None = None
         self._load_settings()
 
     @property
-    def crypto(self):
+    def crypto(self) -> Any:
         if self._crypto is not None:
             return self._crypto
         from app.services.crypto_manager import crypto_mgr
@@ -218,7 +218,7 @@ class SettingsManager:
     def is_server_enabled(self, server: str) -> bool:
         """Checks if ingestion for the given media server is currently active."""
         key = str(server).strip().lower()
-        return self._settings["servers"].get(key, True)
+        return bool(self._settings["servers"].get(key, True))
 
     @persisted_mutation("_settings", RuntimeError)
     def set_server_enabled(self, server: str, enabled: bool) -> dict[str, Any]:
@@ -234,7 +234,7 @@ class SettingsManager:
         key = str(tracker).strip().lower()
         if key in ("myanimelist", "mal"):
             key = "mal"
-        return self._settings["trackers"].get(key, True)
+        return bool(self._settings["trackers"].get(key, True))
 
     def is_letterboxd_local_diary_enabled(self) -> bool:
         return bool(self._settings["letterboxd_local_diary"])
@@ -527,7 +527,7 @@ class SettingsManager:
 
     def get_notifications(self, mask: bool = True) -> dict[str, Any]:
         """Returns the current notifications settings with optional credential masking."""
-        res = default_notifications(self.config)
+        res: dict[str, Any] = dict(default_notifications(self.config))
         custom = self.get_custom_notifications()
         custom_fa = custom.pop("failure_alerts", None) if isinstance(custom.get("failure_alerts"), dict) else None
         res.update(custom)
@@ -686,9 +686,14 @@ class SettingsManager:
         # 2. Check Minimum Duration
         media_type = str(getattr(media, "media_type", "") or "").lower().strip()
         duration_ms = getattr(media, "duration_ms", None)
-        has_duration = duration_ms is not None and duration_ms > 0
+        has_duration = isinstance(duration_ms, (int, float)) and not isinstance(duration_ms, bool) and duration_ms > 0
         should_check_duration = media_type == "movie" or (apply_to_eps and media_type in ("episode", "show"))
-        if has_duration and should_check_duration:
+        if (
+            isinstance(duration_ms, (int, float))
+            and not isinstance(duration_ms, bool)
+            and duration_ms > 0
+            and should_check_duration
+        ):
             duration_s = duration_ms / 1000.0
             if duration_s < min_dur:
                 return False, f"Duration below minimum threshold ({int(duration_s)}s < {min_dur}s)"
@@ -952,13 +957,13 @@ class SettingsManager:
 
 
 @lru_cache(maxsize=1)
-def _legacy_default():
+def _legacy_default() -> SettingsManager:
     """Construct the compatibility default only when explicitly requested."""
     Config.ensure_environment()
     return SettingsManager()
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "settings_mgr":
         return _legacy_default()
     raise AttributeError(name)

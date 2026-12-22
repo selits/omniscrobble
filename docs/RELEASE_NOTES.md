@@ -1,5 +1,18 @@
 # Release Notes
 
+## v4.3.1 (2026-12-21)
+
+### Changed
+
+- **Ruff Zero-Baseline Paydown:** Cleared all 388 legacy Ruff diagnostics to `0` (`scripts/ruff_baseline.json` reset to 0 entries), added `per-file-ignores` for embedded HTML/JS/SVG template generators (`scripts/generate_static_demo.py`, `scripts/generate_logo_assets.py`), and simplified `scripts/check_ci_quality.sh` to enforce `ruff format --check app/ tests/ scripts/ auth.py` across all 222 Python files.
+- **Strict `mypy` Expansion (`65 → 123` Source Units):** Added all remaining `app/clients/`, `app/routes/`, `app/services/`, media parsers (`plex_parser.py`, `jellyfin_parser.py`, `emby_parser.py`), `app/metrics.py`, and `app/main.py` to `[tool.mypy] files` with zero blanket `# type: ignore` comments. Removed legacy non-`app.` fallback imports; `app/runtime.py` is now the sole remaining `follow_imports = "silent"` override.
+- **OpenAPI Contract Baseline Updated:** Regenerated `docs/baselines/cq0-2026-11-30/openapi.json` to match newly annotated route handler return types in `app/routes/acquisition.py`, `app/routes/integrations.py`, and `app/routes/reconciliation.py`.
+
+### Fixed
+
+- **Playwright Firefox SSE Checkbox Flake:** Hardened `test_sse_live_activity_refresh_in_browser` and `test_sse_fallback_to_polling_on_stream_error_in_browser` in `tests/test_dashboard_playwright.py` to wait for `networkidle`, visibility, enabled state, and scroll into view before toggling `#auto-refresh-toggle`.
+- **`TraktClient.search_movie()` Missing Return:** Added the missing `return []` fallback when a search request fails or returns a non-200 status (previously fell through and returned `None`).
+
 ## v4.3.0 (2026-12-21)
 
 ### Added

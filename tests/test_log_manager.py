@@ -70,7 +70,12 @@ async def test_auto_log_source_prefers_in_process_application_logs(monkeypatch: 
 async def test_journal_fallback_checks_current_systemd_unit(monkeypatch: pytest.MonkeyPatch) -> None:
     manager = make_log_manager()
     process = MagicMock(returncode=0)
-    payload = {"MESSAGE": "service log", "PRIORITY": "3", "SYSLOG_IDENTIFIER": "omniscrobble", "__REALTIME_TIMESTAMP": "1791680400000000"}
+    payload = {
+        "MESSAGE": "service log",
+        "PRIORITY": "3",
+        "SYSLOG_IDENTIFIER": "omniscrobble",
+        "__REALTIME_TIMESTAMP": "1791680400000000",
+    }
     excluded = {
         **payload,
         "MESSAGE": (
@@ -109,8 +114,11 @@ def test_outbound_http_log_keeps_status_and_hides_provider_url() -> None:
 def test_uvicorn_access_log_filter_redacts_query_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Config, "WEBHOOK_SECRET", "private-secret")
     record = logging.LogRecord(
-        "uvicorn.access", logging.INFO, __file__, 1,
-        'request: %s',
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        1,
+        "request: %s",
         ("GET /api/backup?token=private-secret&passphrase=fixture%20archive&source=dashboard HTTP/1.1",),
         None,
     )
@@ -151,8 +159,13 @@ def test_scoped_output_redacts_messages_and_tracebacks(tmp_path, logger_name):
             outputs.append((tmp_path / "data" / "logs" / "omniscrobble.log").read_text(encoding="utf-8"))
             outputs.append("\n".join(manager.get_buffer_logs()))
         credentials = (
-            "scoped-webhook-secret", "api-credential", "query-credential", "OAuth fixture", "fixture-arr-key",
-            "fixture-bot-secret", "fixture-hook-secret",
+            "scoped-webhook-secret",
+            "api-credential",
+            "query-credential",
+            "OAuth fixture",
+            "fixture-arr-key",
+            "fixture-bot-secret",
+            "fixture-hook-secret",
         )
         for output in outputs:
             assert "Delivery failed" in output
@@ -240,12 +253,17 @@ async def test_scoped_http_logging_keeps_failures_and_debug_access(tmp_path, cap
 def test_redacted_access_record_remains_compatible_with_uvicorn(monkeypatch, path):
     monkeypatch.setattr(Config, "WEBHOOK_SECRET", "private-secret")
     record = logging.LogRecord(
-        "uvicorn.access", logging.INFO, __file__, 1,
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        1,
         '%s - "%s %s HTTP/%s" %d',
-        ("127.0.0.1:1234", "POST", path, "1.1", 200), None,
+        ("127.0.0.1:1234", "POST", path, "1.1", 200),
+        None,
     )
     formatter = AccessFormatter(
-        '%(client_addr)s - "%(request_line)s" %(status_code)s', use_colors=False,
+        '%(client_addr)s - "%(request_line)s" %(status_code)s',
+        use_colors=False,
     )
     assert SecretRedactionFilter().filter(record)
     rendered = formatter.format(record)
@@ -256,10 +274,13 @@ def test_redacted_access_record_remains_compatible_with_uvicorn(monkeypatch, pat
         assert "token=●●●●●●●●&source=plex" in rendered
 
 
-@pytest.mark.parametrize("line", [
-    "Provider error at https://example.invalid/account?session_id=fixture-session&source=tmdb",
-    'TMDb detail: {"session_id": "fixture-session"}',
-])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Provider error at https://example.invalid/account?session_id=fixture-session&source=tmdb",
+        'TMDb detail: {"session_id": "fixture-session"}',
+    ],
+)
 def test_tmdb_session_id_is_redacted(line: str) -> None:
     cleaned = make_log_manager().sanitize_line(line)
     assert "session_id" in cleaned

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from functools import lru_cache
 from typing import Any, Optional
 
@@ -25,7 +26,14 @@ EXPIRATION_ALERT_THRESHOLD_SECONDS = 86400  # 24 hours
 class TokenHealthMonitor:
     """Evaluates OAuth token lifespans and dispatches proactive health alerts."""
 
-    def __init__(self, config=Config, *, notifications=None, clock=None, settings=None):
+    def __init__(
+        self,
+        config: type[Config] = Config,
+        *,
+        notifications: Any = None,
+        clock: Callable[[], float] | None = None,
+        settings: Any = None,
+    ) -> None:
         self.config = config
         if notifications is None:
             from app.services.notifier import notifier
@@ -42,7 +50,9 @@ class TokenHealthMonitor:
     def _expiration_threshold_seconds(self) -> int:
         """Return the validated runtime warning window, defaulting to 24 hours."""
         try:
-            settings = self.url_resolver.settings
+            settings: Any = self.url_resolver.settings
+            if settings is None:
+                return EXPIRATION_ALERT_THRESHOLD_SECONDS
             value = settings.get_notifications(mask=False).get("token_expiry_warning_hours", 24)
             hours = int(value)
             return hours * 3600 if hours in (24, 48, 72) else EXPIRATION_ALERT_THRESHOLD_SECONDS
@@ -73,7 +83,11 @@ class TokenHealthMonitor:
         expires_in = tokens.get("expires_in", 0)
         now = self.clock()
         has_expiry = bool(created_at and expires_in)
-        seconds_remaining = ((created_at + expires_in) - now) if has_expiry else 0
+        seconds_remaining = (
+            ((created_at + expires_in) - now)
+            if isinstance(created_at, (int, float)) and isinstance(expires_in, (int, float)) and has_expiry
+            else 0
+        )
         days_remaining = max(0, int(seconds_remaining // 86400)) if has_expiry else 0
 
         if reauth_required:
@@ -196,7 +210,11 @@ class TokenHealthMonitor:
             and created_at > 0
             and expires_in > 0
         )
-        seconds_remaining = ((created_at + expires_in) - now) if has_expiry else 0
+        seconds_remaining = (
+            ((created_at + expires_in) - now)
+            if isinstance(created_at, (int, float)) and isinstance(expires_in, (int, float)) and has_expiry
+            else 0
+        )
         days_remaining = max(0, int(seconds_remaining // 86400)) if has_expiry else 0
 
         if reauth_required:
@@ -415,13 +433,13 @@ class TokenHealthMonitor:
 
 # Global singleton monitor
 @lru_cache(maxsize=1)
-def _legacy_default():
+def _legacy_default() -> TokenHealthMonitor:
     """Construct the compatibility default only when explicitly requested."""
     Config.ensure_environment()
     return TokenHealthMonitor()
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "token_health_mgr":
         return _legacy_default()
     raise AttributeError(name)

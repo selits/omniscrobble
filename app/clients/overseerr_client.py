@@ -1,4 +1,5 @@
 """Client for interacting with Overseerr / Jellyseerr API."""
+
 from __future__ import annotations
 
 import logging
@@ -6,12 +7,8 @@ from typing import Any, Optional, Union
 
 import httpx
 
+from app.config import Config
 from app.transports import TransportFactory, create_http_client
-
-try:
-    from app.config import Config
-except ImportError:
-    from config import Config
 
 logger = logging.getLogger("overseerr_client")
 
@@ -67,7 +64,11 @@ class OverseerrClient:
             resp = await client.get(url, headers=self._get_headers())
             if resp.status_code == 200:
                 data = resp.json()
-                app_name = "Jellyseerr" if "jellyseerr" in str(data.get("commitTag", "")).lower() or "jellyseerr" in self.base_url.lower() else "Overseerr"
+                app_name = (
+                    "Jellyseerr"
+                    if "jellyseerr" in str(data.get("commitTag", "")).lower() or "jellyseerr" in self.base_url.lower()
+                    else "Overseerr"
+                )
                 return {
                     "status": "connected",
                     "app_name": app_name,
@@ -112,7 +113,8 @@ class OverseerrClient:
             resp = await client.get(url, params={"query": query}, headers=self._get_headers())
             if resp.status_code == 200:
                 data = resp.json()
-                return data.get("results", [])
+                results = data.get("results", []) if isinstance(data, dict) else []
+                return results if isinstance(results, list) else []
             return []
         except Exception as e:
             logger.error("Error searching Overseerr for '%s': %s", query, e)
@@ -129,7 +131,8 @@ class OverseerrClient:
         try:
             resp = await client.get(url, headers=self._get_headers())
             if resp.status_code == 200:
-                return resp.json()
+                data = resp.json()
+                return data if isinstance(data, dict) else None
             return None
         except Exception as e:
             logger.warning("Error fetching Overseerr media details for %s ID %s: %s", m_type, tmdb_id, e)

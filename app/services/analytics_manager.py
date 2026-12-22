@@ -4,6 +4,7 @@ Aggregates viewing habits, cumulative watch time, solo vs. shared co-watching ra
 multi-server platform distributions, and genre telemetry from events and stats,
 powering the Statistics Hub and analytics exports.
 """
+
 from __future__ import annotations
 
 import collections
@@ -22,7 +23,6 @@ from app.services.retained_activity import visible_activity_rows
 logger = logging.getLogger("omniscrobble.analytics_manager")
 
 
-
 class AnalyticsManager:
     """Computes personal viewing telemetry, platform distributions, and viewing summaries."""
 
@@ -34,7 +34,7 @@ class AnalyticsManager:
         events_file: Optional[Path] = None,
         stats_file: Optional[Path] = None,
         *,
-        config=Config,
+        config: type[Config] = Config,
         clock: Clock | None = None,
         project_activity: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] = list,
     ):
@@ -87,7 +87,8 @@ class AnalyticsManager:
 
     @staticmethod
     def _event_media_type(event: dict[str, Any]) -> str:
-        media = event.get("media_payload") if isinstance(event.get("media_payload"), dict) else {}
+        raw_media = event.get("media_payload")
+        media: dict[str, Any] = raw_media if isinstance(raw_media, dict) else {}
         value = str(event.get("type") or event.get("media_type") or media.get("media_type") or "").lower()
         if value:
             return value
@@ -98,7 +99,10 @@ class AnalyticsManager:
     def _event_is_cowatch(event: dict[str, Any]) -> bool:
         value = event.get("cowatch_status")
         if isinstance(value, dict):
-            return value.get("synced") is True or ("eligible" in str(value.get("reason", "")).lower() and "ineligible" not in str(value.get("reason", "")).lower())
+            return value.get("synced") is True or (
+                "eligible" in str(value.get("reason", "")).lower()
+                and "ineligible" not in str(value.get("reason", "")).lower()
+            )
         if isinstance(value, bool):
             return value
         if isinstance(value, str):
@@ -108,10 +112,16 @@ class AnalyticsManager:
 
     @classmethod
     def _matches_export_filters(
-        cls, event: dict[str, Any], *, start_date: Optional[datetime.date] = None,
-        end_date: Optional[datetime.date] = None, profile: Optional[str] = None,
-        media_type: Optional[str] = None, server: Optional[str] = None,
-        tracker: Optional[str] = None, viewing: Optional[str] = None,
+        cls,
+        event: dict[str, Any],
+        *,
+        start_date: Optional[datetime.date] = None,
+        end_date: Optional[datetime.date] = None,
+        profile: Optional[str] = None,
+        media_type: Optional[str] = None,
+        server: Optional[str] = None,
+        tracker: Optional[str] = None,
+        viewing: Optional[str] = None,
     ) -> bool:
         if profile and str(event.get("user") or "").casefold() != profile.casefold():
             return False
@@ -144,38 +154,53 @@ class AnalyticsManager:
         return True
 
     def get_activity_export_rows(
-        self, *, start_date: Optional[datetime.date] = None, end_date: Optional[datetime.date] = None,
-        profile: Optional[str] = None, media_type: Optional[str] = None, server: Optional[str] = None,
-        tracker: Optional[str] = None, viewing: Optional[str] = None,
+        self,
+        *,
+        start_date: Optional[datetime.date] = None,
+        end_date: Optional[datetime.date] = None,
+        profile: Optional[str] = None,
+        media_type: Optional[str] = None,
+        server: Optional[str] = None,
+        tracker: Optional[str] = None,
+        viewing: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         """Return privacy-limited, normalized activity rows for export."""
         rows = []
         for event in self._project_activity(self._load_events()):
             if not isinstance(event, dict) or not self._matches_export_filters(
-                event, start_date=start_date, end_date=end_date, profile=profile,
-                media_type=media_type, server=server, tracker=tracker, viewing=viewing,
+                event,
+                start_date=start_date,
+                end_date=end_date,
+                profile=profile,
+                media_type=media_type,
+                server=server,
+                tracker=tracker,
+                viewing=viewing,
             ):
                 continue
-            rows.append({
-                "operation_id": event.get("operation_id") or event.get("event_id") or "",
-                "timestamp": event.get("timestamp") or "",
-                "profile": event.get("user") or "",
-                "server": event.get("server") or "",
-                "action": event.get("action") or "",
-                "title": event.get("title") or "",
-                "media_type": self._event_media_type(event),
-                "progress": event.get("progress") or "",
-                "delivery_status": event.get("delivery_status") or "",
-                "tracker_delivery": event.get("tracker_delivery") or {},
-                "viewing": "shared" if self._event_is_cowatch(event) else "solo",
-                "player": event.get("player") or "",
-            })
+            rows.append(
+                {
+                    "operation_id": event.get("operation_id") or event.get("event_id") or "",
+                    "timestamp": event.get("timestamp") or "",
+                    "profile": event.get("user") or "",
+                    "server": event.get("server") or "",
+                    "action": event.get("action") or "",
+                    "title": event.get("title") or "",
+                    "media_type": self._event_media_type(event),
+                    "progress": event.get("progress") or "",
+                    "delivery_status": event.get("delivery_status") or "",
+                    "tracker_delivery": event.get("tracker_delivery") or {},
+                    "viewing": "shared" if self._event_is_cowatch(event) else "solo",
+                    "player": event.get("player") or "",
+                }
+            )
         return rows
 
     @staticmethod
     def _extract_item_minutes(ev: dict[str, Any], media_type: str, action: str = "") -> int:
         """Extract actual watch minutes from event metadata or fall back to sensible averages."""
-        media_payload = ev.get("media_payload") if isinstance(ev.get("media_payload"), dict) else {}
+        raw_media_payload = ev.get("media_payload")
+        media_payload: dict[str, Any] = raw_media_payload if isinstance(raw_media_payload, dict) else {}
 
         # A threshold stop may be recorded before the item's runtime is complete.
         # Prefer the media server's playhead; if it is missing, use logged progress.
@@ -246,7 +271,7 @@ class AnalyticsManager:
                 {"device": "Office Shield TV", "hours": 22.0},
             ]
             if not is_admin:
-                demo_devices = [{"device": f"Player {i+1}", "hours": d["hours"]} for i, d in enumerate(demo_devices)]
+                demo_devices = [{"device": f"Player {i + 1}", "hours": d["hours"]} for i, d in enumerate(demo_devices)]
             return {
                 "period": period,
                 "total_watch_hours": 146.5,
@@ -285,12 +310,31 @@ class AnalyticsManager:
         events = self._project_activity(retained_events)
         activity_filtered = len(events) != len(retained_events)
         stats = self._load_stats()
-        filters_active = bool(profile_username or start_date or end_date or media_type_filter or server_filter or tracker_filter or viewing_filter)
+        filters_active = bool(
+            profile_username
+            or start_date
+            or end_date
+            or media_type_filter
+            or server_filter
+            or tracker_filter
+            or viewing_filter
+        )
         if filters_active:
-            events = [event for event in events if isinstance(event, dict) and self._matches_export_filters(
-                event, start_date=start_date, end_date=end_date, profile=profile_username,
-                media_type=media_type_filter, server=server_filter, tracker=tracker_filter, viewing=viewing_filter,
-            )]
+            events = [
+                event
+                for event in events
+                if isinstance(event, dict)
+                and self._matches_export_filters(
+                    event,
+                    start_date=start_date,
+                    end_date=end_date,
+                    profile=profile_username,
+                    media_type=media_type_filter,
+                    server=server_filter,
+                    tracker=tracker_filter,
+                    viewing=viewing_filter,
+                )
+            ]
         if filters_active or activity_filtered:
             # Lifetime counters are global and cannot represent any filtered subset.
             stats = {key: 0 for key in stats}
@@ -343,7 +387,9 @@ class AnalyticsManager:
                     pass
 
             action = str(ev.get("action", "")).lower()
-            m_type = str(ev.get("type") or ev.get("media_type") or (ev.get("media_payload") or {}).get("media_type") or "").lower()
+            m_type = str(
+                ev.get("type") or ev.get("media_type") or (ev.get("media_payload") or {}).get("media_type") or ""
+            ).lower()
             title = str(ev.get("title", ""))
 
             if not m_type:
@@ -392,7 +438,7 @@ class AnalyticsManager:
                 if not show_name:
                     match = re.search(r"\s+[Ss]\d+([Ee]\d+)?", title)
                     if match:
-                        show_name = title[:match.start()].strip()
+                        show_name = title[: match.start()].strip()
                     elif " - " in title:
                         show_name = title.split(" - ")[0].strip()
                     else:
@@ -402,7 +448,7 @@ class AnalyticsManager:
                     show_mins[show_name] += item_mins
                     unique_titles_set.add(f"show:{show_name.lower().strip()}")
 
-            # Co-watch classification (check for synced or affirmative eligibility, avoiding 'ineligible' false-positives)
+            # Co-watch classification (check synced or affirmative eligibility, avoiding 'ineligible' false-positives)
             cw = ev.get("cowatch_status")
             cw_reason = ev.get("cowatch_reason")
             is_cowatch = False
@@ -459,7 +505,13 @@ class AnalyticsManager:
                         genres_counter[g.strip()] += 1
 
         # Fallback to lifetime stats if events empty and period is all
-        if not filters_active and period == "all" and year is None and total_scrobbles == 0 and stats.get("total", 0) > 0:
+        if (
+            not filters_active
+            and period == "all"
+            and year is None
+            and total_scrobbles == 0
+            and stats.get("total", 0) > 0
+        ):
             movies_watched = stats.get("movies", 0)
             episodes_watched = stats.get("episodes", 0)
             total_scrobbles = movies_watched + episodes_watched
@@ -477,13 +529,19 @@ class AnalyticsManager:
 
         cowatch_ratio = int(round((cowatch_mins / total_watch_mins * 100))) if total_watch_mins > 0 else 0
         total_server_counts = sum(servers.values()) or 1
-        server_dist = {s: int(round((count / total_server_counts) * 100)) for s, count in servers.items()} if servers else {"Plex": 100}
+        server_dist = (
+            {s: int(round((count / total_server_counts) * 100)) for s, count in servers.items()}
+            if servers
+            else {"Plex": 100}
+        )
 
         top_devs = [{"device": d, "hours": round(m / 60.0, 1)} for d, m in devices.most_common(5)]
         if not is_admin and not demo:
-            top_devs = [{"device": f"Player {i+1}", "hours": d["hours"]} for i, d in enumerate(top_devs)]
+            top_devs = [{"device": f"Player {i + 1}", "hours": d["hours"]} for i, d in enumerate(top_devs)]
 
-        top_sh = [{"show": s, "episodes": shows[s], "hours": round(show_mins[s] / 60.0, 1)} for s, _ in shows.most_common(5)]
+        top_sh = [
+            {"show": s, "episodes": shows[s], "hours": round(show_mins[s] / 60.0, 1)} for s, _ in shows.most_common(5)
+        ]
         top_genres = [{"genre": g, "count": count} for g, count in genres_counter.most_common(5)]
 
         return {
@@ -506,13 +564,13 @@ class AnalyticsManager:
 
 
 @lru_cache(maxsize=1)
-def _legacy_default():
+def _legacy_default() -> AnalyticsManager:
     """Construct the compatibility default only when explicitly requested."""
     Config.ensure_environment()
     return AnalyticsManager()
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "analytics_mgr":
         return _legacy_default()
     raise AttributeError(name)

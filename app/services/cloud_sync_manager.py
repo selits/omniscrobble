@@ -23,14 +23,9 @@ from threading import Lock
 from typing import Any, Callable, Optional
 
 from app.clocks import Clock, resolve_clock
+from app.config import Config
+from app.services.atomic_writer import atomic_write_json, atomic_write_text
 from app.services.log_manager import sanitize_credentials, sanitize_diagnostic_data
-
-try:
-    from app.config import Config
-    from app.services.atomic_writer import atomic_write_json, atomic_write_text
-except ImportError:
-    from atomic_writer import atomic_write_json, atomic_write_text
-    from config import Config
 
 logger = logging.getLogger("omniscrobble.cloud_sync")
 
@@ -44,7 +39,7 @@ class CloudSyncManager:
         self,
         config: type[Config] = Config,
         *,
-        settings=None,
+        settings: Any = None,
         clock: Clock | None = None,
         sanitize_text: Callable[[str], str] = sanitize_credentials,
     ):
@@ -65,7 +60,7 @@ class CloudSyncManager:
         self._last_state: dict[str, Any] = self._load_state()
 
     @property
-    def settings(self):
+    def settings(self) -> Any:
         if self._settings is not None:
             return self._settings
         from app.services.settings_manager import settings_mgr
@@ -137,7 +132,7 @@ class CloudSyncManager:
             return mark_pending and marker.is_file()
 
     def write_diary_snapshot(
-        self, diary, *, existing_only: bool = False, invalidate_existing: bool = False
+        self, diary: Any, *, existing_only: bool = False, invalidate_existing: bool = False
     ) -> dict[str, Any] | None:
         """Replace the app-managed CSV with a fresh policy-checked projection."""
         with self._snapshot_lock:
@@ -265,7 +260,8 @@ class CloudSyncManager:
                     task_results[task]["manual_conflicts_skipped"] = result["manual_conflicts_skipped"]
                 if task == "server_reconciliation":
                     imports = [
-                        item for item in result.get("items", [])
+                        item
+                        for item in result.get("items", [])
                         if isinstance(item, dict)
                         and item.get("action") == "sync_to_trakt"
                         and item.get("status") == "success"
@@ -274,9 +270,7 @@ class CloudSyncManager:
                         recorded_at = datetime.fromtimestamp(self._clock(), timezone.utc).isoformat()
                         existing = self._last_state.get("recent_history_imports", [])
                         history = (
-                            [item for item in existing if isinstance(item, dict)]
-                            if isinstance(existing, list)
-                            else []
+                            [item for item in existing if isinstance(item, dict)] if isinstance(existing, list) else []
                         )
                         history.extend(
                             {
@@ -426,13 +420,13 @@ class CloudSyncManager:
 
 
 @lru_cache(maxsize=1)
-def _legacy_default():
+def _legacy_default() -> CloudSyncManager:
     """Construct the compatibility default only when explicitly requested."""
     Config.ensure_environment()
     return CloudSyncManager()
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "cloud_sync_mgr":
         return _legacy_default()
     raise AttributeError(name)

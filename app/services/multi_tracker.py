@@ -16,7 +16,7 @@ import copy
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from app.clients.anilist_client import AniListClient
 from app.clients.letterboxd_client import LetterboxdClient
@@ -52,11 +52,11 @@ class MultiTrackerManager:
         letterboxd_client: Optional[LetterboxdClient] = None,
         anime_resolver: Optional[AnimeResolver] = None,
         *,
-        settings=None,
+        settings: Any = None,
         trakt_client: TraktClient | None = None,
         eligibility_policy: EligibilityPolicy | None = None,
-        notifier_service=None,
-        task_factory=None,
+        notifier_service: Any = None,
+        task_factory: Any = None,
         clock: Clock | None = None,
         transport_factory: TransportFactory | None = None,
         sleep: Sleep | None = None,
@@ -98,7 +98,7 @@ class MultiTrackerManager:
         )
 
     @property
-    def settings(self):
+    def settings(self) -> Any:
         if self._settings is not None:
             return self._settings
         from app.services.settings_manager import settings_mgr
@@ -114,7 +114,7 @@ class MultiTrackerManager:
         return policy
 
     @property
-    def notifier(self):
+    def notifier(self) -> Any:
         if self._notifier is not None:
             return self._notifier
         from app.services.notifier import notifier
@@ -276,8 +276,10 @@ class MultiTrackerManager:
         ):
             results["trackers"].append("trakt")
             try:
-                phase = action if action in {"start", "pause"} else "stop"
-                adapter = TraktDeliveryAdapter(trakt_client)
+                trakt_phase: Literal["start", "pause", "stop"] = (
+                    "start" if action == "start" else ("pause" if action == "pause" else "stop")
+                )
+                trakt_adapter = TraktDeliveryAdapter(trakt_client)
                 if is_completion:
                     if direct_history:
                         payload = media.to_trakt_history_payload(watched_at=watched_at)
@@ -285,20 +287,20 @@ class MultiTrackerManager:
                         payload = media.to_trakt_scrobble_payload()
                         payload["progress"] = round(float(progress), 1)
 
-                    def send_completion():
+                    def send_trakt_completion() -> Any:
                         if direct_history:
-                            return adapter.write_history(payload)
-                        return adapter.playback("stop", media, progress)
+                            return trakt_adapter.write_history(payload)
+                        return trakt_adapter.playback("stop", media, progress)
 
                     request = (
                         trakt_completion_send(
-                            "sync_history" if direct_history else "scrobble_stop", payload, send_completion
+                            "sync_history" if direct_history else "scrobble_stop", payload, send_trakt_completion
                         )
                         if trakt_completion_send is not None
-                        else send_completion()
+                        else send_trakt_completion()
                     )
                 else:
-                    request = adapter.playback(phase, media, progress)
+                    request = trakt_adapter.playback(trakt_phase, media, progress)
                 trakt_res = await self.eligibility.send(
                     media,
                     "trakt",
@@ -348,26 +350,28 @@ class MultiTrackerManager:
         ):
             results["trackers"].append("simkl")
             try:
-                phase = action if action in {"start", "pause"} else "stop"
-                adapter = SimklDeliveryAdapter(self.simkl_client)
+                simkl_phase: Literal["start", "pause", "stop"] = (
+                    "start" if action == "start" else ("pause" if action == "pause" else "stop")
+                )
+                simkl_adapter = SimklDeliveryAdapter(self.simkl_client)
                 if is_completion:
                     native_stop = action == "stop" and not direct_history
                     timestamp = watched_at or datetime.fromtimestamp(self._clock(), timezone.utc).isoformat()
 
-                    def send_completion():
+                    def send_simkl_completion() -> Any:
                         if native_stop:
-                            return adapter.playback("stop", media, progress)
-                        return adapter.write_history(media, timestamp)
+                            return simkl_adapter.playback("stop", media, progress)
+                        return simkl_adapter.write_history(media, timestamp)
 
                     request = (
-                        simkl_completion_send(send_completion, native_stop, timestamp)
+                        simkl_completion_send(send_simkl_completion, native_stop, timestamp)
                         if simkl_completion_send is not None
-                        else send_completion()
+                        else send_simkl_completion()
                     )
                 elif action == "stop":
-                    request = adapter.stop_uncompleted(media, progress)
+                    request = simkl_adapter.stop_uncompleted(media, progress)
                 else:
-                    request = adapter.playback(phase, media, progress)
+                    request = simkl_adapter.playback(simkl_phase, media, progress)
                 simkl_res = await self.eligibility.send(
                     media,
                     "simkl",
@@ -699,7 +703,8 @@ class MultiTrackerManager:
         ):
             try:
                 lb_res = await self.write_letterboxd_entry(
-                    media, media.rating,
+                    media,
+                    media.rating,
                     source_service="dashboard" if media.event == "manual.scrobble" else None,
                 )
                 if lb_res.get("status") == "error":
@@ -1112,14 +1117,16 @@ class MultiTrackerManager:
 
     async def get_status(self) -> dict[str, Any]:
         """Return connectivity, authentication, and categorization diagnostics for all trackers."""
-        return self._tracker_status({
-            "trakt": {"authenticated": bool(self.trakt_client and self.trakt_client.is_authenticated())},
-            "simkl": await self.simkl_client.check_connection(),
-            "anilist": await self.anilist_client.check_connection(),
-            "myanimelist": await self.mal_client.check_connection(),
-            "tmdb": await self.tmdb_client.check_connection(),
-            "letterboxd": await self.letterboxd_client.check_connection(),
-        })
+        return self._tracker_status(
+            {
+                "trakt": {"authenticated": bool(self.trakt_client and self.trakt_client.is_authenticated())},
+                "simkl": await self.simkl_client.check_connection(),
+                "anilist": await self.anilist_client.check_connection(),
+                "myanimelist": await self.mal_client.check_connection(),
+                "tmdb": await self.tmdb_client.check_connection(),
+                "letterboxd": await self.letterboxd_client.check_connection(),
+            }
+        )
 
     async def close(self) -> None:
         """Close underlying client sessions."""

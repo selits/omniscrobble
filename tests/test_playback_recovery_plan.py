@@ -1696,4 +1696,3 @@ def test_phase8_dashboard_playback_deferred_and_reauth_indicators():
     )
     assert "Reauth Required" in cowatch_html
     assert "Reauthorize &rarr;" in cowatch_html
-
