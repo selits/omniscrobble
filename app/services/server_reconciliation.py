@@ -306,6 +306,191 @@ def trakt_rating_payload(item: Record, rating: float) -> Record:
     return {"episodes": [{"rating": round(rating), "ids": item.get("ids")}]}
 
 
+@dataclass
+class SimklLibrary:
+    """Indices for Simkl watched history and user ratings, keeping movies and episodes separate."""
+
+    movies: IdentityIndex[Record] = field(default_factory=IdentityIndex)
+    episodes: IdentityIndex[Record] = field(default_factory=IdentityIndex)
+    movie_ratings: IdentityIndex[int] = field(default_factory=IdentityIndex)
+    episode_ratings: IdentityIndex[int] = field(default_factory=IdentityIndex)
+
+    def add_history(self, movies: list[Record], shows: list[Record]) -> None:
+        for row in movies:
+            movie = row.get("movie") or row
+            identity = movie_identity(movie)
+            status = str(row.get("status") or movie.get("status") or "completed").lower()
+            if status == "completed" or row.get("last_watched_at") or movie.get("last_watched_at"):
+                self.movies.add(identity, row)
+            rating = row.get("user_rating") if row.get("user_rating") is not None else movie.get("user_rating")
+            parsed_rating = _parse_rating(rating)
+            if parsed_rating is not None and 1 <= round(parsed_rating) <= 10:
+                self.movie_ratings.add(identity, round(parsed_rating))
+        for row in shows:
+            show = row.get("show") or row.get("anime") or row
+            for season in row.get("seasons", []):
+                if not isinstance(season, dict):
+                    continue
+                for episode in season.get("episodes", []):
+                    if not isinstance(episode, dict):
+                        continue
+                    if not (episode.get("watched") or episode.get("completed") or episode.get("watched_at")):
+                        continue
+                    ep_key = episode_identity(show, season.get("number"), episode.get("number"))
+                    self.episodes.add(ep_key, episode)
+                    ep_rating = _parse_rating(episode.get("user_rating"))
+                    if ep_rating is not None and 1 <= round(ep_rating) <= 10:
+                        self.episode_ratings.add(
+                            episode_identity(show, season.get("number"), episode.get("number"), ratings=True),
+                            round(ep_rating),
+                        )
+
+    def compare(self, server_name: str, kind: str, rows: list[Record], *, ratings: bool) -> list[Record]:
+        differences: list[Record] = []
+        for row in rows:
+            if kind == "movie":
+                server_title = row["title"]
+                series = season = episode = None
+                key = movie_identity(row)
+                watched = self.movies.match(key)
+                rating = self.movie_ratings.match(key)
+            else:
+                server_title = row.get("title", "")
+                series = row.get("series_title", "")
+                coordinates = episode_numbers(row.get("season"), row.get("episode"))
+                if coordinates is None:
+                    continue
+                season, episode = coordinates
+                show = {"ids": row.get("series_ids"), "title": series, "year": row.get("series_year")}
+                key = episode_identity(show, season, episode)
+                watched = self.episodes.match(key)
+                rating = self.episode_ratings.match(episode_identity(show, season, episode, ratings=True))
+            if watched.ambiguous:
+                continue
+            played = watched.value is not None
+            watched_at = None
+            if watched.value is not None:
+                watched_at = watched.value.get("last_watched_at") or watched.value.get("watched_at")
+            discrepancy = classify_simkl(
+                server_name,
+                kind,
+                row,
+                server_title,
+                series,
+                season,
+                episode,
+                played,
+                rating.value,
+                ratings,
+                simkl_watched_at=watched_at,
+            )
+            if discrepancy is not None:
+                if discrepancy["status"] == "simkl_only" and watched.value is not None:
+                    source = (watched.value.get("movie") or {}) if kind == "movie" else watched.value
+                    runtime_ms = catalog_runtime_ms(source.get("runtime"))
+                    if runtime_ms is not None:
+                        discrepancy["duration_ms"] = runtime_ms
+                differences.append(discrepancy)
+        return differences
+
+
+def classify_simkl(
+    server: str,
+    kind: str,
+    row: Record,
+    title: str,
+    series: str | None,
+    season: int | None,
+    episode: int | None,
+    simkl_watched: bool,
+    simkl_rating: int | None,
+    ratings_enabled: bool,
+    *,
+    simkl_watched_at: object | None = None,
+) -> Record | None:
+    server_watched = row.get("is_watched", False)
+    server_rating = row.get("user_rating")
+    if simkl_watched and not server_watched:
+        status, action = "simkl_only", f"mark_{server}_watched"
+    elif server_watched and not simkl_watched:
+        status, action = f"{server}_only", "sync_to_simkl"
+    elif (
+        ratings_enabled and simkl_rating is not None and (server_rating is None or round(server_rating) != simkl_rating)
+    ):
+        status, action = "rating_mismatch", f"sync_rating_to_{server}"
+    else:
+        return None
+
+    rating_key = row["rating_key"]
+    return {
+        "id": f"simkl:{server}:{kind}:{rating_key}",
+        "mode": "server_to_simkl",
+        "tracker": "simkl",
+        "server": server,
+        "type": kind,
+        "title": title,
+        "series_title": series,
+        "season": season,
+        "episode": episode,
+        "year": row.get("year"),
+        "rating_key": rating_key,
+        "ids": row.get("ids") or {},
+        "status": status,
+        "server_watched": server_watched,
+        "plex_watched": server_watched,
+        "simkl_watched": simkl_watched,
+        "trakt_watched": False,
+        "server_rating": server_rating,
+        "plex_rating": server_rating,
+        "simkl_rating": simkl_rating,
+        "trakt_rating": None,
+        "action_recommended": action,
+        "watched_at": simkl_watched_at if status == "simkl_only" else row.get("last_viewed_at"),
+        **{
+            key: row[key]
+            for key in ("series_ids", "series_year", "library_section_title", "duration_ms", "file_path")
+            if row.get(key) is not None
+        },
+    }
+
+
+def simkl_history_payload(item: Record) -> Record:
+    if item["type"] == "movie":
+        entry: Record = {"title": item["title"], "year": item.get("year")}
+        if item.get("ids"):
+            entry["ids"] = dict(item["ids"])
+        return {"movies": [entry]}
+    show_entry: Record = {
+        "title": item.get("series_title") or item["title"],
+        "seasons": [{"number": item.get("season", 1), "episodes": [{"number": item.get("episode", 1)}]}],
+    }
+    if item.get("series_year") is not None:
+        show_entry["year"] = item["series_year"]
+    if item.get("series_ids"):
+        show_entry["ids"] = dict(item["series_ids"])
+    return {"shows": [show_entry]}
+
+
+def simkl_rating_payload(item: Record, rating: float) -> Record:
+    score = max(1, min(10, round(rating)))
+    if item["type"] == "movie":
+        entry: Record = {"title": item["title"], "year": item.get("year"), "rating": score}
+        if item.get("ids"):
+            entry["ids"] = dict(item["ids"])
+        return {"movies": [entry]}
+    show_entry: Record = {
+        "title": item.get("series_title") or item["title"],
+        "seasons": [
+            {"number": item.get("season", 1), "episodes": [{"number": item.get("episode", 1), "rating": score}]}
+        ],
+    }
+    if item.get("series_year") is not None:
+        show_entry["year"] = item["series_year"]
+    if item.get("series_ids"):
+        show_entry["ids"] = dict(item["series_ids"])
+    return {"shows": [show_entry]}
+
+
 def _parse_rating(value: object) -> float | None:
     if isinstance(value, bool) or value is None:
         return None

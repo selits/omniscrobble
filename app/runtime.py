@@ -4728,7 +4728,7 @@ self.addEventListener('fetch', (event) => {{
         request: Request,
         force: bool = False,
         server: Optional[str] = None,
-        mode: Literal["server_to_trakt", "server_to_server"] = "server_to_trakt",
+        mode: Literal["server_to_trakt", "server_to_simkl", "server_to_server"] = "server_to_trakt",
         source_server: Optional[str] = None,
         target_server: Optional[str] = None,
         cursor: Optional[int] = None,
@@ -4751,6 +4751,8 @@ self.addEventListener('fetch', (event) => {{
                 demo_diff = self.demo_mgr.get_demo_server_to_server_reconciliation(
                     norm_source or "plex", norm_target or "jellyfin"
                 )
+            elif mode == "server_to_simkl":
+                demo_diff = self.demo_mgr.get_demo_simkl_reconciliation(server or "plex")
             else:
                 demo_diff = self.demo_mgr.get_demo_reconciliation()
             total_cnt = len(demo_diff)

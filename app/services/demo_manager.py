@@ -689,6 +689,66 @@ class DemoManager:
             },
         ]
 
+    def get_demo_simkl_reconciliation(self, server: str = "plex") -> list[dict[str, Any]]:
+        """Return simulated Media Server <-> Simkl reconciliation discrepancies for demo mode."""
+        srv = (server or "plex").strip().lower()
+        if srv not in ("plex", "jellyfin", "emby"):
+            srv = "plex"
+        return [
+            {
+                "id": f"simkl:{srv}:movie:501",
+                "mode": "server_to_simkl",
+                "tracker": "simkl",
+                "server": srv,
+                "type": "movie",
+                "title": "Spirited Away",
+                "series_title": None,
+                "season": None,
+                "episode": None,
+                "year": 2001,
+                "rating_key": "501",
+                "ids": {"imdb": "tt0245429", "tmdb": "129", "simkl": "2608"},
+                "status": "simkl_only",
+                "server_watched": False,
+                "plex_watched": False,
+                "simkl_watched": True,
+                "trakt_watched": False,
+                "server_rating": None,
+                "plex_rating": None,
+                "simkl_rating": 10,
+                "trakt_rating": None,
+                "action_recommended": f"mark_{srv}_watched",
+                "watched_at": "2026-09-26T18:30:00Z",
+            },
+            {
+                "id": f"simkl:{srv}:episode:502",
+                "mode": "server_to_simkl",
+                "tracker": "simkl",
+                "server": srv,
+                "type": "episode",
+                "title": "The End of the Journey",
+                "series_title": "Frieren: Beyond Journey's End",
+                "season": 1,
+                "episode": 1,
+                "year": 2023,
+                "series_year": 2023,
+                "rating_key": "502",
+                "ids": {},
+                "series_ids": {"imdb": "tt29930773", "tvdb": "424759"},
+                "status": f"{srv}_only",
+                "server_watched": True,
+                "plex_watched": True,
+                "simkl_watched": False,
+                "trakt_watched": False,
+                "server_rating": 9.0,
+                "plex_rating": 9.0,
+                "simkl_rating": None,
+                "trakt_rating": None,
+                "action_recommended": "sync_to_simkl",
+                "watched_at": "2026-09-25T14:10:00Z",
+            },
+        ]
+
     def get_demo_server_to_server_reconciliation(
         self, source_server: str = "plex", target_server: str = "jellyfin"
     ) -> list[dict[str, Any]]:

@@ -39,6 +39,9 @@ from app.services.tracker_reconciliation import (
 )
 
 if TYPE_CHECKING:
+    from app.clients.anilist_client import AniListClient
+    from app.clients.mal_client import MyAnimeListClient
+    from app.services.anime_resolver import AnimeResolver
     from app.services.match_override_manager import MatchOverrideManager
 
 logger = logging.getLogger("omniscrobble.cross_sync")
@@ -52,10 +55,12 @@ _BATCH_ORDER = (
 )
 _SIMKL_DIRECTIONS = {"trakt_to_simkl", "simkl_to_trakt"}
 _TMDB_DIRECTIONS = {"trakt_to_tmdb", "tmdb_to_trakt"}
+_ANIME_DIRECTIONS = {"trakt_to_anilist", "simkl_to_anilist", "trakt_to_mal", "simkl_to_mal"}
+_ANIME_PACING_SECONDS = 0.75
 
 
 class CrossTrackerSyncManager:
-    """Reconciles Trakt and Simkl history, plus Trakt/TMDb ratings."""
+    """Reconciles Trakt, Simkl, TMDb, AniList, and MyAnimeList history and ratings."""
 
     def __init__(
         self,
@@ -64,6 +69,9 @@ class CrossTrackerSyncManager:
         tmdb_client: Optional[TMDbClient] = None,
         provenance_file: Optional[Path] = None,
         *,
+        anilist_client: Optional[AniListClient] = None,
+        mal_client: Optional[MyAnimeListClient] = None,
+        anime_resolver: Optional[AnimeResolver] = None,
         task_factory: Any = None,
         clock: Clock | None = None,
         sleep: Sleep | None = None,
@@ -81,6 +89,9 @@ class CrossTrackerSyncManager:
         self.trakt = trakt_client
         self.simkl = simkl_client
         self.tmdb = tmdb_client
+        self.anilist = anilist_client
+        self.mal = mal_client
+        self.anime_resolver = anime_resolver
         self.provenance_file = Path(provenance_file) if provenance_file else None
         self._provenance: list[dict[str, Any]] = self._load_provenance()
         self._lock = asyncio.Lock()
@@ -140,7 +151,7 @@ class CrossTrackerSyncManager:
         for item in items:
             sync_type = item.get("sync_type")
             direction = str(item.get("direction") or "")
-            if sync_type == "watched" and direction in {"simkl_to_trakt", "trakt_to_simkl"}:
+            if sync_type == "watched" and direction in ({"simkl_to_trakt", "trakt_to_simkl"} | _ANIME_DIRECTIONS):
                 self._provenance.append(
                     {
                         "item_id": item.get("id"),
@@ -186,6 +197,12 @@ class CrossTrackerSyncManager:
     def _tmdb_ratings_ready(self) -> bool:
         return bool(self.tmdb and self.tmdb.is_authenticated())
 
+    def _anilist_ready(self) -> bool:
+        return bool(self.anilist and self.anilist.is_authenticated())
+
+    def _mal_ready(self) -> bool:
+        return bool(self.mal and self.mal.is_authenticated())
+
     def is_configured(self, demo: bool = False) -> bool:
         """Check if both Trakt and Simkl are authenticated and ready."""
         if demo:
@@ -203,6 +220,8 @@ class CrossTrackerSyncManager:
                 "trakt_authenticated": True,
                 "simkl_authenticated": True,
                 "tmdb_authenticated": True,
+                "anilist_authenticated": True,
+                "mal_authenticated": True,
                 "is_scanning": False,
                 "is_syncing": False,
                 "last_scan_time": self._last_scan_time or (self._clock() - 1200),
@@ -213,6 +232,10 @@ class CrossTrackerSyncManager:
                     "simkl_to_trakt": len([d for d in demo_diff if d.get("direction") == "simkl_to_trakt"]),
                     "trakt_to_tmdb": len([d for d in demo_diff if d.get("direction") == "trakt_to_tmdb"]),
                     "tmdb_to_trakt": len([d for d in demo_diff if d.get("direction") == "tmdb_to_trakt"]),
+                    "trakt_to_anilist": len([d for d in demo_diff if d.get("direction") == "trakt_to_anilist"]),
+                    "simkl_to_anilist": len([d for d in demo_diff if d.get("direction") == "simkl_to_anilist"]),
+                    "trakt_to_mal": len([d for d in demo_diff if d.get("direction") == "trakt_to_mal"]),
+                    "simkl_to_mal": len([d for d in demo_diff if d.get("direction") == "simkl_to_mal"]),
                 },
                 "sync_progress": self._sync_progress,
             }
@@ -220,16 +243,21 @@ class CrossTrackerSyncManager:
         trakt_auth = bool(self.trakt and self.trakt.is_authenticated())
         simkl_auth = bool(self.simkl and self.simkl.is_authenticated())
         tmdb_auth = self._tmdb_ratings_ready()
+        anilist_auth = self._anilist_ready()
+        mal_auth = self._mal_ready()
         diff_count = len(self._last_diff)
 
         t_to_s = len([d for d in self._last_diff if d.get("direction") == "trakt_to_simkl"])
         s_to_t = len([d for d in self._last_diff if d.get("direction") == "simkl_to_trakt"])
+        anime_ready = anilist_auth or mal_auth
 
         return {
-            "configured": trakt_auth and (simkl_auth or tmdb_auth),
+            "configured": (trakt_auth and (simkl_auth or tmdb_auth or anime_ready)) or (simkl_auth and anime_ready),
             "trakt_authenticated": trakt_auth,
             "simkl_authenticated": simkl_auth,
             "tmdb_authenticated": tmdb_auth,
+            "anilist_authenticated": anilist_auth,
+            "mal_authenticated": mal_auth,
             "is_scanning": self._is_scanning,
             "is_syncing": self._is_syncing,
             "last_scan_time": self._last_scan_time,
@@ -240,6 +268,10 @@ class CrossTrackerSyncManager:
                 "simkl_to_trakt": s_to_t,
                 "trakt_to_tmdb": len([d for d in self._last_diff if d.get("direction") == "trakt_to_tmdb"]),
                 "tmdb_to_trakt": len([d for d in self._last_diff if d.get("direction") == "tmdb_to_trakt"]),
+                "trakt_to_anilist": len([d for d in self._last_diff if d.get("direction") == "trakt_to_anilist"]),
+                "simkl_to_anilist": len([d for d in self._last_diff if d.get("direction") == "simkl_to_anilist"]),
+                "trakt_to_mal": len([d for d in self._last_diff if d.get("direction") == "trakt_to_mal"]),
+                "simkl_to_mal": len([d for d in self._last_diff if d.get("direction") == "simkl_to_mal"]),
             },
             "sync_progress": self._sync_progress,
         }
@@ -261,6 +293,10 @@ class CrossTrackerSyncManager:
             getattr(self.tmdb, "api_key", None),
             getattr(self.tmdb, "access_token", None),
             getattr(self.tmdb, "session_id", None),
+            id(self.anilist),
+            getattr(self.anilist, "access_token", None),
+            id(self.mal),
+            getattr(self.mal, "access_token", None),
         )
         return sha256(json.dumps([str(value) for value in values]).encode()).digest()
 
@@ -282,11 +318,16 @@ class CrossTrackerSyncManager:
 
         trakt_ready = bool(self.trakt and self.trakt.is_authenticated())
         simkl_ready = bool(self.simkl and self.simkl.is_authenticated())
-        if not trakt_ready:
-            logger.warning("Cross-tracker scan aborted: Trakt must be authenticated.")
+        anilist_ready = self._anilist_ready()
+        mal_ready = self._mal_ready()
+        anime_ready = anilist_ready or mal_ready
+        if not trakt_ready and not (simkl_ready and anime_ready):
+            logger.warning("Cross-tracker scan aborted: Trakt or Simkl+AniList/MAL must be authenticated.")
             self._clear_scan()
             if require_fresh:
-                raise RuntimeError("Trakt authentication is required for reconciliation.")
+                raise RuntimeError(
+                    "Trakt, or Simkl with AniList/MAL, must be authenticated for cross-tracker reconciliation."
+                )
             return []
 
         if self._is_scanning and not (force or require_fresh):
@@ -302,7 +343,7 @@ class CrossTrackerSyncManager:
             completed_scopes: list[list[dict[str, Any]]] = []
             try:
                 connection = self._connection_stamp()
-                if simkl_ready:
+                if trakt_ready and simkl_ready:
                     try:
                         logger.info("Starting cross-tracker library reconciliation scan (Trakt <-> Simkl)...")
                         completed_scopes.append(await self._scan_trakt_simkl())
@@ -310,12 +351,26 @@ class CrossTrackerSyncManager:
                         failures.append(e)
                         logger.error("Trakt–Simkl scan failed; cached actions were invalidated: %s", e)
 
-                if self._tmdb_ratings_ready():
+                if trakt_ready and self._tmdb_ratings_ready():
                     try:
                         completed_scopes.append(await self._scan_trakt_tmdb_ratings())
                     except Exception as e:
                         failures.append(e)
                         logger.error("Trakt–TMDb scan failed; cached actions were invalidated: %s", e)
+
+                if anime_ready and (trakt_ready or simkl_ready):
+                    try:
+                        completed_scopes.append(
+                            await self._scan_anime_targets(
+                                trakt_ready=trakt_ready,
+                                simkl_ready=simkl_ready,
+                                anilist_ready=anilist_ready,
+                                mal_ready=mal_ready,
+                            )
+                        )
+                    except Exception as e:
+                        failures.append(e)
+                        logger.error("Anime cross-sync scan failed; cached actions were invalidated: %s", e)
 
                 if connection != self._connection_stamp():
                     raise RuntimeError("Tracker credentials changed during the scan. Scan again.")
@@ -368,6 +423,177 @@ class CrossTrackerSyncManager:
         tmdb_movies = await self.tmdb.get_rated_items("movie")
         tmdb_shows = await self.tmdb.get_rated_items("tv")
         return compare_trakt_tmdb(trakt_ratings, tmdb_movies, tmdb_shows)
+
+    @staticmethod
+    def _highest_watched_episode(seasons: Any) -> tuple[int, int, str | None]:
+        highest_ep = 0
+        highest_season = 1
+        latest_watched_at: str | None = None
+        if not isinstance(seasons, list):
+            return highest_season, highest_ep, latest_watched_at
+        for season in seasons:
+            if not isinstance(season, dict):
+                continue
+            s_num = int(season.get("number") or 1)
+            for ep in season.get("episodes", []) or []:
+                if not isinstance(ep, dict):
+                    continue
+                if not (ep.get("watched") or ep.get("completed") or ep.get("watched_at") or ep.get("plays")):
+                    continue
+                ep_num = int(ep.get("number") or 0)
+                if ep_num >= highest_ep:
+                    highest_ep = ep_num
+                    highest_season = s_num
+                ts = ep.get("last_watched_at") or ep.get("watched_at")
+                if isinstance(ts, str) and (latest_watched_at is None or ts > latest_watched_at):
+                    latest_watched_at = ts
+        return highest_season, highest_ep, latest_watched_at
+
+    async def _resolve_anime_ids(
+        self, title: str, year: int | None, raw_ids: dict[str, Any]
+    ) -> tuple[int | None, int | None]:
+        def _as_int(value: Any) -> int | None:
+            if value is None or isinstance(value, bool):
+                return None
+            try:
+                parsed = int(str(value).strip())
+            except ValueError:
+                return None
+            return parsed if parsed > 0 else None
+
+        show_ids = {k: v for k, v in (raw_ids or {}).items() if v is not None}
+        anilist_id = _as_int(show_ids.get("anilist"))
+        mal_id = _as_int(show_ids.get("mal"))
+        if anilist_id and mal_id:
+            return anilist_id, mal_id
+        media = ParsedMedia(
+            event="cross_tracker_sync",
+            username="",
+            media_type="show",
+            title=title,
+            show_title=title,
+            show_year=year,
+            year=year,
+            ids=show_ids,
+            show_ids=show_ids,
+            ids_scope="show",
+        )
+        if self.match_override_mgr is not None:
+            media, _ = self.match_override_mgr.apply_to_media(media, record_hit=False)
+            anilist_id = anilist_id or _as_int(media.show_ids.get("anilist") or media.ids.get("anilist"))
+            mal_id = mal_id or _as_int(media.show_ids.get("mal") or media.ids.get("mal"))
+        if (not anilist_id or not mal_id) and self.anime_resolver is not None:
+            resolved = await self.anime_resolver.resolve(media)
+            if isinstance(resolved, dict):
+                anilist_id = anilist_id or _as_int(resolved.get("anilist_id"))
+                mal_id = mal_id or _as_int(resolved.get("mal_id"))
+        return anilist_id, mal_id
+
+    async def _scan_anime_targets(
+        self,
+        *,
+        trakt_ready: bool,
+        simkl_ready: bool,
+        anilist_ready: bool,
+        mal_ready: bool,
+    ) -> list[dict[str, Any]]:
+        """Build anime progress/rating cross-sync actions from Trakt and Simkl into AniList/MAL."""
+        items: list[dict[str, Any]] = []
+        sources: list[tuple[str, list[dict[str, Any]]]] = []
+        if trakt_ready and self.trakt is not None:
+            trakt_shows = await self.trakt.get_watched_shows()
+            sources.append(("trakt", trakt_shows if isinstance(trakt_shows, list) else []))
+        if simkl_ready and self.simkl is not None:
+            simkl_anime = extract_simkl_items(await self.simkl.get_all_items("anime"), "anime")
+            sources.append(("simkl", simkl_anime))
+
+        for source_name, rows in sources:
+            for row in rows:
+                show = row.get("show") or row.get("anime") or row
+                if not isinstance(show, dict):
+                    continue
+                title = str(show.get("title") or "").strip()
+                if not title:
+                    continue
+                year = show.get("year") if isinstance(show.get("year"), int) else None
+                raw_ids = dict(show.get("ids") or {})
+                # For Trakt, only process explicit anime so general TV shows are not sent to AniList/MAL.
+                if source_name == "trakt":
+                    has_anime_id = any(raw_ids.get(k) for k in ("anilist", "mal", "anidb"))
+                    is_explicit = False
+                    if not has_anime_id and self.anime_resolver is not None:
+                        probe = ParsedMedia(
+                            event="cross_tracker_sync",
+                            username="",
+                            media_type="show",
+                            title=title,
+                            show_title=title,
+                            show_year=year,
+                            year=year,
+                            ids=raw_ids,
+                            show_ids=raw_ids,
+                            ids_scope="show",
+                        )
+                        is_explicit = self.anime_resolver.is_explicit_anime(probe)
+                    if not (has_anime_id or is_explicit):
+                        continue
+
+                season_num, ep_num, watched_at = self._highest_watched_episode(row.get("seasons"))
+                if ep_num <= 0:
+                    continue
+                anilist_id, mal_id = await self._resolve_anime_ids(title, year, raw_ids)
+                if anilist_id is not None:
+                    raw_ids["anilist"] = anilist_id
+                if mal_id is not None:
+                    raw_ids["mal"] = mal_id
+                rating_raw = row.get("user_rating") if row.get("user_rating") is not None else show.get("user_rating")
+                source_rating = (
+                    rating_raw if isinstance(rating_raw, (int, float)) and not isinstance(rating_raw, bool) else None
+                )
+
+                if anilist_ready and anilist_id is not None:
+                    direction = f"{source_name}_to_anilist"
+                    items.append(
+                        {
+                            "id": f"anime:{direction}:{anilist_id}:ep{ep_num}",
+                            "media_type": "show",
+                            "title": title,
+                            "show_title": title,
+                            "year": year,
+                            "season": season_num,
+                            "episode": ep_num,
+                            "direction": direction,
+                            "sync_type": "watched",
+                            "source_status": f"Ep {ep_num}",
+                            "target_status": "sync progress",
+                            "source_rating": source_rating,
+                            "target_rating": None,
+                            "ids": dict(raw_ids),
+                            "watched_at": watched_at,
+                        }
+                    )
+                if mal_ready and mal_id is not None:
+                    direction = f"{source_name}_to_mal"
+                    items.append(
+                        {
+                            "id": f"anime:{direction}:{mal_id}:ep{ep_num}",
+                            "media_type": "show",
+                            "title": title,
+                            "show_title": title,
+                            "year": year,
+                            "season": season_num,
+                            "episode": ep_num,
+                            "direction": direction,
+                            "sync_type": "watched",
+                            "source_status": f"Ep {ep_num}",
+                            "target_status": "sync progress",
+                            "source_rating": source_rating,
+                            "target_rating": None,
+                            "ids": dict(raw_ids),
+                            "watched_at": watched_at,
+                        }
+                    )
+        return items
 
     def _resolve_rating_conflicts(
         self,
@@ -454,10 +680,25 @@ class CrossTrackerSyncManager:
 
         has_tmdb_actions = any(item.get("direction") in _TMDB_DIRECTIONS for item in candidates)
         has_simkl_actions = any(item.get("direction") in _SIMKL_DIRECTIONS for item in candidates)
+        needs_trakt = any(
+            item.get("direction") in (_SIMKL_DIRECTIONS | _TMDB_DIRECTIONS)
+            or str(item.get("direction") or "").startswith("trakt_to_")
+            for item in candidates
+        )
+        needs_simkl_source = any(
+            str(item.get("direction") or "").startswith("simkl_to_") and item.get("direction") not in _SIMKL_DIRECTIONS
+            for item in candidates
+        )
+        has_anilist_actions = any(str(item.get("direction") or "").endswith("_to_anilist") for item in candidates)
+        has_mal_actions = any(str(item.get("direction") or "").endswith("_to_mal") for item in candidates)
+        simkl_authed = bool(self.simkl and self.simkl.is_authenticated())
         if (
-            not (self.trakt and self.trakt.is_authenticated())
+            (needs_trakt and not (self.trakt and self.trakt.is_authenticated()))
             or (has_tmdb_actions and not self._tmdb_ratings_ready())
             or (has_simkl_actions and not self.is_configured())
+            or (needs_simkl_source and not simkl_authed)
+            or (has_anilist_actions and not self._anilist_ready())
+            or (has_mal_actions and not self._mal_ready())
         ):
             return {
                 "status": "error",
@@ -552,6 +793,75 @@ class CrossTrackerSyncManager:
                 else:
                     failed_count += len(batch)
                 self._update_progress(len(batch), len(success_ids), failed_count)
+
+            # Anime progress/rating writes are serial with explicit rate-limit pacing.
+            anime_items = [item for item in items if item.get("direction") in _ANIME_DIRECTIONS]
+            for index, item in enumerate(anime_items):
+                if index > 0:
+                    await self._sleep(_ANIME_PACING_SECONDS)
+                if not self._filter_execution_items([item]):
+                    continue
+                direction = str(item.get("direction") or "")
+                ids = item.get("ids") or {}
+                episode = int(item.get("episode") or 0)
+                if episode <= 0:
+                    failed_count += 1
+                    self._update_progress(1, len(success_ids), failed_count)
+                    continue
+                rating_failed = False
+                if direction.endswith("_to_anilist"):
+                    if self.anilist is None or not ids.get("anilist"):
+                        failed_count += 1
+                        self._update_progress(1, len(success_ids), failed_count)
+                        continue
+                    response = await send_with_eligibility(
+                        lambda: self._scan_write_eligibility(item, connection),
+                        self.anilist.update_progress(int(ids["anilist"]), episode),
+                    )
+                    rating = item.get("source_rating")
+                    if normalize_result(response).state == "success" and rating is not None:
+                        rating_item = {**item, "sync_type": "rating"}
+                        if self._scan_write_eligibility(rating_item, connection).eligible:
+                            await self._sleep(_ANIME_PACING_SECONDS)
+                            rating_response = await send_with_eligibility(
+                                lambda: self._scan_write_eligibility(rating_item, connection),
+                                self.anilist.update_rating(int(ids["anilist"]), float(rating)),
+                            )
+                            if (
+                                not (isinstance(rating_response, dict) and rating_response.get("send_blocked") is True)
+                                and normalize_result(rating_response).state != "success"
+                            ):
+                                rating_failed = True
+                else:
+                    if self.mal is None or not ids.get("mal"):
+                        failed_count += 1
+                        self._update_progress(1, len(success_ids), failed_count)
+                        continue
+                    response = await send_with_eligibility(
+                        lambda: self._scan_write_eligibility(item, connection),
+                        self.mal.update_progress(int(ids["mal"]), episode),
+                    )
+                    rating = item.get("source_rating")
+                    if normalize_result(response).state == "success" and rating is not None:
+                        rating_item = {**item, "sync_type": "rating"}
+                        if self._scan_write_eligibility(rating_item, connection).eligible:
+                            await self._sleep(_ANIME_PACING_SECONDS)
+                            rating_response = await send_with_eligibility(
+                                lambda: self._scan_write_eligibility(rating_item, connection),
+                                self.mal.update_rating(int(ids["mal"]), max(1, min(10, round(float(rating))))),
+                            )
+                            if (
+                                not (isinstance(rating_response, dict) and rating_response.get("send_blocked") is True)
+                                and normalize_result(rating_response).state != "success"
+                            ):
+                                rating_failed = True
+                if isinstance(response, dict) and response.get("send_blocked") is True:
+                    self._sync_progress["skipped"] = int(self._sync_progress.get("skipped", 0)) + 1
+                elif normalize_result(response).state == "success" and not rating_failed:
+                    success_ids.add(item["id"])
+                else:
+                    failed_count += 1
+                self._update_progress(1, len(success_ids), failed_count)
 
             # Remove resolved items from cached diff
             resolved_conflicts = {
@@ -726,6 +1036,18 @@ class CrossTrackerSyncManager:
             decision = self.eligibility.saved_viewing(media, occurred_at=item.get("watched_at"))
             if not decision.eligible:
                 return decision
+            if direction in _ANIME_DIRECTIONS and self.eligibility._anime_progress_guard is not None:
+                ids = item.get("ids") or {}
+                resolved: dict[str, Any] = {
+                    "anilist_id": ids.get("anilist"),
+                    "mal_id": ids.get("mal"),
+                }
+                try:
+                    allowed = bool(self.eligibility._anime_progress_guard(media, resolved))
+                except Exception:
+                    allowed = False
+                if not allowed:
+                    return EligibilityDecision(False, "Cumulative viewing progress was withheld.", "viewing_excluded")
             return self.eligibility.destination(destination, capability, media_type)
         return self.eligibility.execution(media, destination, capability)
 
