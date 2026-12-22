@@ -6,12 +6,14 @@ set -euo pipefail
 
 echo "==> Running pre-push full verification gate..."
 
-# 1. Full test suite (unit + integration + Playwright browsers installed on host)
+# 1. Full test suite (parallel unit/integration + sequential Playwright to reuse browser processes)
 echo "==> Running full pytest suite..."
 if [ -x ".venv/bin/pytest" ]; then
-    .venv/bin/pytest -q
+    .venv/bin/pytest -q -n auto --ignore=tests/test_dashboard_playwright.py
+    .venv/bin/pytest -q tests/test_dashboard_playwright.py
 elif command -v pytest >/dev/null 2>&1; then
-    pytest -q
+    pytest -q -n auto --ignore=tests/test_dashboard_playwright.py
+    pytest -q tests/test_dashboard_playwright.py
 else
     echo "⚠ Error: pytest not found."
     exit 1
