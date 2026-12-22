@@ -3,7 +3,7 @@
 import os
 import re
 import stat
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -86,7 +86,7 @@ async def read_backup_upload(request: Request, limit: int) -> tuple[bytes, str]:
         if size > body_limit:
             raise HTTPException(status_code=413, detail="Backup exceeds the maximum upload size.")
 
-    async def bounded_stream() -> AsyncIterator[bytes]:
+    async def bounded_stream() -> AsyncGenerator[bytes, None]:
         received = 0
         async for chunk in request.stream():
             received += len(chunk)

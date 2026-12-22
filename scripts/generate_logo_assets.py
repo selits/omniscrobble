@@ -14,7 +14,7 @@ ASSETS_DIR = BASE_DIR / "docs" / "assets"
 ASSETS_DIR.mkdir(parents=True, exist_ok=True)
 
 # 1. Core Square App Icon SVG (512x512)
-ICON_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
   <defs>
     <linearGradient id="arrowGradTop" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#38bdf8" />
@@ -74,10 +74,10 @@ ICON_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" widt
     <!-- Play Button Triangle -->
     <polygon points="242,216 296,256 242,296" fill="#f8fafc" stroke="#f8fafc" stroke-width="6" stroke-linejoin="round" />
   </g>
-</svg>'''
+</svg>"""
 
 # 2. Horizontal Header Banner SVG (880x220)
-BANNER_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 220" width="100%" height="100%">
+BANNER_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 220" width="100%" height="100%">
   <defs>
     <linearGradient id="cardBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#0b1120" />
@@ -136,10 +136,10 @@ BANNER_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 220" wi
     <text x="242" y="132" font-family="'Inter', 'Fira Sans', 'DejaVu Sans', system-ui, sans-serif" font-size="22" font-weight="600" fill="#38bdf8">Watch anywhere. Track everywhere.</text>
     <text x="242" y="165" font-family="'Inter', 'Fira Sans', 'DejaVu Sans', system-ui, sans-serif" font-size="14" font-weight="500" fill="#94a3b8">Universal Webhook Bridge &amp; Multi-Tracker Scrobbler</text>
   </g>
-</svg>'''
+</svg>"""
 
 # 3. Social Preview / OpenGraph Card (1280x640)
-SOCIAL_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="100%" height="100%">
+SOCIAL_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="100%" height="100%">
   <defs>
     <linearGradient id="bgCanvasGrad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#090d16" />
@@ -228,7 +228,8 @@ SOCIAL_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" w
       <text x="564" y="20" font-family="'Inter', sans-serif" font-size="12" font-weight="700" fill="#93c5fd" text-anchor="middle">MAL</text>
     </g>
   </g>
-</svg>'''
+</svg>"""
+
 
 def main():
     print("Generating SVG files...")
@@ -241,16 +242,31 @@ def main():
     social_svg_path.write_text(SOCIAL_SVG, encoding="utf-8")
 
     print("Rendering PNGs with rsvg-convert...")
-    subprocess.run(["rsvg-convert", "-w", "512", "-h", "512", str(icon_svg_path), "-o", str(ASSETS_DIR / "icon-512.png")], check=True)
-    subprocess.run(["rsvg-convert", "-w", "192", "-h", "192", str(icon_svg_path), "-o", str(ASSETS_DIR / "icon-192.png")], check=True)
-    subprocess.run(["rsvg-convert", "-w", "64", "-h", "64", str(icon_svg_path), "-o", str(ASSETS_DIR / "favicon.png")], check=True)
-    subprocess.run(["rsvg-convert", "-w", "880", "-h", "220", str(banner_svg_path), "-o", str(ASSETS_DIR / "banner.png")], check=True)
-    subprocess.run(["rsvg-convert", "-w", "1280", "-h", "640", str(social_svg_path), "-o", str(ASSETS_DIR / "social-preview.png")], check=True)
+    subprocess.run(
+        ["rsvg-convert", "-w", "512", "-h", "512", str(icon_svg_path), "-o", str(ASSETS_DIR / "icon-512.png")],
+        check=True,
+    )
+    subprocess.run(
+        ["rsvg-convert", "-w", "192", "-h", "192", str(icon_svg_path), "-o", str(ASSETS_DIR / "icon-192.png")],
+        check=True,
+    )
+    subprocess.run(
+        ["rsvg-convert", "-w", "64", "-h", "64", str(icon_svg_path), "-o", str(ASSETS_DIR / "favicon.png")], check=True
+    )
+    subprocess.run(
+        ["rsvg-convert", "-w", "880", "-h", "220", str(banner_svg_path), "-o", str(ASSETS_DIR / "banner.png")],
+        check=True,
+    )
+    subprocess.run(
+        ["rsvg-convert", "-w", "1280", "-h", "640", str(social_svg_path), "-o", str(ASSETS_DIR / "social-preview.png")],
+        check=True,
+    )
 
     # Generate multi-size favicon.ico with ImageMagick
     subprocess.run(["magick", str(ASSETS_DIR / "favicon.png"), str(ASSETS_DIR / "favicon.ico")], check=True)
 
     print("All assets successfully generated in docs/assets/!")
+
 
 if __name__ == "__main__":
     main()

@@ -7,16 +7,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional
 
-try:
-    from app.config import Config
-    from app.plex_parser import ParsedMedia
-    from app.services.atomic_writer import atomic_write_json
-    from app.services.cowatch_manager import CowatchManager
-except ImportError:
-    from atomic_writer import atomic_write_json
-    from config import Config
-    from cowatch_manager import CowatchManager
-    from plex_parser import ParsedMedia
+from app.config import Config
+from app.plex_parser import ParsedMedia
+from app.services.atomic_writer import atomic_write_json
+from app.services.cowatch_manager import CowatchManager
 
 logger = logging.getLogger("household_manager")
 
@@ -196,7 +190,7 @@ class HouseholdManager(CowatchManager):
                 rule["enabled"] = not rule["enabled"]
                 self._save_rules()
                 logger.info(f"Toggled household routing rule '{rule['name']}' to enabled={rule['enabled']}")
-                return rule["enabled"]
+                return bool(rule["enabled"])
         return None
 
     def _is_matching_show_list(self, show_title: Optional[str], allowed_shows: list[str]) -> bool:
@@ -381,13 +375,13 @@ class HouseholdManager(CowatchManager):
 
 
 @lru_cache(maxsize=1)
-def _legacy_default():
+def _legacy_default() -> HouseholdManager:
     """Construct the compatibility default only when explicitly requested."""
     Config.ensure_environment()
     return HouseholdManager()
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "household_mgr":
         return _legacy_default()
     raise AttributeError(name)

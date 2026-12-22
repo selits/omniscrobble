@@ -33,8 +33,8 @@ class MyAnimeListClient:
         client_secret: Optional[str] = None,
         access_token: Optional[str] = None,
         *,
-        settings=None,
-        crypto=None,
+        settings: Any = None,
+        crypto: Any = None,
         transport_factory: TransportFactory | None = None,
     ) -> None:
         self._transport_factory = transport_factory
@@ -59,17 +59,19 @@ class MyAnimeListClient:
         self.load_tokens()
 
     @property
-    def settings(self):
+    def settings(self) -> Any:
         if self._settings is not None:
             return self._settings
         from app.services.settings_manager import settings_mgr
+
         return settings_mgr
 
     @property
-    def crypto(self):
+    def crypto(self) -> Any:
         if self._crypto is not None:
             return self._crypto
         from app.services.crypto_manager import crypto_mgr
+
         return crypto_mgr
 
     def update_credentials(self, client_id: Optional[str] = None, client_secret: Optional[str] = None) -> None:
@@ -84,9 +86,9 @@ class MyAnimeListClient:
         if self.client_id:
             return self.client_id
         try:
-            return self.settings.get_tracker_credentials("mal", mask=False).get("client_id", "")
+            return str(self.settings.get_tracker_credentials("mal", mask=False).get("client_id", ""))
         except Exception:
-            return getattr(self.config, "MAL_CLIENT_ID", "")
+            return str(getattr(self.config, "MAL_CLIENT_ID", ""))
 
     def load_tokens(self) -> None:
         """Load stored tokens and user details from disk."""
@@ -151,9 +153,9 @@ class MyAnimeListClient:
     def is_enabled(self) -> bool:
         """Check if MyAnimeList tracking is enabled in configuration."""
         try:
-            return self.settings.is_tracker_enabled("mal")
+            return bool(self.settings.is_tracker_enabled("mal"))
         except Exception:
-            return self.config.MAL_ENABLED
+            return bool(self.config.MAL_ENABLED)
 
     def _get_headers(self, auth: bool = True) -> dict[str, str]:
         """Construct headers for MAL API request."""
@@ -216,12 +218,14 @@ class MyAnimeListClient:
             self.user_name = user_data.get("name")
             self.user_avatar = user_data.get("picture")
 
-            self.save_tokens({
-                "access_token": self.access_token,
-                "user_name": self.user_name,
-                "user_avatar": self.user_avatar,
-                "user_id": self.user_id,
-            })
+            self.save_tokens(
+                {
+                    "access_token": self.access_token,
+                    "user_name": self.user_name,
+                    "user_avatar": self.user_avatar,
+                    "user_id": self.user_id,
+                }
+            )
 
             return {
                 "configured": True,
@@ -247,7 +251,7 @@ class MyAnimeListClient:
     async def search_anime(self, title: str) -> Optional[dict[str, Any]]:
         """Search MAL for an anime by title."""
         url = f"{self.BASE_URL}/anime"
-        params = {
+        params: dict[str, str | int] = {
             "q": title,
             "limit": 5,
             "fields": "id,title,main_picture,alternative_titles,num_episodes,status,media_type",
@@ -281,7 +285,7 @@ class MyAnimeListClient:
         total_episodes: Optional[int] = None,
     ) -> dict[str, Any]:
         """Update episode progress and status on MyAnimeList.
-        
+
         Args:
             anime_id: MyAnimeList Anime ID
             episode: Episode number watched
@@ -325,7 +329,7 @@ class MyAnimeListClient:
 
     async def update_rating(self, anime_id: int, rating: int) -> dict[str, Any]:
         """Sync user rating to MyAnimeList.
-        
+
         Args:
             anime_id: MyAnimeList Anime ID
             rating: Score on 1-10 integer scale

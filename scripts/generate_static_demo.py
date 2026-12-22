@@ -14,7 +14,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from app.main import (
+from app.main import (  # noqa: E402
     APP_VERSION,
     DASHBOARD_HTML,
     OMNISCROBBLE_ICON_SVG,
@@ -22,10 +22,10 @@ from app.main import (
     format_action_label,
     render_status_badge,
 )
-from app.services.dashboard_renderer import dashboard_renderer, render_tracker_delivery_badges
-from app.services.demo_manager import demo_mgr
-from scripts.build_dashboard_bundle import OUTPUT as DASHBOARD_BUNDLE_PATH
-from scripts.build_dashboard_bundle import build_bundle
+from app.services.dashboard_renderer import dashboard_renderer, render_tracker_delivery_badges  # noqa: E402
+from app.services.demo_manager import demo_mgr  # noqa: E402
+from scripts.build_dashboard_bundle import OUTPUT as DASHBOARD_BUNDLE_PATH  # noqa: E402
+from scripts.build_dashboard_bundle import build_bundle  # noqa: E402
 
 
 def generate_static_demo(output_dir: Path = None) -> Path:
@@ -56,30 +56,30 @@ def generate_static_demo(output_dir: Path = None) -> Path:
     # 2. Render initial static HTML template variables
     demo_banner = (
         '<div style="background:linear-gradient(90deg, #1e3a8a, #0284c7);color:#ffffff;padding:12px 18px;'
-        'border-radius:10px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;'
+        "border-radius:10px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;"
         'box-shadow:0 4px 6px -1px rgba(0,0,0,0.3);flex-wrap:wrap;gap:10px;">'
         '<div style="display:flex;align-items:center;gap:10px;">'
         '<span style="font-size:20px;">🎭</span>'
-        '<div>'
+        "<div>"
         '<strong style="color:#ffffff;font-size:14px;">Live Interactive Demo:</strong>'
         '<span style="color:#e0f2fe;font-size:13px;margin-left:6px;">'
-        'Experience the Omniscrobble dashboard live in your browser. All interactions are simulated client-side with zero server dependencies.'
-        '</span>'
-        '</div>'
-        '</div>'
+        "Experience the Omniscrobble dashboard live in your browser. All interactions are simulated client-side with zero server dependencies."
+        "</span>"
+        "</div>"
+        "</div>"
         f'<a href="{REPO_URL}" style="background:rgba(255,255,255,0.2);color:#ffffff;text-decoration:none;'
-        'padding:6px 14px;border-radius:6px;font-weight:600;font-size:12px;transition:background 0.15s;'
+        "padding:6px 14px;border-radius:6px;font-weight:600;font-size:12px;transition:background 0.15s;"
         'display:inline-flex;align-items:center;gap:6px;" '
-        'onmouseover="this.style.background=\'rgba(255,255,255,0.3)\'" '
-        'onmouseout="this.style.background=\'rgba(255,255,255,0.2)\'">'
-        '⭐ View on GitHub &rarr;</a>'
-        '</div>'
+        "onmouseover=\"this.style.background='rgba(255,255,255,0.3)'\" "
+        "onmouseout=\"this.style.background='rgba(255,255,255,0.2)'\">"
+        "⭐ View on GitHub &rarr;</a>"
+        "</div>"
     )
 
     demo_header_btn = (
         f'<a href="{REPO_URL}" class="btn-sm" style="background:#1e293b;border:1px solid #334155;color:#38bdf8;'
         'text-decoration:none;font-weight:600;display:inline-flex;align-items:center;gap:5px;">'
-        '⭐ Star on GitHub</a>'
+        "⭐ Star on GitHub</a>"
     )
 
     demo_settings_header_btn = (
@@ -91,17 +91,17 @@ def generate_static_demo(output_dir: Path = None) -> Path:
 
     demo_footer_link = (
         f'<a href="{REPO_URL}" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;text-decoration:none;font-weight:600;">'
-        'GitHub Repository &rarr;</a>'
+        "GitHub Repository &rarr;</a>"
     )
 
     status_badge = (
         '<span style="background:#10b981;color:#fff;padding:6px 14px;border-radius:9999px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:6px;">'
-        '● Connected as @demo_viewer &bull; Demo</span>'
+        "● Connected as @demo_viewer &bull; Demo</span>"
     )
 
     admin_btn = (
         '<span style="font-size:12px;color:#38bdf8;background:#1e293b;border:1px solid #334155;padding:4px 10px;border-radius:6px;font-weight:600;">'
-        '👑 Demo Admin</span>'
+        "👑 Demo Admin</span>"
     )
 
     # Active Playback Card
@@ -119,10 +119,10 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                         <span style="font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; color:{badge_color};" id="stream-state-badge">Currently Streaming</span>
                         <span style="font-size:12px; color:#94a3b8;" id="stream-user-device">{user_dev}</span>
                     </div>
-                    <h2 style="margin:4px 0 8px 0; font-size:18px; color:#f8fafc;" id="stream-title">{demo_playback['title']}</h2>
+                    <h2 style="margin:4px 0 8px 0; font-size:18px; color:#f8fafc;" id="stream-title">{demo_playback["title"]}</h2>
                 </div>
                 <div id="stream-actions">
-                    <a id="stream-trakt-link" href="{demo_playback['trakt_url']}" target="_blank" rel="noopener" class="btn-sm" style="background:#334155; color:#38bdf8; text-decoration:none; display:inline-flex; align-items:center; gap:4px;">View on Trakt ↗</a>
+                    <a id="stream-trakt-link" href="{demo_playback["trakt_url"]}" target="_blank" rel="noopener" class="btn-sm" style="background:#334155; color:#38bdf8; text-decoration:none; display:inline-flex; align-items:center; gap:4px;">View on Trakt ↗</a>
                 </div>
             </div>
             <div style="margin-top:12px;">
@@ -133,7 +133,7 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                 <div id="stream-progress-track"
                     style="background:#0f172a; border-radius:9999px; height:8px; overflow:hidden;
                         border:1px solid #334155;">
-                    <div id="stream-progress-bar" style="background:{badge_color}; height:100%; width:{demo_playback['progress']}%; border-radius:9999px; transition: width 0.4s ease;"></div>
+                    <div id="stream-progress-bar" style="background:{badge_color}; height:100%; width:{demo_playback["progress"]}%; border-radius:9999px; transition: width 0.4s ease;"></div>
                 </div>
                 <div id="stream-threshold-status" class="playback-threshold-status"
                     style="margin-top:8px; font-size:12px; color:#94a3b8;"></div>
@@ -142,18 +142,26 @@ def generate_static_demo(output_dir: Path = None) -> Path:
     """
 
     # Shared Shows Chips
-    chips_html = "".join([
-        f'<span class="cowatch-chip" data-title="{html.escape(s.lower())}" style="background:#1e293b;border:1px solid #334155;color:#e2e8f0;padding:3px 9px;border-radius:9999px;font-size:12px;display:inline-flex;align-items:center;margin:2px 3px;">'
-        f'{html.escape(s)}<button data-show="{html.escape(s)}" onclick="removeCowatchShow(decodeURIComponent(this.dataset.show))" title="Remove {html.escape(s)}" class="cowatch-chip-del">&times;</button></span>'
-        for s in sorted(demo_shows, key=lambda x: x.lower())
-    ])
+    chips_html = "".join(
+        [
+            f'<span class="cowatch-chip" data-title="{html.escape(s.lower())}" style="background:#1e293b;border:1px solid #334155;color:#e2e8f0;padding:3px 9px;border-radius:9999px;font-size:12px;display:inline-flex;align-items:center;margin:2px 3px;">'
+            f'{html.escape(s)}<button data-show="{html.escape(s)}" onclick="removeCowatchShow(decodeURIComponent(this.dataset.show))" title="Remove {html.escape(s)}" class="cowatch-chip-del">&times;</button></span>'
+            for s in sorted(demo_shows, key=lambda x: x.lower())
+        ]
+    )
 
     # Allowed Devices Chips
-    device_chips_html = "".join([
-        f'<span class="cowatch-device-chip" data-title="{html.escape(d.lower())}" style="background:#1e293b;border:1px solid #334155;color:#e2e8f0;padding:3px 9px;border-radius:9999px;font-size:12px;display:inline-flex;align-items:center;margin:2px 3px;">'
-        f'📺 {html.escape(d)}<button data-device="{html.escape(d)}" onclick="removeCowatchDevice(decodeURIComponent(this.dataset.device))" title="Remove {html.escape(d)}" class="cowatch-chip-del">&times;</button></span>'
-        for d in sorted(demo_devices, key=lambda x: x.lower())
-    ]) if demo_devices else '<span style="color:#64748b;font-size:12px;font-style:italic;">All devices allowed (no device filtering). Playback on any player triggers co-watch.</span>'
+    device_chips_html = (
+        "".join(
+            [
+                f'<span class="cowatch-device-chip" data-title="{html.escape(d.lower())}" style="background:#1e293b;border:1px solid #334155;color:#e2e8f0;padding:3px 9px;border-radius:9999px;font-size:12px;display:inline-flex;align-items:center;margin:2px 3px;">'
+                f'📺 {html.escape(d)}<button data-device="{html.escape(d)}" onclick="removeCowatchDevice(decodeURIComponent(this.dataset.device))" title="Remove {html.escape(d)}" class="cowatch-chip-del">&times;</button></span>'
+                for d in sorted(demo_devices, key=lambda x: x.lower())
+            ]
+        )
+        if demo_devices
+        else '<span style="color:#64748b;font-size:12px;font-style:italic;">All devices allowed (no device filtering). Playback on any player triggers co-watch.</span>'
+    )
 
     users_badges_html = """
         <div class="cowatch-account-row">
@@ -678,8 +686,14 @@ def generate_static_demo(output_dir: Path = None) -> Path:
     # Events rows & pagination metadata
     total_demo_events = len(demo_events)
     initial_page_size = 10
-    total_demo_pages = max(1, (total_demo_events + initial_page_size - 1) // initial_page_size) if total_demo_events > 0 else 1
-    demo_page_info = f"Showing 1–{min(initial_page_size, total_demo_events)} of {total_demo_events} events" if total_demo_events > 0 else "0 events"
+    total_demo_pages = (
+        max(1, (total_demo_events + initial_page_size - 1) // initial_page_size) if total_demo_events > 0 else 1
+    )
+    demo_page_info = (
+        f"Showing 1–{min(initial_page_size, total_demo_events)} of {total_demo_events} events"
+        if total_demo_events > 0
+        else "0 events"
+    )
     demo_page_num = f"Page 1 of {total_demo_pages}"
     demo_next_disabled = "" if total_demo_pages > 1 else "disabled"
 
@@ -700,7 +714,10 @@ def generate_static_demo(output_dir: Path = None) -> Path:
             raw_act = str(ev.get("action", "")).lower().strip()
             res_stat = str(ev.get("result_status", "")).lower().strip()
             prog_val = str(ev.get("progress", "")).strip()
-            is_completion = raw_act.startswith(("mark_watched", "scrobble_stop", "collection", "rate")) or raw_act in ("scrobble", "watched")
+            is_completion = raw_act.startswith(("mark_watched", "scrobble_stop", "collection", "rate")) or raw_act in (
+                "scrobble",
+                "watched",
+            )
             if is_completion and res_stat != "ignored" and prog_val != "0.0%":
                 cw = ev.get("cowatch_status") or {}
                 if not cw.get("synced"):
@@ -729,97 +746,105 @@ def generate_static_demo(output_dir: Path = None) -> Path:
         else:
             server_badge = '<span style="background:#1e293b;color:#94a3b8;border:1px solid #334155;font-size:10px;font-weight:600;padding:1px 5px;border-radius:3px;margin-right:5px;">Plex</span>'
 
-        action_raw = str(ev.get('action', ''))
-        progress_raw = str(ev.get('progress', '')).strip()
+        action_raw = str(ev.get("action", ""))
+        progress_raw = str(ev.get("progress", "")).strip()
         clean_action = format_action_label(action_raw)
         action_disp = html.escape(clean_action)
         progress_disp = html.escape(progress_raw)
-        if progress_disp and progress_raw not in clean_action and "(" not in clean_action and clean_action.lower() not in ("collection", "ignored"):
+        if (
+            progress_disp
+            and progress_raw not in clean_action
+            and "(" not in clean_action
+            and clean_action.lower() not in ("collection", "ignored")
+        ):
             action_text = f"{action_disp} ({progress_disp})"
         else:
             action_text = action_disp
 
-        rows += f"""
+        rows += (
+            f"""
         <tr style="border-bottom: 1px solid #334155;">
-            <td style="padding:10px 12px;color:#cbd5e1;font-size:13px;">{ev['timestamp']}</td>
-            <td style="padding:10px 12px;color:#f8fafc;font-weight:500;">{html.escape(ev['title'])}</td>
-            <td style="padding:10px 12px;"><span style="background:#0f172a;color:#93c5fd;padding:2px 8px;border-radius:4px;font-size:12px;">{ev['type']}</span></td>
-            <td style="padding:10px 12px;color:#cbd5e1;font-size:13px;"><div style="display:inline-flex;align-items:center;">{server_badge}<span>{ev['user']}</span></div></td>
+            <td style="padding:10px 12px;color:#cbd5e1;font-size:13px;">{ev["timestamp"]}</td>
+            <td style="padding:10px 12px;color:#f8fafc;font-weight:500;">{html.escape(ev["title"])}</td>
+            <td style="padding:10px 12px;"><span style="background:#0f172a;color:#93c5fd;padding:2px 8px;border-radius:4px;font-size:12px;">{ev["type"]}</span></td>
+            <td style="padding:10px 12px;color:#cbd5e1;font-size:13px;"><div style="display:inline-flex;align-items:center;">{server_badge}<span>{ev["user"]}</span></div></td>
             <td style="padding:10px 12px;"><span style="background:#0f172a;color:#e2e8f0;padding:2px 8px;border-radius:4px;font-size:12px;white-space:nowrap;">{action_text}</span></td>
             <td style="padding:10px 12px;white-space:nowrap;"><div style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;">{status_badge_html}{tracker_badges_html}</div></td>
             {action_col}
         </tr>
-        """.strip() + "\n"
+        """.strip()
+            + "\n"
+        )
 
     # 3. Base Template Replacements
     rendered = DASHBOARD_HTML
     replacements = {
-        '{{DEMO_BANNER}}': demo_banner,
-        '{{DEMO_HEADER_BTN}}': demo_header_btn,
-        '{{SETTINGS_HEADER_BTN}}': demo_settings_header_btn,
-        '{{DEMO_FOOTER_LINK}}': demo_footer_link,
-        '{{STATUS_BADGE}}': status_badge,
-        '{{ADMIN_BTN}}': admin_btn,
-        '{{INCOGNITO_BTN}}': '',
-        '{{ACTIVE_PLAYBACK_CARD}}': active_playback_card_html,
-        '{{ACCOUNT_DISPLAY}}': '@demo_viewer',
-        '{{TOKEN_HEALTH_CLASS}}': 'healthy',
-        '{{TOKEN_HEALTH_STR}}': 'Healthy • Auto-renews in 84d',
-        '{{ALLOWED_USERS_DISPLAY}}': 'demo_viewer, demo_partner',
-        '{{ALLOWED_LIBS_DISPLAY}}': 'Movies, TV Shows, Anime',
-        '{{SYNC_COLLECTION_DISPLAY}}': 'On',
-        '{{UPTIME_STR}}': '14d 8h 22m',
-        '{{QUEUE_CLASS}}': 'clear',
-        '{{PENDING_QUEUE}}': '0',
-        '{{NOTIF_SUMMARY}}': 'Discord, Telegram',
-        '{{STAT_TOTAL}}': str(demo_stats['total']),
-        '{{STAT_MOVIES}}': str(demo_stats['movies']),
-        '{{STAT_EPISODES}}': str(demo_stats['episodes']),
-        '{{STAT_RATINGS}}': str(demo_stats['ratings']),
-        '{{STAT_COLLECTIONS}}': str(demo_stats['collections']),
-        '{{WEBHOOK_CARD}}': webhook_html_section,
-        '{{ECOSYSTEM_CARD}}': ecosystem_card_html,
-        '{{SIMKL_CARD}}': simkl_card_html,
-        '{{ANIME_CARD}}': anime_card_html,
-        '{{ARR_BRIDGE_CARD}}': arr_bridge_card_html,
-        '{{COWATCH_CARD}}': cowatch_card_html,
-        '{{ANALYTICS_CARD}}': analytics_card_html,
-        '{{RECONCILIATION_CARD}}': reconcile_card_html,
-        '{{BACKUP_CARD}}': backup_card_html,
-        '{{MANUAL_SCROBBLE_BTN}}': '<button onclick="openManualScrobbleModal()" class="btn-sm" style="background:#2563eb;color:#fff;font-weight:600;">🔍 Manual Scrobble</button>',
-        '{{RETRY_QUEUE_BTN}}': '',
-        '{{CLEAR_BUTTON}}': '<button onclick="clearHistory()" class="btn-sm" style="color:#f87171;">Clear</button>',
-        '{{ACTIONS_HEADER}}': '<th style="min-width:220px;white-space:nowrap;">Actions</th>',
-        '{{EVENT_ROWS}}': rows,
-        '{{EVENTS_PAGE_INFO}}': demo_page_info,
-        '{{EVENTS_PAGE_NUM}}': demo_page_num,
-        '{{EVENTS_NEXT_DISABLED}}': demo_next_disabled,
-        '{{IS_ADMIN_JS}}': 'true',
-        '{{IS_MEMBER_JS}}': 'false',
-        '{{ACCOUNT_USERNAME_JS}}': 'null',
-        '{{IS_DEMO_JS}}': 'true',
-        '{{APP_VERSION}}': APP_VERSION,
-        '{{ROOT_PATH}}': '',
-        '{{REPO_URL}}': REPO_URL,
-        '{{SCROBBLE_CHECKED_TRAKT}}': 'checked',
-        '{{SCROBBLE_CHECKED_SIMKL}}': 'checked',
-        '{{SCROBBLE_CHECKED_TMDB}}': 'checked',
-        '{{SCROBBLE_CHECKED_ANILIST}}': 'checked',
-        '{{SCROBBLE_CHECKED_MAL}}': 'checked',
-        '{{SCROBBLE_CHECKED_LETTERBOXD}}': 'checked',
-        '{{SCROBBLE_CHECKED_TRAKT_JS}}': 'true',
-        '{{SCROBBLE_CHECKED_SIMKL_JS}}': 'true',
-        '{{SCROBBLE_CHECKED_TMDB_JS}}': 'true',
-        '{{SCROBBLE_CHECKED_ANILIST_JS}}': 'true',
-        '{{SCROBBLE_CHECKED_MAL_JS}}': 'true',
-        '{{SCROBBLE_CHECKED_LETTERBOXD_JS}}': 'true',
-        '{{SCROBBLE_BADGE_TRAKT}}': '',
-        '{{SCROBBLE_BADGE_SIMKL}}': '',
-        '{{SCROBBLE_BADGE_TMDB}}': '',
-        '{{SCROBBLE_BADGE_ANILIST}}': '',
-        '{{SCROBBLE_BADGE_MAL}}': '',
-        '{{SCROBBLE_BADGE_LETTERBOXD}}': '',
-        '{{SCROBBLE_BADGE_COWATCH}}': ' <span style="font-size:10px;color:#d8b4fe;">(@demo_partner)</span>',
+        "{{DEMO_BANNER}}": demo_banner,
+        "{{DEMO_HEADER_BTN}}": demo_header_btn,
+        "{{SETTINGS_HEADER_BTN}}": demo_settings_header_btn,
+        "{{DEMO_FOOTER_LINK}}": demo_footer_link,
+        "{{STATUS_BADGE}}": status_badge,
+        "{{ADMIN_BTN}}": admin_btn,
+        "{{INCOGNITO_BTN}}": "",
+        "{{ACTIVE_PLAYBACK_CARD}}": active_playback_card_html,
+        "{{ACCOUNT_DISPLAY}}": "@demo_viewer",
+        "{{TOKEN_HEALTH_CLASS}}": "healthy",
+        "{{TOKEN_HEALTH_STR}}": "Healthy • Auto-renews in 84d",
+        "{{ALLOWED_USERS_DISPLAY}}": "demo_viewer, demo_partner",
+        "{{ALLOWED_LIBS_DISPLAY}}": "Movies, TV Shows, Anime",
+        "{{SYNC_COLLECTION_DISPLAY}}": "On",
+        "{{UPTIME_STR}}": "14d 8h 22m",
+        "{{QUEUE_CLASS}}": "clear",
+        "{{PENDING_QUEUE}}": "0",
+        "{{NOTIF_SUMMARY}}": "Discord, Telegram",
+        "{{STAT_TOTAL}}": str(demo_stats["total"]),
+        "{{STAT_MOVIES}}": str(demo_stats["movies"]),
+        "{{STAT_EPISODES}}": str(demo_stats["episodes"]),
+        "{{STAT_RATINGS}}": str(demo_stats["ratings"]),
+        "{{STAT_COLLECTIONS}}": str(demo_stats["collections"]),
+        "{{WEBHOOK_CARD}}": webhook_html_section,
+        "{{ECOSYSTEM_CARD}}": ecosystem_card_html,
+        "{{SIMKL_CARD}}": simkl_card_html,
+        "{{ANIME_CARD}}": anime_card_html,
+        "{{ARR_BRIDGE_CARD}}": arr_bridge_card_html,
+        "{{COWATCH_CARD}}": cowatch_card_html,
+        "{{ANALYTICS_CARD}}": analytics_card_html,
+        "{{RECONCILIATION_CARD}}": reconcile_card_html,
+        "{{BACKUP_CARD}}": backup_card_html,
+        "{{MANUAL_SCROBBLE_BTN}}": '<button onclick="openManualScrobbleModal()" class="btn-sm" style="background:#2563eb;color:#fff;font-weight:600;">🔍 Manual Scrobble</button>',
+        "{{RETRY_QUEUE_BTN}}": "",
+        "{{CLEAR_BUTTON}}": '<button onclick="clearHistory()" class="btn-sm" style="color:#f87171;">Clear</button>',
+        "{{ACTIONS_HEADER}}": '<th style="min-width:220px;white-space:nowrap;">Actions</th>',
+        "{{EVENT_ROWS}}": rows,
+        "{{EVENTS_PAGE_INFO}}": demo_page_info,
+        "{{EVENTS_PAGE_NUM}}": demo_page_num,
+        "{{EVENTS_NEXT_DISABLED}}": demo_next_disabled,
+        "{{IS_ADMIN_JS}}": "true",
+        "{{IS_MEMBER_JS}}": "false",
+        "{{ACCOUNT_USERNAME_JS}}": "null",
+        "{{IS_DEMO_JS}}": "true",
+        "{{APP_VERSION}}": APP_VERSION,
+        "{{ROOT_PATH}}": "",
+        "{{REPO_URL}}": REPO_URL,
+        "{{SCROBBLE_CHECKED_TRAKT}}": "checked",
+        "{{SCROBBLE_CHECKED_SIMKL}}": "checked",
+        "{{SCROBBLE_CHECKED_TMDB}}": "checked",
+        "{{SCROBBLE_CHECKED_ANILIST}}": "checked",
+        "{{SCROBBLE_CHECKED_MAL}}": "checked",
+        "{{SCROBBLE_CHECKED_LETTERBOXD}}": "checked",
+        "{{SCROBBLE_CHECKED_TRAKT_JS}}": "true",
+        "{{SCROBBLE_CHECKED_SIMKL_JS}}": "true",
+        "{{SCROBBLE_CHECKED_TMDB_JS}}": "true",
+        "{{SCROBBLE_CHECKED_ANILIST_JS}}": "true",
+        "{{SCROBBLE_CHECKED_MAL_JS}}": "true",
+        "{{SCROBBLE_CHECKED_LETTERBOXD_JS}}": "true",
+        "{{SCROBBLE_BADGE_TRAKT}}": "",
+        "{{SCROBBLE_BADGE_SIMKL}}": "",
+        "{{SCROBBLE_BADGE_TMDB}}": "",
+        "{{SCROBBLE_BADGE_ANILIST}}": "",
+        "{{SCROBBLE_BADGE_MAL}}": "",
+        "{{SCROBBLE_BADGE_LETTERBOXD}}": "",
+        "{{SCROBBLE_BADGE_COWATCH}}": ' <span style="font-size:10px;color:#d8b4fe;">(@demo_partner)</span>',
     }
 
     for k, v in replacements.items():
@@ -830,32 +855,29 @@ def generate_static_demo(output_dir: Path = None) -> Path:
 
     # Rewrite asset links to relative paths for GitHub Pages (handles subpaths and custom domains)
     rendered = rendered.replace(
-        '<link rel="manifest" href="/manifest.json">',
-        '<link rel="manifest" href="manifest.json">'
+        '<link rel="manifest" href="/manifest.json">', '<link rel="manifest" href="manifest.json">'
     )
     rendered = rendered.replace(
-        '<link rel="stylesheet" href="/static/dashboard.css">',
-        '<link rel="stylesheet" href="assets/dashboard.css">'
+        '<link rel="stylesheet" href="/static/dashboard.css">', '<link rel="stylesheet" href="assets/dashboard.css">'
     )
     rendered = rendered.replace(
         '<link rel="stylesheet" href="/static/dashboard-theme.css">',
-        '<link rel="stylesheet" href="assets/dashboard-theme.css">'
+        '<link rel="stylesheet" href="assets/dashboard-theme.css">',
     )
     rendered = rendered.replace(
-        '<script src="/static/dashboard.js"></script>',
-        '<script src="assets/dashboard.js"></script>'
+        '<script src="/static/dashboard.js"></script>', '<script src="assets/dashboard.js"></script>'
     )
     rendered = rendered.replace(
         '<link rel="apple-touch-icon" href="/static/icons/icon-192.svg">',
-        '<link rel="apple-touch-icon" href="assets/icon-192.png">'
+        '<link rel="apple-touch-icon" href="assets/icon-192.png">',
     )
     rendered = rendered.replace(
         '<link rel="icon" type="image/svg+xml" href="/static/icons/icon-192.svg">',
-        '<link rel="icon" type="image/svg+xml" href="assets/icon.svg">\n    <link rel="alternate icon" type="image/png" href="assets/favicon.png">\n    <link rel="shortcut icon" href="favicon.ico">'
+        '<link rel="icon" type="image/svg+xml" href="assets/icon.svg">\n    <link rel="alternate icon" type="image/png" href="assets/favicon.png">\n    <link rel="shortcut icon" href="favicon.ico">',
     )
     rendered = rendered.replace(
         '<a href="/demo" style="color:#38bdf8;text-decoration:none;font-weight:600;">Try Demo Mode &rarr;</a>',
-        '<span style="color:#38bdf8;font-weight:600;">Demo Mode Active</span>'
+        '<span style="color:#38bdf8;font-weight:600;">Demo Mode Active</span>',
     )
 
     manifest_data = {
@@ -867,25 +889,10 @@ def generate_static_demo(output_dir: Path = None) -> Path:
         "background_color": "#0f172a",
         "theme_color": "#0f172a",
         "icons": [
-            {
-                "src": "assets/icon-192.png",
-                "sizes": "192x192",
-                "type": "image/png",
-                "purpose": "any maskable"
-            },
-            {
-                "src": "assets/icon-512.png",
-                "sizes": "512x512",
-                "type": "image/png",
-                "purpose": "any maskable"
-            },
-            {
-                "src": "assets/icon.svg",
-                "sizes": "any",
-                "type": "image/svg+xml",
-                "purpose": "any maskable"
-            }
-        ]
+            {"src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+            {"src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+            {"src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"},
+        ],
     }
 
     # 4. Inject Client-Side Mock In-Memory Interceptor
@@ -2057,6 +2064,7 @@ def generate_static_demo(output_dir: Path = None) -> Path:
         assets_favicon = PROJECT_ROOT / "docs" / "assets" / "favicon.ico"
     if assets_favicon.is_file():
         import shutil
+
         shutil.copyfile(assets_favicon, output_dir / "favicon.ico")
 
     # Create static icon fallbacks for root deployment requests

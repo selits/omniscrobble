@@ -527,7 +527,7 @@ async def test_granular_thresholds_pause_behavior(runtime):
 
 @pytest.mark.asyncio
 async def test_manual_scrobble_action_start_and_playback(offline_anime_resolution, offline_tracker_profile, runtime):
-    """Verify manual scrobble supports action='start' (Now Playing session & playback start scrobble) and action='watched'."""
+    """Verify manual scrobble supports action='start' (Now Playing & start scrobble) and action='watched'."""
     client = make_async_test_client(runtime.app)
     runtime.playback_mgr.clear()
 
@@ -914,7 +914,7 @@ async def test_scrobble_heartbeat_worker_dispatch(runtime, monkeypatch, case):
 
 
 def test_accurate_watch_time_and_exact_duration_telemetry(tmp_path, monkeypatch, runtime):
-    """Verify high-precision watch time calculation from duration_ms, unique titles deduplication, and stats persistence."""
+    """Verify watch time calculation from duration_ms, unique title deduplication, and stats persistence."""
     from app.plex_parser import ParsedMedia
     from app.services.analytics_manager import AnalyticsManager
 

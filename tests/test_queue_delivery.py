@@ -21,7 +21,7 @@ async def test_queue_collection_retry(tmp_path, runtime):
     """Verify that queued sync_collection events are successfully processed by background worker."""
     queue = QueueManager(tmp_path / "collection_retry.db")
     col_payload = {"movies": [{"title": "Gladiator II", "year": 2024}]}
-    item_id = queue.enqueue("sync_collection", col_payload, username="default")
+    queue.enqueue("sync_collection", col_payload, username="default")
 
     with (
         patch.object(runtime.trakt, "is_authenticated", return_value=True),

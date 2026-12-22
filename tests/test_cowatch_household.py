@@ -647,7 +647,7 @@ def test_notifier_discord_payload_includes_cowatch_partner_and_trackers(runtime)
 
 @pytest.mark.asyncio
 async def test_activity_table_show_cowatch_alignment(runtime):
-    """Verify that events with media_type=='show' resolve show_title, detect co-watching, and render aligned action buttons."""
+    """Verify events with media_type=='show' resolve show_title, detect co-watching, and align action buttons."""
     from app.plex_parser import ParsedMedia
 
     # Ensure Ted Lasso is in co-watch shows
@@ -680,7 +680,7 @@ async def test_activity_table_show_cowatch_alignment(runtime):
     assert show_ev is not None
     assert show_ev.get("is_cowatch_show") is True
 
-    # 4. Test SSR dashboard renders clean flex layout without inert badge or redundant + Co-Watch button for whitelisted show
+    # 4. Test SSR dashboard renders clean flex layout without inert badge or redundant + Co-Watch button
     client.cookies.set("admin_token", "unlocked")
     dash_res = await client.get("/")
     assert dash_res.status_code == 200

@@ -1,9 +1,7 @@
 import threading
 from typing import Any
 
-_ALLOWED_COLLECTION_ORIGINS = frozenset(
-    {"plex_library_new", "plex_routed", "sonarr", "radarr", "queue_drain"}
-)
+_ALLOWED_COLLECTION_ORIGINS = frozenset({"plex_library_new", "plex_routed", "sonarr", "radarr", "queue_drain"})
 _ALLOWED_COLLECTION_OUTCOMES = frozenset({"attempted", "blocked", "succeeded", "failed"})
 _ALLOWED_COLLECTION_SOURCES = frozenset({"dashboard", "environment", "policy", "unknown"})
 
@@ -11,7 +9,7 @@ _ALLOWED_COLLECTION_SOURCES = frozenset({"dashboard", "environment", "policy", "
 class MetricsRegistry:
     """Thread-safe in-memory Prometheus metrics registry for Omniscrobble."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._lock = threading.Lock()
         self.requests_total: dict[tuple[str, int], int] = {}
         self.scrobbles_total: dict[tuple[str, str], int] = {}
@@ -203,8 +201,9 @@ class MetricsRegistry:
         return "\n".join(lines) + "\n"
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "metrics_registry":
         from app.main import runtime
+
         return runtime.metrics_registry
     raise AttributeError(name)

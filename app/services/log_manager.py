@@ -9,6 +9,7 @@ import re
 import shutil
 import time
 from collections import deque
+from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any, Callable
@@ -42,8 +43,14 @@ _AUTHORIZATION_BEARER_RE = re.compile(
     r"(\bAuthorization\s*[:=]\s*Bearer\s+)" + _BEARER_TOKEN_PATTERN, flags=re.IGNORECASE
 )
 _JOURNAL_LEVELS = {
-    "0": "EMERGENCY", "1": "ALERT", "2": "CRITICAL", "3": "ERROR",
-    "4": "WARNING", "5": "NOTICE", "6": "INFO", "7": "DEBUG",
+    "0": "EMERGENCY",
+    "1": "ALERT",
+    "2": "CRITICAL",
+    "3": "ERROR",
+    "4": "WARNING",
+    "5": "NOTICE",
+    "6": "INFO",
+    "7": "DEBUG",
 }
 
 
@@ -66,7 +73,15 @@ def is_sensitive_key(key: Any) -> bool:
     """Identify field names used to carry credentials in diagnostic data."""
     normalized = str(key).lower().replace("-", "").replace("_", "")
     markers = (
-        "token", "secret", "password", "passwd", "apikey", "credential", "cookie", "authorization", "authenticate",
+        "token",
+        "secret",
+        "password",
+        "passwd",
+        "apikey",
+        "credential",
+        "cookie",
+        "authorization",
+        "authenticate",
         "oauth",
     )
     return normalized in {"auth", "authenticator"} or any(marker in normalized for marker in markers)
@@ -89,24 +104,26 @@ def sanitize_diagnostic_data(value: Any, sanitize_text: Callable[[str], str]) ->
 class RingBufferLogHandler(logging.Handler):
     """Logging handler that retains the latest N log records in an in-memory ring buffer."""
 
-    def __init__(self, capacity: int = 1000, *, sanitize=None):
+    def __init__(self, capacity: int = 1000, *, sanitize: Callable[[str], str] | None = None) -> None:
         super().__init__()
         self.sanitize = sanitize or sanitize_credentials
         self.buffer: deque[dict[str, Any]] = deque(maxlen=capacity)
 
-    def emit(self, record: logging.LogRecord):
+    def emit(self, record: logging.LogRecord) -> None:
         try:
             msg = self.format(record)
             timestamp = datetime.datetime.fromtimestamp(record.created, datetime.timezone.utc).isoformat()
             message = self.sanitize(record.getMessage())
-            self.buffer.append({
-                "timestamp": timestamp,
-                "level": record.levelname,
-                "name": record.name,
-                "message": message,
-                "line": self.sanitize(msg),
-                "raw": self.sanitize(msg),
-            })
+            self.buffer.append(
+                {
+                    "timestamp": timestamp,
+                    "level": record.levelname,
+                    "name": record.name,
+                    "message": message,
+                    "line": self.sanitize(msg),
+                    "raw": self.sanitize(msg),
+                }
+            )
         except Exception:
             self.handleError(record)
 
@@ -122,10 +139,7 @@ class SecretRedactionFilter(logging.Filter):
         # AccessFormatter unpacks these five values itself. Keep their types and
         # positions intact instead of replacing them with a formatted message.
         if record.name == "uvicorn.access" and isinstance(record.args, tuple) and len(record.args) == 5:
-            record.args = tuple(
-                self.sanitize(value) if isinstance(value, str) else value
-                for value in record.args
-            )
+            record.args = tuple(self.sanitize(value) if isinstance(value, str) else value for value in record.args)
         else:
             record.msg = self.sanitize(record.getMessage())
             record.args = ()
@@ -166,7 +180,7 @@ def _install_output_redaction() -> None:
 class PrivateRotatingFileHandler(logging.handlers.RotatingFileHandler):
     """Rotating log output created with owner-only file permissions."""
 
-    def _open(self):
+    def _open(self) -> Any:
         with construction_scope() as resources:
             descriptor = os.open(
                 self.baseFilename,
@@ -238,7 +252,7 @@ class LogManager:
                 _install_output_redaction()
 
     @contextmanager
-    def capture_context(self):
+    def capture_context(self) -> Iterator[None]:
         # Scoped handlers may coexist on the root logger; only their owner can
         # supply records. ContextVar propagation also covers child worker tasks.
         if not getattr(self, "_scoped", False):
@@ -293,8 +307,17 @@ class LogManager:
             try:
                 for unit in ("omniscrobble.service", "plex-trakt.service", "plex-trakt"):
                     proc = await asyncio.create_subprocess_exec(
-                        "journalctl", "--user", "-u", unit, "-n", str(lines), "--no-pager", "--utc", "--output=json",
-                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                        "journalctl",
+                        "--user",
+                        "-u",
+                        unit,
+                        "-n",
+                        str(lines),
+                        "--no-pager",
+                        "--utc",
+                        "--output=json",
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
                     )
                     stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=2.5)
                     if proc.returncode == 0 and stdout:
@@ -315,7 +338,12 @@ class LogManager:
                                 except (TypeError, ValueError, OverflowError, OSError):
                                     timestamp = ""
                                 level = _JOURNAL_LEVELS.get(str(record.get("PRIORITY", "")), "UNKNOWN")
-                                name = str(record.get("SYSLOG_IDENTIFIER") or record.get("_SYSTEMD_UNIT") or record.get("_COMM") or "")
+                                name = str(
+                                    record.get("SYSLOG_IDENTIFIER")
+                                    or record.get("_SYSTEMD_UNIT")
+                                    or record.get("_COMM")
+                                    or ""
+                                )
                                 message = str(record.get("MESSAGE", ""))
                                 if permits_time is not None and not permits_time(timestamp):
                                     continue
@@ -324,14 +352,20 @@ class LogManager:
                                 message = self.sanitize_line(message)
                                 prefix = f"{timestamp} " if timestamp else ""
                                 rendered = self.sanitize_line(f"{prefix}[{level}] {name}: {message}")
-                                entries.append({
-                                    "timestamp": timestamp,
-                                    "level": level,
-                                    "name": self.sanitize_line(name),
-                                    "message": message,
-                                    "line": self.sanitize_line(rendered),
-                                })
-                            return {"source": "journalctl", "lines": [entry["line"] for entry in entries], "entries": entries}
+                                entries.append(
+                                    {
+                                        "timestamp": timestamp,
+                                        "level": level,
+                                        "name": self.sanitize_line(name),
+                                        "message": message,
+                                        "line": self.sanitize_line(rendered),
+                                    }
+                                )
+                            return {
+                                "source": "journalctl",
+                                "lines": [entry["line"] for entry in entries],
+                                "entries": entries,
+                            }
             except Exception:
                 pass
 
@@ -391,12 +425,12 @@ class LogManager:
             key=lambda path: path.stat().st_mtime,
             reverse=True,
         )
-        for stale_archive in archives[handler.backupCount:]:
+        for stale_archive in archives[handler.backupCount :]:
             try:
                 stale_archive.unlink()
             except OSError:
                 logging.getLogger(__name__).warning("Could not remove an expired log archive")
-        kept = archives[:handler.backupCount]
+        kept = archives[: handler.backupCount]
         try:
             total_bytes = active_file.stat().st_size if active_file.is_file() and not active_file.is_symlink() else 0
         except OSError:
@@ -423,15 +457,21 @@ class LogManager:
         max_bytes = normalized["max_bytes"]
         backup_count = normalized["backup_count"]
         handler = self.archive_handler
-        with handler.lock:
+        if handler.lock is not None:
+            with handler.lock:
+                handler.maxBytes = max_bytes
+                handler.backupCount = backup_count
+                self._prune_archive_files()
+        else:
             handler.maxBytes = max_bytes
             handler.backupCount = backup_count
             self._prune_archive_files()
         return self.get_archive_settings()
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "log_mgr":
         from app.main import runtime
+
         return runtime.log_mgr
     raise AttributeError(name)

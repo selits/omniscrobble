@@ -1,4 +1,5 @@
 """Client for interacting with Radarr API."""
+
 from __future__ import annotations
 
 import logging
@@ -8,15 +9,10 @@ import httpx
 
 from app.clients.sonarr_client import parse_radarr_webhook as parse_radarr_webhook
 from app.clocks import Clock, resolve_clock
+from app.config import Config
 from app.transports import TransportFactory, create_http_client
 
-try:
-    from app.config import Config
-except ImportError:
-    from config import Config
-
 logger = logging.getLogger("radarr_client")
-
 
 
 class RadarrClient:
@@ -144,9 +140,7 @@ class RadarrClient:
 
         q = query.strip().lower()
         starts_with = [m for m in all_movies if m["title"].lower().startswith(q)]
-        contains = [
-            m for m in all_movies if q in m["title"].lower() and not m["title"].lower().startswith(q)
-        ]
+        contains = [m for m in all_movies if q in m["title"].lower() and not m["title"].lower().startswith(q)]
         results = starts_with + contains
         return results[:limit]
 

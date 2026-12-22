@@ -19,7 +19,6 @@ except ImportError:
     httpx = None  # Fallback to urllib.request if httpx is unavailable
 
 
-
 def build_plex_payload(
     scenario: str,
     title: str,
@@ -258,6 +257,7 @@ def send_http_request(
     # Standard library fallback
     if form_data is not None:
         import urllib.parse
+
         encoded_data = urllib.parse.urlencode(form_data).encode("utf-8")
         req_headers = {**headers, "Content-Type": "application/x-www-form-urlencoded"}
     else:
@@ -289,8 +289,8 @@ def main() -> int:
         "--scenario",
         default="movie-finish",
         help="Scenario preset: movie-finish, movie-start, movie-pause, movie-stop, "
-             "episode-start, episode-finish, episode-pause, episode-stop, "
-             "rate-movie, rate-episode, download, test",
+        "episode-start, episode-finish, episode-pause, episode-stop, "
+        "rate-movie, rate-episode, download, test",
     )
     parser.add_argument("--title", default="", help="Custom media title (e.g. 'Inception' or 'Pilot')")
     parser.add_argument("--show", default="", help="Custom show title (e.g. 'Severance')")
@@ -394,7 +394,7 @@ def main() -> int:
         )
         display_payload = json_data
 
-    print(f"==> Omniscrobble Webhook Simulator")
+    print("==> Omniscrobble Webhook Simulator")
     print(f"Target:   {target_url}")
     print(f"Server:   {args.server}")
     print(f"Scenario: {args.scenario}")

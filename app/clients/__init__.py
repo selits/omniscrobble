@@ -1,4 +1,5 @@
 """API client implementations for Omniscrobble."""
+
 from __future__ import annotations
 
 from app.clients.anilist_client import AniListClient

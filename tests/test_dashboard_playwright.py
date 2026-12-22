@@ -314,10 +314,19 @@ async def test_mobile_activity_fields_do_not_overlap_and_controls_have_consisten
             <td class="activity-time" data-label="When">2026-10-09 04:13:35</td>
             <td class="activity-title" data-label="Title">A long sample title for a phone width</td>
             <td data-label="Type"><span class="activity-type">episode</span></td>
-            <td class="activity-user" data-label="User"><div class="activity-user-content"><span class="activity-server-badge">Plex</span><span>selits</span></div></td>
-            <td data-label="Action"><span class="activity-action">pause (100.0%) with an intentionally long action label</span></td>
-            <td data-label="Status"><div class="activity-status-group"><span class="activity-status-badge activity-status-failed">Failed</span><span class="tracker-delivery-badges"><span class="tracker-delivery-badge tracker-delivery-failed">TRK ×</span><span class="tracker-delivery-badge tracker-delivery-success">SKL ✓</span></span></div></td>
-            <td class="activity-actions-cell"><div class="activity-row-actions"><button class="btn-sm activity-row-button">Details</button><button class="btn-sm activity-row-button">Retry</button></div></td>`;
+            <td class="activity-user" data-label="User"><div class="activity-user-content">
+                <span class="activity-server-badge">Plex</span><span>selits</span></div></td>
+            <td data-label="Action"><span class="activity-action">
+                pause (100.0%) with an intentionally long action label</span></td>
+            <td data-label="Status"><div class="activity-status-group">
+                <span class="activity-status-badge activity-status-failed">Failed</span>
+                <span class="tracker-delivery-badges">
+                    <span class="tracker-delivery-badge tracker-delivery-failed">TRK ×</span>
+                    <span class="tracker-delivery-badge tracker-delivery-success">SKL ✓</span>
+                </span></div></td>
+            <td class="activity-actions-cell"><div class="activity-row-actions">
+                <button class="btn-sm activity-row-button">Details</button>
+                <button class="btn-sm activity-row-button">Retry</button></div></td>`;
         document.querySelector('#events-tbody').appendChild(row);
     }""")
 
@@ -328,7 +337,12 @@ async def test_mobile_activity_fields_do_not_overlap_and_controls_have_consisten
         };
         const fields = [...row.querySelectorAll('td[data-label]')]
             .filter(cell => ['Type', 'User', 'Action', 'Status'].includes(cell.dataset.label))
-            .map(cell => ({cell: rect(cell), content: rect(cell.querySelector('.activity-type, .activity-user-content, .activity-action, .activity-status-group'))}));
+            .map(cell => ({
+                cell: rect(cell),
+                content: rect(cell.querySelector(
+                    '.activity-type, .activity-user-content, .activity-action, .activity-status-group'
+                )),
+            }));
         const typeStyle = getComputedStyle(row.querySelector('.activity-type'));
         const actionStyle = getComputedStyle(row.querySelector('.activity-action'));
         const fieldCells = [...row.querySelectorAll('td[data-label]')].map(rect).sort((a, b) => a.y - b.y);
@@ -339,8 +353,16 @@ async def test_mobile_activity_fields_do_not_overlap_and_controls_have_consisten
         const filterButtonHeights = [...document.querySelectorAll('.activity-filter-chip')]
             .map(button => Math.round(button.getBoundingClientRect().height));
         return {row: rect(row), fields, fieldCells, actionButtons, filterButtonHeights,
-            typeStyle: {background: typeStyle.backgroundColor, border: typeStyle.borderTopWidth, padding: typeStyle.padding},
-            actionStyle: {background: actionStyle.backgroundColor, border: actionStyle.borderTopWidth, padding: actionStyle.padding}};
+            typeStyle: {
+                background: typeStyle.backgroundColor,
+                border: typeStyle.borderTopWidth,
+                padding: typeStyle.padding,
+            },
+            actionStyle: {
+                background: actionStyle.backgroundColor,
+                border: actionStyle.borderTopWidth,
+                padding: actionStyle.padding,
+            }};
     }""")
 
     assert measurements["row"]["width"] <= width
@@ -1224,7 +1246,9 @@ async def test_webhook_empty_filter_updates_visible_count(dashboard_page: Page) 
     """Show zero matching events rather than leaving the prior visible count behind."""
     page = dashboard_page
     await page.evaluate("""() => {
-        currentDebugWebhooks = [{id: 'example', source: 'plex', status: 'processed', media_title: 'Movie', event: 'media.play'}];
+        currentDebugWebhooks = [{
+            id: 'example', source: 'plex', status: 'processed', media_title: 'Movie', event: 'media.play',
+        }];
         renderDebugWebhooksList([]);
     }""")
 
@@ -1367,7 +1391,10 @@ async def test_activity_filters_search_and_setup_checklist(dashboard_page: Page)
     assert await page.locator("#setup-checklist-progress").inner_text() == "2 of 3 complete"
     assert await checklist.is_visible()
     await page.evaluate("""() => {
-        allEvents.push({timestamp:'2099-01-01T00:00:00Z', title:'First successful scrobble', action:'mark_watched', result_status:'ok', type:'movie', user:'demo', server:'plex'});
+        allEvents.push({
+            timestamp: '2099-01-01T00:00:00Z', title: 'First successful scrobble',
+            action: 'mark_watched', result_status: 'ok', type: 'movie', user: 'demo', server: 'plex',
+        });
         renderRows(allEvents);
     }""")
     assert await page.locator("#setup-checklist-progress").inner_text() == "3 of 3 complete"
@@ -1429,13 +1456,20 @@ async def test_guided_diagnostics_renders_checks_and_connection_test(admin_dashb
                 "id": "configuration", "label": "Configuration", "status": "warning",
                 "summary": "Review configured integrations.", "next_action": "servers",
                 "last_checked": "2099-01-01T00:00:00+00:00", "test_integrations": ["plex"],
-                "findings": [{"severity": "warning", "code": "incomplete_notification", "setting": "telegram_bot_token", "message": "Telegram requires both a bot token and a chat ID."}],
+                "findings": [{
+                    "severity": "warning", "code": "incomplete_notification",
+                    "setting": "telegram_bot_token",
+                    "message": "Telegram requires both a bot token and a chat ID."
+                }],
                 "effective_settings": [{"name": "movie threshold", "value": "90%", "source": "runtime settings"}]
             }, {
                 "id": "workers", "label": "Background workers", "status": "warning",
                 "summary": "One or more required background workers are not running.",
                 "next_action": "logs", "last_checked": "2099-01-01T00:00:00+00:00",
-                "workers": [{"name": "Queue Worker", "status": "healthy"}, {"name": "Token Monitor", "status": "inactive"}]
+                "workers": [
+                    {"name": "Queue Worker", "status": "healthy"},
+                    {"name": "Token Monitor", "status": "inactive"}
+                ]
             }]
         }""",
         )
@@ -1720,7 +1754,10 @@ async def test_queue_recovery_clears_filters_and_focuses_failed_row(dashboard_pa
     await page.wait_for_function("Array.isArray(allEvents) && allEvents.length > 0")
     await page.evaluate("""() => {
         const seed = allEvents[0];
-        allEvents = [{...seed, timestamp:'2099-01-01T00:00:00Z', title:'Queue recovery failure', action:'scrobble_stop', result_status:'500', type:'movie', tracker_delivery:{trakt:'failed'}}];
+        allEvents = [{
+            ...seed, timestamp: '2099-01-01T00:00:00Z', title: 'Queue recovery failure',
+            action: 'scrobble_stop', result_status: '500', type: 'movie', tracker_delivery: {trakt: 'failed'},
+        }];
         renderRows(allEvents);
     }""")
     await page.locator(".activity-filter-chip[onclick*=\"setActivityFilter('status', 'success'\"]").click()
@@ -1757,9 +1794,15 @@ async def test_dashboard_accessibility_scan_has_no_serious_violations(dashboard_
     assert axe_script.is_file(), "Install npm development dependencies before running browser tests"
     await dashboard_page.add_script_tag(path=str(axe_script))
     report = await dashboard_page.evaluate("""async () => {
-        const result = await axe.run(document, {runOnly:{type:'tag', values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}});
-        return result.violations.filter(item => ['serious','critical'].includes(item.impact))
-            .map(item => ({id:item.id, impact:item.impact, help:item.help, nodes:item.nodes.map(node => ({target:node.target, html:node.html}))}));
+        const result = await axe.run(document, {
+            runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']}
+        });
+        return result.violations
+            .filter(item => ['serious', 'critical'].includes(item.impact))
+            .map(item => ({
+                id: item.id, impact: item.impact, help: item.help,
+                nodes: item.nodes.map(node => ({target: node.target, html: node.html}))
+            }));
     }""")
     assert report == [], f"Serious accessibility violations: {report}"
 
@@ -2476,11 +2519,15 @@ async def test_sse_live_activity_refresh_in_browser(browser: Browser, tmp_path: 
         )
         page = await context.new_page()
         page.on("pageerror", lambda err: page_errors.append(str(err)))
-        await page.goto(f"http://127.0.0.1:{port}/", wait_until="domcontentloaded")
+        await page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
         await page.locator("#workspace-nav").wait_for(state="visible")
         await page.wait_for_function("document.documentElement.dataset.workspacesReady === 'true'")
 
-        await page.locator("#auto-refresh-toggle").check()
+        toggle = page.locator("#auto-refresh-toggle")
+        await expect(toggle).to_be_visible()
+        await expect(toggle).to_be_enabled()
+        await toggle.scroll_into_view_if_needed()
+        await toggle.check()
         badge = page.locator("#live-stream-badge")
         await expect(badge).to_be_visible()
         await expect(badge).to_have_text("● Live")
@@ -2526,6 +2573,9 @@ async def test_sse_fallback_to_polling_on_stream_error_in_browser(admin_dashboar
         await page.locator("#tab-operations").click()
         toggle = page.locator("#auto-refresh-toggle")
         badge = page.locator("#live-stream-badge")
+        await expect(toggle).to_be_visible()
+        await expect(toggle).to_be_enabled()
+        await toggle.scroll_into_view_if_needed()
         await toggle.check()
         await expect(badge).to_be_visible()
         await expect(badge).to_have_text("Polling (30s)")

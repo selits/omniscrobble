@@ -3505,7 +3505,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Disconnect Anilist Api Anilist Disconnect Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -3524,7 +3526,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Anilist Status Api Anilist Status Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -3553,7 +3557,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Save Anilist Token Api Anilist Token Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -3609,7 +3615,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Resolve Anime Api Api Anime Resolve Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -3649,7 +3657,11 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Add Arr Media Api Arr Add Post",
+                  "type": "object"
+                }
               }
             },
             "description": "Successful Response"
@@ -3679,7 +3691,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Arr Acquisition Config Api Arr Config Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -3719,7 +3733,11 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Lookup Arr Media Api Arr Lookup Get",
+                  "type": "object"
+                }
               }
             },
             "description": "Successful Response"
@@ -3749,7 +3767,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Arr Status Api Arr Status Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -3769,7 +3789,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Trigger Arr Sync Api Arr Sync Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -3799,7 +3821,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Test Arr Connection Api Arr Test Connection Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -3838,7 +3862,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Auth Poll Api Auth Poll Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -3885,7 +3911,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Auth Start Api Auth Start Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -4478,7 +4506,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Cross Sync Diff Api Cross Sync Diff Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -4518,7 +4548,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Execute Cross Sync Api Cross Sync Execute Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -4548,7 +4580,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Cross Sync Progress Api Cross Sync Progress Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -4580,7 +4614,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Cross Sync Provenance Api Cross Sync Provenance Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -4610,7 +4646,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Scan Cross Sync Discrepancies Api Cross Sync Scan Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -4630,7 +4668,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Cross Sync Status Api Cross Sync Status Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -4831,7 +4871,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Ecosystem Status Api Ecosystem Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -6163,7 +6205,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Letterboxd Diary Api Letterboxd Diary Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -6182,7 +6226,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Export Letterboxd Csv Api Letterboxd Export Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -6201,7 +6247,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Letterboxd Status Api Letterboxd Status Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -6269,7 +6317,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Disconnect Mal Api Mal Disconnect Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -6288,7 +6338,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Mal Status Api Mal Status Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -6317,7 +6369,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Save Mal Token Api Mal Token Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -7127,7 +7181,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Disconnect Simkl Api Simkl Disconnect Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -7146,7 +7202,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Simkl Pin Api Simkl Pin Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -7175,7 +7233,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Poll Simkl Pin Api Simkl Poll Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -7204,7 +7264,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Simkl Status Api Simkl Status Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -7316,7 +7378,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Trigger Background Sync Api Sync Background Run Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -7336,7 +7400,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Background Sync Status Api Sync Background Status Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -7492,7 +7558,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Sync Progress Api Sync Progress Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -7522,7 +7590,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Trigger Reconciliation Api Sync Reconcile Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -7562,7 +7632,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Preview Reconciliation Api Sync Reconcile Preview Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -7602,7 +7674,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Register Server Webhook Api Sync Register Webhook Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -7632,7 +7706,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Sync Settings Api Sync Settings Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -7660,7 +7736,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Save Sync Settings Api Sync Settings Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -7748,7 +7826,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Test Sync Connection Api Sync Test Connection Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -7813,7 +7893,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Tmdb Status Api Tmdb Status Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -7832,7 +7914,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Multi Trackers Status Api Trackers Status Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -7869,7 +7953,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Disconnect Trakt Api Trakt Disconnect Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -7916,7 +8002,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Get Trakt Status Api Trakt Status Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -8743,7 +8831,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Auth Anilist Page Auth Anilist Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -8762,7 +8852,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Auth Mal Page Auth Mal Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -8781,7 +8873,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Auth Simkl Page Auth Simkl Get"
+                }
               }
             },
             "description": "Successful Response"

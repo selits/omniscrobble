@@ -88,32 +88,48 @@ class ReconciliationSettingsHandlers:
     """Reconciliation settings and media-server connection-test behavior."""
 
     def __init__(
-        self, *, settings_mgr: Any, reverse_sync_mgr: Any,
-        config_updated: Any, is_admin_request: Callable[[Request], bool],
+        self,
+        *,
+        settings_mgr: Any,
+        reverse_sync_mgr: Any,
+        config_updated: Any,
+        is_admin_request: Callable[[Request], bool],
     ) -> None:
         self.settings_mgr = settings_mgr
         self.reverse_sync_mgr = reverse_sync_mgr
         self.config_updated = config_updated
         self.is_admin_request = is_admin_request
 
-    async def get_settings(self, request: Request):
+    async def get_settings(self, request: Request) -> Any:
         """Return persistent two-way reconciliation settings."""
         if request.query_params.get("demo") == "true":
             return {
-                "enabled": True, "server_type": "plex",
-                "plex_url": "http://<your-server-ip-or-domain>:32400", "plex_token": "••••••••abcd",
-                "jellyfin_url": "http://<your-server-ip-or-domain>:8096", "jellyfin_token": "••••••••efgh",
-                "jellyfin_user_id": "", "emby_url": "http://<your-server-ip-or-domain>:8096",
-                "emby_token": "••••••••ijkl", "emby_user_id": "", "masked_token": "••••••••abcd",
-                "is_token_set": True, "has_token": True, "has_plex_token": True,
-                "has_jellyfin_token": True, "has_emby_token": True, "interval_minutes": 60,
-                "sync_on_startup": False, "sync_ratings": True, "direction_default": "all",
+                "enabled": True,
+                "server_type": "plex",
+                "plex_url": "http://<your-server-ip-or-domain>:32400",
+                "plex_token": "••••••••abcd",
+                "jellyfin_url": "http://<your-server-ip-or-domain>:8096",
+                "jellyfin_token": "••••••••efgh",
+                "jellyfin_user_id": "",
+                "emby_url": "http://<your-server-ip-or-domain>:8096",
+                "emby_token": "••••••••ijkl",
+                "emby_user_id": "",
+                "masked_token": "••••••••abcd",
+                "is_token_set": True,
+                "has_token": True,
+                "has_plex_token": True,
+                "has_jellyfin_token": True,
+                "has_emby_token": True,
+                "interval_minutes": 60,
+                "sync_on_startup": False,
+                "sync_ratings": True,
+                "direction_default": "all",
             }
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         return self.settings_mgr.get_reconciliation_settings(mask_token=True)
 
-    async def save_settings(self, payload: ReconcileSettingsRequest, request: Request):
+    async def save_settings(self, payload: ReconcileSettingsRequest, request: Request) -> Any:
         """Save reconciliation settings and reconfigure the live media-server clients."""
         if request.query_params.get("demo") == "true":
             return {
@@ -126,8 +142,10 @@ class ReconciliationSettingsHandlers:
                     "jellyfin_url": payload.jellyfin_url or "http://<your-server-ip-or-domain>:8096",
                     "jellyfin_token": "••••••••efgh",
                     "emby_url": payload.emby_url or "http://<your-server-ip-or-domain>:8096",
-                    "emby_token": "••••••••ijkl", "masked_token": "••••••••abcd",
-                    "is_token_set": True, "has_token": True,
+                    "emby_token": "••••••••ijkl",
+                    "masked_token": "••••••••abcd",
+                    "is_token_set": True,
+                    "has_token": True,
                     "interval_minutes": payload.interval_minutes if payload.interval_minutes is not None else 60,
                     "sync_on_startup": bool(payload.sync_on_startup),
                     "sync_ratings": True if payload.sync_ratings is None else payload.sync_ratings,
@@ -139,16 +157,20 @@ class ReconciliationSettingsHandlers:
         updated = self.settings_mgr.update_reconciliation_settings(payload.model_dump(exclude_unset=True))
         raw_recon = self.settings_mgr.get_reconciliation_settings(mask_token=False)
         self.reverse_sync_mgr.update_config(
-            server=raw_recon.get("server_type"), plex_url=raw_recon.get("plex_url"),
-            plex_token=raw_recon.get("plex_token"), jellyfin_url=raw_recon.get("jellyfin_url"),
-            jellyfin_token=raw_recon.get("jellyfin_token"), jellyfin_user_id=raw_recon.get("jellyfin_user_id"),
-            emby_url=raw_recon.get("emby_url"), emby_token=raw_recon.get("emby_token"),
+            server=raw_recon.get("server_type"),
+            plex_url=raw_recon.get("plex_url"),
+            plex_token=raw_recon.get("plex_token"),
+            jellyfin_url=raw_recon.get("jellyfin_url"),
+            jellyfin_token=raw_recon.get("jellyfin_token"),
+            jellyfin_user_id=raw_recon.get("jellyfin_user_id"),
+            emby_url=raw_recon.get("emby_url"),
+            emby_token=raw_recon.get("emby_token"),
             emby_user_id=raw_recon.get("emby_user_id"),
         )
         self.config_updated.set()
         return {"status": "success", "settings": updated}
 
-    async def test_connection(self, payload: MediaServerTestConnectionRequest, request: Request):
+    async def test_connection(self, payload: MediaServerTestConnectionRequest, request: Request) -> Any:
         """Test a Plex, Jellyfin, or Emby connection with supplied or saved credentials."""
         server = (payload.server or "plex").lower().strip()
         if request.query_params.get("demo") == "true":
@@ -170,7 +192,9 @@ class ReconciliationSettingsHandlers:
         )
         if server in ("jellyfin", "emby"):
             return await self.reverse_sync_mgr.test_connection(
-                server=server, url=target_url, token=target_token,
+                server=server,
+                url=target_url,
+                token=target_token,
                 user_id=payload.user_id or raw.get(f"{server}_user_id", ""),
             )
         return await self.reverse_sync_mgr.test_connection(server="plex", url=target_url, token=target_token)
@@ -180,10 +204,16 @@ class ReconciliationWorkflowHandlers:
     """Preview, apply, and background-run flows for media-server reconciliation."""
 
     def __init__(
-        self, *, reverse_sync_mgr: Any, cloud_sync_mgr: Any, demo_mgr: Any,
-        is_admin_request: Callable[[Request], bool], letterboxd_client: Any,
+        self,
+        *,
+        reverse_sync_mgr: Any,
+        cloud_sync_mgr: Any,
+        demo_mgr: Any,
+        is_admin_request: Callable[[Request], bool],
+        letterboxd_client: Any,
         get_dashboard_principal: Callable[[Request], Optional["DashboardPrincipal"]],
-        cross_tracker_sync: Any, arr_bridge: Any,
+        cross_tracker_sync: Any,
+        arr_bridge: Any,
     ) -> None:
         self.reverse_sync_mgr = reverse_sync_mgr
         self.cloud_sync_mgr = cloud_sync_mgr
@@ -195,7 +225,7 @@ class ReconciliationWorkflowHandlers:
         self.arr_bridge = arr_bridge
         self.previews: dict[str, dict[str, Any]] = {}
 
-    async def preview(self, payload: ReconcileRequest, request: Request):
+    async def preview(self, payload: ReconcileRequest, request: Request) -> Any:
         """Return and retain the exact reconciliation actions eligible for explicit apply."""
         is_demo = request.query_params.get("demo") == "true"
         if not is_demo and not self.is_admin_request(request):
@@ -247,11 +277,13 @@ class ReconciliationWorkflowHandlers:
             )
             candidate["match_confidence"] = "high" if stable_ids else "title-based"
             if not stable_ids:
-                warnings.append({
-                    "id": candidate.get("id"),
-                    "title": candidate.get("title"),
-                    "reason": "No IMDb, TMDB, or TVDB ID; match relies on title and year/episode details.",
-                })
+                warnings.append(
+                    {
+                        "id": candidate.get("id"),
+                        "title": candidate.get("title"),
+                        "reason": "No IMDb, TMDB, or TVDB ID; match relies on title and year/episode details.",
+                    }
+                )
             proposed.append(candidate)
         now = time.monotonic()
         for key, entry in list(self.previews.items()):
@@ -293,7 +325,7 @@ class ReconciliationWorkflowHandlers:
             "expires_in_seconds": 600,
         }
 
-    async def execute(self, payload: ReconcileRequest, request: Request):
+    async def execute(self, payload: ReconcileRequest, request: Request) -> Any:
         """Execute two-way reconciliation, optionally applying a retained preview."""
         is_demo = request.query_params.get("demo") == "true"
         if is_demo:
@@ -319,7 +351,9 @@ class ReconciliationWorkflowHandlers:
         if payload.preview_id:
             preview = self.previews.pop(payload.preview_id, None)
             if not preview or preview["demo"] or time.monotonic() - preview["created"] > 600:
-                raise HTTPException(status_code=409, detail="Reconciliation preview expired or was already applied. Run a new preview.")
+                raise HTTPException(
+                    status_code=409, detail="Reconciliation preview expired or was already applied. Run a new preview."
+                )
             preview_mode = preview.get("mode", "server_to_trakt")
             fields_set = payload.model_fields_set
             mode_mismatch = "mode" in fields_set and payload.mode != preview_mode
@@ -377,11 +411,11 @@ class ReconciliationWorkflowHandlers:
                 target_server=target_server,
             )
 
-    async def get_progress(self, request: Request):
+    async def get_progress(self, request: Request) -> Any:
         """Return current media-server reconciliation progress."""
         return self.reverse_sync_mgr._sync_progress
 
-    async def get_background_status(self, request: Request):
+    async def get_background_status(self, request: Request) -> Any:
         """Return current background synchronization state and telemetry."""
         if request.query_params.get("demo") == "true":
             return self.demo_mgr.get_demo_background_sync_status()
@@ -390,7 +424,7 @@ class ReconciliationWorkflowHandlers:
             return self.cloud_sync_mgr.get_status()
         return self.cloud_sync_mgr.get_public_status()
 
-    async def trigger_background_sync(self, request: Request):
+    async def trigger_background_sync(self, request: Request) -> Any:
         """Manually trigger an automated background cloud reconciliation cycle."""
         if request.query_params.get("demo") == "true":
             return {
@@ -402,10 +436,14 @@ class ReconciliationWorkflowHandlers:
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         if self.cloud_sync_mgr.sync_mutex.locked():
-            raise HTTPException(status_code=409, detail="A cloud synchronization or reconciliation is already in progress")
+            raise HTTPException(
+                status_code=409, detail="A cloud synchronization or reconciliation is already in progress"
+            )
         result = await self.cloud_sync_mgr.run_sync_cycle(
-            trigger="manual", letterboxd_client=self.letterboxd_client,
-            reverse_sync_mgr=self.reverse_sync_mgr, cross_tracker_sync=self.cross_tracker_sync,
+            trigger="manual",
+            letterboxd_client=self.letterboxd_client,
+            reverse_sync_mgr=self.reverse_sync_mgr,
+            cross_tracker_sync=self.cross_tracker_sync,
             arr_bridge=self.arr_bridge,
         )
         if isinstance(result, dict) and result.get("status") == "conflict":
@@ -416,9 +454,15 @@ class ReconciliationWorkflowHandlers:
 class CrossTrackerSyncHandlers:
     """HTTP behavior for Trakt/Simkl and Trakt/TMDb reconciliation."""
 
-    def __init__(self, *, cross_tracker_sync: Any, demo_mgr: Any,
-                 is_admin_request: Callable[[Request], bool], sync_mutex: Any,
-                 get_dashboard_principal: Callable[[Request], Optional["DashboardPrincipal"]]) -> None:
+    def __init__(
+        self,
+        *,
+        cross_tracker_sync: Any,
+        demo_mgr: Any,
+        is_admin_request: Callable[[Request], bool],
+        sync_mutex: Any,
+        get_dashboard_principal: Callable[[Request], Optional["DashboardPrincipal"]],
+    ) -> None:
         self.cross_tracker_sync = cross_tracker_sync
         self.demo_mgr = demo_mgr
         self.is_admin_request = is_admin_request
@@ -437,7 +481,7 @@ class CrossTrackerSyncHandlers:
             "status": status if status in ("idle", "running", "completed", "cancelled", "error") else "idle",
         }
 
-    async def get_status(self, request: Request):
+    async def get_status(self, request: Request) -> Any:
         """Return status for Trakt–Simkl reconciliation and Trakt/TMDb ratings."""
         demo = request.query_params.get("demo") == "true"
         status = await self.cross_tracker_sync.get_status(demo=demo)
@@ -445,7 +489,7 @@ class CrossTrackerSyncHandlers:
             return {**status, "sync_progress": self._public_progress(demo=demo)}
         return status
 
-    async def get_diff(self, request: Request, force: bool = False):
+    async def get_diff(self, request: Request, force: bool = False) -> Any:
         """Scan and return cross-tracker discrepancies between Trakt and Simkl."""
         if request.query_params.get("demo") == "true":
             demo_diff = self.demo_mgr.get_demo_cross_tracker_diff()
@@ -456,7 +500,7 @@ class CrossTrackerSyncHandlers:
         diff = [item for item in diff if self.cross_tracker_sync.reconciliation_eligibility(item).eligible]
         return {"status": "ok", "diff": diff, "count": len(diff), "scan_id": self.cross_tracker_sync.scan_id}
 
-    async def scan(self, request: Request):
+    async def scan(self, request: Request) -> Any:
         """Trigger an on-demand scan of discrepancies between Trakt and Simkl."""
         if request.query_params.get("demo") == "true":
             demo_diff = self.demo_mgr.get_demo_cross_tracker_diff()
@@ -467,13 +511,15 @@ class CrossTrackerSyncHandlers:
         diff = [item for item in diff if self.cross_tracker_sync.reconciliation_eligibility(item).eligible]
         return {"status": "ok", "diff": diff, "count": len(diff), "scan_id": self.cross_tracker_sync.scan_id}
 
-    async def execute(self, payload: CrossSyncExecuteRequest, request: Request):
+    async def execute(self, payload: CrossSyncExecuteRequest, request: Request) -> Any:
         """Execute selected cross-tracker reconciliation with a conflict policy."""
         is_demo = request.query_params.get("demo") == "true"
         if is_demo:
             return await self.cross_tracker_sync.execute_sync(
-                item_ids=payload.item_ids, direction=payload.direction,
-                conflict_policy=payload.conflict_policy, demo=True,
+                item_ids=payload.item_ids,
+                direction=payload.direction,
+                conflict_policy=payload.conflict_policy,
+                demo=True,
             )
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
@@ -483,18 +529,20 @@ class CrossTrackerSyncHandlers:
             raise HTTPException(status_code=409, detail="Scan again before applying tracker changes.")
         async with self.sync_mutex:
             return await self.cross_tracker_sync.execute_sync(
-                item_ids=payload.item_ids, direction=payload.direction,
-                conflict_policy=payload.conflict_policy, scan_id=payload.scan_id,
+                item_ids=payload.item_ids,
+                direction=payload.direction,
+                conflict_policy=payload.conflict_policy,
+                scan_id=payload.scan_id,
             )
 
-    async def get_progress(self, request: Request):
+    async def get_progress(self, request: Request) -> Any:
         """Return live cross-tracker sync progress."""
         demo = request.query_params.get("demo") == "true"
         if demo or not self.is_admin_request(request):
             return self._public_progress(demo=demo)
         return self.cross_tracker_sync._sync_progress
 
-    async def get_provenance(self, request: Request, limit: int = 100):
+    async def get_provenance(self, request: Request, limit: int = 100) -> Any:
         """Return recent admin-only watched-history imports and rating decisions that were applied."""
         if request.query_params.get("demo") == "true":
             return {"records": []}
@@ -508,19 +556,24 @@ class CrossTrackerSyncHandlers:
 class MediaServerWebhookHandlers:
     """Registration of Omniscrobble webhooks with supported media servers."""
 
-    def __init__(self, *, reverse_sync_mgr: Any,
-                 is_admin_request: Callable[[Request], bool]) -> None:
+    def __init__(self, *, reverse_sync_mgr: Any, is_admin_request: Callable[[Request], bool]) -> None:
         self.reverse_sync_mgr = reverse_sync_mgr
         self.is_admin_request = is_admin_request
 
-    async def register(self, payload: RegisterWebhookRequest, request: Request):
+    async def register(self, payload: RegisterWebhookRequest, request: Request) -> Any:
         """Register the webhook URL with Plex, Jellyfin, or Emby."""
         is_demo = request.query_params.get("demo") == "true"
         server = (payload.server or "plex").lower().strip()
         if is_demo:
-            demo_url = payload.webhook_url or f"https://omniscrobble.demo.internal/webhook{'/' + server if server != 'plex' else ''}"
+            demo_url = (
+                payload.webhook_url
+                or f"https://omniscrobble.demo.internal/webhook{'/' + server if server != 'plex' else ''}"
+            )
             return {
-                "status": "success", "success": True, "server": server, "url": demo_url,
+                "status": "success",
+                "success": True,
+                "server": server,
+                "url": demo_url,
                 "message": f"Demo Mode: Successfully registered webhook on {server.capitalize()}!",
             }
         if not self.is_admin_request(request):
@@ -552,7 +605,7 @@ _ROUTES = (
 )
 
 
-def create_router(handlers: Mapping[str, Any]):
+def create_router(handlers: Mapping[str, Any]) -> APIRouter:
     """Register reconciliation handlers supplied explicitly by the application."""
     router = APIRouter(tags=["Reconciliation"])
     required = {handler_name for _, handler_name, _ in _ROUTES}

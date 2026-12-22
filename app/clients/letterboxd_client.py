@@ -16,15 +16,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator, Optional
 
 from app.clocks import Clock, resolve_clock
+from app.config import Config
 from app.plex_parser import ParsedMedia
 from app.services.atomic_writer import atomic_write_json
 from app.services.eligibility import EligibilityPolicy, media_file_path
 from app.services.operation_conversion import saved_observation_context, source_facts_from_media
-
-try:
-    from app.config import Config
-except ImportError:
-    from config import Config
 
 if TYPE_CHECKING:
     from app.services.settings_manager import SettingsManager
@@ -176,7 +172,7 @@ class LetterboxdClient:
             )
         )
 
-        entry = {
+        entry: dict[str, Any] = {
             "title": title,
             "year": year or "",
             "rating": rating if rating is not None else "",

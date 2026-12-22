@@ -163,9 +163,7 @@ class PlexApiClient:
         server_id, rows = await self.get_raw_playback_sessions()
         rejected_rows: Counter[str] = Counter()
         observations = [
-            session
-            for row in rows
-            if (session := parse_plex_session(row, rejected_rows=rejected_rows)) is not None
+            session for row in rows if (session := parse_plex_session(row, rejected_rows=rejected_rows)) is not None
         ]
         self.playback_parse_rejections = dict(rejected_rows)
         self.playback_raw_session_count = len(rows)
@@ -217,12 +215,14 @@ class PlexApiClient:
             for sec in directories:
                 sec_type = sec.get("type")
                 if sec_type in ("movie", "show"):
-                    sections.append({
-                        "key": str(sec.get("key")),
-                        "title": sec.get("title", ""),
-                        "type": sec_type,
-                        "uuid": sec.get("uuid", ""),
-                    })
+                    sections.append(
+                        {
+                            "key": str(sec.get("key")),
+                            "title": sec.get("title", ""),
+                            "type": sec_type,
+                            "uuid": sec.get("uuid", ""),
+                        }
+                    )
             return sections
         except httpx.RequestError as exc:
             logger.error("Network error fetching library sections: %s", exc)
@@ -251,18 +251,20 @@ class PlexApiClient:
                 last_viewed_at = item.get("lastViewedAt")
                 user_rating = item.get("userRating")
 
-                movies.append({
-                    "rating_key": rating_key,
-                    "title": title,
-                    "year": year,
-                    "ids": ids,
-                    "guid": legacy_guid,
-                    "view_count": view_count,
-                    "is_watched": view_count > 0,
-                    "last_viewed_at": last_viewed_at,
-                    "duration_ms": item.get("duration"),
-                    "user_rating": user_rating,
-                })
+                movies.append(
+                    {
+                        "rating_key": rating_key,
+                        "title": title,
+                        "year": year,
+                        "ids": ids,
+                        "guid": legacy_guid,
+                        "view_count": view_count,
+                        "is_watched": view_count > 0,
+                        "last_viewed_at": last_viewed_at,
+                        "duration_ms": item.get("duration"),
+                        "user_rating": user_rating,
+                    }
+                )
             return movies
         except httpx.RequestError as exc:
             logger.error("Network error fetching movies from section %s: %s", section_key, exc)
@@ -281,8 +283,7 @@ class PlexApiClient:
             parent_ids = {
                 str(item["grandparentRatingKey"])
                 for item in metadata_list
-                if item.get("grandparentRatingKey")
-                and not parse_plex_ids([], item.get("grandparentGuid") or "")
+                if item.get("grandparentRatingKey") and not parse_plex_ids([], item.get("grandparentGuid") or "")
             }
             parents: dict[str, Any] = {}
             if parent_ids:
@@ -292,9 +293,7 @@ class PlexApiClient:
                     )
                     _, parent_rows = _plex_collection(parent_response, "Metadata", f"series in section {section_key}")
                     parents = {
-                        str(row["ratingKey"]): row
-                        for row in parent_rows
-                        if str(row.get("ratingKey")) in parent_ids
+                        str(row["ratingKey"]): row for row in parent_rows if str(row.get("ratingKey")) in parent_ids
                     }
                 except httpx.RequestError:
                     raise RuntimeError("Plex series identities could not be read completely.")
@@ -316,26 +315,28 @@ class PlexApiClient:
                 last_viewed_at = item.get("lastViewedAt")
                 user_rating = item.get("userRating")
 
-                episodes.append({
-                    "rating_key": rating_key,
-                    "series_title": grandparent_title,
-                    "series_year": item.get("grandparentYear") or series.get("year"),
-                    "series_ids": parse_plex_ids(
-                        series.get("Guid", []), series.get("guid") or item.get("grandparentGuid") or ""
-                    ),
-                    "grandparent_rating_key": grandparent_rating_key,
-                    "season": season_index,
-                    "episode": episode_index,
-                    "title": episode_title,
-                    "year": year,
-                    "ids": ids,
-                    "guid": legacy_guid,
-                    "view_count": view_count,
-                    "is_watched": view_count > 0,
-                    "last_viewed_at": last_viewed_at,
-                    "duration_ms": item.get("duration"),
-                    "user_rating": user_rating,
-                })
+                episodes.append(
+                    {
+                        "rating_key": rating_key,
+                        "series_title": grandparent_title,
+                        "series_year": item.get("grandparentYear") or series.get("year"),
+                        "series_ids": parse_plex_ids(
+                            series.get("Guid", []), series.get("guid") or item.get("grandparentGuid") or ""
+                        ),
+                        "grandparent_rating_key": grandparent_rating_key,
+                        "season": season_index,
+                        "episode": episode_index,
+                        "title": episode_title,
+                        "year": year,
+                        "ids": ids,
+                        "guid": legacy_guid,
+                        "view_count": view_count,
+                        "is_watched": view_count > 0,
+                        "last_viewed_at": last_viewed_at,
+                        "duration_ms": item.get("duration"),
+                        "user_rating": user_rating,
+                    }
+                )
             return episodes
         except httpx.RequestError as exc:
             logger.error("Network error fetching episodes from section %s: %s", section_key, exc)
@@ -402,7 +403,9 @@ class PlexApiClient:
         is_episode = media_type == "episode"
         search_title = getattr(media, "title", "")
         if is_episode:
-            search_title = getattr(media, "show_title", None) or getattr(media, "grandparent_title", None) or search_title
+            search_title = (
+                getattr(media, "show_title", None) or getattr(media, "grandparent_title", None) or search_title
+            )
 
         url = f"{self.base_url}/search"
         params = {"query": search_title}
@@ -513,5 +516,3 @@ class PlexApiClient:
         except Exception as exc:
             logger.error("Failed to register webhook on Plex: %s", exc)
             return {"success": False, "server": "plex", "error": str(exc)}
-
-

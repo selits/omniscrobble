@@ -5,14 +5,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Optional
 
-try:
-    from app.config import Config
-    from app.plex_parser import ParsedMedia
-    from app.services.atomic_writer import atomic_write_json
-except ImportError:
-    from atomic_writer import atomic_write_json
-    from config import Config
-    from plex_parser import ParsedMedia
+from app.config import Config
+from app.plex_parser import ParsedMedia
+from app.services.atomic_writer import atomic_write_json
 
 logger = logging.getLogger("cowatch_manager")
 
@@ -30,7 +25,9 @@ class CowatchManager:
         shared_movie_matcher: Optional[Callable[..., Optional[str]]] = None,
     ):
         self.config = config
-        self.data_file: Path = getattr(config, "CO_WATCH_DATA_FILE", getattr(config, "BASE_DIR", Path(".")) / "data" / "cowatch_shows.json")
+        self.data_file: Path = getattr(
+            config, "CO_WATCH_DATA_FILE", getattr(config, "BASE_DIR", Path(".")) / "data" / "cowatch_shows.json"
+        )
         self.devices_file: Path = getattr(
             config,
             "CO_WATCH_DEVICES_DATA_FILE",
@@ -153,9 +150,7 @@ class CowatchManager:
         clean = device_name.strip().lower()
         self._devices = [d for d in self._devices if d.strip().lower() != clean]
         if hasattr(self.config, "CO_WATCH_PLAYERS") and isinstance(self.config.CO_WATCH_PLAYERS, list):
-            self.config.CO_WATCH_PLAYERS = [
-                p for p in self.config.CO_WATCH_PLAYERS if p.strip().lower() != clean
-            ]
+            self.config.CO_WATCH_PLAYERS = [p for p in self.config.CO_WATCH_PLAYERS if p.strip().lower() != clean]
         self._save_devices()
         logger.info(f"Removed '{device_name}' from co-watch devices list.")
         return self.get_devices()
@@ -281,12 +276,13 @@ class CowatchManager:
         }
 
 
-
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "HouseholdManager":
         from app.services.household_manager import HouseholdManager
+
         return HouseholdManager
     if name == "cowatch_mgr":
         from app.services.household_manager import household_mgr
+
         return household_mgr
     raise AttributeError(name)

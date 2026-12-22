@@ -33,7 +33,12 @@ async def test_household_rating_uses_partner_client_and_replays_a_rating(
     monkeypatch.setattr(runtime.user_mgr, "get_client", profile_lookup)
     monkeypatch.setattr(runtime.notifier, "_profile_subscribed", lambda *args: False)
     media = ParsedMedia(
-        event="media.rate", username="viewer", media_type="movie", title="Fixture", rating=7, ids={"trakt": 42},
+        event="media.rate",
+        username="viewer",
+        media_type="movie",
+        title="Fixture",
+        rating=7,
+        ids={"trakt": 42},
     )
     event_id = runtime.log_event(media, "rate", {"status": "success"}, cowatch_status={"scheduled": True})
     result = await runtime.execute_cowatch_sync(media, "rate", ["partner"], ["trakt"], event_id=event_id)
@@ -51,8 +56,11 @@ async def test_household_rating_uses_partner_client_and_replays_a_rating(
         assert queued["event_type"] == "sync_ratings" and queued["payload"] == payload
         partner.sync_ratings.return_value = {"added": {"movies": 1}}
         replay = await process_queue(
-            primary, runtime.queue_mgr, user_mgr=runtime.user_mgr,
-            on_result=runtime.record_queue_delivery, eligibility_policy=runtime.multi_tracker.eligibility,
+            primary,
+            runtime.queue_mgr,
+            user_mgr=runtime.user_mgr,
+            on_result=runtime.record_queue_delivery,
+            eligibility_policy=runtime.multi_tracker.eligibility,
         )
         assert replay["succeeded"] == 1
         assert partner.sync_ratings.await_count == 2
@@ -66,7 +74,8 @@ async def test_manual_cowatch_history_skips_paused_trakt_before_resolving_profil
     monkeypatch.setattr(runtime.user_mgr, "get_client", lookup)
     async with make_async_test_client(runtime.app) as client:
         response = await client.post(
-            "/api/cowatch/sync", json={"title": "Fixture", "media_type": "movie", "target_user": "partner"},
+            "/api/cowatch/sync",
+            json={"title": "Fixture", "media_type": "movie", "target_user": "partner"},
         )
     assert response.status_code == 200
     assert response.json()["result"] == {"status": "skipped", "reason": "Tracker is paused in global settings."}
@@ -268,6 +277,8 @@ async def test_household_episode_fallback_requires_definite_no_add(runtime, monk
 
     assert await runtime.execute_cowatch_sync(media, "mark_watched", ["partner"], ["trakt"]) == expected
     partner.sync_history.assert_awaited_once()
+
+
 @pytest.mark.asyncio
 async def test_household_simkl_first_send_survives_restart_without_using_the_owner(runtime, monkeypatch, tmp_path):
     from app.services.queue_manager import QUEUE_CLAIM_LEASE_SECONDS, QueueManager, process_queue
@@ -615,7 +626,11 @@ async def test_cowatch_trakt_rechecks_eligibility_before_coordinate_fallback(run
         patch.object(runtime.user_mgr, "get_tracker_client", return_value=None),
     ):
         result = await runtime.execute_cowatch_sync(
-            parsed, "mark_watched", targets=["partner"], selected_trackers=["trakt"], outcome_details=details,
+            parsed,
+            "mark_watched",
+            targets=["partner"],
+            selected_trackers=["trakt"],
+            outcome_details=details,
             revalidate_targets=True,
         )
 

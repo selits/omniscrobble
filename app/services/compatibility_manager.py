@@ -8,24 +8,35 @@ import sqlite3
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from app.clocks import Clock, resolve_clock
 from app.services.queue_manager import QUEUE_SCHEMA_VERSION
+
+
+class _SchemaRule(TypedDict):
+    current: int
+    source: str
+
+
+class _IntegrationRule(TypedDict):
+    supported_major_versions: list[int]
+    source: str
+    basis: str
 
 
 class CompatibilityManager:
     RULESET_VERSION = 1
     LAST_REVIEWED = "2026-12-07"
     PYTHON_MINIMUM = (3, 12)
-    SCHEMAS = {
+    SCHEMAS: dict[str, _SchemaRule] = {
         "settings": {"current": 1, "source": "app/services/settings_manager.py"},
         "watch_lists": {"current": 1, "source": "app/services/watch_list_manager.py"},
         "automation_rules": {"current": 1, "source": "app/services/automation_rules.py"},
         "dashboard_accounts": {"current": 1, "source": "app/services/dashboard_auth_manager.py"},
         "offline_queue": {"current": QUEUE_SCHEMA_VERSION, "source": "app/services/queue_manager.py"},
     }
-    INTEGRATION_RULES = {
+    INTEGRATION_RULES: dict[str, _IntegrationRule] = {
         "sonarr": {
             "supported_major_versions": [3, 4],
             "source": "https://sonarr.tv/docs/api/",
@@ -43,17 +54,42 @@ class CompatibilityManager:
         rule = CompatibilityManager.SCHEMAS[name]
         current = rule["current"]
         if not exists:
-            status, version, action = "not_created", None, "No data exists yet; Omniscrobble will create it using the current format."
+            status, version, action = (
+                "not_created",
+                None,
+                "No data exists yet; Omniscrobble will create it using the current format.",
+            )
         elif type(observed) is not int or observed < 0:
-            status, version, action = "unknown", observed if isinstance(observed, (str, int)) else None, "The saved format version could not be identified; review a backup before changing this data."
+            status, version, action = (
+                "unknown",
+                observed if isinstance(observed, (str, int)) else None,
+                "The saved format version could not be identified; review a backup before changing this data.",
+            )
         elif observed > current:
-            status, version, action = "unsupported", observed, "This data was written by a newer format. Keep a backup and upgrade Omniscrobble before editing it."
+            status, version, action = (
+                "unsupported",
+                observed,
+                "This data was written by a newer format. Keep a backup and upgrade Omniscrobble before editing it.",
+            )
         elif observed < current:
-            status, version, action = "legacy_supported", observed, "This older format is still readable; it will be written in the current format when the data is next saved."
+            status, version, action = (
+                "legacy_supported",
+                observed,
+                (
+                    "This older format is still readable; it will be written in the "
+                    "current format when the data is next saved."
+                ),
+            )
         else:
             status, version, action = "supported", observed, "Saved format matches the current supported version."
-        return {"id": name, "status": status, "observed_version": version, "current_version": current,
-                "source": rule["source"], "action": action}
+        return {
+            "id": name,
+            "status": status,
+            "observed_version": version,
+            "current_version": current,
+            "source": rule["source"],
+            "action": action,
+        }
 
     @staticmethod
     def _json_version(path: Path, field: str = "version") -> tuple[bool, Any]:
@@ -82,10 +118,14 @@ class CompatibilityManager:
                 explanation = rule["basis"]
             elif major < min(supported):
                 compatibility = "unsupported"
-                explanation = f"This major version is below the reviewed supported range ({min(supported)}–{max(supported)})."
+                explanation = (
+                    f"This major version is below the reviewed supported range ({min(supported)}–{max(supported)})."
+                )
             else:
                 compatibility = "unknown"
-                explanation = "This version is newer than the reviewed range and needs a rule update before classification."
+                explanation = (
+                    "This version is newer than the reviewed range and needs a rule update before classification."
+                )
         with self._lock:
             self._integration_checks[integration] = {
                 "status": "reachable" if status == "connected" else "unreachable",
@@ -96,9 +136,16 @@ class CompatibilityManager:
             }
 
     def inspect(
-        self, *, app_version: str, python_version: tuple[int, int], settings_version: Any,
-        settings_exists: bool, watch_lists_path: Path, automation_path: Path,
-        accounts_path: Path, queue_path: Path,
+        self,
+        *,
+        app_version: str,
+        python_version: tuple[int, int],
+        settings_version: Any,
+        settings_exists: bool,
+        watch_lists_path: Path,
+        automation_path: Path,
+        accounts_path: Path,
+        queue_path: Path,
     ) -> dict[str, Any]:
         """Build a redacted compatibility report without contacting integrations."""
         auto_exists, auto_version = self._json_version(automation_path)
@@ -141,7 +188,10 @@ class CompatibilityManager:
             },
             "schemas": schemas,
             "integrations": integrations,
-            "integration_version_policy": "Unknown versions remain unknown. Integration reachability and version are recorded only after an explicit System connection test.",
+            "integration_version_policy": (
+                "Unknown versions remain unknown. Integration reachability and version are "
+                "recorded only after an explicit System connection test."
+            ),
             "ruleset": {
                 "version": self.RULESET_VERSION,
                 "last_reviewed": self.LAST_REVIEWED,
@@ -154,6 +204,7 @@ class CompatibilityManager:
             },
             "summary": (
                 f"{len(errors)} unsupported local format(s) and {len(warnings)} legacy or unknown format(s)."
-                if errors or warnings else "Runtime and saved local formats are compatible."
+                if errors or warnings
+                else "Runtime and saved local formats are compatible."
             ),
         }

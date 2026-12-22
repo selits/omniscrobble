@@ -3,6 +3,7 @@
 Supports account watchlist synchronization, favorites, and 1-10 star ratings
 for movies and TV series.
 """
+
 from __future__ import annotations
 
 import logging
@@ -11,13 +12,9 @@ from typing import Any, Optional
 import httpx
 
 from app.clocks import Sleep, resolve_sleep
+from app.config import Config
 from app.services.eligibility import blocked_media_send
 from app.transports import TransportFactory, create_http_client
-
-try:
-    from app.config import Config
-except ImportError:
-    from config import Config
 
 logger = logging.getLogger("omniscrobble.tmdb_client")
 
@@ -44,7 +41,9 @@ class TMDbClient:
         self._sleep = resolve_sleep(sleep)
         self.config = config
         self.api_key = api_key or getattr(config, "TMDB_API_KEY", "") or ""
-        self.access_token = access_token or getattr(config, "TMDB_READ_ACCESS_TOKEN", getattr(config, "TMDB_ACCESS_TOKEN", "")) or ""
+        self.access_token = (
+            access_token or getattr(config, "TMDB_READ_ACCESS_TOKEN", getattr(config, "TMDB_ACCESS_TOKEN", "")) or ""
+        )
         self.session_id = session_id or getattr(config, "TMDB_SESSION_ID", "") or ""
         self.account_id = account_id or getattr(config, "TMDB_ACCOUNT_ID", "") or ""
         self.account_generation = 0
@@ -166,7 +165,7 @@ class TMDbClient:
         episode: Optional[int] = None,
     ) -> dict[str, Any]:
         """Post a 0.5 - 10.0 user rating to TMDb.
-        
+
         Args:
             media_type: 'movie' | 'tv' | 'episode'
             tmdb_id: Numerical TMDb ID
@@ -252,7 +251,8 @@ class TMDbClient:
             if total_pages == 0 and page == returned_page == 1 and not data["results"] and item_count in (None, 0):
                 return []
             if (
-                returned_page != page or total_pages < page
+                returned_page != page
+                or total_pages < page
                 or (expected_pages is not None and total_pages != expected_pages)
                 or (total_pages > 1 and not data["results"])
             ):

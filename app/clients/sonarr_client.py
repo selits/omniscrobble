@@ -1,4 +1,5 @@
 """Client for interacting with Sonarr API and parsing Sonarr/Radarr webhooks."""
+
 from __future__ import annotations
 
 import logging
@@ -7,14 +8,9 @@ from typing import Any, Optional
 import httpx
 
 from app.clocks import Clock, resolve_clock
+from app.config import Config
+from app.plex_parser import ParsedMedia
 from app.transports import TransportFactory, create_http_client
-
-try:
-    from app.config import Config
-    from app.plex_parser import ParsedMedia
-except ImportError:
-    from config import Config
-    from plex_parser import ParsedMedia
 
 logger = logging.getLogger("sonarr_client")
 
@@ -57,7 +53,6 @@ def map_arr_media_type(quality_val: Any) -> str:
     elif "dvd" in s:
         return "dvd"
     return "digital"
-
 
 
 class SonarrClient:
@@ -187,9 +182,7 @@ class SonarrClient:
 
         q = query.strip().lower()
         starts_with = [s for s in all_series if s["title"].lower().startswith(q)]
-        contains = [
-            s for s in all_series if q in s["title"].lower() and not s["title"].lower().startswith(q)
-        ]
+        contains = [s for s in all_series if q in s["title"].lower() and not s["title"].lower().startswith(q)]
         results = starts_with + contains
         return results[:limit]
 
@@ -316,9 +309,7 @@ class SonarrClient:
         self._cache_timestamp = 0.0
 
 
-def parse_sonarr_webhook(
-    payload: dict[str, Any]
-) -> tuple[str, Optional[dict[str, Any]], Optional[ParsedMedia]]:
+def parse_sonarr_webhook(payload: dict[str, Any]) -> tuple[str, Optional[dict[str, Any]], Optional[ParsedMedia]]:
     """Parse an incoming Sonarr webhook payload.
 
     Returns:
@@ -408,9 +399,7 @@ def parse_sonarr_webhook(
     return ("download", trakt_payload, parsed)
 
 
-def parse_radarr_webhook(
-    payload: dict[str, Any]
-) -> tuple[str, Optional[dict[str, Any]], Optional[ParsedMedia]]:
+def parse_radarr_webhook(payload: dict[str, Any]) -> tuple[str, Optional[dict[str, Any]], Optional[ParsedMedia]]:
     """Parse an incoming Radarr webhook payload.
 
     Returns:

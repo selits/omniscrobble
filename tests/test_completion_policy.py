@@ -50,12 +50,8 @@ def test_manual_history_is_explicitly_exempt_from_automatic_threshold():
 
 
 def test_scrobble_decision_trace_uses_reported_progress():
-    below = build_threshold_step(
-        event="media.scrobble", media_type="movie", progress=80, threshold=90
-    )
-    met = build_threshold_step(
-        event="media.scrobble", media_type="movie", progress=90, threshold=90
-    )
+    below = build_threshold_step(event="media.scrobble", media_type="movie", progress=80, threshold=90)
+    met = build_threshold_step(event="media.scrobble", media_type="movie", progress=90, threshold=90)
 
     assert below["status"] == "skip"
     assert "80.0% < 90.0%" in below["detail"]

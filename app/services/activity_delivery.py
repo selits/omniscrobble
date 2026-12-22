@@ -37,7 +37,7 @@ class ActivityDeliveryManager:
         queue: Any,
         log_manager: Any,
         notifier: Any,
-        task_factory=None,
+        task_factory: Callable[..., Any] | None = None,
         clock: Clock | None = None,
         on_event_updated: Callable[[dict[str, Any]], None] | None = None,
     ):
@@ -97,15 +97,20 @@ class ActivityDeliveryManager:
         synced = result.get("synced_trackers")
         if not isinstance(synced, list):
             synced = result.get("removed_trackers")
-        errors = result.get("errors") if isinstance(result.get("errors"), dict) else {}
+        raw_errors = result.get("errors")
+        errors: dict[str, Any] = raw_errors if isinstance(raw_errors, dict) else {}
         if isinstance(synced, list) or errors:
-            synced = synced if isinstance(synced, list) else []
+            synced_list = synced if isinstance(synced, list) else []
             aliases = {"myanimelist": "mal"}
-            delivery.update({aliases.get(str(tracker).lower(), str(tracker).lower()): "success" for tracker in synced})
+            delivery.update(
+                {aliases.get(str(tracker).lower(), str(tracker).lower()): "success" for tracker in synced_list}
+            )
             delivery.update({aliases.get(str(tracker).lower(), str(tracker).lower()): "failed" for tracker in errors})
             skipped = result.get("skipped")
             if isinstance(skipped, dict):
-                delivery.update({aliases.get(tracker, tracker): "skipped" for tracker in skipped})
+                delivery.update(
+                    {aliases.get(str(tracker).lower(), str(tracker).lower()): "skipped" for tracker in skipped}
+                )
             queued = result.get("queued_trackers")
             if isinstance(queued, list):
                 delivery.update(
@@ -120,8 +125,9 @@ class ActivityDeliveryManager:
             tracker_key = aliases.get(str(tracker).lower(), str(tracker).lower())
             result_key = "myanimelist" if tracker_key == "mal" else tracker_key
             delivery[tracker_key] = self._tracker_result_state(result.get(result_key))
-        skipped = result.get("skipped") if isinstance(result.get("skipped"), dict) else {}
-        for tracker in skipped:
+        raw_skipped = result.get("skipped")
+        skipped_map: dict[str, Any] = raw_skipped if isinstance(raw_skipped, dict) else {}
+        for tracker in skipped_map:
             delivery[aliases.get(str(tracker).lower(), str(tracker).lower())] = "skipped"
         if delivery or isinstance(result.get("trackers"), list):
             return delivery
@@ -214,9 +220,9 @@ class ActivityDeliveryManager:
             for key in ("reason", "error", "message", "errors"):
                 value = result.get(key)
                 if isinstance(value, str) and value.strip():
-                    return self.log_manager.sanitize_line(value.strip())[:240]
+                    return str(self.log_manager.sanitize_line(value.strip()))[:240]
                 if isinstance(value, list) and value:
-                    return self.log_manager.sanitize_line(str(value[0]))[:240]
+                    return str(self.log_manager.sanitize_line(str(value[0])))[:240]
             for value in result.values():
                 if isinstance(value, dict):
                     reason = self._delivery_reason(state, value)

@@ -57,6 +57,8 @@ def _safe_oauth_error_code(resp: httpx.Response) -> str | None:
     if isinstance(raw, str) and raw in _SAFE_OAUTH_ERROR_CODES:
         return raw
     return None
+
+
 _playback_rejection_auth: ContextVar[Callable[[str], None] | None] = ContextVar(
     "simkl_playback_rejection_auth", default=None
 )
@@ -73,8 +75,8 @@ class SimklClient:
         client_id: Optional[str] = None,
         client_secret: Optional[str] = None,
         *,
-        settings=None,
-        crypto=None,
+        settings: Any = None,
+        crypto: Any = None,
         clock: Clock | None = None,
         transport_factory: TransportFactory | None = None,
     ) -> None:
@@ -112,7 +114,7 @@ class SimklClient:
         self.load_tokens()
 
     @property
-    def settings(self):
+    def settings(self) -> Any:
         if self._settings is not None:
             return self._settings
         from app.services.settings_manager import settings_mgr
@@ -120,7 +122,7 @@ class SimklClient:
         return settings_mgr
 
     @property
-    def crypto(self):
+    def crypto(self) -> Any:
         if self._crypto is not None:
             return self._crypto
         from app.services.crypto_manager import crypto_mgr
@@ -139,18 +141,18 @@ class SimklClient:
         if self.client_id:
             return self.client_id
         try:
-            return self.settings.get_tracker_credentials("simkl", mask=False).get("client_id", "")
+            return str(self.settings.get_tracker_credentials("simkl", mask=False).get("client_id", ""))
         except Exception:
-            return getattr(self.config, "SIMKL_CLIENT_ID", "")
+            return str(getattr(self.config, "SIMKL_CLIENT_ID", ""))
 
     @property
     def effective_client_secret(self) -> str:
         if self.client_secret:
             return self.client_secret
         try:
-            return self.settings.get_tracker_credentials("simkl", mask=False).get("client_secret", "")
+            return str(self.settings.get_tracker_credentials("simkl", mask=False).get("client_secret", ""))
         except Exception:
-            return getattr(self.config, "SIMKL_CLIENT_SECRET", "")
+            return str(getattr(self.config, "SIMKL_CLIENT_SECRET", ""))
 
     def load_tokens(self) -> None:
         """Load stored access token, refresh token, and user info from disk."""
@@ -471,9 +473,15 @@ class SimklClient:
                         err_json = {}
                     desc = err_json.get("error_description") or err_json.get("message") or ""
                     if not self.effective_client_secret:
-                        err_msg = "Invalid client credentials. If your Simkl app was registered as 'Server apps & services', please configure your Client Secret in Settings Hub."
+                        err_msg = (
+                            "Invalid client credentials. If your Simkl app was registered as "
+                            "'Server apps & services', please configure your Client Secret in Settings Hub."
+                        )
                     else:
-                        err_msg = "Invalid client credentials. Please check your Simkl Client ID and Client Secret in Settings Hub."
+                        err_msg = (
+                            "Invalid client credentials. Please check your Simkl Client ID "
+                            "and Client Secret in Settings Hub."
+                        )
                     if desc and desc not in err_msg:
                         err_msg += f" ({desc})"
                     return {"status": "error", "error": err_msg, "detail": desc or resp.text}
@@ -639,7 +647,8 @@ class SimklClient:
         try:
             resp = await self.get_client().get(url, headers=headers)
             if resp.status_code == 200:
-                return resp.json()
+                profile: dict[str, Any] = resp.json()
+                return profile
             return {"error": f"HTTP {resp.status_code}", "detail": resp.text}
         except httpx.RequestError as e:
             return {"error": str(e)}
@@ -990,7 +999,8 @@ class SimklClient:
             resp = await self.get_client().get(url, params=params, headers=headers)
             if resp.status_code == 200:
                 try:
-                    return resp.json()
+                    data: dict[str, Any] = resp.json()
+                    return data
                 except Exception:
                     return {}
             elif resp.status_code == 401:
@@ -1000,7 +1010,8 @@ class SimklClient:
                     retry_resp = await self.get_client().get(url, params=params, headers=retry_headers)
                     if retry_resp.status_code == 200:
                         try:
-                            return retry_resp.json()
+                            retry_data: dict[str, Any] = retry_resp.json()
+                            return retry_data
                         except Exception:
                             return {}
                 return {"error": "unauthorized", "code": 401}

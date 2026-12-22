@@ -5,7 +5,6 @@ from typing import Any
 
 from fastapi import APIRouter
 
-
 _ROUTES = (
     ("/api/watch-lists", "get_watch_lists", ["GET"]),
     ("/api/watch-lists/anime-search", "search_watch_list_anime", ["GET"]),
@@ -26,7 +25,7 @@ _ROUTES = (
 )
 
 
-def create_router(handlers: Mapping[str, Callable[..., Any]]):
+def create_router(handlers: Mapping[str, Callable[..., Any]]) -> APIRouter:
     """Register explicitly supplied handlers under this route family's router."""
     required = {handler_name for _, handler_name, _ in _ROUTES}
     missing = sorted(required - handlers.keys())

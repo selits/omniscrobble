@@ -139,12 +139,8 @@ class CryptoManager:
         if is_encrypted_payload(raw_content):
             key = passphrase or self.effective_key
             if not key:
-                logger.error(
-                    "Encrypted file detected at %s but CONFIG_ENCRYPTION_KEY is not configured", target
-                )
-                raise ValueError(
-                    f"File '{target.name}' is encrypted at rest. Set CONFIG_ENCRYPTION_KEY to decrypt."
-                )
+                logger.error("Encrypted file detected at %s but CONFIG_ENCRYPTION_KEY is not configured", target)
+                raise ValueError(f"File '{target.name}' is encrypted at rest. Set CONFIG_ENCRYPTION_KEY to decrypt.")
             return decrypt_payload(raw_content, key)
 
         return raw_content
@@ -167,13 +163,13 @@ class CryptoManager:
 
 # Global singleton instance
 @lru_cache(maxsize=1)
-def _legacy_default():
+def _legacy_default() -> CryptoManager:
     """Construct the compatibility default only when explicitly requested."""
     Config.ensure_environment()
     return CryptoManager()
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "crypto_mgr":
         return _legacy_default()
     raise AttributeError(name)

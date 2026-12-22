@@ -772,9 +772,9 @@ async def test_notification_channels_gotify_and_matrix(runtime):
     buttons = components[0]["components"]
     assert len(buttons) == 3
     labels = [b["label"] for b in buttons]
-    assert any("Trakt" in l for l in labels)
-    assert any("Letterboxd" in l for l in labels)
-    assert any("IMDb" in l for l in labels)
+    assert any("Trakt" in label for label in labels)
+    assert any("Letterboxd" in label for label in labels)
+    assert any("IMDb" in label for label in labels)
 
     # 2. Gotify payload and send_gotify
     gotify_payload = runtime.notifier.build_gotify_payload(media, action="scrobble")
