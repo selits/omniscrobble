@@ -48,7 +48,7 @@ from app.services import (
     webhook_debugger as _debugger_module,
 )
 
-APP_VERSION = "4.4.2"
+APP_VERSION = "4.4.3"
 REPO_URL = _implementation.REPO_URL
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 Config.load_environment()

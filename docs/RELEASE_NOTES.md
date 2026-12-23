@@ -1,5 +1,18 @@
 # Release Notes
 
+## v4.4.3 (2026-12-23)
+
+### Fixed
+
+- **Duplicate Completion & Co-Watch Suppression (#163):** Unified viewing slot and alias resolution across `PlaybackManager` and `SessionPollingWorker` (bridging Plex owner account alias `"1"` vs. Plex.tv numeric ID, case-normalized server/player UUIDs, and compatible MediaBrowser `PlaySessionId`s) so one viewing never splits into two active sessions or triggers duplicate primary Trakt, partner Trakt, Simkl history, or Discord completion notifications.
+- **Polling Claim & Next-Episode Isolation (#163):** Updated `SessionPollingWorker._scrobbled_keys` to mark keys only after a non-deferred/non-error dispatch (or confirmed claim) and keyed `_completion_claims` per `(slot_key, item)` in memory (preserving v2 `playback_sessions.json` compatibility) so starting the next episode does not evict the prior episode's claim before late terminal events arrive.
+- **Reverse-Sync Polling Source Normalization (#163):** Normalized `poll_plex`, `poll_jellyfin`, and `poll_emby` endpoints to canonical server names for multi-server mirroring.
+- **Session Polling Test Determinism (#163):** Pinned `playback_mgr._clock` in hybrid webhook/polling progress assertions to eliminate wall-clock rounding flakes.
+
+### Added
+
+- **Completion Suppression Diagnostics (#163):** Added read-only, Incognito-excluded `completion_suppressions` telemetry (counts by `event_origin` and `suppression_reason` plus bounded recent opaque viewing references) to the support diagnostics bundle and documented it in `docs/API.md`.
+
 ## v4.4.2 (2026-12-22)
 
 ### Added
