@@ -181,9 +181,14 @@ async def test_up_next_manager_progression_incognito_and_masking() -> None:
         },
     ]
 
+    household_mgr = MagicMock()
+    household_mgr.is_cowatch_show.side_effect = lambda title: str(title or "").strip().lower() == "severance"
+    household_mgr.get_status.return_value = {"co_watch_user": "partner", "enabled": True}
+
     mgr = UpNextManager(
         sonarr=sonarr,
         radarr=radarr,
+        household_mgr=household_mgr,
         watch_list_mgr=watch_list_mgr,
         project_activity=lambda rows: [r for r in rows if not r.get("_private")],
         clock=lambda: 1797900000.0,
@@ -193,17 +198,25 @@ async def test_up_next_manager_progression_incognito_and_masking() -> None:
     assert admin_res["masked"] is False
     assert [r["show_title"] for r in admin_res["up_next"]] == ["Severance"]
     assert admin_res["up_next"][0]["next_code"] == "S02E02"
+    assert admin_res["up_next"][0]["cowatch"] is True
     assert "Friday Night" in admin_res["up_next"][0]["watch_lists"]
     assert [r["source"] for r in admin_res["upcoming"]] == ["sonarr", "radarr"]
+    assert admin_res["upcoming"][0]["cowatch"] is True
+    assert admin_res["upcoming"][0]["subtitle"] == "S02E02 • Ep 2"
+    assert admin_res["upcoming"][1]["cowatch"] is False
     assert "Friday Night" in admin_res["upcoming"][0]["watch_lists"]
 
     member_other = await mgr.get_up_next(events, username="bob")
     assert member_other["up_next"] == []
+    assert member_other["upcoming"][0]["cowatch"] is False
     bob_sonarr_tags = member_other["upcoming"][0]["watch_lists"]
     bob_radarr_tags = member_other["upcoming"][1]["watch_lists"]
     assert "Alice Secret" not in bob_sonarr_tags
     assert "Friday Night" in bob_sonarr_tags
     assert "Shared Bob" in bob_radarr_tags
+
+    partner_res = await mgr.get_up_next(events, username="partner")
+    assert partner_res["upcoming"][0]["cowatch"] is True
 
     sonarr.get_calendar.reset_mock()
     radarr.get_calendar.reset_mock()

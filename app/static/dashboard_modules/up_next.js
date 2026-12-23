@@ -10,6 +10,11 @@ function formatShortDate(raw) {
     return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
+function renderCowatchBadge(isCowatch) {
+    if (!isCowatch) return '';
+    return '<span class="u-background-bg-surface u-color-text-heading u-padding-1px-6px u-border-radius-4px u-font-size-10px u-font-weight-600" style="border: 1px solid var(--accent-color);">Co-Watch</span>';
+}
+
 function renderWatchListBadges(lists) {
     if (!Array.isArray(lists) || lists.length === 0) return '';
     return lists
@@ -46,7 +51,7 @@ function renderUpNextCard() {
                 <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px" style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;">
                     <div>
                         <div class="u-font-size-13px u-font-weight-600 u-color-text-heading">${escapeHtml(item.title || '')}</div>
-                        <div class="u-font-size-11px u-color-text-muted">${escapeHtml(item.subtitle || '')} &bull; ${escapeHtml(sourceBadge)} &bull; ${escapeHtml(statusText)} ${renderWatchListBadges(item.watch_lists)}</div>
+                        <div class="u-font-size-11px u-color-text-muted" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px;"><span>${escapeHtml(item.subtitle || '')} &bull; ${escapeHtml(sourceBadge)} &bull; ${escapeHtml(statusText)}</span>${renderCowatchBadge(item.cowatch)}${renderWatchListBadges(item.watch_lists)}</div>
                     </div>
                     <div class="u-font-size-11px u-color-text-heading u-font-weight-600">${escapeHtml(formatShortDate(item.date))}</div>
                 </div>
@@ -75,7 +80,7 @@ function renderUpNextCard() {
         <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px" style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;">
             <div>
                 <div class="u-font-size-13px u-font-weight-600 u-color-text-heading">${escapeHtml(item.show_title || '')}</div>
-                <div class="u-font-size-11px u-color-text-muted">${metaHtml} ${renderWatchListBadges(item.watch_lists)}</div>
+                <div class="u-font-size-11px u-color-text-muted" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px;"><span>${metaHtml}</span>${renderCowatchBadge(item.cowatch)}${renderWatchListBadges(item.watch_lists)}</div>
             </div>
             <div class="u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-2px-8px u-border-radius-4px u-font-size-11px u-font-weight-600">Next: ${escapeHtml(item.next_code || '')}</div>
         </div>

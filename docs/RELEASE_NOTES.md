@@ -1,5 +1,15 @@
 # Release Notes
 
+## v4.4.2 (2026-12-22)
+
+### Added
+
+- **Co-Watch Badges in Up Next & Upcoming:** Added privacy-scoped `Co-Watch` pills to matching shows in both **Up Next** and **Upcoming** (visible to admins and configured Co-Watch partners, never exposing partner usernames).
+
+### Changed
+
+- **Up Next & Upcoming Card Polish:** Improved flex spacing around inline badges, standardized row separators to `•`, and updated the card subtitle to reflect live availability sources.
+
 ## v4.4.1 (2026-12-22)
 
 ### Changed
