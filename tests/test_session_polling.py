@@ -380,6 +380,7 @@ async def test_mediabrowser_polling_and_stopped_below_threshold_preserves_progre
         runtime.settings_mgr.update_session_polling_settings(
             {"enabled": True, "servers": {"plex": False, "jellyfin": True, "emby": False}}
         )
+        runtime.playback_mgr._clock = lambda: 1_700_000_000.0
         runtime.trakt.save_tokens(
             {"access_token": "tok", "refresh_token": "ref", "created_at": int(time.time()), "expires_in": 7776000}
         )
@@ -422,6 +423,7 @@ async def test_mediabrowser_polling_and_stopped_below_threshold_preserves_progre
 @pytest.mark.asyncio
 async def test_hybrid_webhook_and_polling_deduplication_and_dropped_stop(tmp_path: Path) -> None:
     _, runtime = _setup_runtime(tmp_path)
+    runtime.playback_mgr._clock = lambda: 1_700_000_000.0
     dispatched: list[tuple[str, str]] = []
     try:
         runtime.settings_mgr.update_session_polling_settings(
@@ -694,6 +696,7 @@ async def test_jellyfin_hybrid_webhook_and_polling_without_playsessionid(tmp_pat
         runtime.settings_mgr.update_session_polling_settings(
             {"enabled": True, "servers": {"plex": False, "jellyfin": True, "emby": False}}
         )
+        runtime.playback_mgr._clock = lambda: 1_700_000_000.0
 
         async def spy_process(media: ParsedMedia, endpoint: str) -> dict[str, Any]:
             dispatched.append((media.event, endpoint))
