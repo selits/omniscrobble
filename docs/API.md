@@ -133,6 +133,13 @@ cycle. A bundle download only reads the captured snapshot. The field reports
 `not_sampled` before the worker has checked and `withheld` for a protected
 sample.
 
+The live support bundle's `completion_suppressions` field reports bounded,
+sanitized duplicate-completion suppression counts grouped by `event_origin`
+and `suppression_reason` (for example, `same_viewing_completion_already_claimed`),
+along with up to 20 recent entries containing only opaque viewing references
+and timestamps. Incognito-protected viewings are excluded from both counts
+and recent entries.
+
 The live bundle's `simkl_delivery` field contains up to 24 recent HTTP
 outcomes for primary-account Simkl playback and watched-history requests.
 It keeps scrobble and history operations separate and includes only the

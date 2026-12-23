@@ -453,7 +453,11 @@ async def test_pause_over_threshold_records_once_and_later_stop_is_ignored(event
     stopped = await p.process_media_event(media("media.stop", progress=0, view_offset_ms=0))
     await events.drain()
     assert paused["action"] == "scrobble_stop"
-    assert stopped == {"status": "ignored", "reason": "Watch already recorded for this playback session"}
+    assert stopped == {
+        "status": "ignored",
+        "reason": "Watch already recorded for this playback session",
+        "suppression_reason": "same_viewing_completion_already_claimed",
+    }
     p.trakt.scrobble_stop.assert_awaited_once()
     p.record_watch_stat.assert_called_once()
 

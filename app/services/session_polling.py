@@ -461,11 +461,7 @@ class SessionPollingWorker:
         self.state["active_polled_sessions"] = 0
 
     def _matching_playback_session(self, media: ParsedMedia) -> dict[str, Any] | None:
-        pb_key = self.playback_mgr._get_key(media)
-        pb_session = self.playback_mgr.sessions.get(pb_key)
-        if pb_session is not None and self.playback_mgr._matches_session(media, pb_session):
-            return pb_session
-        return None
+        return self.playback_mgr.get_matching_session(media)
 
     async def _dispatch_event(
         self,
@@ -473,9 +469,10 @@ class SessionPollingWorker:
         endpoint_name: str,
         server_type: str,
         errors: dict[str, str],
-    ) -> None:
+    ) -> dict[str, Any] | None:
         try:
-            await self.process_media_event(media, endpoint_name)
+            result = await self.process_media_event(media, endpoint_name)
+            return result if isinstance(result, dict) else None
         except Exception as exc:
             msg = self.log_sanitizer(f"Session polling dispatch failed for {server_type} ({media.event}): {exc}")
             logger.warning(msg)
@@ -484,6 +481,7 @@ class SessionPollingWorker:
             if isinstance(server_errors, dict):
                 server_errors[server_type] = msg
             self.state["last_error"] = msg
+            return None
 
     async def poll_once(self) -> dict[str, Any]:
         """Execute one polling pass across enabled, configured media servers."""
@@ -644,16 +642,25 @@ class SessionPollingWorker:
                 and cur_session.media.duration_ms > 0
                 and cur_session.media.progress >= threshold
             )
+            has_claim = self.playback_mgr.has_completion_claim(cur_session.media)
             if (
                 at_threshold
                 and (matched_pb is not None or watched_only_mode)
                 and cur_key not in scrobbled_keys
-                and not self.playback_mgr.is_scrobbled(cur_session.media)
+                and not has_claim
             ):
-                scrobbled_keys.add(cur_key)
-                await self._dispatch_event(
+                dispatch_result = await self._dispatch_event(
                     cur_session.media.model_copy(update={"event": "media.scrobble"}),
                     endpoint_name,
                     server_type,
                     dispatch_errors,
                 )
+                status = str(dispatch_result.get("status") or "") if isinstance(dispatch_result, dict) else ""
+                if (
+                    dispatch_result is not None
+                    and status not in {"deferred", "error"}
+                    or self.playback_mgr.has_completion_claim(cur_session.media)
+                ):
+                    scrobbled_keys.add(cur_key)
+            elif has_claim:
+                scrobbled_keys.add(cur_key)
