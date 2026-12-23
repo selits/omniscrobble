@@ -102,8 +102,12 @@ class PlaybackManager:
         self.recently_finished: Optional[dict[str, Any]] = None
         # Private, source-scoped claims prevent a late terminal webhook from
         # writing the same completion again after its active session was closed.
-        self._completion_claims: dict[str, tuple[ParsedMedia, float]] = {}
+        # Keyed per (slot_key, item_signature) so advancing to the next episode
+        # does not evict the preceding episode's claim before late terminal events.
+        self._completion_claims: dict[str, tuple[str, ParsedMedia, float]] = {}
         self._inflight_completions: dict[object, tuple[str, ParsedMedia]] = {}
+        self._completion_suppression_counts: Counter[tuple[str, str]] = Counter()
+        self._recent_completion_suppressions: list[dict[str, Any]] = []
         self._pending_plex_terminals: set[tuple[str, str]] = set()
         self._pending_plex_terminal_records: dict[tuple[str, str], dict[str, Any]] = {}
         self._closed_plex_viewings: dict[str, float] = {}
@@ -200,7 +204,9 @@ class PlaybackManager:
                 media_data = item.get("media")
                 key = item.get("key")
                 if isinstance(media_data, dict) and isinstance(key, str):
-                    self._completion_claims[key] = (ParsedMedia(**media_data), float(item["claimed_at"]))
+                    claim_media = ParsedMedia(**media_data)
+                    claim_key = self._completion_claim_key(key, claim_media)
+                    self._completion_claims[claim_key] = (key, claim_media, float(item["claimed_at"]))
             closed = data.get("closed_plex_viewings", {})
             if isinstance(closed, dict):
                 self._closed_plex_viewings = {
@@ -276,8 +282,8 @@ class PlaybackManager:
                     if isinstance(session.get("parsed_media"), ParsedMedia)
                 ],
                 "completion_claims": [
-                    {"key": key, "claimed_at": claimed_at, "media": self._stored_media(media)}
-                    for key, (media, claimed_at) in self._completion_claims.items()
+                    {"key": slot_key, "claimed_at": claimed_at, "media": self._stored_media(media)}
+                    for slot_key, media, claimed_at in self._completion_claims.values()
                 ],
                 "closed_plex_viewings": self._closed_plex_viewings,
                 "closed_plex_policy_denials": sorted(self._closed_plex_policy_denials),
@@ -332,6 +338,126 @@ class PlaybackManager:
         # Do not publish provider account, server, device, or session IDs.
         return hashlib.sha256(json.dumps(self._source(media).key()).encode()).hexdigest()
 
+    @staticmethod
+    def _compatible_slot(left: ParsedMedia, right: ParsedMedia) -> bool:
+        """Return whether two playback observations provably refer to the same user/device slot."""
+        if left.server_type != right.server_type:
+            return False
+        left_src = PlaybackManager._source(left)
+        right_src = PlaybackManager._source(right)
+        left_user = left.username.strip().casefold()
+        right_user = right.username.strip().casefold()
+        if left.server_type == "plex":
+            left_srv = normalize_plex_uuid(left_src.reference.source.instance)
+            right_srv = normalize_plex_uuid(right_src.reference.source.instance)
+            left_dev = normalize_plex_uuid(left_src.device_id)
+            right_dev = normalize_plex_uuid(right_src.device_id)
+            if not (
+                left_srv and right_srv and left_srv == right_srv and left_dev and right_dev and left_dev == right_dev
+            ):
+                return False
+            left_acc = normalize_plex_account_id(left_src.reference.source.account)
+            right_acc = normalize_plex_account_id(right_src.reference.source.account)
+            if left_acc and right_acc and left_acc == right_acc:
+                return True
+            return bool(left_user and left_user == right_user and (left_acc in {None, "1"} or right_acc in {None, "1"}))
+        if left.server_type in {"jellyfin", "emby"}:
+            left_srv = (identifier(left_src.reference.source.instance) or "").casefold()
+            right_srv = (identifier(right_src.reference.source.instance) or "").casefold()
+            left_dev = (identifier(left_src.device_id) or "").casefold()
+            right_dev = (identifier(right_src.device_id) or "").casefold()
+            if not (
+                left_srv and right_srv and left_srv == right_srv and left_dev and right_dev and left_dev == right_dev
+            ):
+                return False
+            left_acc = (identifier(left_src.reference.source.account) or "").casefold()
+            right_acc = (identifier(right_src.reference.source.account) or "").casefold()
+            if left_acc and right_acc:
+                if left_acc != right_acc:
+                    return False
+            elif not (left_user and left_user == right_user):
+                return False
+            left_sid = (identifier(left_src.reference.session_id) or "").casefold()
+            right_sid = (identifier(right_src.reference.session_id) or "").casefold()
+            if left_sid and right_sid and left_sid != right_sid:
+                return False
+            return True
+        return False
+
+    def _resolve_session_key(self, media: ParsedMedia) -> str:
+        """Resolve an observation to an existing compatible active slot, or fall back to its exact key."""
+        exact_key = self._get_key(media)
+        if exact_key in self.sessions:
+            return exact_key
+        matches = [
+            key
+            for key, session in self.sessions.items()
+            if isinstance(session.get("parsed_media"), ParsedMedia)
+            and self._compatible_slot(media, session["parsed_media"])
+        ]
+        if len(matches) == 1:
+            return matches[0]
+        return exact_key
+
+    def get_matching_session(self, media: ParsedMedia) -> dict[str, Any] | None:
+        """Return the active session matching this media across proven source aliases."""
+        session = self.sessions.get(self._resolve_session_key(media))
+        if session is not None and self._matches_session(media, session):
+            return session
+        return None
+
+    @staticmethod
+    def _completion_claim_key(slot_key: str, media: ParsedMedia) -> str:
+        """Build a stable per-(slot, item) claim key so next-episode starts keep prior claims."""
+        native_id = normalize_plex_rating_key(media.rating_key)
+        if native_id:
+            item_token: list[object] = ["native", media.media_type, native_id]
+        else:
+            identity = projected_media_identity(media)
+            ids_part = sorted(identity.ids.items())
+            coords_part = list(identity.coordinates) if identity.coordinates else None
+            item_token = ["id", identity.kind, identity.title, identity.year, coords_part, ids_part]
+        return hashlib.sha256(json.dumps([slot_key, item_token]).encode()).hexdigest()
+
+    def record_completion_suppression(
+        self,
+        media: ParsedMedia,
+        *,
+        event_origin: str,
+        suppression_reason: str = "same_viewing_completion_already_claimed",
+    ) -> None:
+        """Record bounded, sanitized duplicate-completion suppression telemetry."""
+        now = self._clock()
+        if not self._allows_active_media(media, now):
+            return
+        session = self.get_matching_session(media)
+        if session is not None and not self._allows_active_snapshot(session):
+            return
+        origin = str(event_origin or "unknown")[:48]
+        reason = str(suppression_reason or "unknown")[:64]
+        self._completion_suppression_counts[(origin, reason)] += 1
+        entry = {
+            "event_origin": origin,
+            "viewing_reference": self._viewing_reference(session) if session is not None else None,
+            "suppression_reason": reason,
+            "recorded_at": now,
+        }
+        self._recent_completion_suppressions.append(entry)
+        if len(self._recent_completion_suppressions) > 50:
+            self._recent_completion_suppressions = self._recent_completion_suppressions[-50:]
+
+    def completion_suppression_diagnostics(self) -> dict[str, Any]:
+        """Return bounded, sanitized completion suppression telemetry for read-only diagnostics."""
+        by_origin_reason = [
+            {"event_origin": origin, "suppression_reason": reason, "count": count}
+            for (origin, reason), count in sorted(self._completion_suppression_counts.items())
+        ]
+        return {
+            "total_suppressed": sum(self._completion_suppression_counts.values()),
+            "counts": by_origin_reason,
+            "recent": list(self._recent_completion_suppressions[-20:]),
+        }
+
     def next_plex_receipt(self) -> int:
         """Allocate a process-local receipt before asynchronously decoding the webhook."""
         return next(self._plex_receipts)
@@ -348,7 +474,7 @@ class PlaybackManager:
         endpoint = source.reference.source
         if not (endpoint.instance and endpoint.account and source.device_id):
             return None
-        return self._get_key(media)
+        return self._resolve_session_key(media)
 
     def plex_receipt_is_superseded(self, media: ParsedMedia) -> bool:
         if media._plex_terminal_retry_deadline is not None:
@@ -412,7 +538,7 @@ class PlaybackManager:
 
     def plex_automation_evidence(self, media: ParsedMedia) -> ParsedMedia:
         """Use the last verified facts from the same viewing for deferred routing."""
-        session = self.sessions.get(self._get_key(media))
+        session = self.sessions.get(self._resolve_session_key(media))
         if session is not None and session.get("_generation") == media._plex_viewing_generation:
             evidence: ParsedMedia = session.get("_plex_poll_filter_evidence", media)
             return evidence
@@ -530,7 +656,7 @@ class PlaybackManager:
         )
 
     def _visible_matching_session(self, media: ParsedMedia) -> dict[str, Any] | None:
-        session = self.sessions.get(self._get_key(media))
+        session = self.sessions.get(self._resolve_session_key(media))
         if session is None or not self._matches_session(media, session) or not self._allows_active_snapshot(session):
             return None
         return session
@@ -613,7 +739,7 @@ class PlaybackManager:
         self, media: ParsedMedia, *, require_new_evidence: bool = False, max_offset_age: float | None = None
     ) -> ParsedMedia:
         """Fill missing evidence from a matching session, excluding display and heartbeat estimates."""
-        session = self.sessions.get(self._get_key(media))
+        session = self.sessions.get(self._resolve_session_key(media))
         if not self._matches_session(media, session) or session is None:
             return media
         duration = media.duration_ms or session["duration_ms"]
@@ -652,7 +778,7 @@ class PlaybackManager:
 
     def update_playback(self, media: ParsedMedia, state: str = "playing") -> dict[str, Any]:
         """Record or update active streaming session."""
-        key = self._get_key(media)
+        key = self._resolve_session_key(media)
         title_str = format_media_title(media)
         trakt_url = get_trakt_url(media)
 
@@ -748,7 +874,7 @@ class PlaybackManager:
 
     def refresh_polled_progress(self, media: ParsedMedia) -> bool:
         """Update active session position from a periodic session poll without dispatching a transition."""
-        key = self._get_key(media)
+        key = self._resolve_session_key(media)
         session = self.sessions.get(key)
         if session is None or not self._matches_session(media, session):
             return False
@@ -792,7 +918,7 @@ class PlaybackManager:
 
     def get_cowatch_override(self, media: ParsedMedia) -> Optional[str]:
         """Return any active per-session Co-Watch override for this media session."""
-        session = self.sessions.get(self._get_key(media))
+        session = self.sessions.get(self._resolve_session_key(media))
         if not session or not self._matches_session(media, session):
             return None
         if self._clock() - session.get("updated_at", 0) > self.stale_timeout_seconds:
@@ -802,12 +928,27 @@ class PlaybackManager:
 
     def is_scrobbled(self, media: ParsedMedia) -> bool:
         """Return whether the active player session already recorded completion."""
-        session = self.sessions.get(self._get_key(media))
+        session = self.sessions.get(self._resolve_session_key(media))
         return bool(self._matches_session(media, session) and session and session.get("scrobbled"))
+
+    def has_completion_claim(self, media: ParsedMedia) -> bool:
+        """Return whether completion is already claimed, in flight, or recorded for this viewing."""
+        if self.is_scrobbled(media) or self.is_completion_in_flight(media):
+            return True
+        now = self._clock()
+        slot_key = self._resolve_session_key(media)
+        for claim_slot_key, claim_media, claimed_at in list(self._completion_claims.values()):
+            if now - claimed_at > self.stale_timeout_seconds:
+                continue
+            if (claim_slot_key == slot_key or self._compatible_slot(media, claim_media)) and self._same_item(
+                media, claim_media, allow_legacy_slot=True
+            ):
+                return True
+        return False
 
     def suppress_duplicate_transition(self, media: ParsedMedia, state: str) -> bool:
         """Keep new runtime evidence without dispatching a repeated playback transition."""
-        session = self.sessions.get(self._get_key(media))
+        session = self.sessions.get(self._resolve_session_key(media))
         if (
             not self._matches_session(media, session)
             or session is None
@@ -839,25 +980,29 @@ class PlaybackManager:
         if self.is_completion_in_flight(media):
             return False
         now = self._clock()
-        for key, (_, claimed_at) in list(self._completion_claims.items()):
+        for claim_key, (_, _, claimed_at) in list(self._completion_claims.items()):
             if now - claimed_at > self.stale_timeout_seconds:
-                self._completion_claims.pop(key, None)
-        key = self._get_key(media)
-        previous = self._completion_claims.get(key)
-        if previous and self._same_item(media, previous[0], allow_legacy_slot=True):
-            return False
-        self._completion_claims[key] = (media, now)
+                self._completion_claims.pop(claim_key, None)
+        slot_key = self._resolve_session_key(media)
+        for existing_slot_key, existing_media, _ in self._completion_claims.values():
+            if (existing_slot_key == slot_key or self._compatible_slot(media, existing_media)) and self._same_item(
+                media, existing_media, allow_legacy_slot=True
+            ):
+                return False
+        claim_key = self._completion_claim_key(slot_key, media)
+        self._completion_claims[claim_key] = (slot_key, media, now)
         # Bound memory if many distinct sessions complete before expiration.
         while len(self._completion_claims) > 256:
-            oldest = min(self._completion_claims, key=lambda item: self._completion_claims[item][1])
+            oldest = min(self._completion_claims, key=lambda item: self._completion_claims[item][2])
             self._completion_claims.pop(oldest, None)
         self._save_state()
         return True
 
     def is_completion_in_flight(self, media: ParsedMedia) -> bool:
-        key = self._get_key(media)
+        slot_key = self._resolve_session_key(media)
         return any(
-            key == reserved_key and self._same_item(media, reserved_media, allow_legacy_slot=True)
+            (slot_key == reserved_key or self._compatible_slot(media, reserved_media))
+            and self._same_item(media, reserved_media, allow_legacy_slot=True)
             for reserved_key, reserved_media in self._inflight_completions.values()
         )
 
@@ -865,7 +1010,7 @@ class PlaybackManager:
     def completion_delivery(self, media: ParsedMedia) -> Iterator[None]:
         """Hold the reservation through provider I/O even after the active slot closes."""
         token = object()
-        self._inflight_completions[token] = (self._get_key(media), media)
+        self._inflight_completions[token] = (self._resolve_session_key(media), media)
         try:
             yield
         finally:
@@ -874,27 +1019,37 @@ class PlaybackManager:
     def hold_completion_for_task(self, media: ParsedMedia, task: Task[Any]) -> None:
         """Reserve completion before scheduled work can run and release it on every task exit."""
         token = object()
-        self._inflight_completions[token] = (self._get_key(media), media)
+        self._inflight_completions[token] = (self._resolve_session_key(media), media)
         task.add_done_callback(lambda _: self._inflight_completions.pop(token, None))
 
     def clear_completion_claim(self, media: ParsedMedia) -> None:
         """Allow a new play after the preceding slot has ended."""
-        key = self._get_key(media)
-        if self._matches_session(media, self.sessions.get(key)) or self.is_completion_in_flight(media):
+        slot_key = self._resolve_session_key(media)
+        if self._matches_session(media, self.sessions.get(slot_key)) or self.is_completion_in_flight(media):
             return
-        previous = self._completion_claims.get(key)
-        if previous and self._same_item(media, previous[0], allow_legacy_slot=True):
-            self._completion_claims.pop(key, None)
+        removed = False
+        for claim_key, (existing_slot_key, existing_media, _) in list(self._completion_claims.items()):
+            if (existing_slot_key == slot_key or self._compatible_slot(media, existing_media)) and self._same_item(
+                media, existing_media, allow_legacy_slot=True
+            ):
+                self._completion_claims.pop(claim_key, None)
+                removed = True
+        if removed:
             self._save_state()
 
     def release_rejected_completion(self, media: ParsedMedia) -> None:
         """Release this reservation after a definite rejection with no other delivery."""
-        key = self._get_key(media)
-        previous = self._completion_claims.get(key)
-        if not previous or previous[0] is not media:
+        matched_key: str | None = None
+        matched_slot_key: str | None = None
+        for claim_key, (existing_slot_key, existing_media, _) in self._completion_claims.items():
+            if existing_media is media:
+                matched_key = claim_key
+                matched_slot_key = existing_slot_key
+                break
+        if matched_key is None or matched_slot_key is None:
             return
-        self._completion_claims.pop(key)
-        session = self.sessions.get(key)
+        self._completion_claims.pop(matched_key, None)
+        session = self.sessions.get(matched_slot_key) or self.sessions.get(self._resolve_session_key(media))
         if session and self._matches_session(media, session):
             session["scrobbled"] = False
         self._save_state()
@@ -920,7 +1075,7 @@ class PlaybackManager:
         """Apply terminal evidence or discard a position tied to a different Plex runtime."""
         if not media.duration_ms:
             return
-        session = self.sessions.get(self._get_key(media))
+        session = self.sessions.get(self._resolve_session_key(media))
         if not session or not self._matches_session(media, session) or session.get("scrobbled"):
             return
         if media.view_offset_ms is None:
@@ -937,7 +1092,7 @@ class PlaybackManager:
 
     def mark_scrobbled(self, media: ParsedMedia) -> None:
         """Claim a matching session's completion and retain its measured position until stop."""
-        session = self.sessions.get(self._get_key(media))
+        session = self.sessions.get(self._resolve_session_key(media))
         if session and self._matches_session(media, session):
             session["scrobbled"] = True
             self._record_plex_receipt(media)
@@ -950,7 +1105,7 @@ class PlaybackManager:
         native_plex = self._is_native_plex(media)
         if media.view_offset_ms is None or not media.duration_ms:
             media = self.recover_progress(media, max_offset_age=PLEX_COMPLETION_OFFSET_MAX_AGE if native_plex else None)
-        key = self._get_key(media)
+        key = self._resolve_session_key(media)
         title_str = format_media_title(media)
         existing = self.sessions.get(key)
         matched = self._matches_session(media, existing)
@@ -1184,7 +1339,7 @@ class PlaybackManager:
             closed_key = self._recent_plex_close_key(media)
             if closed_key is not None and closed_key in self._closed_plex_policy_denials:
                 return False
-        session = self.sessions.get(self._get_key(media))
+        session = self.sessions.get(self._resolve_session_key(media))
         if session is None or not self._matches_session(media, session):
             return True
         if self._clock() - session["updated_at"] > self.stale_timeout_seconds:
@@ -1252,7 +1407,7 @@ class PlaybackManager:
         self, media: ParsedMedia, allowed_users: Sequence[str]
     ) -> PlexPollCandidate | None:
         """Target one exact media-server item for a terminal lookup."""
-        session = self.sessions.get(self._get_key(media))
+        session = self.sessions.get(self._resolve_session_key(media))
         if (
             session is None
             or session.get("scrobbled")
@@ -1374,7 +1529,7 @@ class PlaybackManager:
         return True
 
     def plex_terminal_generation_is_current(self, media: ParsedMedia, generation: str) -> bool:
-        session = self.sessions.get(self._get_key(media))
+        session = self.sessions.get(self._resolve_session_key(media))
         return bool(
             session
             and session.get("_generation") == generation
@@ -1730,6 +1885,8 @@ class PlaybackManager:
         self.sessions.clear()
         self.recently_finished = None
         self._completion_claims.clear()
+        self._completion_suppression_counts.clear()
+        self._recent_completion_suppressions.clear()
         self._pending_plex_terminals.clear()
         self._pending_plex_terminal_records.clear()
         self._closed_plex_viewings.clear()

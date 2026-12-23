@@ -352,12 +352,37 @@ class MediaEventProcessor:
             progress_step["viewing_ref"] = reference
         return session
 
-    def _already_recorded(self, trace: list[dict[str, Any]], endpoint_name: str) -> dict[str, Any]:
+    @staticmethod
+    def _mirror_source_server(endpoint_name: str) -> str:
+        if endpoint_name in ("webhook", "plex", "poll_plex"):
+            return "plex"
+        if endpoint_name == "poll_jellyfin":
+            return "jellyfin"
+        if endpoint_name == "poll_emby":
+            return "emby"
+        return endpoint_name
+
+    def _already_recorded(
+        self,
+        trace: list[dict[str, Any]],
+        endpoint_name: str,
+        *,
+        media: ParsedMedia | None = None,
+        suppression_reason: str = "same_viewing_completion_already_claimed",
+    ) -> dict[str, Any]:
         reason = "Watch already recorded for this playback session"
-        trace.append(make_trace_step("threshold", "skip", reason))
+        step = make_trace_step("threshold", "skip", reason)
+        step["suppression_reason"] = suppression_reason
+        if media is not None:
+            self.playback_mgr.record_completion_suppression(
+                media, event_origin=endpoint_name, suppression_reason=suppression_reason
+            )
+            if (reference := self.playback_mgr.viewing_reference(media)) is not None:
+                step["viewing_ref"] = reference
+        trace.append(step)
         self._publish_trace(trace)
         self._record_request(endpoint_name, 200)
-        return {"status": "ignored", "reason": reason}
+        return {"status": "ignored", "reason": reason, "suppression_reason": suppression_reason}
 
     def _duplicate_transition(self, trace: list[dict[str, Any]], endpoint_name: str) -> dict[str, Any]:
         """Record a repeated playback state without dispatching it again."""
@@ -602,7 +627,7 @@ class MediaEventProcessor:
         if event in {"media.play", "media.resume"}:
             action_taken = "scrobble_start"
             if self.playback_mgr.is_scrobbled(parsed) or self.playback_mgr.is_completion_in_flight(parsed):
-                return self._already_recorded(trace, endpoint_name)
+                return self._already_recorded(trace, endpoint_name, media=parsed)
             if self.playback_mgr.suppress_duplicate_transition(parsed, "playing"):
                 return self._duplicate_transition(trace, endpoint_name)
             playback_media = self._resume_delivery_media(parsed)
@@ -611,7 +636,7 @@ class MediaEventProcessor:
             started_session = self._update_traced_playback(parsed, "playing", progress_step)
             playback_media._plex_viewing_generation = parsed._plex_viewing_generation
             if started_session["scrobbled"]:
-                return self._already_recorded(trace, endpoint_name)
+                return self._already_recorded(trace, endpoint_name, media=parsed)
             if selected:
                 result = await self.multi_tracker.dispatch_scrobble(
                     "start", playback_media, active_client, playback_media.progress, selected_trackers=selected
@@ -621,7 +646,7 @@ class MediaEventProcessor:
             if self.playback_mgr.suppress_duplicate_transition(parsed, "paused"):
                 return self._duplicate_transition(trace, endpoint_name)
             if self._update_traced_playback(parsed, "paused", progress_step)["scrobbled"]:
-                return self._already_recorded(trace, endpoint_name)
+                return self._already_recorded(trace, endpoint_name, media=parsed)
             if selected:
                 result = await self.multi_tracker.dispatch_scrobble(
                     "pause", parsed, active_client, parsed.progress, selected_trackers=selected
@@ -633,7 +658,7 @@ class MediaEventProcessor:
                 if ends_playback:
                     self.playback_mgr.stop_playback(parsed)
                 return {
-                    **self._already_recorded(trace, endpoint_name),
+                    **self._already_recorded(trace, endpoint_name, media=parsed),
                     "rule": evaluation.get("matched_rule"),
                 }
             finished = self.playback_mgr.stop_playback(parsed) if ends_playback else None
@@ -641,7 +666,7 @@ class MediaEventProcessor:
                 event == "media.scrobble" and self.playback_mgr.is_scrobbled(parsed)
             ):
                 return {
-                    **self._already_recorded(trace, endpoint_name),
+                    **self._already_recorded(trace, endpoint_name, media=parsed),
                     "rule": evaluation.get("matched_rule"),
                 }
             action = "scrobble" if event == "media.scrobble" else "stop"
@@ -1012,7 +1037,7 @@ class MediaEventProcessor:
         if not released_rejection and action_taken in {"mark_watched", "scrobble_stop", "rate"}:
             self.create_task(self.notifier.dispatch(parsed, action_taken))
         if is_sync_trigger and self.settings_mgr.is_multi_server_mirroring_enabled():
-            source_server = "plex" if endpoint_name == "webhook" else endpoint_name
+            source_server = self._mirror_source_server(endpoint_name)
             self._schedule_delivery(
                 self.record_mirror_delivery(
                     event_id,
@@ -1619,9 +1644,9 @@ class MediaEventProcessor:
                         session_cowatch_override = session_cowatch_override or finished.get("cowatch_override")
                         already_recorded = already_recorded or bool(finished.get("scrobbled"))
                 if already_recorded:
-                    return self._already_recorded(trace, endpoint_name)
+                    return self._already_recorded(trace, endpoint_name, media=parsed)
                 if not self.playback_mgr.claim_completion(parsed):
-                    return self._already_recorded(trace, endpoint_name)
+                    return self._already_recorded(trace, endpoint_name, media=parsed)
                 if not ends_playback and self.multi_tracker.eligibility.live_viewing(parsed).eligible:
                     self.playback_mgr.mark_scrobbled(parsed)
                 action_taken = "mark_watched"
@@ -1677,7 +1702,7 @@ class MediaEventProcessor:
                 if event in ("media.play", "media.resume"):
                     action_taken = "scrobble_start"
                     if self.playback_mgr.is_scrobbled(parsed) or self.playback_mgr.is_completion_in_flight(parsed):
-                        return self._already_recorded(trace, endpoint_name)
+                        return self._already_recorded(trace, endpoint_name, media=parsed)
                     if self.playback_mgr.suppress_duplicate_transition(parsed, "playing"):
                         return self._duplicate_transition(trace, endpoint_name)
                     playback_media = self._resume_delivery_media(parsed)
@@ -1686,7 +1711,7 @@ class MediaEventProcessor:
                     started_session = self._update_traced_playback(parsed, "playing", progress_step)
                     playback_media._plex_viewing_generation = parsed._plex_viewing_generation
                     if started_session["scrobbled"]:
-                        return self._already_recorded(trace, endpoint_name)
+                        return self._already_recorded(trace, endpoint_name, media=parsed)
                     if playback_media.realtime_progress_skip_reason is None:
                         self.logger.info(f"Scrobble start: {parsed.title} ({playback_media.progress:.1f}%)")
                     result = await send_trakt_write(
@@ -1701,10 +1726,10 @@ class MediaEventProcessor:
                     ):
                         return self._duplicate_transition(trace, endpoint_name)
                     if self._update_traced_playback(parsed, "paused", progress_step)["scrobbled"]:
-                        return self._already_recorded(trace, endpoint_name)
+                        return self._already_recorded(trace, endpoint_name, media=parsed)
                     if completion.eligible:
                         if not self.playback_mgr.claim_completion(parsed):
-                            return self._already_recorded(trace, endpoint_name)
+                            return self._already_recorded(trace, endpoint_name, media=parsed)
                         action_taken = "scrobble_stop"
                         self.logger.info(
                             (
@@ -1731,12 +1756,12 @@ class MediaEventProcessor:
                     session_cowatch_override = self.playback_mgr.get_cowatch_override(parsed)
                     if completion.eligible and not self.playback_mgr.claim_completion(parsed):
                         self.playback_mgr.stop_playback(parsed)
-                        return self._already_recorded(trace, endpoint_name)
+                        return self._already_recorded(trace, endpoint_name, media=parsed)
                     finished = self.playback_mgr.stop_playback(parsed)
                     if finished and finished.get("cowatch_override") and not session_cowatch_override:
                         session_cowatch_override = finished.get("cowatch_override")
                     if finished and finished.get("scrobbled"):
-                        return self._already_recorded(trace, endpoint_name)
+                        return self._already_recorded(trace, endpoint_name, media=parsed)
                     if completion.eligible:
                         action_taken = "scrobble_stop"
                         self.logger.info(
@@ -1927,7 +1952,7 @@ class MediaEventProcessor:
 
             # Real-time multi-server watched status and rating mirroring
             if is_sync_trigger and self.settings_mgr.is_multi_server_mirroring_enabled():
-                src_server = "plex" if endpoint_name in ("webhook", "plex") else endpoint_name
+                src_server = self._mirror_source_server(endpoint_name)
                 self._schedule_delivery(
                     self.record_mirror_delivery(
                         event_id, self.reverse_sync_mgr.mirror_watched_status(parsed, source_server=src_server)
@@ -1935,7 +1960,7 @@ class MediaEventProcessor:
                     completion=completion_media,
                 )
             elif action_taken == "rate" and self.settings_mgr.is_multi_server_mirroring_enabled() and parsed.rating:
-                src_server = "plex" if endpoint_name in ("webhook", "plex") else endpoint_name
+                src_server = self._mirror_source_server(endpoint_name)
                 self.create_task(
                     self.record_mirror_delivery(
                         event_id,

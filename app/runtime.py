@@ -3612,6 +3612,7 @@ class ProductionRuntime:
             worker_states=self.application_services.worker_status,
             dispatch_state=self.application_services.dispatch_status,
             plex_poll_status=self._plex_poll_status,
+            get_completion_suppressions=self.playback_mgr.completion_suppression_diagnostics,
             log_mgr=self.log_mgr,
             metrics_registry=self.metrics_registry,
             monotonic=self.monotonic,
