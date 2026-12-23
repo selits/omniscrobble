@@ -571,6 +571,7 @@ class ProductionRuntime:
             jellyfin=self.reverse_sync_mgr.jellyfin,
             emby=self.reverse_sync_mgr.emby,
             trakt=self.trakt,
+            household_mgr=self.household_mgr,
             incognito_mgr=self.incognito_mgr,
             watch_list_mgr=self.watch_list_mgr,
             project_activity=self.incognito_mgr.visible_activity,

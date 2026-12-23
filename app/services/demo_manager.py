@@ -703,6 +703,7 @@ class DemoManager:
                     "next_code": "S02E02",
                     "last_watched_at": "2026-12-21T21:15:00Z",
                     "watch_lists": ["Friday Night"],
+                    "cowatch": True,
                 },
                 {
                     "show_title": "Frieren: Beyond Journey's End",
@@ -714,6 +715,7 @@ class DemoManager:
                     "next_code": "S01E13",
                     "last_watched_at": "2026-12-20T19:40:00Z",
                     "watch_lists": ["Anime Queue"],
+                    "cowatch": False,
                 },
             ],
             "upcoming": [
@@ -721,7 +723,7 @@ class DemoManager:
                     "source": "sonarr",
                     "media_type": "episode",
                     "title": "Severance",
-                    "subtitle": "S02E02 · Goodbye, Mrs. Selvig",
+                    "subtitle": "S02E02 • Goodbye, Mrs. Selvig",
                     "series_title": "Severance",
                     "episode_title": "Goodbye, Mrs. Selvig",
                     "season": 2,
@@ -730,6 +732,7 @@ class DemoManager:
                     "has_file": False,
                     "monitored": True,
                     "watch_lists": ["Friday Night"],
+                    "cowatch": True,
                 },
                 {
                     "source": "radarr",
@@ -1387,7 +1390,7 @@ class DemoManager:
             },
         ]
 
-    def get_demo_diagnostics_bundle(self, app_version: str = "4.4.1") -> dict[str, Any]:
+    def get_demo_diagnostics_bundle(self, app_version: str = "4.4.2") -> dict[str, Any]:
         """Return a synthetic, secret-free diagnostic support bundle for Demo Mode."""
         now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
         return {

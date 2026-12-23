@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from app.clients.radarr_client import RadarrClient
     from app.clients.sonarr_client import SonarrClient
     from app.clients.trakt_client import TraktClient
+    from app.services.household_manager import HouseholdManager
     from app.services.incognito_manager import IncognitoManager
     from app.services.watch_list_manager import WatchListManager
 
@@ -65,6 +66,7 @@ class UpNextManager:
         jellyfin: JellyfinApiClient | None = None,
         emby: EmbyApiClient | None = None,
         trakt: TraktClient | None = None,
+        household_mgr: HouseholdManager | None = None,
         incognito_mgr: IncognitoManager | None = None,
         watch_list_mgr: WatchListManager | None = None,
         project_activity: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
@@ -76,6 +78,7 @@ class UpNextManager:
         self.jellyfin = jellyfin
         self.emby = emby
         self.trakt = trakt
+        self.household_mgr = household_mgr
         self.incognito_mgr = incognito_mgr
         self.watch_list_mgr = watch_list_mgr
         self._project_activity = project_activity or (lambda rows: list(rows))
@@ -108,6 +111,24 @@ class UpNextManager:
         except Exception as exc:
             logger.warning("Incognito exclusion check failed in Up Next; failing closed: %s", type(exc).__name__)
             return True
+
+    def _is_cowatch_show(self, show_title: str, *, username: str | None = None) -> bool:
+        if self.household_mgr is None or not show_title:
+            return False
+        if username:
+            target_user = username.strip().lower()
+            try:
+                status = self.household_mgr.get_status()
+                partner = str(status.get("co_watch_user") or "").strip().lower() if isinstance(status, dict) else ""
+            except Exception:
+                return False
+            if not partner or target_user != partner:
+                return False
+        try:
+            return bool(self.household_mgr.is_cowatch_show(show_title))
+        except Exception as exc:
+            logger.debug("Co-Watch check failed in Up Next: %s", type(exc).__name__)
+            return False
 
     def _watch_list_index(self, username: str | None = None) -> dict[str, list[str]]:
         index: dict[str, list[str]] = {}
@@ -522,6 +543,9 @@ class UpNextManager:
                 else:
                     up_next = self._build_up_next(visible, watch_lists)
 
+        for row in up_next:
+            row["cowatch"] = self._is_cowatch_show(str(row.get("show_title") or ""), username=username)
+
         now_dt = datetime.fromtimestamp(self._clock(), timezone.utc)
         start_iso = now_dt.date().isoformat()
         end_iso = (now_dt + timedelta(days=window_days)).date().isoformat()
@@ -548,16 +572,18 @@ class UpNextManager:
                     series_ids={"tvdb": ep.get("tvdb_id"), "imdb": ep.get("imdb_id")},
                 ):
                     continue
+                title_val = str(ep.get("series_title") or ep.get("episode_title") or "")
                 upcoming.append(
                     {
                         **ep,
-                        "title": str(ep.get("series_title") or ep.get("episode_title") or ""),
+                        "title": title_val,
                         "subtitle": (
                             f"S{season:02d}E{episode:02d}"
-                            + (f" · {ep['episode_title']}" if ep.get("episode_title") else "")
+                            + (f" • {ep['episode_title']}" if ep.get("episode_title") else "")
                         ),
                         "date": str(ep.get("air_date") or ""),
                         "watch_lists": list(watch_lists.get(show_key, [])),
+                        "cowatch": self._is_cowatch_show(str(ep.get("series_title") or ""), username=username),
                     }
                 )
         if radarr_configured and self.radarr is not None:
@@ -577,6 +603,7 @@ class UpNextManager:
                         "subtitle": str(year) if year else "Upcoming movie",
                         "date": str(movie.get("release_date") or ""),
                         "watch_lists": list(watch_lists.get(movie_key, [])),
+                        "cowatch": False,
                     }
                 )
 

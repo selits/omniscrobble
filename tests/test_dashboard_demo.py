@@ -74,7 +74,7 @@ async def test_dashboard_footer_and_repo_link(runtime):
     assert resp.status_code == 200
     html = resp.text
     assert "https://github.com/selits/omniscrobble" in html
-    assert "v4.4.1" in html
+    assert "v4.4.2" in html
     assert "https://github.com/selits/omniscrobble/releases" in html
     assert "https://github.com/selits/omniscrobble#readme" in html
     assert "Auto-refresh (30s)" in html
