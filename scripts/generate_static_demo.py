@@ -145,6 +145,7 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                 <div id="stream-delivery-status" class="playback-threshold-status" hidden
                     style="margin-top:4px; font-size:12px; color:#94a3b8;"></div>
             </div>
+            <div id="stream-extra-sessions" class="playback-extra-sessions" role="list" aria-label="Additional active playback sessions" hidden></div>
         </div>
     """
 

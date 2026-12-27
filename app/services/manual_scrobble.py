@@ -7,6 +7,7 @@ import logging
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from datetime import datetime, timezone, tzinfo
+from math import ceil
 from typing import TYPE_CHECKING, Any, Literal, Mapping, Optional
 
 from pydantic import BaseModel
@@ -360,26 +361,39 @@ class ManualScrobbleWorkflow:
                     }
                 resolved_ms = resolution.duration_ms
                 resolved_source = resolution.source
-                if resolution.enriched_ids:
-                    if m_type == "episode":
-                        m_show_ids = _merge_non_conflicting_ids(m_show_ids, resolution.enriched_ids)
-                        media_obj = media_obj.model_copy(update={"duration_ms": resolved_ms, "show_ids": m_show_ids})
-                    else:
+                if m_type == "episode":
+                    if resolution.enriched_show_ids:
+                        m_show_ids = _merge_non_conflicting_ids(m_show_ids, resolution.enriched_show_ids)
+                    if resolution.enriched_ids:
                         m_ids = _merge_non_conflicting_ids(m_ids, resolution.enriched_ids)
-                        media_obj = media_obj.model_copy(update={"duration_ms": resolved_ms, "ids": m_ids})
+                    if m_ids:
+                        m_ids_scope = "episode"
+                    elif m_show_ids:
+                        m_ids_scope = "show"
+                    media_obj = media_obj.model_copy(
+                        update={
+                            "duration_ms": resolved_ms,
+                            "ids": m_ids,
+                            "show_ids": m_show_ids,
+                            "ids_scope": m_ids_scope,
+                        }
+                    )
+                elif resolution.enriched_ids:
+                    m_ids = _merge_non_conflicting_ids(m_ids, resolution.enriched_ids)
+                    media_obj = media_obj.model_copy(update={"duration_ms": resolved_ms, "ids": m_ids})
                 else:
                     media_obj = media_obj.model_copy(update={"duration_ms": resolved_ms})
                 media_obj._explicit_viewing = True
 
             if requested_mode == "timed":
-                media_decision = self.multi_tracker.eligibility.media(media_obj)
-                if not media_decision.eligible:
+                post_enrichment_decision = self.multi_tracker.eligibility.live_viewing(media_obj)
+                if not post_enrichment_decision.eligible:
                     return {
                         "status": "skipped",
                         "action": "start",
                         "manual_mode": "timed",
-                        "reason_code": _skip_reason_code(media_decision),
-                        "reason": media_decision.reason,
+                        "reason_code": _skip_reason_code(post_enrichment_decision),
+                        "reason": post_enrichment_decision.reason,
                     }
 
             threshold_pct = self._effective_threshold(m_type)
@@ -759,6 +773,18 @@ class ManualScrobbleWorkflow:
     async def pause_session(self, payload: ManualSessionControlRequest, admin_user: str) -> dict[str, Any]:
         _ = admin_user
         session, state = self.playback_mgr.pause_manual_session(payload.session_key, payload.generation)
+        if state == "uncertain_completion":
+            return {
+                "status": "confirmation_required",
+                "manual_status": "uncertain",
+                "reason_code": "completion_interrupted_restart",
+                "message": (
+                    "Previous completion was interrupted by a restart; "
+                    "check tracker history before confirming Finish Now or Cancel to dismiss."
+                ),
+                "session_key": payload.session_key,
+                "generation": payload.generation,
+            }
         if state in {"not_found", "not_manual", "generation_conflict", "completion_in_flight", "not_timed"}:
             return {"status": state, "session_key": payload.session_key, "generation": payload.generation}
         if state == "already_completed":
@@ -819,6 +845,21 @@ class ManualScrobbleWorkflow:
                 "session_key": payload.session_key,
                 "generation": payload.generation,
             }
+        media = existing.get("parsed_media")
+        if manual_existing.get("completion_interrupted") and not (
+            isinstance(media, ParsedMedia) and self.playback_mgr.is_completion_in_flight(media)
+        ):
+            return {
+                "status": "confirmation_required",
+                "manual_status": "uncertain",
+                "reason_code": "completion_interrupted_restart",
+                "message": (
+                    "Previous completion was interrupted by a restart; "
+                    "check tracker history before confirming Finish Now or Cancel to dismiss."
+                ),
+                "session_key": payload.session_key,
+                "generation": existing["_generation"],
+            }
         if manual_existing.get("mode") != "timed":
             return {"status": "not_timed", "session_key": payload.session_key, "generation": existing["_generation"]}
         if manual_existing.get("completion_claimed"):
@@ -827,7 +868,6 @@ class ManualScrobbleWorkflow:
                 "session_key": payload.session_key,
                 "generation": existing["_generation"],
             }
-        media = existing.get("parsed_media")
         if isinstance(media, ParsedMedia):
             if manual_existing.get(
                 "status"
@@ -855,6 +895,18 @@ class ManualScrobbleWorkflow:
                 }
 
         session, state = self.playback_mgr.resume_manual_session(payload.session_key, payload.generation)
+        if state == "uncertain_completion":
+            return {
+                "status": "confirmation_required",
+                "manual_status": "uncertain",
+                "reason_code": "completion_interrupted_restart",
+                "message": (
+                    "Previous completion was interrupted by a restart; "
+                    "check tracker history before confirming Finish Now or Cancel to dismiss."
+                ),
+                "session_key": payload.session_key,
+                "generation": payload.generation,
+            }
         if session is None:
             return {"status": state, "session_key": payload.session_key, "generation": payload.generation}
         manual = session["manual_playback"]
@@ -895,6 +947,16 @@ class ManualScrobbleWorkflow:
                 "message": "Completion is already in flight and cannot be cancelled; check Activity for final status.",
                 "session_key": payload.session_key,
                 "generation": payload.generation,
+            }
+        if state == "dismissed_uncertain":
+            assert session is not None
+            return {
+                "status": "cancelled",
+                "manual_status": "uncertain",
+                "reason_code": "interrupted_completion_dismissed",
+                "message": "Cleared interrupted manual session without sending another history write.",
+                "session_key": session["key"],
+                "generation": session["_generation"],
             }
         if state in {"not_found", "not_manual", "generation_conflict"}:
             return {"status": state, "session_key": payload.session_key, "generation": payload.generation}
@@ -967,14 +1029,20 @@ class ManualScrobbleWorkflow:
                 "session_key": payload.session_key,
                 "generation": payload.generation,
             }
-        if manual.get("status") in {"confirmation_required", "legacy_stuck"} and not payload.confirm_stale:
+        if manual.get("status") in {"confirmation_required", "legacy_stuck", "uncertain"} and not payload.confirm_stale:
+            message = (
+                "Previous completion was interrupted by a restart. Check tracker history first — confirming Finish Now "
+                "may create a duplicate watch entry."
+                if manual.get("status") == "uncertain"
+                else "Explicit confirmation is required to finish this stale or legacy session."
+            )
             return {
                 "status": "confirmation_required",
                 "manual_status": manual.get("status"),
                 "reason_code": manual.get("reason_code"),
                 "session_key": session["key"],
                 "generation": session["_generation"],
-                "message": "Explicit confirmation is required to finish this stale or legacy session.",
+                "message": message,
             }
         media = session.get("parsed_media")
         if isinstance(media, ParsedMedia):
@@ -997,6 +1065,7 @@ class ManualScrobbleWorkflow:
             override_trackers=payload.trackers,
             override_cowatch=payload.cowatch,
             allow_stale=payload.confirm_stale,
+            allow_interrupted_retry=bool(payload.confirm_stale),
             action_label="finish",
         )
 
@@ -1016,25 +1085,50 @@ class ManualScrobbleWorkflow:
                 self.playback_mgr.update_manual_threshold(session["key"], session["_generation"], current_threshold)
 
         results: list[dict[str, Any]] = []
-        now_ts = self._now_epoch()
-        for session in self.playback_mgr.get_due_manual_sessions(now=now_ts):
-            media = session.get("parsed_media")
-            manual = session.get("manual_playback")
+        due_candidates = [
+            (str(s["key"]), str(s["_generation"]))
+            for s in self.playback_mgr.get_due_manual_sessions(now=self._now_epoch())
+        ]
+        for key, gen in due_candidates:
+            if self.queue_mgr.restore_blocks_claims:
+                break
+            current_session = self.playback_mgr.sessions.get(key)
+            if current_session is None or str(current_session.get("_generation") or "") != gen:
+                continue
+            media = current_session.get("parsed_media")
+            manual = current_session.get("manual_playback")
             if not isinstance(media, ParsedMedia) or not isinstance(manual, dict):
                 continue
-            key = session["key"]
-            gen = str(session["_generation"])
+            if (
+                manual.get("mode") != "timed"
+                or manual.get("auto_complete") is not True
+                or manual.get("completion_claimed")
+                or current_session.get("state") != "playing"
+                or manual.get("status") not in {"playing", "completion_due"}
+            ):
+                continue
+            now_ts = self._now_epoch()
+            current_threshold = self._effective_threshold(media.media_type)
+            if float(manual.get("threshold_percent") or 90.0) != current_threshold:
+                self.playback_mgr.update_manual_threshold(key, gen, current_threshold)
+            runtime_raw = manual.get("runtime_ms")
+            if not isinstance(runtime_raw, (int, float)) or isinstance(runtime_raw, bool) or runtime_raw <= 0:
+                continue
+            required_ms = ceil(float(runtime_raw) * (current_threshold / 100.0))
+            if self.playback_mgr.manual_elapsed_ms(current_session, now_ts) < required_ms:
+                continue
+
             if self.playback_mgr.has_overlapping_native_playback(media):
-                elapsed_ms = self.playback_mgr.manual_elapsed_ms(session, now_ts)
+                elapsed_ms = self.playback_mgr.manual_elapsed_ms(current_session, now_ts)
                 manual["active_elapsed_ms"] = elapsed_ms
                 manual["playing_since_utc"] = None
                 manual["due_at_utc"] = None
                 manual["auto_complete"] = False
                 manual["status"] = "superseded_by_native"
                 manual["reason_code"] = "native_playback_overlap_held"
-                session["state"] = "paused"
-                session["updated_at"] = now_ts
-                session.pop("_playing_since_monotonic", None)
+                current_session["state"] = "paused"
+                current_session["updated_at"] = now_ts
+                current_session.pop("_playing_since_monotonic", None)
                 self.playback_mgr._record_manual_outcome(
                     gen,
                     "superseded_by_native",
@@ -1056,7 +1150,12 @@ class ManualScrobbleWorkflow:
             if not media_decision.eligible:
                 skip_code = _skip_reason_code(media_decision)
                 claimed, claim_state = self.playback_mgr.claim_manual_completion(
-                    key, gen, reason_code=skip_code, watched_at_utc=now_ts
+                    key,
+                    gen,
+                    reason_code=skip_code,
+                    watched_at_utc=now_ts,
+                    automatic=True,
+                    required_threshold_percent=current_threshold,
                 )
                 if claimed is not None and claim_state == "claimed":
                     self.playback_mgr.complete_manual_session(
@@ -1067,7 +1166,7 @@ class ManualScrobbleWorkflow:
                         destination_outcomes={},
                         release_claim=True,
                     )
-                results.append({"status": "skipped", "reason_code": skip_code, "session_key": key})
+                    results.append({"status": "skipped", "reason_code": skip_code, "session_key": key})
                 continue
 
             started_ts = float(manual.get("started_at_utc") or now_ts)
@@ -1077,7 +1176,12 @@ class ManualScrobbleWorkflow:
             )
             if not live_decision.eligible or not saved_decision.eligible:
                 claimed, claim_state = self.playback_mgr.claim_manual_completion(
-                    key, gen, reason_code="incognito_blocked", watched_at_utc=now_ts
+                    key,
+                    gen,
+                    reason_code="incognito_blocked",
+                    watched_at_utc=now_ts,
+                    automatic=True,
+                    required_threshold_percent=current_threshold,
                 )
                 if claimed is not None and claim_state == "claimed":
                     self.playback_mgr.complete_manual_session(
@@ -1089,7 +1193,9 @@ class ManualScrobbleWorkflow:
                         finished_entry=None,
                         release_claim=True,
                     )
-                results.append({"status": "blocked_privacy", "reason_code": "incognito_blocked", "session_key": key})
+                    results.append(
+                        {"status": "blocked_privacy", "reason_code": "incognito_blocked", "session_key": key}
+                    )
                 continue
 
             due_at_raw = manual.get("due_at_utc")
@@ -1100,13 +1206,16 @@ class ManualScrobbleWorkflow:
             )
             reason_code = "restart_catchup_bounded" if manual.get("restored_catchup") else "threshold_reached"
             outcome = await self._execute_manual_completion(
-                session,
+                current_session,
                 reason_code=reason_code,
                 watched_at_ts=watched_at_ts,
                 allow_stale=False,
+                automatic=True,
+                required_threshold_percent=current_threshold,
                 action_label="timed_completion",
             )
-            results.append(outcome)
+            if outcome.get("status") != "not_due":
+                results.append(outcome)
         return results
 
     async def _execute_manual_completion(
@@ -1119,6 +1228,9 @@ class ManualScrobbleWorkflow:
         override_trackers: list[str] | None = None,
         override_cowatch: bool | None = None,
         allow_stale: bool = False,
+        automatic: bool = False,
+        required_threshold_percent: float | None = None,
+        allow_interrupted_retry: bool = False,
         action_label: str = "watched",
     ) -> dict[str, Any]:
         session_key = str(session["key"])
@@ -1137,6 +1249,9 @@ class ManualScrobbleWorkflow:
             reason_code=reason_code,
             watched_at_utc=effective_watched_ts,
             allow_stale=allow_stale,
+            automatic=automatic,
+            required_threshold_percent=required_threshold_percent,
+            allow_interrupted_retry=allow_interrupted_retry,
         )
         if claim_state == "already_completed":
             recorded = self.playback_mgr.get_manual_generation_outcome(generation) or {}
@@ -1162,7 +1277,9 @@ class ManualScrobbleWorkflow:
 
         effective_trackers = override_trackers if override_trackers is not None else manual.get("selected_trackers")
         cowatch_intended = (
-            bool(override_cowatch) if override_cowatch is not None else bool(manual.get("cowatch_intended"))
+            bool(override_cowatch)
+            if override_cowatch is not None
+            else self.playback_mgr.effective_manual_cowatch(claimed)
         )
         partner_user = manual.get("cowatch_partner") or self.config.CO_WATCH_USER
         media_obj = base_media.model_copy(
@@ -1177,6 +1294,7 @@ class ManualScrobbleWorkflow:
                 trakt_client=self.trakt,
                 selected_trackers=effective_trackers,
                 watched_at=watched_at_iso,
+                require_item_confirmation=True,
             )
 
             retry_payloads = dispatch_res.pop("retry_payloads", {})
@@ -1186,7 +1304,12 @@ class ManualScrobbleWorkflow:
             http_statuses = dispatch_res.get("tracker_http_statuses") or {}
             unconfirmed = set(dispatch_res.get("unconfirmed_trackers") or [])
             raw_synced = list(dispatch_res.get("synced_trackers") or [])
+            for tracker in raw_synced:
+                if tracker in {"trakt", "simkl"} and confirmations.get(tracker) is not True:
+                    unconfirmed.add(tracker)
             confirmed_synced = [t for t in raw_synced if t not in unconfirmed]
+            dispatch_res["synced_trackers"] = confirmed_synced
+            dispatch_res["unconfirmed_trackers"] = sorted(unconfirmed)
             queued_trackers = list(dispatch_res.get("queued_trackers") or [])
             for tracker in retryable_trackers:
                 if error_codes.get(tracker) == 429 and tracker not in queued_trackers:
@@ -1293,22 +1416,31 @@ class ManualScrobbleWorkflow:
                             trakt_client=cw_client,
                             selected_trackers=["trakt"],
                             watched_at=watched_at_iso,
+                            require_item_confirmation=True,
                         )
                         p_unconfirmed = set(partner_result.get("unconfirmed_trackers") or [])
+                        p_confirmations = partner_result.get("tracker_confirmations") or {}
+                        p_http_statuses = partner_result.get("tracker_http_statuses") or {}
                         cowatch_synced = (
-                            "trakt" in (partner_result.get("synced_trackers") or []) and "trakt" not in p_unconfirmed
+                            "trakt" in (partner_result.get("synced_trackers") or [])
+                            and "trakt" not in p_unconfirmed
+                            and p_confirmations.get("trakt") is True
                         )
                         if cowatch_synced:
                             destination_outcomes["cowatch"] = {
                                 "status": "delivered",
-                                "item_confirmed": (partner_result.get("tracker_confirmations") or {}).get("trakt"),
-                                "http_status": (partner_result.get("tracker_http_statuses") or {}).get("trakt"),
+                                "item_confirmed": True,
+                                "http_status": p_http_statuses.get("trakt"),
                             }
                             self.metrics_registry.record_cowatch("success")
-                        elif "trakt" in p_unconfirmed:
+                        elif "trakt" in p_unconfirmed or (
+                            "trakt" in (partner_result.get("synced_trackers") or [])
+                            and p_confirmations.get("trakt") is not True
+                        ):
                             destination_outcomes["cowatch"] = {
                                 "status": "uncertain",
                                 "item_confirmed": False,
+                                "http_status": p_http_statuses.get("trakt"),
                                 "retry_disposition": "manual_only",
                             }
                         else:

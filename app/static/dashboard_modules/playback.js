@@ -14,7 +14,8 @@
             ['confirmation_required', 'Manual Playback — Confirmation Required'],
             ['legacy_stuck', 'Manual Playback — Legacy Session'],
             ['superseded_by_native', 'Manual Playback — Superseded by Player'],
-            ['completing', 'Manual Playback — Completing']
+            ['completing', 'Manual Playback — Completing'],
+            ['uncertain', 'Manual Playback — Completion Interrupted']
         ]);
         const manualFinishedLabels = new Map([
             ['delivered', 'Manual Playback — Delivered'],
@@ -29,6 +30,11 @@
 
         function formatMinutes(ms) {
             return `${Math.max(0, Math.round((Number(ms) || 0) / 60000))}m`;
+        }
+
+        function safeTraktHref(url) {
+            if (typeof url === 'string' && /^https?:\/\//i.test(url)) return url;
+            return 'https://trakt.tv';
         }
 
         async function runManualControl(endpoint, body, btn) {
@@ -58,52 +64,77 @@
             }
         }
 
-        async function pauseManualPlayback() {
-            if (!currentManualSession || !currentManualSession.key) return null;
+        async function pauseManualSession(session, btn) {
+            if (!session || !session.key) return null;
             return runManualControl(
                 '/api/scrobble/manual/pause',
-                { session_key: currentManualSession.key, generation: currentManualSession.generation || null },
-                document.getElementById('stream-manual-pause-btn')
+                { session_key: session.key, generation: session.generation || null },
+                btn
             );
         }
 
-        async function resumeManualPlayback() {
-            if (!currentManualSession || !currentManualSession.key) return null;
+        async function resumeManualSession(session, btn) {
+            if (!session || !session.key) return null;
             return runManualControl(
                 '/api/scrobble/manual/resume',
-                { session_key: currentManualSession.key, generation: currentManualSession.generation || null },
-                document.getElementById('stream-manual-resume-btn')
+                { session_key: session.key, generation: session.generation || null },
+                btn
             );
         }
 
-        async function finishManualPlayback() {
-            if (!currentManualSession || !currentManualSession.key) return null;
-            const needsConfirm = currentManualSession.manual_status === 'confirmation_required'
-                || currentManualSession.manual_status === 'legacy_stuck';
-            if (needsConfirm && !window.confirm('Confirm finishing this stale or legacy manual session and sending watched history to its targets?')) {
+        async function finishManualSession(session, btn) {
+            if (!session || !session.key) return null;
+            const mStatus = session.manual_status || '';
+            const needsConfirm = mStatus === 'confirmation_required'
+                || mStatus === 'legacy_stuck'
+                || mStatus === 'uncertain';
+            const promptMsg = mStatus === 'uncertain'
+                ? 'Previous completion was interrupted by a restart. Check tracker history first — confirming Finish Now may create a duplicate watch entry. Continue?'
+                : 'Confirm finishing this stale or legacy manual session and sending watched history to its targets?';
+            if (needsConfirm && !window.confirm(promptMsg)) {
                 return null;
             }
             return runManualControl(
                 '/api/scrobble/manual/finish',
                 {
-                    session_key: currentManualSession.key,
-                    generation: currentManualSession.generation || null,
+                    session_key: session.key,
+                    generation: session.generation || null,
                     confirm_stale: needsConfirm,
                 },
-                document.getElementById('stream-manual-finish-btn')
+                btn
             );
         }
 
-        async function cancelManualPlayback() {
-            if (!currentManualSession || !currentManualSession.key) return null;
-            if (!window.confirm('Cancel this manual playback session without recording watched history?')) {
+        async function cancelManualSession(session, btn) {
+            if (!session || !session.key) return null;
+            const isUncertain = session.manual_status === 'uncertain';
+            const promptMsg = isUncertain
+                ? 'Dismiss this interrupted manual session without sending another history write?'
+                : 'Cancel this manual playback session without recording watched history?';
+            if (!window.confirm(promptMsg)) {
                 return null;
             }
             return runManualControl(
                 '/api/scrobble/manual/cancel',
-                { session_key: currentManualSession.key, generation: currentManualSession.generation || null },
-                document.getElementById('stream-manual-cancel-btn')
+                { session_key: session.key, generation: session.generation || null },
+                btn
             );
+        }
+
+        async function pauseManualPlayback() {
+            return pauseManualSession(currentManualSession, document.getElementById('stream-manual-pause-btn'));
+        }
+
+        async function resumeManualPlayback() {
+            return resumeManualSession(currentManualSession, document.getElementById('stream-manual-resume-btn'));
+        }
+
+        async function finishManualPlayback() {
+            return finishManualSession(currentManualSession, document.getElementById('stream-manual-finish-btn'));
+        }
+
+        async function cancelManualPlayback() {
+            return cancelManualSession(currentManualSession, document.getElementById('stream-manual-cancel-btn'));
         }
 
         function updateManualControlButtons(session) {
@@ -140,17 +171,20 @@
             const isTimed = session.manual_mode === 'timed';
             const mStatus = session.manual_status || '';
             const completing = mStatus === 'completing';
-            if (pauseBtn) pauseBtn.hidden = !(isTimed && !completing && session.state === 'playing' && mStatus !== 'superseded_by_native');
-            if (resumeBtn) resumeBtn.hidden = !(isTimed && !completing && (mStatus === 'paused' || mStatus === 'confirmation_required'));
+            const uncertain = mStatus === 'uncertain';
+            if (pauseBtn) pauseBtn.hidden = !(isTimed && !completing && !uncertain && session.state === 'playing' && mStatus !== 'superseded_by_native');
+            if (resumeBtn) resumeBtn.hidden = !(isTimed && !completing && !uncertain && (mStatus === 'paused' || mStatus === 'confirmation_required'));
             if (finishBtn) finishBtn.hidden = completing;
-            if (cancelBtn) cancelBtn.hidden = completing;
+            if (cancelBtn) {
+                cancelBtn.hidden = completing;
+                cancelBtn.textContent = uncertain ? 'Dismiss' : 'Cancel';
+            }
         }
 
-        async function toggleMovieSessionCowatch() {
-            const btn = document.getElementById('stream-cowatch-btn');
-            if (!currentMovieSession || !currentMovieSession.key || !btn) return;
-            const sessionKey = currentMovieSession.key;
-            const nextMode = currentMovieSession.cowatch_effective ? 'exclude' : 'include';
+        async function toggleMovieSessionCowatchFor(session, btn) {
+            if (!session || !session.key || !btn) return;
+            const sessionKey = session.key;
+            const nextMode = session.cowatch_effective ? 'exclude' : 'include';
             btn.disabled = true;
             try {
                 const url = isDemo ? '/api/cowatch/session-override?demo=true' : '/api/cowatch/session-override';
@@ -159,11 +193,17 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ session_key: sessionKey, mode: nextMode }),
                 });
-                if (data && data.status === 'ok' && currentMovieSession && currentMovieSession.key === sessionKey) {
-                    currentMovieSession.cowatch_override = data.cowatch_override;
-                    currentMovieSession.cowatch_effective = Boolean(data.cowatch_effective);
-                    currentMovieSession.cowatch_reason = data.cowatch_reason || '';
-                    updateMovieCowatchButton(currentMovieSession);
+                if (data && data.status === 'ok') {
+                    session.cowatch_override = data.cowatch_override;
+                    session.cowatch_effective = Boolean(data.cowatch_effective);
+                    session.cowatch_reason = data.cowatch_reason || '';
+                    if (currentMovieSession && currentMovieSession.key === sessionKey) {
+                        updateMovieCowatchButton(currentMovieSession);
+                    } else {
+                        const active = Boolean(session.cowatch_effective);
+                        btn.classList.toggle('is-active', active);
+                        btn.textContent = active ? '👥 Co-Watching Movie' : '👤 Solo • Co-Watch Movie';
+                    }
                 }
             } catch (e) {
                 console.error('Error updating movie Co-Watch override:', e);
@@ -171,6 +211,10 @@
             } finally {
                 btn.disabled = false;
             }
+        }
+
+        async function toggleMovieSessionCowatch() {
+            return toggleMovieSessionCowatchFor(currentMovieSession, document.getElementById('stream-cowatch-btn'));
         }
 
         function updateMovieCowatchButton(session) {
@@ -194,6 +238,144 @@
             btn.title = active
                 ? 'Active movie will Co-Watch on completion. Click to switch this session to Solo Only.'
                 : 'Active movie is Solo Only. Click to enable Watch Together for this session.';
+        }
+
+        function handleDelegatedExtraAction(event) {
+            const target = event.target && event.target.closest ? event.target.closest('[data-manual-action]') : null;
+            if (!target || target.dataset.boundDirect === '1') return;
+            const action = target.dataset.manualAction;
+            const session = {
+                key: target.dataset.sessionKey || '',
+                generation: target.dataset.generation || null,
+                manual_status: target.dataset.manualStatus || '',
+            };
+            if (action === 'pause') void pauseManualSession(session, target);
+            else if (action === 'resume') void resumeManualSession(session, target);
+            else if (action === 'finish') void finishManualSession(session, target);
+            else if (action === 'cancel') void cancelManualSession(session, target);
+        }
+
+        function renderExtraSessions(extraSessions) {
+            const container = document.getElementById('stream-extra-sessions');
+            if (!container) return;
+            if (!container.dataset.boundDelegated) {
+                container.dataset.boundDelegated = '1';
+                container.addEventListener('click', handleDelegatedExtraAction);
+            }
+            container.textContent = '';
+            if (!Array.isArray(extraSessions) || extraSessions.length === 0) {
+                container.hidden = true;
+                return;
+            }
+            container.hidden = false;
+            for (const s of extraSessions) {
+                const row = document.createElement('div');
+                row.className = 'playback-extra-session';
+                row.setAttribute('role', 'listitem');
+
+                const info = document.createElement('div');
+                info.className = 'playback-extra-session-info';
+
+                const meta = document.createElement('div');
+                meta.className = 'playback-extra-session-meta';
+
+                const badge = document.createElement('span');
+                badge.className = 'playback-extra-session-badge';
+                if (s.is_manual) {
+                    badge.textContent = manualActiveLabels.get(s.manual_status)
+                        ?? (s.manual_mode === 'start_only' ? 'Manual Playback — Start-Only' : 'Manual Playback — Timed');
+                } else {
+                    badge.textContent = playbackStateLabels.get(s.state) ?? 'Paused';
+                }
+                meta.appendChild(badge);
+
+                const userDev = document.createElement('span');
+                userDev.className = 'playback-user-device';
+                const devStr = (isAdmin && s.player) ? (` on ${s.player}${s.device ? ' (' + s.device + ')' : ''}`) : '';
+                userDev.textContent = `• ${s.username || ''}${devStr}`;
+                meta.appendChild(userDev);
+                info.appendChild(meta);
+
+                const titleEl = document.createElement('div');
+                titleEl.className = 'playback-extra-session-title';
+                titleEl.textContent = s.title || '';
+                info.appendChild(titleEl);
+
+                const progEl = document.createElement('div');
+                progEl.className = 'playback-extra-session-progress';
+                const progAvailable = s.progress_available !== false && Number.isFinite(s.progress);
+                if (s.is_manual) {
+                    if (s.manual_mode === 'timed' && s.runtime_ms > 0) {
+                        const rem = s.remaining_str ? ` • ${s.remaining_str}` : '';
+                        progEl.textContent = `Estimated ${s.progress.toFixed(1)}%${rem}`;
+                    } else {
+                        progEl.textContent = s.remaining_str || 'Progress unavailable';
+                    }
+                } else if (progAvailable) {
+                    const rem = s.remaining_str ? ` • ${s.remaining_str}` : '';
+                    progEl.textContent = `${s.progress.toFixed(1)}%${rem}`;
+                } else {
+                    progEl.textContent = 'Progress unavailable';
+                }
+                info.appendChild(progEl);
+                row.appendChild(info);
+
+                const actions = document.createElement('div');
+                actions.className = 'playback-actions';
+                const sessionTitle = s.title || 'session';
+                if (s.is_manual && (isAdmin || isDemo) && s.key) {
+                    const isTimed = s.manual_mode === 'timed';
+                    const mStatus = s.manual_status || '';
+                    const completing = mStatus === 'completing';
+                    const uncertain = mStatus === 'uncertain';
+                    const makeBtn = (label, cls, actionName, handler) => {
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.className = cls;
+                        btn.textContent = label;
+                        btn.dataset.manualAction = actionName;
+                        btn.dataset.sessionKey = s.key;
+                        btn.dataset.generation = s.generation || '';
+                        btn.dataset.manualStatus = mStatus;
+                        btn.dataset.boundDirect = '1';
+                        btn.setAttribute('aria-label', `${label} ${sessionTitle}`);
+                        btn.addEventListener('click', () => handler(s, btn));
+                        return btn;
+                    };
+                    if (!completing && !uncertain) {
+                        if (isTimed && s.state === 'playing' && mStatus !== 'superseded_by_native') {
+                            actions.appendChild(makeBtn('Pause', 'btn-sm playback-manual-btn', 'pause', pauseManualSession));
+                        }
+                        if (isTimed && (mStatus === 'paused' || mStatus === 'confirmation_required')) {
+                            actions.appendChild(makeBtn('Resume', 'btn-sm playback-manual-btn', 'resume', resumeManualSession));
+                        }
+                    }
+                    if (!completing) {
+                        actions.appendChild(makeBtn('Finish Now', 'btn-sm playback-manual-btn playback-manual-btn-primary', 'finish', finishManualSession));
+                        const cancelLabel = uncertain ? 'Dismiss' : 'Cancel';
+                        actions.appendChild(makeBtn(cancelLabel, 'btn-sm playback-manual-btn playback-manual-btn-danger', 'cancel', cancelManualSession));
+                    }
+                } else if (!s.is_manual && (isAdmin || isDemo) && s.media_type === 'movie' && s.cowatch_available && s.key) {
+                    const cwBtn = document.createElement('button');
+                    cwBtn.type = 'button';
+                    const active = Boolean(s.cowatch_effective);
+                    cwBtn.className = active ? 'btn-sm playback-cowatch-btn is-active' : 'btn-sm playback-cowatch-btn';
+                    cwBtn.textContent = active ? '👥 Co-Watching Movie' : '👤 Solo • Co-Watch Movie';
+                    cwBtn.addEventListener('click', () => toggleMovieSessionCowatchFor(s, cwBtn));
+                    actions.appendChild(cwBtn);
+                }
+
+                const link = document.createElement('a');
+                link.href = safeTraktHref(s.trakt_url);
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.className = 'btn-sm playback-link';
+                link.textContent = 'View on Trakt ↗';
+                actions.appendChild(link);
+                row.appendChild(actions);
+
+                container.appendChild(row);
+            }
         }
 
         async function fetchPlayback() {
@@ -278,7 +460,7 @@
                 const devStr = (isAdmin && s.player) ? (` on ${s.player}${s.device ? ' (' + s.device + ')' : ''}`) : '';
                 document.getElementById('stream-user-device').textContent = `• ${s.username}${devStr}`;
                 document.getElementById('stream-title').textContent = s.title;
-                document.getElementById('stream-trakt-link').href = s.trakt_url || 'https://trakt.tv';
+                document.getElementById('stream-trakt-link').href = safeTraktHref(s.trakt_url);
                 updateMovieCowatchButton(s);
                 updateManualControlButtons(s);
                 const threshold = Number(s.media_type === 'movie' ? card.dataset.movieThreshold : card.dataset.episodeThreshold);
@@ -327,6 +509,8 @@
                             deliveryNote = 'Confirmation required before finishing or resuming';
                         } else if (s.manual_status === 'legacy_stuck') {
                             deliveryNote = 'Legacy session detected · confirm Finish Now or Cancel';
+                        } else if (s.manual_status === 'uncertain') {
+                            deliveryNote = 'Previous completion was interrupted · check history before Finish Now or Dismiss';
                         } else if (s.manual_status === 'superseded_by_native') {
                             deliveryNote = 'Held because native playback started for this item';
                         } else if (s.manual_status === 'completion_due') {
@@ -362,6 +546,7 @@
                         backdropEl.style.backgroundImage = 'radial-gradient(circle at top right, var(--accent-glow, rgba(56, 189, 248, 0.3)), transparent 60%)';
                     }
                 }
+                renderExtraSessions(sessions.slice(1));
             } else if (data.recently_finished) {
                 const f = data.recently_finished;
                 card.hidden = false;
@@ -373,13 +558,14 @@
                 const fDevStr = (isAdmin && f.player) ? (` on ${f.player}`) : '';
                 document.getElementById('stream-user-device').textContent = `• ${f.username}${fDevStr}`;
                 document.getElementById('stream-title').textContent = f.title;
-                document.getElementById('stream-trakt-link').href = f.trakt_url || 'https://trakt.tv';
+                document.getElementById('stream-trakt-link').href = safeTraktHref(f.trakt_url);
                 if (deliveryStatus && f.is_manual && f.remaining_str) {
                     deliveryStatus.textContent = f.remaining_str;
                     deliveryStatus.hidden = false;
                 }
                 updateMovieCowatchButton(null);
                 updateManualControlButtons(null);
+                renderExtraSessions([]);
 
                 // Poster & Ambient Backdrop Update
                 const pUrl = f.poster_url;
@@ -405,6 +591,7 @@
             } else {
                 updateMovieCowatchButton(null);
                 updateManualControlButtons(null);
+                renderExtraSessions([]);
                 card.hidden = true;
             }
         }
@@ -414,6 +601,7 @@
             fetchPlayback,
             finishManualPlayback,
             pauseManualPlayback,
+            renderExtraSessions,
             renderPlayback,
             resumeManualPlayback,
             toggleMovieSessionCowatch,

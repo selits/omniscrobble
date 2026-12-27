@@ -129,25 +129,38 @@ omitted `extended=full`), `manual_scrobble.py` started at `1.0%` using default `
 - **Authoritative runtime enrichment:** `app/services/manual_runtime.py` validates explicit
   `duration_ms` vs `duration_minutes` (never confusing units) and resolves missing runtime from
   Trakt catalog details, external ID lookup, or TMDb with canonical identity checks and a bounded
-  TTL cache. Missing, invalid, or mismatched runtime returns `status: "runtime_required"` without
-  creating a session or calling trackers.
+  TTL cache. Show and episode IDs are enriched separately so episode IDs never leak into `show.ids`.
+  Viewing eligibility (`live_viewing`, including Incognito and minimum duration) is rechecked after
+  async runtime enrichment before creating session state or logging Activity. Missing, invalid, or
+  mismatched runtime returns `status: "runtime_required"` without creating a session or calling
+  trackers.
 - **Server-owned timer & schema v3:** Timed sessions persist in `data/playback_sessions.json`
   (version 3) with `server_type="dashboard"`, unique `PlaySessionId`, immutable `_generation`,
   active elapsed time, pause intervals, UTC anchors, and selected targets. Live intervals use
   monotonic time when available; restarts checkpoint pre-restart elapsed time, apply a bounded
   30-minute overdue catch-up (`restart_catchup_bounded`), and hold stale overdue sessions or clock
-  regressions in `confirmation_required`. Legacy v1/v2 `Web Dashboard` sessions load as
-  `legacy_stuck` and are never auto-completed.
+  regressions in `confirmation_required`. Restart-interrupted completion claims restore as
+  `uncertain` (`completion_interrupted_restart`) instead of stuck `completing` so they never retry
+  automatically and can be dismissed safely via Cancel or explicitly retried via Finish Now
+  (`confirm_stale: true`). Legacy v1/v2 `Web Dashboard` sessions load as `legacy_stuck` and are
+  never auto-completed.
 - **Pause, resume, cancel, finish & overlap:** Admin/CSRF routes
   `/api/scrobble/manual/{pause,resume,cancel,finish}` control active generations idempotently.
   Cancelling below 80% stops Trakt safely; cancelling at or above 80% pauses Trakt instead of
   calling `scrobble_stop` (avoiding accidental auto-watch). Simkl cancel passes `min_progress=100`.
-  Cancelling while completion is in flight returns `completion_in_flight`. Native Plex/Jellyfin/
-  Emby/Tautulli playback for the same owner and canonical item holds overlapping manual sessions as
-  `superseded_by_native`.
-- **Confirmation, privacy & diagnostics:** Item-confirmation checks prevent unconfirmed 2xx
-  responses from reporting `delivered` (recorded as `uncertain` with `retry_disposition:
-  "manual_only"` and not blindly queued). Rate limits (`429`) queue automatically; `5xx`/timeouts
-  quarantine for manual confirmation. Privacy rules (`live_viewing` and `saved_viewing`) are
-  re-evaluated on start, resume, and due completion. `manual_playback` diagnostics export counts
-  and opaque correlation IDs with zero titles, IDs, or usernames and respect Incognito windows.
+  Cancelling while live completion is in flight returns `completion_in_flight`. Cancelling an
+  interrupted `uncertain` session dismisses it locally without calling trackers. Native
+  Plex/Jellyfin/Emby/Tautulli playback for the same owner and canonical item holds overlapping
+  manual sessions as `superseded_by_native`. Automatic completion revalidates playback state and
+  current threshold at claim time (including after async awaits and restart catch-up). All active
+  sessions expose per-session controls in the dashboard active playback card.
+- **Confirmation, privacy, Co-Watch & diagnostics:** Lifecycle completions pass
+  `require_item_confirmation=True` and require positive Trakt/Simkl item confirmation (never
+  reporting `delivered` or sending watched notifications on Trakt 204 or empty Simkl 2xx bodies);
+  unconfirmed 2xx responses record `uncertain` with `retry_disposition: "manual_only"` and are not
+  blindly queued. Rate limits (`429`) queue automatically; `5xx`/timeouts quarantine for manual
+  confirmation. Live movie Co-Watch overrides (`/api/cowatch/session-override`) persist and apply
+  at manual completion time. Privacy rules (`live_viewing` and `saved_viewing`) are re-evaluated on
+  start (before and after enrichment), resume, and due completion. `manual_playback` diagnostics
+  export counts (including `uncertain`) and opaque correlation IDs with zero titles, IDs, or
+  usernames and respect Incognito windows.

@@ -564,6 +564,8 @@ class MultiTrackerManager:
         trakt_client: TraktClient,
         selected_trackers: Optional[list[str]] = None,
         watched_at: Optional[str] = None,
+        *,
+        require_item_confirmation: bool = False,
     ) -> dict[str, Any]:
         """Manually mark media as watched across chosen or all active cloud trackers."""
 
@@ -618,7 +620,7 @@ class MultiTrackerManager:
                 else:
                     trakt_confirmed = trakt_history_confirmed(trakt_res)
                     results["tracker_confirmations"]["trakt"] = trakt_confirmed
-                    if trakt_confirmed is False:
+                    if trakt_confirmed is False or (require_item_confirmation and trakt_confirmed is not True):
                         results["unconfirmed_trackers"].append("trakt")
                         results["errors"]["trakt"] = "Trakt returned 2xx without confirming the watched item."
                     else:
@@ -679,8 +681,8 @@ class MultiTrackerManager:
                     if simkl_confirmed is True:
                         results["tracker_confirmations"]["simkl"] = True
                         results["synced_trackers"].append("simkl")
-                    elif simkl_confirmed is False or has_item_confirmation_fields:
-                        results["tracker_confirmations"]["simkl"] = False
+                    elif simkl_confirmed is False or has_item_confirmation_fields or require_item_confirmation:
+                        results["tracker_confirmations"]["simkl"] = False if simkl_confirmed is False else None
                         results["unconfirmed_trackers"].append("simkl")
                         results["errors"]["simkl"] = "Simkl returned 2xx without confirming the watched item."
                     else:

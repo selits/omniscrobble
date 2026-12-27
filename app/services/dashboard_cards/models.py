@@ -146,6 +146,7 @@ class ActivePlaybackCardView:
     active_session: PlaybackSessionView | None
     recently_finished: PlaybackSessionView | None
     is_admin: bool
+    extra_sessions: tuple[PlaybackSessionView, ...] = ()
 
     @classmethod
     def from_raw(
@@ -156,10 +157,11 @@ class ActivePlaybackCardView:
         is_admin: bool,
     ) -> ActivePlaybackCardView:
         active = PlaybackSessionView.from_raw(active_sessions[0]) if active_sessions else None
+        extras = tuple(PlaybackSessionView.from_raw(s) for s in active_sessions[1:]) if len(active_sessions) > 1 else ()
         finished = (
             PlaybackSessionView.from_raw(recently_finished, default_state="finished") if recently_finished else None
         )
-        return cls(active_session=active, recently_finished=finished, is_admin=is_admin)
+        return cls(active_session=active, recently_finished=finished, is_admin=is_admin, extra_sessions=extras)
 
 
 @dataclass(frozen=True)

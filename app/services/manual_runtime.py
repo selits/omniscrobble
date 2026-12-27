@@ -41,6 +41,7 @@ class RuntimeResolution:
     source: str
     reason_code: str
     enriched_ids: dict[str, Any] = field(default_factory=dict)
+    enriched_show_ids: dict[str, Any] = field(default_factory=dict)
 
 
 def normalize_explicit_duration(
@@ -341,14 +342,23 @@ class ManualRuntimeResolver:
                     if ep_season != season or ep_number != episode:
                         saw_mismatch = True
                     else:
-                        runtime_ms = _safe_runtime_ms(ep_detail.get("runtime"))
-                        if runtime_ms is not None:
-                            return RuntimeResolution(
-                                runtime_ms,
-                                "catalog_detail",
-                                "catalog_detail_runtime",
-                                _clean_ids(ep_detail.get("ids")),
-                            )
+                        ep_ids = _clean_ids(ep_detail.get("ids"))
+                        existing_ep_ids = _clean_ids(media.ids) if media.ids_scope != "show" else {}
+                        if existing_ep_ids and conflicting_ids(
+                            match_identity("episode", existing_ep_ids, media.title, None),
+                            match_identity("episode", ep_ids, ep_detail.get("title"), None),
+                        ):
+                            saw_mismatch = True
+                        else:
+                            runtime_ms = _safe_runtime_ms(ep_detail.get("runtime"))
+                            if runtime_ms is not None:
+                                return RuntimeResolution(
+                                    runtime_ms,
+                                    "catalog_detail",
+                                    "catalog_detail_runtime",
+                                    enriched_ids=ep_ids,
+                                    enriched_show_ids=dict(show_ids),
+                                )
 
         show_tmdb_id = show_ids.get("tmdb")
         if self.tmdb is not None and self.tmdb.is_configured() and show_tmdb_id is not None:
@@ -366,7 +376,13 @@ class ManualRuntimeResolver:
                 else:
                     runtime_ms = _safe_runtime_ms(tmdb_ep.get("runtime"))
                     if runtime_ms is not None:
-                        return RuntimeResolution(runtime_ms, "tmdb_detail", "tmdb_detail_runtime", {})
+                        return RuntimeResolution(
+                            runtime_ms,
+                            "tmdb_detail",
+                            "tmdb_detail_runtime",
+                            enriched_ids={},
+                            enriched_show_ids=dict(show_ids),
+                        )
 
         if saw_mismatch:
             return RuntimeResolution(None, "unavailable", "runtime_identity_mismatch")

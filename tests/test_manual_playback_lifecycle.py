@@ -1220,3 +1220,523 @@ async def test_m32_restore_hold_blocks_due_manual_claims(tmp_path):
     await _drain(h)
     assert len(out) == 1
     assert out[0]["manual_status"] == "delivered"
+
+
+@pytest.mark.asyncio
+async def test_review_high1_incognito_enabled_during_runtime_lookup_blocks_session_and_activity(tmp_path):
+    h = _make_harness(tmp_path)
+    lookup_started = asyncio.Event()
+    release_lookup = asyncio.Event()
+
+    async def slow_movie_details(_trakt_id: Any) -> dict[str, Any]:
+        lookup_started.set()
+        await release_lookup.wait()
+        return {
+            "title": "Private Lookup Film",
+            "year": 2026,
+            "runtime": 95,
+            "ids": {"trakt": 4441, "tmdb": 8881},
+        }
+
+    h["trakt"].get_movie_details.side_effect = slow_movie_details
+    start_task = asyncio.create_task(
+        h["workflow"].scrobble(
+            ManualScrobbleRequest(
+                action="start",
+                manual_mode="timed",
+                media_type="movie",
+                title="Private Lookup Film",
+                year=2026,
+                ids={"trakt": 4441},
+                trackers=["trakt"],
+            ),
+            "owner",
+        )
+    )
+    await lookup_started.wait()
+    h["incognito"].activate_pause("global")
+    release_lookup.set()
+
+    res = await start_task
+    await _drain(h)
+    assert res["status"] == "skipped"
+    assert res["reason_code"] == "blocked_privacy"
+    assert h["playback"].sessions == {}
+    assert h["activity_events"] == []
+    h["trakt"].scrobble_start.assert_not_awaited()
+    assert not h["state_path"].exists() or "Private Lookup Film" not in h["state_path"].read_text(encoding="utf-8")
+
+
+@pytest.mark.asyncio
+async def test_review_high2_episode_enrichment_keeps_show_and_episode_ids_separate(tmp_path):
+    h = _make_harness(tmp_path)
+    h["trakt"].lookup_by_external_id.return_value = [
+        {
+            "type": "show",
+            "show": {
+                "title": "Severance",
+                "year": 2022,
+                "ids": {"trakt": 1001, "tmdb": 95396, "tvdb": 371980, "imdb": "tt11280740"},
+            },
+        }
+    ]
+    h["trakt"].get_episode_details.return_value = {
+        "season": 2,
+        "number": 1,
+        "title": "Hello, Ms. Cobel",
+        "runtime": 50,
+        "ids": {"trakt": 999001, "tmdb": 555001, "tvdb": 777001},
+    }
+    res = await h["workflow"].scrobble(
+        ManualScrobbleRequest(
+            action="start",
+            manual_mode="timed",
+            media_type="episode",
+            show_title="Severance",
+            show_year=2022,
+            title="Hello, Ms. Cobel",
+            season=2,
+            episode=1,
+            show_ids={"tmdb": 95396},
+            trackers=["trakt", "simkl"],
+        ),
+        "owner",
+    )
+    await _drain(h)
+    assert res["status"] == "success"
+    stored_media = h["playback"].sessions[res["session_key"]]["parsed_media"]
+    assert stored_media.show_ids == {"tmdb": 95396, "trakt": 1001, "tvdb": 371980, "imdb": "tt11280740"}
+    assert stored_media.ids == {"trakt": 999001, "tmdb": 555001, "tvdb": 777001}
+    assert stored_media.ids_scope == "episode"
+
+    trakt_start_media = h["trakt"].scrobble_start.await_args.args[0]
+    trakt_start_payload = (
+        trakt_start_media.to_trakt_scrobble_payload()
+        if isinstance(trakt_start_media, ParsedMedia)
+        else trakt_start_media
+    )
+    assert trakt_start_payload["show"]["ids"]["trakt"] == 1001
+    assert trakt_start_payload["show"]["ids"]["trakt"] != 999001
+    assert trakt_start_payload["episode"]["ids"]["trakt"] == 999001
+
+    simkl_start_media = h["simkl"].scrobble_start.await_args.args[0]
+    assert simkl_start_media.show_ids["trakt"] == 1001
+    assert simkl_start_media.ids["trakt"] == 999001
+
+    h["clock"].advance(45 * 60)
+    h["mono"].advance(45 * 60)
+    await h["workflow"].process_due_sessions()
+    await _drain(h)
+
+    trakt_history_payload = h["trakt"].sync_history.await_args.args[0]
+    assert trakt_history_payload["shows"][0]["ids"]["trakt"] == 1001
+    assert trakt_history_payload["shows"][0]["ids"]["tmdb"] == 95396
+    simkl_history_media = h["simkl"].sync_history.await_args.args[0]
+    assert simkl_history_media.show_ids["trakt"] == 1001
+    assert simkl_history_media.ids["trakt"] == 999001
+
+
+@pytest.mark.asyncio
+async def test_review_high3_revalidates_pause_and_raised_threshold_before_automatic_claim(tmp_path):
+    # Case A: pausing second due session while first tracker write is pending prevents second write
+    h = _make_harness(tmp_path)
+    first_started = asyncio.Event()
+    release_first = asyncio.Event()
+    synced_titles: list[str] = []
+
+    async def slow_sync(payload: dict[str, Any]) -> dict[str, Any]:
+        synced_titles.append(payload["movies"][0]["title"])
+        if len(synced_titles) == 1:
+            first_started.set()
+            await release_first.wait()
+        return {"added": {"movies": 1}}
+
+    h["trakt"].sync_history.side_effect = slow_sync
+    s1 = await h["workflow"].scrobble(
+        ManualScrobbleRequest(
+            action="start",
+            manual_mode="timed",
+            media_type="movie",
+            title="Due First",
+            duration_minutes=100,
+            ids={"tmdb": 3101},
+            trackers=["trakt"],
+        ),
+        "owner",
+    )
+    s2 = await h["workflow"].scrobble(
+        ManualScrobbleRequest(
+            action="start",
+            manual_mode="timed",
+            media_type="movie",
+            title="Due Second",
+            duration_minutes=100,
+            ids={"tmdb": 3102},
+            trackers=["trakt"],
+        ),
+        "owner",
+    )
+    await _drain(h)
+    h["clock"].advance(95 * 60)
+    h["mono"].advance(95 * 60)
+
+    worker_task = asyncio.create_task(h["workflow"].process_due_sessions())
+    await first_started.wait()
+    pause_res = await h["workflow"].pause_session(
+        ManualSessionControlRequest(session_key=s2["session_key"], generation=s2["generation"]), "owner"
+    )
+    assert pause_res["status"] == "paused"
+    release_first.set()
+    outcomes = await worker_task
+    await _drain(h)
+    assert len(outcomes) == 1
+    assert outcomes[0]["session_key"] == s1["session_key"]
+    assert synced_titles == ["Due First"]
+    assert s2["session_key"] in h["playback"].sessions
+    assert h["playback"].sessions[s2["session_key"]]["manual_playback"]["status"] == "paused"
+
+    # Case B: restart catch-up at 81% after episode threshold rises 80% -> 90% waits until 90%
+    ep_tmp = tmp_path / "ep_threshold"
+    ep_tmp.mkdir()
+    eh = _make_harness(ep_tmp, episode_threshold=80.0)
+    ep_start = await eh["workflow"].scrobble(
+        ManualScrobbleRequest(
+            action="start",
+            manual_mode="timed",
+            media_type="episode",
+            show_title="Threshold Show",
+            title="Ep 1",
+            season=1,
+            episode=1,
+            duration_minutes=100,
+            show_ids={"tmdb": 3200},
+            trackers=["trakt"],
+        ),
+        "owner",
+    )
+    await _drain(eh)
+    eh["clock"].advance(81 * 60)
+    eh["mono"].advance(81 * 60)
+    restored = PlaybackManager(
+        clock=eh["clock"],
+        monotonic=eh["mono"],
+        state_path=eh["state_path"],
+        visibility_guard=eh["incognito"].allows_active_playback,
+        finished_visibility_guard=eh["incognito"].allows_finished_playback,
+    )
+    assert restored.sessions[ep_start["session_key"]]["manual_playback"]["status"] == "completion_due"
+    eh["playback"] = restored
+    eh["workflow"].playback_mgr = restored
+    eh["settings"].update_rules_settings({"scrobble_threshold": 90.0})
+
+    assert await eh["workflow"].process_due_sessions() == []
+    eh["trakt"].sync_history.assert_not_awaited()
+    assert restored.sessions[ep_start["session_key"]]["manual_playback"]["status"] == "playing"
+
+    eh["clock"].advance(9 * 60)
+    eh["mono"].advance(9 * 60)
+    final_out = await eh["workflow"].process_due_sessions()
+    await _drain(eh)
+    assert len(final_out) == 1
+    assert final_out[0]["manual_status"] == "delivered"
+    eh["trakt"].sync_history.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_review_high4_interrupted_claim_restores_uncertain_with_safe_resolution(tmp_path):
+    h = _make_harness(tmp_path)
+    start = await h["workflow"].scrobble(
+        ManualScrobbleRequest(
+            action="start",
+            manual_mode="timed",
+            media_type="movie",
+            title="Interrupted Film",
+            duration_minutes=100,
+            ids={"tmdb": 4101},
+            trackers=["trakt"],
+        ),
+        "owner",
+    )
+    await _drain(h)
+    key, gen = start["session_key"], start["generation"]
+    claimed, claim_state = h["playback"].claim_manual_completion(key, gen, reason_code="threshold_reached")
+    assert claimed is not None and claim_state == "claimed"
+
+    # Simulate restart after claim persisted
+    restored = PlaybackManager(
+        clock=h["clock"],
+        monotonic=h["mono"],
+        state_path=h["state_path"],
+        visibility_guard=h["incognito"].allows_active_playback,
+        finished_visibility_guard=h["incognito"].allows_finished_playback,
+    )
+    rs = restored.sessions[key]
+    assert rs["manual_playback"]["status"] == "uncertain"
+    assert rs["manual_playback"]["reason_code"] == "completion_interrupted_restart"
+    assert rs["manual_playback"]["completion_interrupted"] is True
+    assert restored.manual_playback_diagnostics()["active_manual_counts"]["uncertain"] == 1
+    h["playback"] = restored
+    h["workflow"].playback_mgr = restored
+
+    assert await h["workflow"].process_due_sessions() == []
+    h["trakt"].sync_history.assert_not_awaited()
+
+    pause_res = await h["workflow"].pause_session(ManualSessionControlRequest(session_key=key, generation=gen), "owner")
+    assert pause_res["status"] == "confirmation_required"
+    assert pause_res["manual_status"] == "uncertain"
+
+    resume_res = await h["workflow"].resume_session(
+        ManualSessionControlRequest(session_key=key, generation=gen), "owner"
+    )
+    assert resume_res["status"] == "confirmation_required"
+    assert resume_res["manual_status"] == "uncertain"
+
+    unconfirmed_finish = await h["workflow"].finish_session(
+        ManualSessionFinishRequest(session_key=key, generation=gen, confirm_stale=False), "owner"
+    )
+    assert unconfirmed_finish["status"] == "confirmation_required"
+    assert unconfirmed_finish["manual_status"] == "uncertain"
+    h["trakt"].sync_history.assert_not_awaited()
+
+    unconfirmed_watched = await h["workflow"].scrobble(
+        ManualScrobbleRequest(
+            action="watched",
+            media_type="movie",
+            title="Interrupted Film",
+            ids={"tmdb": 4101},
+            manual_session_key=key,
+            manual_generation=gen,
+        ),
+        "owner",
+    )
+    assert unconfirmed_watched["status"] == "confirmation_required"
+    h["trakt"].sync_history.assert_not_awaited()
+
+    # Cancel dismisses locally without sending stop/pause/history calls
+    cancel_res = await h["workflow"].cancel_session(
+        ManualSessionControlRequest(session_key=key, generation=gen), "owner"
+    )
+    assert cancel_res["status"] == "cancelled"
+    assert cancel_res["manual_status"] == "uncertain"
+    assert key not in restored.sessions
+    h["trakt"].scrobble_stop.assert_not_awaited()
+    h["trakt"].scrobble_pause.assert_not_awaited()
+    h["trakt"].sync_history.assert_not_awaited()
+
+    # Second interrupted session explicitly confirmed via finish(confirm_stale=True) retries once
+    h2 = _make_harness(tmp_path / "retry_case")
+    s2 = await h2["workflow"].scrobble(
+        ManualScrobbleRequest(
+            action="start",
+            manual_mode="timed",
+            media_type="movie",
+            title="Retry Interrupted Film",
+            duration_minutes=100,
+            ids={"tmdb": 4102},
+            trackers=["trakt"],
+        ),
+        "owner",
+    )
+    await _drain(h2)
+    h2["playback"].claim_manual_completion(s2["session_key"], s2["generation"], reason_code="threshold_reached")
+    restored2 = PlaybackManager(
+        clock=h2["clock"],
+        monotonic=h2["mono"],
+        state_path=h2["state_path"],
+        visibility_guard=h2["incognito"].allows_active_playback,
+        finished_visibility_guard=h2["incognito"].allows_finished_playback,
+    )
+    h2["playback"] = restored2
+    h2["workflow"].playback_mgr = restored2
+    finished = await h2["workflow"].finish_session(
+        ManualSessionFinishRequest(session_key=s2["session_key"], generation=s2["generation"], confirm_stale=True),
+        "owner",
+    )
+    await _drain(h2)
+    assert finished["manual_status"] == "delivered"
+    h2["trakt"].sync_history.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_review_high5_unconfirmed_204_and_empty_simkl_never_report_delivered_or_notify(tmp_path):
+    h = _make_harness(tmp_path, cowatch_user="partner")
+    h["trakt"].sync_history.return_value = {"status": 204}
+    h["simkl"].sync_history.return_value = {"status": "success", "data": "", "item_confirmed": None}
+    h["partner"].sync_history.return_value = {"status": 204}
+
+    await h["workflow"].scrobble(
+        ManualScrobbleRequest(
+            action="start",
+            manual_mode="timed",
+            media_type="movie",
+            title="Unconfirmed 204 Film",
+            duration_minutes=100,
+            ids={"tmdb": 5101},
+            trackers=["trakt", "simkl"],
+            cowatch=True,
+        ),
+        "owner",
+    )
+    await _drain(h)
+    h["notifier"].dispatch.reset_mock()
+    h["clock"].advance(95 * 60)
+    h["mono"].advance(95 * 60)
+    out = await h["workflow"].process_due_sessions()
+    await _drain(h)
+
+    assert len(out) == 1
+    assert out[0]["manual_status"] == "uncertain"
+    assert out[0]["cowatch_synced"] is False
+    for dest in ("trakt", "simkl", "cowatch"):
+        assert out[0]["destination_outcomes"][dest]["status"] == "uncertain"
+        assert out[0]["destination_outcomes"][dest]["item_confirmed"] is False
+        assert out[0]["destination_outcomes"][dest]["retry_disposition"] == "manual_only"
+    assert h["queue"].get_pending_count() == 0
+    h["notifier"].dispatch.assert_not_awaited()
+
+    # Legacy dispatch_manual_scrobble default remains compatible when require_item_confirmation=False
+    legacy_media = ParsedMedia(
+        event="manual.scrobble",
+        username="owner",
+        media_type="movie",
+        title="Legacy Compat Film",
+        ids={"tmdb": 5102},
+    )
+    legacy_res = await h["multi"].dispatch_manual_scrobble(legacy_media, h["trakt"], ["trakt", "simkl"])
+    assert legacy_res["synced_trackers"] == ["trakt", "simkl"]
+
+
+@pytest.mark.asyncio
+async def test_review_medium6_live_cowatch_override_exclude_and_include_honored_at_completion(tmp_path):
+    from app.routes.household import CowatchSessionOverrideRequest, HouseholdHandlers
+
+    h = _make_harness(tmp_path, cowatch_user="partner")
+    handlers = HouseholdHandlers(
+        config=h["cfg"],
+        cowatch_mgr=Mock(),
+        household_mgr=Mock(),
+        user_mgr=h["user_mgr"],
+        multi_tracker=h["multi"],
+        playback_mgr=h["playback"],
+        queue_mgr=h["queue"],
+        sonarr=Mock(),
+        demo_mgr=Mock(),
+        is_admin_request=lambda _req: True,
+        mask_username=lambda u: u,
+        is_temporary_error=lambda _res: False,
+    )
+
+    # Start with cowatch=True, then override to exclude
+    s1 = await h["workflow"].scrobble(
+        ManualScrobbleRequest(
+            action="start",
+            manual_mode="timed",
+            media_type="movie",
+            title="Opt Out Movie",
+            duration_minutes=100,
+            ids={"tmdb": 6101},
+            trackers=["trakt"],
+            cowatch=True,
+        ),
+        "owner",
+    )
+    await _drain(h)
+    ov_excl = handlers.set_cowatch_session_override(
+        CowatchSessionOverrideRequest(session_key=s1["session_key"], mode="exclude"),
+        None,  # type: ignore[arg-type]
+    )
+    assert ov_excl["cowatch_effective"] is False
+    active_after_excl = h["playback"].get_active_sessions()
+    assert active_after_excl[0]["cowatch_intended"] is False
+
+    h["clock"].advance(95 * 60)
+    h["mono"].advance(95 * 60)
+    out1 = await h["workflow"].process_due_sessions()
+    await _drain(h)
+    assert out1[0]["cowatch_synced"] is False
+    assert "cowatch" not in out1[0]["destination_outcomes"]
+    h["partner"].sync_history.assert_not_awaited()
+
+    # Start solo, then override to include -> partner receives history on completion
+    s2 = await h["workflow"].scrobble(
+        ManualScrobbleRequest(
+            action="start",
+            manual_mode="timed",
+            media_type="movie",
+            title="Opt In Movie",
+            duration_minutes=100,
+            ids={"tmdb": 6102},
+            trackers=["trakt"],
+            cowatch=False,
+        ),
+        "owner",
+    )
+    await _drain(h)
+    ov_incl = handlers.set_cowatch_session_override(
+        CowatchSessionOverrideRequest(session_key=s2["session_key"], mode="include"),
+        None,  # type: ignore[arg-type]
+    )
+    assert ov_incl["cowatch_effective"] is True
+    h["clock"].advance(95 * 60)
+    h["mono"].advance(95 * 60)
+    out2 = await h["workflow"].process_due_sessions()
+    await _drain(h)
+    assert out2[0]["cowatch_synced"] is True
+    h["partner"].sync_history.assert_awaited_once()
+
+
+def test_review_medium7_ssr_active_playback_renders_controls_for_secondary_manual_sessions():
+    sessions = [
+        {
+            "key": "native-1",
+            "state": "playing",
+            "username": "owner",
+            "title": "Native Stream",
+            "progress": 25.0,
+            "progress_available": True,
+            "is_manual": False,
+            "trakt_url": "https://trakt.tv/movies/native",
+        },
+        {
+            "key": "manual-timed-2",
+            "generation": "gen-timed",
+            "state": "playing",
+            "username": "owner",
+            "title": "Hidden Timer Film",
+            "progress": 50.0,
+            "progress_available": True,
+            "is_manual": True,
+            "manual_mode": "timed",
+            "manual_status": "playing",
+            "runtime_ms": 6_000_000,
+            "remaining_str": "50m left",
+            "trakt_url": "https://trakt.tv/movies/timer",
+        },
+        {
+            "key": "manual-uncertain-3",
+            "generation": "gen-unc",
+            "state": "paused",
+            "username": "owner",
+            "title": "Interrupted Timer Film",
+            "progress": 90.0,
+            "progress_available": True,
+            "is_manual": True,
+            "manual_mode": "timed",
+            "manual_status": "uncertain",
+            "runtime_ms": 6_000_000,
+            "remaining_str": "Completion interrupted — check history",
+            "trakt_url": "https://trakt.tv/movies/interrupted",
+        },
+    ]
+    admin_html = render_active_playback_card(ActivePlaybackCardView.from_raw(sessions, None, is_admin=True))
+    assert "Hidden Timer Film" in admin_html
+    assert "Interrupted Timer Film" in admin_html
+    assert "Manual Playback — Completion Interrupted" in admin_html
+    assert 'data-manual-action="pause"' in admin_html
+    assert 'data-session-key="manual-timed-2"' in admin_html
+    assert 'data-session-key="manual-uncertain-3"' in admin_html
+    assert "Dismiss" in admin_html
+
+    public_html = render_active_playback_card(ActivePlaybackCardView.from_raw(sessions, None, is_admin=False))
+    assert "Hidden Timer Film" in public_html
+    assert "data-manual-action=" not in public_html

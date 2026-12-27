@@ -54,7 +54,91 @@ def _manual_badge_text(session: PlaybackSessionView, *, is_finished: bool) -> st
         "legacy_stuck": "Manual Playback — Legacy Session",
         "superseded_by_native": "Manual Playback — Superseded by Player",
         "completing": "Manual Playback — Completing",
+        "uncertain": "Manual Playback — Completion Interrupted",
     }.get(status, "Manual Playback — Start-Only" if session.manual_mode == "start_only" else "Manual Playback — Timed")
+
+
+def _render_extra_sessions(sessions: tuple[PlaybackSessionView, ...], *, is_admin: bool) -> str:
+    rows: list[str] = []
+    for s in sessions:
+        if s.is_manual:
+            badge = _manual_badge_text(s, is_finished=False)
+        else:
+            badge = {
+                "playing": "Currently Streaming",
+                "buffering": "Buffering",
+                "ending": "Waiting for Plex",
+            }.get(s.state, "Paused")
+        user_dev = (
+            f"• {s.username}"
+            + (f" on {s.player}" if (is_admin and s.player) else "")
+            + (f" ({s.device})" if (is_admin and s.device) else "")
+        )
+        if s.is_manual:
+            if s.manual_mode == "timed" and s.runtime_ms > 0:
+                prog_text = f"Estimated {s.progress:.1f}%" + (f" • {s.remaining_str}" if s.remaining_str else "")
+            else:
+                prog_text = s.remaining_str or "Progress unavailable"
+        elif s.progress_available:
+            prog_text = f"{s.progress:.1f}%" + (f" • {s.remaining_str}" if s.remaining_str else "")
+        else:
+            prog_text = "Progress unavailable"
+
+        actions: list[str] = []
+        if is_admin and s.is_manual and s.key:
+            is_timed = s.manual_mode == "timed"
+            m_status = s.manual_status
+            completing = m_status == "completing"
+            uncertain = m_status == "uncertain"
+            data_attrs = (
+                f' data-session-key="{esc(s.key)}" data-generation="{esc(s.generation)}"'
+                f' data-manual-status="{esc(m_status)}"'
+            )
+            title_attr = esc(s.title)
+            if not completing and not uncertain:
+                if is_timed and s.state == "playing" and m_status != "superseded_by_native":
+                    actions.append(
+                        f'<button type="button" class="btn-sm playback-manual-btn"'
+                        f' data-manual-action="pause"{data_attrs}'
+                        f' aria-label="Pause {title_attr}">Pause</button>'
+                    )
+                if is_timed and m_status in {"paused", "confirmation_required"}:
+                    actions.append(
+                        f'<button type="button" class="btn-sm playback-manual-btn"'
+                        f' data-manual-action="resume"{data_attrs}'
+                        f' aria-label="Resume {title_attr}">Resume</button>'
+                    )
+            if not completing:
+                actions.append(
+                    f'<button type="button" class="btn-sm playback-manual-btn playback-manual-btn-primary"'
+                    f' data-manual-action="finish"{data_attrs}'
+                    f' aria-label="Finish Now {title_attr}">Finish Now</button>'
+                )
+                cancel_label = "Dismiss" if uncertain else "Cancel"
+                actions.append(
+                    f'<button type="button" class="btn-sm playback-manual-btn playback-manual-btn-danger"'
+                    f' data-manual-action="cancel"{data_attrs}'
+                    f' aria-label="{cancel_label} {title_attr}">{cancel_label}</button>'
+                )
+        trakt_href = safe_http_url(s.trakt_url, default="https://trakt.tv")
+        actions.append(
+            f'<a href="{trakt_href}" target="_blank" rel="noopener noreferrer"'
+            f' class="btn-sm playback-link">View on Trakt ↗</a>'
+        )
+        rows.append(
+            '<div class="playback-extra-session" role="listitem">'
+            '<div class="playback-extra-session-info">'
+            '<div class="playback-extra-session-meta">'
+            f'<span class="playback-extra-session-badge">{esc(badge)}</span>'
+            f'<span class="playback-user-device">{esc(user_dev)}</span>'
+            "</div>"
+            f'<div class="playback-extra-session-title">{esc(s.title)}</div>'
+            f'<div class="playback-extra-session-progress">{esc(prog_text)}</div>'
+            "</div>"
+            f'<div class="playback-actions">{"".join(actions)}</div>'
+            "</div>"
+        )
+    return "".join(rows)
 
 
 def render_active_playback_card(
@@ -185,6 +269,9 @@ def render_active_playback_card(
             elif active.manual_status == "legacy_stuck":
                 delivery_status = "Legacy session detected · confirm Finish Now or Cancel"
                 delivery_status_hidden = ""
+            elif active.manual_status == "uncertain":
+                delivery_status = "Previous completion was interrupted · check history before Finish Now or Dismiss"
+                delivery_status_hidden = ""
             elif active.manual_status == "superseded_by_native":
                 delivery_status = "Held because native playback started for this item"
                 delivery_status_hidden = ""
@@ -202,6 +289,9 @@ def render_active_playback_card(
         if rf.remaining_str:
             delivery_status = rf.remaining_str
             delivery_status_hidden = ""
+
+    extra_html = _render_extra_sessions(view.extra_sessions, is_admin=view.is_admin) if active is not None else ""
+    extra_hidden = "" if extra_html else "hidden"
 
     return render_card_template(
         "active_playback.html",
@@ -225,5 +315,7 @@ def render_active_playback_card(
             "{{THRESHOLD_STATUS}}": esc(threshold_status),
             "{{DELIVERY_STATUS}}": esc(delivery_status),
             "{{DELIVERY_STATUS_HIDDEN}}": delivery_status_hidden,
+            "{{EXTRA_SESSIONS_HIDDEN}}": extra_hidden,
+            "{{EXTRA_SESSIONS_HTML}}": extra_html,
         },
     )
