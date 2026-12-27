@@ -10,6 +10,10 @@ from app.routes.route_binding import RouteSpec, create_bound_router
 _ROUTES: tuple[RouteSpec, ...] = (
     ("/api/search", "search_media_endpoint", ("GET",), {}),
     ("/api/scrobble/manual", "manual_scrobble", ("POST",), {}),
+    ("/api/scrobble/manual/pause", "pause_manual_playback", ("POST",), {}),
+    ("/api/scrobble/manual/resume", "resume_manual_playback", ("POST",), {}),
+    ("/api/scrobble/manual/cancel", "cancel_manual_playback", ("POST",), {}),
+    ("/api/scrobble/manual/finish", "finish_manual_playback", ("POST",), {}),
     ("/api/history/remove", "remove_history_endpoint", ("POST",), {}),
     ("/api/watchlist", "add_to_watchlist", ("POST",), {}),
 )

@@ -113,6 +113,9 @@ class ActivityHandlers:
         active_sessions = self.playback_mgr.get_active_sessions(is_admin=is_admin, profile_username=member_profile)
         if is_admin:
             for item in active_sessions:
+                if item.get("is_manual"):
+                    item["cowatch_available"] = False
+                    continue
                 if item.get("media_type") != "movie":
                     continue
                 raw_session = self.playback_mgr.sessions.get(str(item.get("key") or ""))

@@ -213,8 +213,11 @@ from app.services.failure_alerts import opaque_account_scope
 from app.services.household_manager import HouseholdManager as HouseholdManager
 from app.services.incognito_store import ALLOWED_CANONICAL_PROVIDERS, IncognitoStoreError
 from app.services.log_context import install_access_redaction
+from app.services.manual_runtime import ManualRuntimeResolver
 from app.services.manual_scrobble import ManualScrobbleRequest as ManualScrobbleRequest
-from app.services.manual_scrobble import ManualScrobbleWorkflow
+from app.services.manual_scrobble import ManualScrobbleWorkflow, _includes_trakt
+from app.services.manual_scrobble import ManualSessionControlRequest as ManualSessionControlRequest
+from app.services.manual_scrobble import ManualSessionFinishRequest as ManualSessionFinishRequest
 from app.services.manual_scrobble import RemoveHistoryRequest as RemoveHistoryRequest
 from app.services.media_events import MediaEventProcessor, PlexTerminalProgress
 from app.services.multi_tracker import MultiTrackerManager as MultiTrackerManager
@@ -496,10 +499,17 @@ class ProductionRuntime:
         self._plex_targeted_refresh_pending = False
         self._plex_awaiting_retry_counts: dict[str, int] = {}
         self._resumed_plex_terminals: set[tuple[str, str]] = set()
+        playback_monotonic = monotonic if monotonic is not None else (time.monotonic if clock is None else None)
         self.application_services = (
             services
             if services is not None
-            else build_services(config, clock=self.clock, transport_factory=self.transport_factory, sleep=self.sleep)
+            else build_services(
+                config,
+                clock=self.clock,
+                monotonic=playback_monotonic,
+                transport_factory=self.transport_factory,
+                sleep=self.sleep,
+            )
         )
         with construction_scope() as resources:
             if services is None:
@@ -553,6 +563,7 @@ class ProductionRuntime:
         self.anime_resolver = self.application_services.anime_resolver
         self.multi_tracker = self.application_services.multi_tracker
         self.watch_list_mgr = self.application_services.watch_lists
+        self.manual_runtime_resolver = ManualRuntimeResolver(trakt=self.trakt, tmdb=self.tmdb, clock=self.clock)
         self.match_override_mgr = self.application_services.match_overrides
         self.automation_rules_mgr = self.application_services.automation_rules
         self.compatibility_mgr = self.application_services.compatibility
@@ -770,6 +781,10 @@ class ProductionRuntime:
                 {
                     "search_media_endpoint": self.search_media_endpoint,
                     "manual_scrobble": self.manual_scrobble,
+                    "pause_manual_playback": self.pause_manual_playback,
+                    "resume_manual_playback": self.resume_manual_playback,
+                    "cancel_manual_playback": self.cancel_manual_playback,
+                    "finish_manual_playback": self.finish_manual_playback,
                     "remove_history_endpoint": self.remove_history_endpoint,
                     "add_to_watchlist": self.add_to_watchlist,
                 }
@@ -2167,7 +2182,8 @@ class ProductionRuntime:
             self.logger.debug("Deferred Plex terminal event finished with status %s.", outcome.get("status", "unknown"))
 
     def _next_heartbeat_sleep_seconds(self) -> float:
-        """Use a short bounded poll interval while an active Plex viewing awaits measurement."""
+        """Use a short bounded poll interval while an active Plex viewing awaits measurement or manual timer is due."""
+        base_wait = 60.0
         if self._plex_poll_status.get("retry_scheduled") is True and self.monotonic() >= self._plex_retry_at:
             for session, _ in self.playback_mgr.plex_poll_candidates(self.settings_mgr.get_allowed_users()):
                 gen = session.get("_generation")
@@ -2176,11 +2192,17 @@ class ProductionRuntime:
                     and self.playback_mgr.viewing_progress_context(session["parsed_media"])[1] is None
                     and self._plex_awaiting_retry_counts.get(gen, 0) < MAX_PLEX_AWAITING_FAST_RETRIES
                 ):
-                    return PLEX_AWAITING_MEASUREMENT_RETRY_SECONDS
-        return 60.0
+                    base_wait = PLEX_AWAITING_MEASUREMENT_RETRY_SECONDS
+                    break
+        earliest_due = self.playback_mgr.earliest_manual_due_at()
+        if earliest_due is not None:
+            delta = earliest_due - self.clock()
+            due_wait = 0.1 if delta <= 0 else max(0.5, delta)
+            base_wait = min(base_wait, due_wait)
+        return base_wait
 
     async def scrobble_heartbeat_worker_loop(self) -> None:
-        """Refresh measured Plex progress and send due Trakt keep-alives."""
+        """Refresh measured Plex progress, complete due timed manual sessions, and send due Trakt keep-alives."""
         self.logger.info("Scrobble heartbeat worker started (checking active streaming sessions every 60s)...")
         while True:
             try:
@@ -2188,6 +2210,7 @@ class ProductionRuntime:
                 await self.sleep(wait_seconds)
                 self.lifecycle.worker_heartbeat("heartbeat")
                 self.playback_mgr.expire_stale_sessions()
+                await self.process_due_manual_completions()
                 self.refresh_diary_snapshot_if_expired()
                 if wait_seconds == PLEX_AWAITING_MEASUREMENT_RETRY_SECONDS:
                     for session, _ in self.playback_mgr.plex_poll_candidates(self.settings_mgr.get_allowed_users()):
@@ -2219,13 +2242,31 @@ class ProductionRuntime:
                             media._plex_receipt_sequence = None
 
                         est_prog = candidate.get("progress", 0.0)
-                        pos = self.playback_mgr.estimate_position(candidate, self.clock())
-                        if pos is None and candidate.get("_native_plex"):
-                            self.playback_mgr.record_heartbeat(key)
-                            continue
-                        if pos:
-                            current_sec, dur_sec = pos
-                            est_prog = min(99.0, max(0.0, (current_sec / dur_sec) * 100.0))
+                        manual_meta = candidate.get("manual_playback")
+                        if isinstance(manual_meta, dict):
+                            if manual_meta.get("mode") != "timed" or not _includes_trakt(
+                                manual_meta.get("selected_trackers")
+                            ):
+                                self.playback_mgr.record_heartbeat(key)
+                                continue
+                            runtime_raw = manual_meta.get("runtime_ms")
+                            if (
+                                not isinstance(runtime_raw, (int, float))
+                                or isinstance(runtime_raw, bool)
+                                or runtime_raw <= 0
+                            ):
+                                self.playback_mgr.record_heartbeat(key)
+                                continue
+                            elapsed_ms = self.playback_mgr.manual_elapsed_ms(candidate, self.clock())
+                            est_prog = min(99.0, max(1.0, (elapsed_ms / float(runtime_raw)) * 100.0))
+                        else:
+                            pos = self.playback_mgr.estimate_position(candidate, self.clock())
+                            if pos is None and candidate.get("_native_plex"):
+                                self.playback_mgr.record_heartbeat(key)
+                                continue
+                            if pos:
+                                current_sec, dur_sec = pos
+                                est_prog = min(99.0, max(0.0, (current_sec / dur_sec) * 100.0))
 
                         policy = self.multi_tracker.eligibility
 
@@ -3613,6 +3654,7 @@ class ProductionRuntime:
             dispatch_state=self.application_services.dispatch_status,
             plex_poll_status=self._plex_poll_status,
             get_completion_suppressions=self.playback_mgr.completion_suppression_diagnostics,
+            get_manual_playback_diagnostics=self.playback_mgr.manual_playback_diagnostics,
             log_mgr=self.log_mgr,
             metrics_registry=self.metrics_registry,
             monotonic=self.monotonic,
@@ -4138,6 +4180,10 @@ self.addEventListener('fetch', (event) => {{
             _tracker_delivery_from_result=self._tracker_delivery_from_result,
             update_source_event_delivery=self.update_event_tracker_delivery,
             match_override_mgr=self.match_override_mgr,
+            runtime_resolver=self.manual_runtime_resolver,
+            completion_policy=self.multi_tracker.completion_policy,
+            settings_mgr=self.settings_mgr,
+            clock=self.clock,
         )
         return ManualScrobbleHandlers(
             workflow=workflow,
@@ -4147,9 +4193,29 @@ self.addEventListener('fetch', (event) => {{
             get_dashboard_principal=self.get_dashboard_principal,
         )
 
+    async def process_due_manual_completions(self) -> list[dict[str, Any]]:
+        """Complete any due timed manual playback sessions independently of UI or Plex polling."""
+        return await self._manual_scrobble_handlers().workflow.process_due_sessions()
+
     async def manual_scrobble(self, payload: ManualScrobbleRequest, request: Request) -> Any:
         """Manually scrobble or start playback for a movie or episode across selected/all trackers."""
         return await self._manual_scrobble_handlers().manual_scrobble(payload, request)
+
+    async def pause_manual_playback(self, payload: ManualSessionControlRequest, request: Request) -> Any:
+        """Pause an active timed manual playback session."""
+        return await self._manual_scrobble_handlers().pause_manual_playback(payload, request)
+
+    async def resume_manual_playback(self, payload: ManualSessionControlRequest, request: Request) -> Any:
+        """Resume a paused or confirmation-required timed manual playback session."""
+        return await self._manual_scrobble_handlers().resume_manual_playback(payload, request)
+
+    async def cancel_manual_playback(self, payload: ManualSessionControlRequest, request: Request) -> Any:
+        """Cancel an active manual playback session without recording watched history."""
+        return await self._manual_scrobble_handlers().cancel_manual_playback(payload, request)
+
+    async def finish_manual_playback(self, payload: ManualSessionFinishRequest, request: Request) -> Any:
+        """Finish an active manual playback session and submit watched history."""
+        return await self._manual_scrobble_handlers().finish_manual_playback(payload, request)
 
     async def remove_history_endpoint(self, payload: RemoveHistoryRequest, request: Request) -> Any:
         """Remove a movie or episode from watched history across selected/all trackers with optional co-watch."""

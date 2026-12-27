@@ -30,6 +30,7 @@ from app.services.operation_conversion import LegacyQueueOperation, from_queue_r
 from app.services.result_normalizer import (
     RetryDisposition,
     delivery_outcome,
+    trakt_history_confirmed,
     trakt_history_result,
     trakt_rating_result,
 )
@@ -314,6 +315,7 @@ class QueueManager:
         in_flight: bool = False,
         household: bool = False,
         prepared_completion_id: str | None = None,
+        require_item_confirmation: bool = False,
     ) -> int:
         """Insert a failed event into the offline retry queue."""
         if status not in {"pending", "failed"}:
@@ -344,9 +346,13 @@ class QueueManager:
                 queue_payload[ELIGIBILITY_MEDIA_KEY]["prepared_completion_id"] = prepared_completion_id
             if eligibility_media._requires_filter_evidence:
                 queue_payload[ELIGIBILITY_MEDIA_KEY]["require_filter_evidence"] = True
+            if require_item_confirmation:
+                queue_payload[ELIGIBILITY_MEDIA_KEY]["require_item_confirmation"] = True
             source_context = json.dumps(
                 source_facts_from_media(eligibility_media, service=source_service, occurred_at=occurred_at)
             )
+        elif require_item_confirmation:
+            queue_payload[ELIGIBILITY_MEDIA_KEY] = {"require_item_confirmation": True}
         payload_str = json.dumps(queue_payload)
         now = int(self._clock())
         with self._get_connection() as conn:
@@ -1588,6 +1594,24 @@ async def process_queue(
                 metrics_registry.record_collection_policy("queue_drain", "attempted", collection_source())
 
             outcome = delivery_outcome(res, duplicate_sensitive=event_type in DUPLICATE_SENSITIVE_EVENT_TYPES)
+            require_confirmation = (
+                isinstance(eligibility_data, dict) and eligibility_data.get("require_item_confirmation") is True
+            )
+            if require_confirmation and outcome.legacy_state == "success":
+                if event_type == "sync_history" and trakt_history_confirmed(res) is not True:
+                    reason = "Trakt returned 2xx without confirming the watched item; check history before retrying."
+                    queue_mgr.mark_failure(item_id, reason, max_retries=1)
+                    report("failed", reason)
+                    failed += 1
+                    continue
+                if event_type == "simkl_sync_history" and not (
+                    isinstance(res, dict) and res.get("item_confirmed") is True
+                ):
+                    reason = "Simkl returned 2xx without confirming the watched item; check history before retrying."
+                    queue_mgr.mark_failure(item_id, reason, max_retries=1)
+                    report("failed", reason)
+                    failed += 1
+                    continue
             status = res.get("status")
             error_val = res.get("error")
             if outcome.legacy_state == "failed":

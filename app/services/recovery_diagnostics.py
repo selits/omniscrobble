@@ -126,6 +126,7 @@ class RecoveryDiagnostics:
     dispatch_state: Mapping[str, Any] | None = None
     plex_poll_status: Mapping[str, Any] | None = None
     get_completion_suppressions: Callable[[], dict[str, Any]] | None = None
+    get_manual_playback_diagnostics: Callable[[Callable[[float], bool] | None], dict[str, Any]] | None = None
     log_mgr: LogManager | None = None
     metrics_registry: Any = None
     monotonic: Callable[[], float] = time.monotonic
@@ -1725,6 +1726,21 @@ class RecoveryDiagnostics:
             else {"total_suppressed": 0, "counts": [], "recent": []}
         )
 
+        def permits_epoch(ts: float) -> bool:
+            return permits_time(datetime.fromtimestamp(ts, tz=timezone.utc).isoformat())
+
+        manual_playback = (
+            self.get_manual_playback_diagnostics(permits_epoch)
+            if self.get_manual_playback_diagnostics is not None
+            else {
+                "schema_version": 3,
+                "active_manual_counts": {},
+                "earliest_due_at": None,
+                "telemetry_counts": {},
+                "recent_events": [],
+            }
+        )
+
         bundle: dict[str, Any] = {
             "bundle_version": 1,
             "generated_at": generated_at,
@@ -1737,6 +1753,8 @@ class RecoveryDiagnostics:
                     "Latest Plex playback poll state and aggregate outcomes",
                     "Sanitized duplicate-completion suppression counts and recent opaque viewing references "
                     "(excluding Incognito viewings)",
+                    "Sanitized manual playback lifecycle counts and recent opaque correlation events "
+                    "(excluding Incognito viewings, titles, IDs, and usernames)",
                     "Recent primary Simkl playback and history request outcomes with item confirmation status",
                     "Recent visible tracker delivery outcomes with opaque correlation IDs, status codes, "
                     "and retry classification",
@@ -1818,6 +1836,7 @@ class RecoveryDiagnostics:
             "recovery_summary": recovery_snapshot,
             "plex_playback_poll": plex_poll_summary,
             "completion_suppressions": completion_suppressions,
+            "manual_playback": manual_playback,
             "delivery_summary": self._recent_delivery_summary(),
             "collection_policy_summary": collection_policy_summary,
             "notification_incidents": notification_incidents,
