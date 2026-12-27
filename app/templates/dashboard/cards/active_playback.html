@@ -25,12 +25,16 @@
                 </div>
                 <div id="stream-actions" class="playback-actions">
                     <button type="button" id="stream-cowatch-btn" class="btn-sm playback-cowatch-btn" hidden>Co-Watch Movie</button>
+                    <button type="button" id="stream-manual-pause-btn" class="btn-sm playback-manual-btn" hidden>Pause</button>
+                    <button type="button" id="stream-manual-resume-btn" class="btn-sm playback-manual-btn" hidden>Resume</button>
+                    <button type="button" id="stream-manual-finish-btn" class="btn-sm playback-manual-btn playback-manual-btn-primary" hidden>Finish Now</button>
+                    <button type="button" id="stream-manual-cancel-btn" class="btn-sm playback-manual-btn playback-manual-btn-danger" hidden>Cancel</button>
                     <a id="stream-trakt-link" href="{{STREAM_URL}}" target="_blank" rel="noopener noreferrer" class="btn-sm playback-link">View on Trakt ↗</a>
                 </div>
             </div>
             <div class="playback-progress">
                 <div class="playback-progress-labels">
-                    <span>Playback Progress</span>
+                    <span id="stream-progress-label">{{PROGRESS_LABEL}}</span>
                     <span id="stream-progress-text" class="playback-progress-value">{{STREAM_PROG_TEXT}}</span>
                 </div>
                 <div id="stream-progress-track" class="playback-progress-track" {{PROGRESS_TRACK_HIDDEN}}>

@@ -59,6 +59,38 @@
                 </div>
             </div>
 
+            <!-- Manual Start Mode Selection -->
+            <div id="scrobble-start-mode-box" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-6px u-padding-10px-12px u-margin-bottom-12px">
+                <div class="u-font-size-12px u-font-weight-600 u-color-text-heading u-margin-bottom-6px">Start Playback Mode:</div>
+                <div class="u-display-flex u-gap-14px u-flex-wrap-wrap u-font-size-12px u-color-text-main">
+                    <label class="u-display-flex u-align-items-center u-gap-6px u-cursor-pointer">
+                        <input type="radio" name="scrobble-start-mode" id="scrobble-mode-timed" value="timed" checked>
+                        Timed auto-complete at threshold
+                    </label>
+                    <label class="u-display-flex u-align-items-center u-gap-6px u-cursor-pointer">
+                        <input type="radio" name="scrobble-start-mode" id="scrobble-mode-start-only" value="start_only">
+                        Start-only (mark watched manually)
+                    </label>
+                </div>
+                <div class="u-font-size-11px u-color-text-muted u-margin-top-4px">
+                    Timed mode estimates playback from verified runtime and completes automatically at your configured threshold. Use Pause, Resume, Finish Now, or Cancel on the playback card. Immediate Mark Watched always stays available.
+                </div>
+            </div>
+
+            <!-- Missing Runtime Fallback Prompt -->
+            <div id="scrobble-runtime-fallback" class="u-display-none u-background-bg-page u-border-1px-solid-334155 u-border-radius-6px u-padding-10px-12px u-margin-bottom-12px">
+                <div id="scrobble-runtime-fallback-msg" class="u-font-size-12px u-color-text-main u-margin-bottom-8px">
+                    Verified runtime is unavailable. Enter a duration in minutes to start a timed session, use Start-Only, or Mark Watched now.
+                </div>
+                <div class="u-display-flex u-gap-8px u-align-items-center u-flex-wrap-wrap">
+                    <input type="number" id="scrobble-fallback-minutes" min="1" max="1440" placeholder="Minutes (e.g. 115)" class="u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-10px u-color-text-main u-font-size-12px u-outline-none" />
+                    <button type="button" class="btn-sm u-background-accent-color u-color-fff u-font-weight-600" onclick="submitManualRuntimeFallback('timed')">Start Timed</button>
+                    <button type="button" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-main" onclick="submitManualRuntimeFallback('start_only')">Start-Only Instead</button>
+                    <button type="button" class="btn-sm u-background-10b981 u-color-fff u-font-weight-600" onclick="submitManualRuntimeFallback('watched')">Mark Watched Now</button>
+                    <button type="button" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted" onclick="dismissRuntimeFallback()">Dismiss</button>
+                </div>
+            </div>
+
             <!-- Search Catalog View -->
             <div id="scrobble-view-search">
                 <div class="u-display-flex u-gap-6px u-margin-bottom-10px">
@@ -130,6 +162,11 @@
                             <label class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">Episode</label>
                             <input type="number" id="direct-episode-input" value="1" min="1" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-10px u-color-text-main u-font-size-13px u-outline-none" />
                         </div>
+                    </div>
+
+                    <div id="direct-duration-row">
+                        <label class="u-display-block u-font-size-12px u-color-text-muted u-margin-bottom-4px">Runtime in minutes (Optional, for timed start)</label>
+                        <input type="number" id="direct-duration-input" min="1" max="1440" placeholder="e.g. 115" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-475569 u-border-radius-6px u-padding-8px-12px u-color-text-main u-font-size-13px u-outline-none" />
                     </div>
 
                     <div id="direct-id-row" class="u-display-none">

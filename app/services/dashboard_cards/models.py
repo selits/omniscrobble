@@ -76,11 +76,34 @@ class PlaybackSessionView:
     remaining_str: str = ""
     poster_url: str | None = None
     backdrop_url: str | None = None
+    key: str = ""
+    generation: str = ""
+    is_manual: bool = False
+    manual_mode: str = ""
+    manual_status: str = ""
+    manual_reason_code: str = ""
+    runtime_ms: int = 0
+    runtime_source: str = ""
+    elapsed_ms: int = 0
+    remaining_ms: int = 0
+    due_at_utc: float | None = None
+    threshold_percent: float = 0.0
+    selected_trackers: tuple[str, ...] | None = None
+    cowatch_intended: bool = False
+    cowatch_partner: str = ""
+    destination_outcomes: Mapping[str, Any] | None = None
 
     @classmethod
     def from_raw(cls, raw: Mapping[str, Any], *, default_state: str = "playing") -> PlaybackSessionView:
         poster_url = _as_optional_str(raw.get("poster_url"))
         backdrop_url = _as_optional_str(raw.get("backdrop_url")) or poster_url
+        raw_trackers = raw.get("selected_trackers")
+        selected_trackers = (
+            tuple(str(t) for t in raw_trackers if str(t).strip()) if isinstance(raw_trackers, list) else None
+        )
+        raw_due = raw.get("due_at_utc")
+        due_at = float(raw_due) if isinstance(raw_due, (int, float)) and not isinstance(raw_due, bool) else None
+        raw_outcomes = raw.get("destination_outcomes")
         return cls(
             state=_as_str(raw.get("state"), default_state),
             username=_as_str(raw.get("username")),
@@ -99,6 +122,22 @@ class PlaybackSessionView:
             remaining_str=_as_str(raw.get("remaining_str")),
             poster_url=poster_url,
             backdrop_url=backdrop_url,
+            key=_as_str(raw.get("key")),
+            generation=_as_str(raw.get("generation")),
+            is_manual=raw.get("is_manual") is True,
+            manual_mode=_as_str(raw.get("manual_mode")),
+            manual_status=_as_str(raw.get("manual_status")),
+            manual_reason_code=_as_str(raw.get("manual_reason_code")),
+            runtime_ms=_as_int(raw.get("runtime_ms"), 0),
+            runtime_source=_as_str(raw.get("runtime_source")),
+            elapsed_ms=_as_int(raw.get("elapsed_ms"), 0),
+            remaining_ms=_as_int(raw.get("remaining_ms"), 0),
+            due_at_utc=due_at,
+            threshold_percent=_as_float(raw.get("threshold_percent"), 0.0),
+            selected_trackers=selected_trackers,
+            cowatch_intended=raw.get("cowatch_intended") is True,
+            cowatch_partner=_as_str(raw.get("cowatch_partner")),
+            destination_outcomes=raw_outcomes if isinstance(raw_outcomes, Mapping) else None,
         )
 
 

@@ -172,6 +172,29 @@
             return document.getElementById('scrobble-cowatch-check')?.checked || false;
         }
 
+        let pendingRuntimeFallback = null;
+
+        function getSelectedStartMode() {
+            const checked = document.querySelector('input[name="scrobble-start-mode"]:checked');
+            return checked && checked.value === 'start_only' ? 'start_only' : 'timed';
+        }
+
+        function dismissRuntimeFallback() {
+            pendingRuntimeFallback = null;
+            const panel = document.getElementById('scrobble-runtime-fallback');
+            if (panel) panel.style.display = 'none';
+            const input = document.getElementById('scrobble-fallback-minutes');
+            if (input) input.value = '';
+        }
+
+        function showRuntimeFallback(requestBody, message) {
+            pendingRuntimeFallback = { ...requestBody };
+            const panel = document.getElementById('scrobble-runtime-fallback');
+            const msgEl = document.getElementById('scrobble-runtime-fallback-msg');
+            if (msgEl && message) msgEl.textContent = message;
+            if (panel) panel.style.display = 'block';
+        }
+
         function toggleDirectMediaFields(type) {
             const isEp = type === 'episode';
             const showRow = document.getElementById('direct-show-row');
@@ -188,13 +211,14 @@
             if (idRow) idRow.style.display = isEp ? 'none' : 'block';
             if (titleLabel) titleLabel.textContent = isEp ? 'Episode Title (Optional)' : 'Movie Title';
             if (titleInput) titleInput.placeholder = isEp ? 'e.g. Good News About Hell' : 'e.g. Dune: Part Two';
-            if (startBtn) startBtn.style.display = isEp ? 'none' : 'inline-flex';
+            if (startBtn) startBtn.style.display = 'inline-flex';
         }
 
         registerModal('scrobble-modal', {
             onClose: () => {
                 hideStatusBanner('direct-status-msg');
                 cancelDisambiguation();
+                dismissRuntimeFallback();
             },
         });
 
@@ -206,9 +230,14 @@
             openModal('scrobble-modal');
             const input = document.getElementById('scrobble-search-input');
             if (input) input.value = '';
+            const directDuration = document.getElementById('direct-duration-input');
+            if (directDuration) directDuration.value = '';
+            const timedRadio = document.getElementById('scrobble-mode-timed');
+            if (timedRadio) timedRadio.checked = true;
             const resBox = document.getElementById('scrobble-search-results');
             if (resBox) resBox.innerHTML = '<div class="u-color-text-muted u-text-align-center u-padding-24px u-font-size-13px">Type a title above and press Search</div>';
             cancelDisambiguation();
+            dismissRuntimeFallback();
             switchScrobbleTab('search');
 
             // Reset defaults: only configured trackers checked, co-watch partner unchecked
@@ -289,13 +318,21 @@
                 const media = item.movie || item.show || item;
                 const title = escapeHtml(media.title || '');
                 const year = media.year ? `(${escapeHtml(media.year)})` : '';
+                const runtimeMin = Number(media.runtime) > 0 ? Math.round(Number(media.runtime)) : 0;
                 const payloadData = {
                     media_type: type,
                     title: media.title,
                     year: media.year,
                     ids: media.ids || {}
                 };
+                if (runtimeMin > 0) {
+                    payloadData.duration_ms = runtimeMin * 60000;
+                    payloadData.runtime_source = 'catalog_search';
+                }
                 const mediaJson = encodeURIComponentForInlineJs(JSON.stringify(payloadData));
+                const runtimeBadge = runtimeMin > 0
+                    ? `<span class="u-background-border-color u-color-text-muted u-font-size-10px u-padding-1px-5px u-border-radius-3px">${escapeHtml(runtimeMin)}m</span>`
+                    : '';
 
                 const startBtn = type === 'movie' ? `
                     <button onclick="submitManualScrobble('${mediaJson}', this, 'start')" class="btn-sm u-background-accent-color u-color-accent-text u-font-weight-600 u-white-space-nowrap u-padding-7px-11px" title="Start playback (watching now)">
@@ -306,9 +343,10 @@
                 html += `
                 <div class="scrobble-item">
                     <div>
-                        <div class="u-display-flex u-align-items-center u-gap-8px">
+                        <div class="u-display-flex u-align-items-center u-gap-8px u-flex-wrap-wrap">
                             <span class="u-background-border-color u-color-93c5fd u-font-size-11px u-font-weight-600 u-padding-2px-6px u-border-radius-4px u-text-transform-uppercase">${escapeHtml(type)}</span>
                             <span class="u-font-weight-600 u-color-text-main u-font-size-14px">${title} ${year}</span>
+                            ${runtimeBadge}
                         </div>
                         ${media.overview ? `<p class="u-color-text-muted u-font-size-12px u-margin-4px-0-0 u-line-height-1-3 u-display-webkit-box u-webkit-line-clamp-2 u-webkit-box-orient-vertical u-overflow-hidden">${escapeHtml(media.overview)}</p>` : ''}
                     </div>
@@ -356,6 +394,61 @@
             }
         }
 
+        async function submitManualRuntimeFallback(choice) {
+            if (!pendingRuntimeFallback) return;
+            const body = { ...pendingRuntimeFallback };
+            if (choice === 'watched') {
+                body.action = 'watched';
+                delete body.manual_mode;
+            } else if (choice === 'start_only') {
+                body.action = 'start';
+                body.manual_mode = 'start_only';
+                delete body.duration_ms;
+                delete body.duration_minutes;
+                delete body.runtime_source;
+            } else {
+                const minsRaw = document.getElementById('scrobble-fallback-minutes')?.value.trim() || '';
+                const mins = Number(minsRaw);
+                if (!Number.isFinite(mins) || mins < 1 || mins > 1440) {
+                    alert('Please enter a valid runtime between 1 and 1440 minutes.');
+                    return;
+                }
+                body.action = 'start';
+                body.manual_mode = 'timed';
+                body.duration_minutes = mins;
+                body.runtime_source = 'user_input';
+                delete body.duration_ms;
+            }
+            try {
+                const url = isDemo ? '/api/scrobble/manual?demo=true' : '/api/scrobble/manual';
+                const res = await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    alert('Failed to scrobble: ' + (data.detail || 'Unknown error'));
+                    return;
+                }
+                if (data.status === 'runtime_required') {
+                    showRuntimeFallback(body, data.reason || 'Verified runtime is required for timed auto-completion.');
+                    return;
+                }
+                dismissRuntimeFallback();
+                fetchEvents();
+                fetchPlayback();
+                fetchUpNext();
+                if (data.status === 'success' || data.status === 'queued') {
+                    setTimeout(() => closeScrobbleModal(), 1200);
+                } else {
+                    alert(data.reason || 'Check Activity for details.');
+                }
+            } catch (e) {
+                alert('Error: ' + e.message);
+            }
+        }
+
         async function submitManualScrobble(mediaJsonEncoded, btn, action = 'watched') {
             const isStart = action === 'start';
             try {
@@ -371,12 +464,25 @@
                     trackers: trackers,
                     cowatch: cowatch
                 };
+                if (isStart) {
+                    body.manual_mode = getSelectedStartMode();
+                    if (payload.duration_ms > 0) {
+                        body.duration_ms = payload.duration_ms;
+                        body.runtime_source = payload.runtime_source || 'catalog_search';
+                    }
+                }
                 let res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body)
                 });
                 let data = res.ok ? await res.json() : null;
+                if (res.ok && data.status === 'runtime_required') {
+                    btn.innerHTML = '▶️ Started';
+                    btn.disabled = false;
+                    showRuntimeFallback(body, data.reason || 'Verified runtime is unavailable. Enter minutes, choose Start-Only, or Mark Watched.');
+                    return;
+                }
                 if (res.ok && data.override_available && !isStart && !cowatch && trackers.length === 1 && !isDemo
                     && confirmAction(`Incognito is holding this saved viewing. Send a one-time manual history write for "${payload.title || payload.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
                     body.incognito_override_confirmed = true;
@@ -466,6 +572,16 @@
             const yearVal = document.getElementById('direct-year-input').value.trim();
             const year = yearVal ? parseInt(yearVal, 10) : undefined;
             const idVal = document.getElementById('direct-id-input')?.value.trim() || '';
+            const directDurRaw = document.getElementById('direct-duration-input')?.value.trim() || '';
+            let directDurationMinutes = undefined;
+            if (isStart && directDurRaw) {
+                const parsedDur = Number(directDurRaw);
+                if (!Number.isFinite(parsedDur) || parsedDur < 1 || parsedDur > 1440) {
+                    alert('Runtime must be between 1 and 1440 minutes.');
+                    return;
+                }
+                directDurationMinutes = parsedDur;
+            }
 
             let media;
             if (selectedCandidate) {
@@ -476,6 +592,10 @@
                     year: selectedCandidate.year,
                     ids: selectedCandidate.ids || {}
                 };
+                if (selectedCandidate.duration_ms > 0) {
+                    media.duration_ms = selectedCandidate.duration_ms;
+                    media.runtime_source = selectedCandidate.runtime_source || 'catalog_search';
+                }
                 cancelDisambiguation();
             } else if (mediaType === 'episode') {
                 const showTitle = document.getElementById('direct-show-input').value.trim();
@@ -513,6 +633,7 @@
 
                 // Option A Disambiguation:
                 // If user didn't specify a year or ID, check if multiple matches exist on Trakt
+                let matchedDurationMs = undefined;
                 if (!year && Object.keys(ids).length === 0) {
                     try {
                         const searchUrl = isDemo ? `/api/search?demo=true&query=${encodeURIComponent(movieTitle)}&type=movie` : `/api/search?query=${encodeURIComponent(movieTitle)}&type=movie`;
@@ -529,6 +650,9 @@
                                 ids.trakt = cand.ids?.trakt;
                                 if (cand.ids?.imdb) ids.imdb = cand.ids.imdb;
                                 if (cand.ids?.tmdb) ids.tmdb = cand.ids.tmdb;
+                                if (Number(cand.runtime) > 0) {
+                                    matchedDurationMs = Math.round(Number(cand.runtime)) * 60000;
+                                }
                             }
                         }
                     } catch (_e) {
@@ -542,6 +666,10 @@
                     year: year,
                     ids: ids
                 };
+                if (matchedDurationMs > 0) {
+                    media.duration_ms = matchedDurationMs;
+                    media.runtime_source = 'catalog_search';
+                }
             }
 
             if (btn) {
@@ -560,12 +688,31 @@
                     trackers: trackers,
                     cowatch: cowatch
                 };
+                if (isStart) {
+                    body.manual_mode = getSelectedStartMode();
+                    if (directDurationMinutes !== undefined) {
+                        body.duration_minutes = directDurationMinutes;
+                        body.runtime_source = 'user_input';
+                    } else if (media.duration_ms > 0) {
+                        body.duration_ms = media.duration_ms;
+                        body.runtime_source = media.runtime_source || 'catalog_search';
+                    }
+                }
                 let res = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body)
                 });
                 let data = res.ok ? await res.json() : null;
+                if (res.ok && data.status === 'runtime_required') {
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.textContent = '▶️ Just Started Watching';
+                    }
+                    showRuntimeFallback(body, data.reason || 'Verified runtime is unavailable. Enter minutes, choose Start-Only, or Mark Watched.');
+                    setStatusBanner(msgBox, data.reason || 'Verified runtime is required for timed auto-completion.', { tone: 'warning' });
+                    return;
+                }
                 if (res.ok && data.override_available && !isStart && !cowatch && trackers.length === 1 && !isDemo
                     && confirmAction(`Incognito is holding this saved viewing. Send a one-time manual history write for "${media.title || media.show_title || 'this item'}" to ${trackers[0]} anyway? This admin action will be audited.`)) {
                     body.incognito_override_confirmed = true;
@@ -587,8 +734,11 @@
                         btn.disabled = !skipped;
                     }
                     if (msgBox) {
+                        const startCopy = data.manual_mode === 'timed'
+                            ? `▶️ Timed playback started for "${media.title}". Progress is estimated and will complete at threshold.`
+                            : `▶️ Start-only playback started for "${media.title}". Use Finish Now or Mark Watched when done.`;
                         const statusText = (isStart && successful)
-                            ? `▶️ Playback started for "${media.title}". Visible in Active Sessions!`
+                            ? startCopy
                             : (successful
                                 ? `✓ Successfully marked "${media.title}" as watched across selected trackers!`
                                 : (queued
@@ -632,20 +782,27 @@
                 const media = item.movie || item;
                 const title = escapeHtml(media.title || '');
                 const year = media.year ? `(${escapeHtml(media.year)})` : '';
+                const runtimeMin = Number(media.runtime) > 0 ? Math.round(Number(media.runtime)) : 0;
                 const imdb = media.ids?.imdb ? `[IMDb: ${escapeHtml(media.ids.imdb)}]` : '';
                 const overview = media.overview ? escapeHtml(media.overview) : '';
                 const actionEncoded = encodeURIComponentForInlineJs(action);
-                const candidateJson = encodeURIComponentForInlineJs(JSON.stringify({
+                const candidatePayload = {
                     title: media.title,
                     year: media.year,
                     ids: media.ids || {}
-                }));
+                };
+                if (runtimeMin > 0) {
+                    candidatePayload.duration_ms = runtimeMin * 60000;
+                    candidatePayload.runtime_source = 'catalog_search';
+                }
+                const candidateJson = encodeURIComponentForInlineJs(JSON.stringify(candidatePayload));
 
                 html += `
                 <div class="disambig-card u-background-bg-surface u-border-1px-solid-var-border-color u-border-radius-6px u-padding-8px-12px u-cursor-pointer u-transition-all-0-15s-ease u-display-flex u-justify-content-space-between u-align-items-center" onclick="submitDirectScrobble(decodeURIComponent('${actionEncoded}'), JSON.parse(decodeURIComponent('${candidateJson}')))" >
                     <div class="u-flex-1 u-min-width-0 u-padding-right-10px">
-                        <div class="u-font-weight-600 u-color-text-main u-font-size-13px u-display-flex u-align-items-center u-gap-6px">
+                        <div class="u-font-weight-600 u-color-text-main u-font-size-13px u-display-flex u-align-items-center u-gap-6px u-flex-wrap-wrap">
                             <span>🎬</span> <span>${title} ${year}</span>
+                            ${runtimeMin > 0 ? `<span class="u-font-size-10px u-background-border-color u-color-text-muted u-padding-1px-5px u-border-radius-3px">${escapeHtml(runtimeMin)}m</span>` : ''}
                             ${imdb ? `<span class="u-font-size-10px u-background-border-color u-color-text-muted u-padding-1px-5px u-border-radius-3px">${imdb}</span>` : ''}
                         </div>
                         ${overview ? `<p class="u-color-text-muted u-font-size-11px u-margin-3px-0-0 u-line-height-1-3 u-display-webkit-box u-webkit-line-clamp-2 u-webkit-box-orient-vertical u-overflow-hidden">${overview}</p>` : ''}
@@ -665,6 +822,7 @@
             closeScrobbleModal,
             closeUnlockModal,
             copyWebhookUrl,
+            dismissRuntimeFallback,
             executeTraktSearch,
             getSelectedTrackers,
             isCowatchChecked,
@@ -674,6 +832,7 @@
             setSearchTypeFilter,
             submitAddToWatchlist,
             submitDirectScrobble,
+            submitManualRuntimeFallback,
             submitManualScrobble,
             submitSearchUnscrobble,
             submitUnlock,

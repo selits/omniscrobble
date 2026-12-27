@@ -122,13 +122,17 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                     </div>
                     <h2 style="margin:4px 0 8px 0; font-size:18px; color:#f8fafc;" id="stream-title">{demo_playback["title"]}</h2>
                 </div>
-                <div id="stream-actions">
+                <div id="stream-actions" class="playback-actions">
+                    <button type="button" id="stream-manual-pause-btn" class="btn-sm playback-manual-btn" hidden>Pause</button>
+                    <button type="button" id="stream-manual-resume-btn" class="btn-sm playback-manual-btn" hidden>Resume</button>
+                    <button type="button" id="stream-manual-finish-btn" class="btn-sm playback-manual-btn playback-manual-btn-primary" hidden>Finish Now</button>
+                    <button type="button" id="stream-manual-cancel-btn" class="btn-sm playback-manual-btn playback-manual-btn-danger" hidden>Cancel</button>
                     <a id="stream-trakt-link" href="{demo_playback["trakt_url"]}" target="_blank" rel="noopener" class="btn-sm" style="background:#334155; color:#38bdf8; text-decoration:none; display:inline-flex; align-items:center; gap:4px;">View on Trakt ↗</a>
                 </div>
             </div>
             <div style="margin-top:12px;">
                 <div style="display:flex; justify-content:space-between; font-size:12px; color:#94a3b8; margin-bottom:6px;">
-                    <span>Playback Progress</span>
+                    <span id="stream-progress-label">Playback Progress</span>
                     <span id="stream-progress-text" style="font-weight:600; color:#f8fafc;">{stream_prog_text}</span>
                 </div>
                 <div id="stream-progress-track"
@@ -138,6 +142,8 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                 </div>
                 <div id="stream-threshold-status" class="playback-threshold-status"
                     style="margin-top:8px; font-size:12px; color:#94a3b8;"></div>
+                <div id="stream-delivery-status" class="playback-threshold-status" hidden
+                    style="margin-top:4px; font-size:12px; color:#94a3b8;"></div>
             </div>
         </div>
     """
@@ -1278,9 +1284,9 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                 const catalog = [
                     {{ type: 'show', show: {{ title: 'Severance', year: 2022, overview: 'Mark leads a team of office workers whose memories have been surgically divided between their work and personal lives.', ids: {{ tmdb: 1128074 }} }} }},
                     {{ type: 'show', show: {{ title: 'Lanterns', year: 2026, overview: 'Intergalactic cops John Stewart and Hal Jordan investigate a dark mystery on Earth.', ids: {{ tmdb: 208852 }} }} }},
-                    {{ type: 'movie', movie: {{ title: 'Avatar', year: 2009, overview: 'A paraplegic Marine dispatched to the moon Pandora on a unique mission becomes torn between following his orders and protecting the world he feels is his home.', ids: {{ tmdb: 19995 }} }} }},
-                    {{ type: 'movie', movie: {{ title: 'Avatar: The Way of Water', year: 2022, overview: 'Set more than a decade after the events of the first film, learn the story of the Sully family.', ids: {{ tmdb: 76600 }} }} }},
-                    {{ type: 'movie', movie: {{ title: 'Dune: Part Two', year: 2024, overview: 'Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family.', ids: {{ tmdb: 693134 }} }} }},
+                    {{ type: 'movie', movie: {{ title: 'Avatar', year: 2009, runtime: 162, overview: 'A paraplegic Marine dispatched to the moon Pandora on a unique mission becomes torn between following his orders and protecting the world he feels is his home.', ids: {{ tmdb: 19995 }} }} }},
+                    {{ type: 'movie', movie: {{ title: 'Avatar: The Way of Water', year: 2022, runtime: 192, overview: 'Set more than a decade after the events of the first film, learn the story of the Sully family.', ids: {{ tmdb: 76600 }} }} }},
+                    {{ type: 'movie', movie: {{ title: 'Dune: Part Two', year: 2024, runtime: 166, overview: 'Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family.', ids: {{ tmdb: 693134 }} }} }},
                     {{ type: 'show', show: {{ title: 'Fallout', year: 2024, overview: 'In a future post-apocalyptic Los Angeles, citizens must live in underground bunkers to protect themselves from radiation and mutants.', ids: {{ tmdb: 106379 }} }} }},
                     {{ type: 'show', show: {{ title: 'Yellowstone', year: 2018, overview: 'A ranching family in Montana faces off against others encroaching on their land.', ids: {{ tmdb: 73586 }} }} }}
                 ];
@@ -1297,12 +1303,36 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                     const titleCased = q.charAt(0).toUpperCase() + q.slice(1);
                     const mockType = typeFilter === 'movie' ? 'movie' : 'show';
                     if (mockType === 'movie') {{
-                        results = [{{ type: 'movie', movie: {{ title: titleCased, year: 2025, overview: 'Simulated Trakt search result.', ids: {{ tmdb: 100000 }} }} }}];
+                        results = [{{ type: 'movie', movie: {{ title: titleCased, year: 2025, runtime: 110, overview: 'Simulated Trakt search result.', ids: {{ tmdb: 100000 }} }} }}];
                     }} else {{
                         results = [{{ type: 'show', show: {{ title: titleCased, year: 2025, overview: 'Simulated Trakt search result.', ids: {{ tmdb: 100000 }} }} }}];
                     }}
                 }}
                 return jsonResp({{ results: results }});
+            }}
+
+            // 8b. Manual Playback Lifecycle Controls
+            if (path.endsWith('/api/scrobble/manual/pause')) {{
+                if (clientState.playback && clientState.playback.is_manual) {{
+                    clientState.playback.state = 'paused';
+                    clientState.playback.manual_status = 'paused';
+                }}
+                return jsonResp({{ status: 'paused', manual_status: 'paused' }});
+            }}
+            if (path.endsWith('/api/scrobble/manual/resume')) {{
+                if (clientState.playback && clientState.playback.is_manual) {{
+                    clientState.playback.state = 'playing';
+                    clientState.playback.manual_status = 'playing';
+                }}
+                return jsonResp({{ status: 'resumed', manual_status: 'playing' }});
+            }}
+            if (path.endsWith('/api/scrobble/manual/cancel')) {{
+                clientState.playback = null;
+                return jsonResp({{ status: 'cancelled', manual_status: 'cancelled' }});
+            }}
+            if (path.endsWith('/api/scrobble/manual/finish')) {{
+                clientState.playback = null;
+                return jsonResp({{ status: 'success', manual_status: 'delivered' }});
             }}
 
             // 9. Manual Scrobble
@@ -1315,30 +1345,35 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                 const titleStr = isEpisode ? `${{showTitle}} S${{String(media.season || 1).padStart(2, '0')}}E${{String(media.episode || 1).padStart(2, '0')}}` : (media.title || 'Movie');
                 const isCowatch = Boolean(body.cowatch);
                 const isStart = action === "start";
+                const mode = body.manual_mode || "start_only";
+                const runtimeMs = body.duration_ms || (body.duration_minutes ? Math.round(Number(body.duration_minutes) * 60000) : null);
 
                 if (isStart) {{
                     clientState.playback = {{
+                        key: "demo-manual-session",
+                        generation: "demo-manual-gen",
+                        is_manual: true,
+                        manual_mode: mode,
+                        manual_status: "playing",
+                        runtime_ms: runtimeMs,
+                        elapsed_ms: 0,
+                        threshold_percent: 90,
+                        selected_trackers: body.trackers || ["trakt", "simkl"],
+                        cowatch_intended: isCowatch,
                         title: titleStr,
                         year: media.year || 2024,
-                        type: media.media_type || 'movie',
-                        progress: 1.0,
+                        media_type: media.media_type || 'movie',
+                        progress: mode === 'timed' ? 0.0 : 1.0,
+                        progress_available: mode === 'timed',
+                        progress_estimated: mode === 'timed',
                         state: "playing",
                         username: "demo_viewer",
-                        player: "Web Scrobbler",
-                        device: "Browser",
+                        player: "Web Dashboard",
+                        device: "",
+                        remaining_str: mode === 'timed' ? "Starting" : "Start-only (manual finish)",
                         started_at: Math.floor(Date.now() / 1000),
                         trakt_url: "https://trakt.tv/search/tmdb/" + ((media.ids && media.ids.tmdb) || 0) + "?id_type=movie"
                     }};
-                    const playCard = document.getElementById('active-playback-card');
-                    if (playCard) {{
-                        playCard.style.display = 'block';
-                        const stTitle = document.getElementById('stream-title');
-                        if (stTitle) stTitle.innerText = titleStr;
-                        const stProg = document.getElementById('stream-progress-text');
-                        if (stProg) stProg.innerText = "1.0% • Just started";
-                        const stBar = document.getElementById('stream-progress-bar');
-                        if (stBar) stBar.style.width = "1%";
-                    }}
                 }}
 
                 if (body.source_event_id) {{
@@ -1379,7 +1414,7 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                     }}
                 }};
                 clientState.events.unshift(newEvent);
-                return jsonResp({{ status: 'success', action: action, result: {{ added: {{ movies: 1, episodes: 1 }} }} }});
+                return jsonResp({{ status: 'success', action: action, manual_mode: mode, result: {{ added: {{ movies: 1, episodes: 1 }} }} }});
             }}
 
             // 9b. Unscrobble / Remove from History

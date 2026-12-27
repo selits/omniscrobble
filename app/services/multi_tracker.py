@@ -30,7 +30,7 @@ from app.plex_parser import ParsedMedia
 from app.services.anime_resolver import AnimeResolver
 from app.services.completion_policy import CompletionPolicy
 from app.services.eligibility import EligibilityPolicy
-from app.services.result_normalizer import normalize_result
+from app.services.result_normalizer import normalize_result, trakt_history_confirmed
 from app.services.tracker_adapters import SimklDeliveryAdapter, TraktDeliveryAdapter
 from app.services.tracker_capabilities import TRACKER_REGISTRY, capability_skip_reason, project_tracker_status
 from app.transports import TransportFactory
@@ -578,6 +578,9 @@ class MultiTrackerManager:
             "errors": {},
             "retryable_trackers": [],
             "tracker_error_codes": {},
+            "tracker_confirmations": {},
+            "tracker_http_statuses": {},
+            "unconfirmed_trackers": [],
             "retry_payloads": {},
         }
         if not targets:
@@ -600,19 +603,29 @@ class MultiTrackerManager:
                     "history",
                     adapter.write_history(history_payload),
                 )
+                trakt_norm = normalize_result(trakt_res)
+                if trakt_norm.status_code is not None:
+                    results["tracker_http_statuses"]["trakt"] = trakt_norm.status_code
                 if isinstance(trakt_res, dict) and trakt_res.get("send_blocked") is True:
                     results.setdefault("skipped", {})["trakt"] = trakt_res
                 elif isinstance(trakt_res, dict) and trakt_res.get("error"):
                     results["errors"]["trakt"] = trakt_res["error"]
-                    normalized = normalize_result(trakt_res)
-                    if normalized.retryable:
+                    results["tracker_confirmations"]["trakt"] = False
+                    if trakt_norm.retryable:
                         results["retryable_trackers"].append("trakt")
-                        results["tracker_error_codes"]["trakt"] = normalized.status_code
+                        results["tracker_error_codes"]["trakt"] = trakt_norm.status_code
                         results["retry_payloads"]["trakt"] = history_payload
                 else:
-                    results["synced_trackers"].append("trakt")
+                    trakt_confirmed = trakt_history_confirmed(trakt_res)
+                    results["tracker_confirmations"]["trakt"] = trakt_confirmed
+                    if trakt_confirmed is False:
+                        results["unconfirmed_trackers"].append("trakt")
+                        results["errors"]["trakt"] = "Trakt returned 2xx without confirming the watched item."
+                    else:
+                        results["synced_trackers"].append("trakt")
             except Exception as e:
                 results["errors"]["trakt"] = str(e)
+                results["tracker_confirmations"]["trakt"] = False
                 if normalize_result({"error": str(e)}).retryable:
                     results["retryable_trackers"].append("trakt")
                     results["retry_payloads"]["trakt"] = history_payload
@@ -642,18 +655,40 @@ class MultiTrackerManager:
                     "history",
                     SimklDeliveryAdapter(self.simkl_client).write_history(media, watched_at_ts),
                 )
+                simkl_norm = normalize_result(simkl_res)
+                if simkl_norm.status_code is not None:
+                    results["tracker_http_statuses"]["simkl"] = simkl_norm.status_code
                 if isinstance(simkl_res, dict) and simkl_res.get("send_blocked") is True:
                     results.setdefault("skipped", {})["simkl"] = simkl_res
                 elif isinstance(simkl_res, dict) and simkl_res.get("status") == "error":
                     results["errors"]["simkl"] = simkl_res.get("error", "Simkl sync error")
-                    normalized = normalize_result(simkl_res)
-                    if normalized.retryable:
+                    results["tracker_confirmations"]["simkl"] = False
+                    if simkl_norm.retryable:
                         results["retryable_trackers"].append("simkl")
-                        results["tracker_error_codes"]["simkl"] = normalized.status_code
+                        results["tracker_error_codes"]["simkl"] = simkl_norm.status_code
                 else:
-                    results["synced_trackers"].append("simkl")
+                    simkl_confirmed = simkl_res.get("item_confirmed") if isinstance(simkl_res, dict) else None
+                    simkl_payload = (
+                        simkl_res.get("data")
+                        if isinstance(simkl_res, dict) and isinstance(simkl_res.get("data"), dict)
+                        else simkl_res
+                    )
+                    has_item_confirmation_fields = isinstance(simkl_payload, dict) and any(
+                        key in simkl_payload for key in ("added", "not_found")
+                    )
+                    if simkl_confirmed is True:
+                        results["tracker_confirmations"]["simkl"] = True
+                        results["synced_trackers"].append("simkl")
+                    elif simkl_confirmed is False or has_item_confirmation_fields:
+                        results["tracker_confirmations"]["simkl"] = False
+                        results["unconfirmed_trackers"].append("simkl")
+                        results["errors"]["simkl"] = "Simkl returned 2xx without confirming the watched item."
+                    else:
+                        results["tracker_confirmations"]["simkl"] = None
+                        results["synced_trackers"].append("simkl")
             except Exception as e:
                 results["errors"]["simkl"] = str(e)
+                results["tracker_confirmations"]["simkl"] = False
                 if normalize_result({"error": str(e)}).retryable:
                     results["retryable_trackers"].append("simkl")
                 if not media._incognito_override_confirmed:

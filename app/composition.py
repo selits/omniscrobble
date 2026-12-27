@@ -101,6 +101,7 @@ def build_services(
     config: type[Config],
     *,
     clock: Callable[[], float] | None = None,
+    monotonic: Callable[[], float] | None = None,
     transport_factory: TransportFactory | None = None,
     sleep: Sleep | None = None,
     observation_guard: ObservationGuard | None = None,
@@ -161,6 +162,7 @@ def build_services(
         )
         playback = PlaybackManager(
             clock=clock,
+            monotonic=monotonic,
             state_path=data / "playback_sessions.json",
             visibility_guard=incognito.allows_active_playback,
             finished_visibility_guard=incognito.allows_finished_playback,

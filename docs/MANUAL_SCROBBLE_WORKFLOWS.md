@@ -99,3 +99,55 @@ were unchanged; the generated bundle remains current.
 GitHub Python matrix execution remains pending; Python 3.10, 3.11 and 3.13 have
 not been run locally. Prior CQ2 individual-process and two-shuffle results remain
 historical. CQ-015 does not complete CQ3 or the Incognito readiness review.
+
+## Timed Manual Playback Lifecycle (v4.4.3 Recovery Fix)
+
+### Phase 0 Historical Investigation
+
+Code history confirms that **automatic timer-based completion for manual starts never
+existed** in Omniscrobble (`v2.0.0` `3fbd2fa` through `v4.4.3` `34d5988`):
+
+| Revision | Milestone | Manual `action="start"` behavior |
+| --- | --- | --- |
+| `1c558325` | `v2.2.0` | Introduced `action="start"` at `progress=1.0` with no timer, stop, or history write. |
+| `93dc48e0` | `v3.0.0` | Added `scrobble_heartbeat_worker_loop` (60s tick, 600s keep-alive, `scrobble_start` capped at 99%). |
+| `6b6c964d31` | PR #97 | Added `CompletionPolicy` and offsetless webhook `recover_progress()`. |
+| `99c825e916` | PR #107 | Changed Simkl starts to `/scrobble/start?min_progress=100`, stopped synthetic Simkl heartbeats, restricted `recover_progress()` to `observed_offset_ms`, persisted `playback_sessions.json`. |
+| `9140e27ce7` | PR #108 | Added `measured_progress`, `expire_stale_sessions`, Plex `/status/sessions` polling, Trakt `scrobble_stop` 1-100% guard. |
+| `34d5988b31` | `v4.4.3` | Identical to `e98b1931`, `3b17b93f`, `46aa2b61`, `5b8c5f65`, and `6a9baba6` for manual starts. |
+
+The stuck 1% incident occurred because `core.js` omitted `duration_ms` (`TraktClient.search_media`
+omitted `extended=full`), `manual_scrobble.py` started at `1.0%` using default `server_type="plex"`,
+`estimate_position()` returned `None` without runtime, and the heartbeat loop refreshed Trakt
+`POST /scrobble/start` at `1.0%` until the 6-hour stale timeout silently expired the session.
+
+### Lifecycle Design and Guardrails
+
+- **Explicit modes:** Legacy API calls without `manual_mode` remain `start_only`. The dashboard
+  modal defaults to `timed` (with clear auto-completion copy) and offers `start_only` or immediate
+  **Mark Watched**.
+- **Authoritative runtime enrichment:** `app/services/manual_runtime.py` validates explicit
+  `duration_ms` vs `duration_minutes` (never confusing units) and resolves missing runtime from
+  Trakt catalog details, external ID lookup, or TMDb with canonical identity checks and a bounded
+  TTL cache. Missing, invalid, or mismatched runtime returns `status: "runtime_required"` without
+  creating a session or calling trackers.
+- **Server-owned timer & schema v3:** Timed sessions persist in `data/playback_sessions.json`
+  (version 3) with `server_type="dashboard"`, unique `PlaySessionId`, immutable `_generation`,
+  active elapsed time, pause intervals, UTC anchors, and selected targets. Live intervals use
+  monotonic time when available; restarts checkpoint pre-restart elapsed time, apply a bounded
+  30-minute overdue catch-up (`restart_catchup_bounded`), and hold stale overdue sessions or clock
+  regressions in `confirmation_required`. Legacy v1/v2 `Web Dashboard` sessions load as
+  `legacy_stuck` and are never auto-completed.
+- **Pause, resume, cancel, finish & overlap:** Admin/CSRF routes
+  `/api/scrobble/manual/{pause,resume,cancel,finish}` control active generations idempotently.
+  Cancelling below 80% stops Trakt safely; cancelling at or above 80% pauses Trakt instead of
+  calling `scrobble_stop` (avoiding accidental auto-watch). Simkl cancel passes `min_progress=100`.
+  Cancelling while completion is in flight returns `completion_in_flight`. Native Plex/Jellyfin/
+  Emby/Tautulli playback for the same owner and canonical item holds overlapping manual sessions as
+  `superseded_by_native`.
+- **Confirmation, privacy & diagnostics:** Item-confirmation checks prevent unconfirmed 2xx
+  responses from reporting `delivered` (recorded as `uncertain` with `retry_disposition:
+  "manual_only"` and not blindly queued). Rate limits (`429`) queue automatically; `5xx`/timeouts
+  quarantine for manual confirmation. Privacy rules (`live_viewing` and `saved_viewing`) are
+  re-evaluated on start, resume, and due completion. `manual_playback` diagnostics export counts
+  and opaque correlation IDs with zero titles, IDs, or usernames and respect Incognito windows.

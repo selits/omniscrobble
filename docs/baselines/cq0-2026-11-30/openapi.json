@@ -939,6 +939,17 @@
             "default": false,
             "title": "Cowatch"
           },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
           "duration_ms": {
             "anyOf": [
               {
@@ -971,6 +982,43 @@
             "default": false,
             "title": "Incognito Override Confirmed",
             "type": "boolean"
+          },
+          "manual_generation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manual Generation"
+          },
+          "manual_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "timed",
+                  "start_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manual Mode"
+          },
+          "manual_session_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manual Session Key"
           },
           "match_server_type": {
             "anyOf": [
@@ -1054,6 +1102,17 @@
             "default": false,
             "title": "Remember Mapping",
             "type": "boolean"
+          },
+          "runtime_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Source"
           },
           "season": {
             "anyOf": [
@@ -1165,6 +1224,100 @@
           }
         },
         "title": "ManualScrobbleRequest",
+        "type": "object"
+      },
+      "ManualSessionControlRequest": {
+        "properties": {
+          "clear_provider": {
+            "default": true,
+            "title": "Clear Provider",
+            "type": "boolean"
+          },
+          "generation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation"
+          },
+          "session_key": {
+            "title": "Session Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_key"
+        ],
+        "title": "ManualSessionControlRequest",
+        "type": "object"
+      },
+      "ManualSessionFinishRequest": {
+        "properties": {
+          "confirm_stale": {
+            "default": false,
+            "title": "Confirm Stale",
+            "type": "boolean"
+          },
+          "cowatch": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cowatch"
+          },
+          "generation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation"
+          },
+          "session_key": {
+            "title": "Session Key",
+            "type": "string"
+          },
+          "trackers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trackers"
+          },
+          "watched_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watched At"
+          }
+        },
+        "required": [
+          "session_key"
+        ],
+        "title": "ManualSessionFinishRequest",
         "type": "object"
       },
       "MatchOverrideCreateRequest": {
@@ -7462,6 +7615,162 @@
           }
         },
         "summary": "Manual Scrobble"
+      }
+    },
+    "/api/scrobble/manual/cancel": {
+      "post": {
+        "description": "Cancel an active manual playback session without recording watched history.",
+        "operationId": "cancel_manual_playback_api_scrobble_manual_cancel_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualSessionControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Cancel Manual Playback Api Scrobble Manual Cancel Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Manual Playback"
+      }
+    },
+    "/api/scrobble/manual/finish": {
+      "post": {
+        "description": "Finish an active manual playback session and submit watched history.",
+        "operationId": "finish_manual_playback_api_scrobble_manual_finish_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualSessionFinishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Finish Manual Playback Api Scrobble Manual Finish Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finish Manual Playback"
+      }
+    },
+    "/api/scrobble/manual/pause": {
+      "post": {
+        "description": "Pause an active timed manual playback session.",
+        "operationId": "pause_manual_playback_api_scrobble_manual_pause_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualSessionControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Pause Manual Playback Api Scrobble Manual Pause Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pause Manual Playback"
+      }
+    },
+    "/api/scrobble/manual/resume": {
+      "post": {
+        "description": "Resume a paused or confirmation-required timed manual playback session.",
+        "operationId": "resume_manual_playback_api_scrobble_manual_resume_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualSessionControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Resume Manual Playback Api Scrobble Manual Resume Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Manual Playback"
       }
     },
     "/api/search": {

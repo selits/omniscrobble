@@ -39,8 +39,11 @@
         .playback-title { margin: 4px 0 8px; font-size: calc(18px * var(--dashboard-text-scale, 1)); line-height: 1.35; color: var(--text-main); }
         .playback-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
         .playback-cowatch-btn { background: var(--bg-subtle); border: 1px solid var(--border-color); color: var(--text-heading); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
-        .playback-cowatch-btn[hidden] { display: none; }
+        .playback-cowatch-btn[hidden], .playback-manual-btn[hidden] { display: none; }
         .playback-cowatch-btn.is-active { background: var(--status-success-bg); border-color: var(--status-playing); color: var(--status-success-text); }
+        .playback-manual-btn { background: var(--bg-subtle); border: 1px solid var(--border-color); color: var(--text-heading); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+        .playback-manual-btn-primary { background: var(--status-playing); border-color: var(--status-playing); color: var(--accent-text); font-weight: 600; }
+        .playback-manual-btn-danger { background: rgba(127, 29, 29, 0.85); border-color: #ef4444; color: #fee2e2; }
         .playback-link { background: var(--bg-subtle); border: 1px solid var(--border-color); color: var(--accent-color); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
         .playback-progress { margin-top: 8px; }
         .playback-progress-labels { display: flex; justify-content: space-between; font-size: calc(12px * var(--dashboard-text-scale, 1)); color: var(--text-muted); margin-bottom: 6px; }
