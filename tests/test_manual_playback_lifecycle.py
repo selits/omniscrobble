@@ -1740,3 +1740,255 @@ def test_review_medium7_ssr_active_playback_renders_controls_for_secondary_manua
     public_html = render_active_playback_card(ActivePlaybackCardView.from_raw(sessions, None, is_admin=False))
     assert "Hidden Timer Film" in public_html
     assert "data-manual-action=" not in public_html
+
+
+@pytest.mark.asyncio
+async def test_rereview_queued_trakt_retry_requires_item_confirmation(tmp_path: Path):
+    from app.services.queue_manager import process_queue
+
+    h = _make_harness(tmp_path)
+    h["trakt"].sync_history.return_value = {"status": "error", "code": 429, "error": "rate limited"}
+    await h["workflow"].scrobble(
+        ManualScrobbleRequest(
+            action="start",
+            manual_mode="timed",
+            media_type="movie",
+            title="Queued Unconfirmed Trakt",
+            duration_minutes=100,
+            ids={"tmdb": 7101},
+            trackers=["trakt"],
+        ),
+        "owner",
+    )
+    await _drain(h)
+    h["clock"].advance(95 * 60)
+    h["mono"].advance(95 * 60)
+    out = await h["workflow"].process_due_sessions()
+    await _drain(h)
+    assert out[0]["manual_status"] == "completed_pending_delivery"
+
+    queued = h["queue"].get_item(1)
+    assert queued is not None and queued["status"] == "pending"
+
+    # Retry returns HTTP 429 without an "error" key -> must stay pending, not fail as unconfirmed 2xx.
+    h["trakt"].sync_history.return_value = {"status": 429}
+    res_429 = await process_queue(
+        h["trakt"],
+        h["queue"],
+        eligibility_policy=h["multi"].eligibility,
+    )
+    assert res_429["succeeded"] == 0
+    assert res_429["failed"] == 1
+    item_mid = h["queue"].get_item(1)
+    assert item_mid is not None and item_mid["status"] == "pending"
+    assert "without confirming" not in item_mid["last_error"].lower()
+
+    # Retry returns HTTP 204 / empty 2xx without item confirmation -> must fail, not complete.
+    h["trakt"].sync_history.return_value = {"status": 204, "action": "success"}
+    res = await process_queue(
+        h["trakt"],
+        h["queue"],
+        eligibility_policy=h["multi"].eligibility,
+    )
+    assert res["succeeded"] == 0
+    assert res["failed"] == 1
+    item_after = h["queue"].get_item(1)
+    assert item_after is not None and item_after["status"] == "failed"
+    assert "without confirming" in item_after["last_error"].lower()
+
+
+@pytest.mark.asyncio
+async def test_rereview_queued_simkl_retry_requires_item_confirmation(tmp_path: Path):
+    from app.services.queue_manager import process_queue
+
+    h = _make_harness(tmp_path)
+    h["simkl"].is_authenticated.return_value = True
+    h["simkl"].sync_history.return_value = {"status": "error", "code": 429, "error": "rate limited"}
+    await h["workflow"].scrobble(
+        ManualScrobbleRequest(
+            action="start",
+            manual_mode="timed",
+            media_type="movie",
+            title="Queued Unconfirmed Simkl",
+            duration_minutes=100,
+            ids={"tmdb": 7102},
+            trackers=["simkl"],
+        ),
+        "owner",
+    )
+    await _drain(h)
+    h["clock"].advance(95 * 60)
+    h["mono"].advance(95 * 60)
+    out = await h["workflow"].process_due_sessions()
+    await _drain(h)
+    assert out[0]["manual_status"] == "completed_pending_delivery"
+
+    queued = h["queue"].get_item(1)
+    assert queued is not None and queued["status"] == "pending"
+
+    # Retry returns 2xx without item_confirmed=True -> must fail, not complete.
+    h["simkl"].sync_history.return_value = {"status": "success", "code": 200, "item_confirmed": False}
+    res = await process_queue(
+        h["trakt"],
+        h["queue"],
+        simkl_client=h["simkl"],
+        eligibility_policy=h["multi"].eligibility,
+    )
+    assert res["succeeded"] == 0
+    assert res["failed"] == 1
+    item_after = h["queue"].get_item(1)
+    assert item_after is not None and item_after["status"] == "failed"
+    assert "without confirming" in item_after["last_error"].lower()
+
+
+@pytest.mark.asyncio
+async def test_rereview_episode_runtime_cache_key_includes_episode_ids():
+    trakt = Mock()
+    trakt.get_episode_details = AsyncMock(
+        return_value={
+            "season": 1,
+            "number": 2,
+            "title": "Ep Two",
+            "runtime": 45,
+            "ids": {"trakt": 5002, "tmdb": 8002},
+        }
+    )
+    resolver = ManualRuntimeResolver(trakt=trakt, tmdb=None, clock=FakeClock())
+
+    good_media = ParsedMedia(
+        event="media.play",
+        username="owner",
+        media_type="episode",
+        title="Ep Two",
+        show_title="Cached Show",
+        show_year=2024,
+        season=1,
+        episode=2,
+        ids={"trakt": 5002},
+        show_ids={"trakt": 900},
+        ids_scope="episode",
+    )
+    res_ok = await resolver.resolve(good_media)
+    assert res_ok.duration_ms == 45 * 60_000
+
+    # Conflicting episode ID for the same show/season/episode must NOT hit the warm cache and succeed.
+    bad_media = good_media.model_copy(update={"ids": {"trakt": 9999}})
+    res_bad = await resolver.resolve(bad_media)
+    assert res_bad.duration_ms is None
+    assert res_bad.reason_code == "runtime_identity_mismatch"
+
+
+@pytest.mark.asyncio
+async def test_rereview_tmdb_episode_lookup_rejects_conflicting_episode_id():
+    tmdb = Mock()
+    tmdb.is_configured.return_value = True
+    tmdb.get_episode_details = AsyncMock(
+        return_value={
+            "id": 4444,
+            "season_number": 1,
+            "episode_number": 3,
+            "name": "Returned Ep",
+            "runtime": 42,
+        }
+    )
+    resolver = ManualRuntimeResolver(trakt=None, tmdb=tmdb, clock=FakeClock())
+
+    media = ParsedMedia(
+        event="media.play",
+        username="owner",
+        media_type="episode",
+        title="Expected Ep",
+        show_title="TMDb Show",
+        show_year=2024,
+        season=1,
+        episode=3,
+        ids={"tmdb": 7777},
+        show_ids={"tmdb": 321},
+        ids_scope="episode",
+    )
+    res = await resolver.resolve(media)
+    assert res.duration_ms is None
+    assert res.reason_code == "runtime_identity_mismatch"
+
+
+@pytest.mark.asyncio
+async def test_rereview_finish_session_checks_saved_viewing_for_started_at(tmp_path: Path):
+    h = _make_harness(tmp_path)
+    started = await h["workflow"].scrobble(
+        ManualScrobbleRequest(
+            action="start",
+            manual_mode="timed",
+            media_type="movie",
+            title="Saved Window Film",
+            duration_minutes=100,
+            ids={"tmdb": 7201},
+            trackers=["trakt"],
+        ),
+        "owner",
+    )
+    await _drain(h)
+
+    # Simulate live check passing while saved_viewing rejects start window.
+    h["multi"].eligibility.live_viewing = Mock(  # type: ignore[method-assign]
+        return_value=Mock(eligible=True, reason="Allowed")
+    )
+    h["multi"].eligibility.saved_viewing = Mock(  # type: ignore[method-assign]
+        return_value=Mock(eligible=False, reason="Incognito held at session start")
+    )
+    res = await h["workflow"].finish_session(
+        ManualSessionFinishRequest(session_key=started["session_key"], generation=started["generation"]),
+        "owner",
+    )
+    assert res["status"] == "skipped"
+    assert res["reason_code"] == "incognito_blocked"
+    h["trakt"].sync_history.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_rereview_process_due_superseded_notifies_sse_listeners(tmp_path: Path):
+    h = _make_harness(tmp_path)
+    notifications: list[tuple[str, str | None]] = []
+    h["playback"]._on_change = lambda reason, username: notifications.append((reason, username))
+
+    started = await h["workflow"].scrobble(
+        ManualScrobbleRequest(
+            action="start",
+            manual_mode="timed",
+            media_type="movie",
+            title="Overlap Notify Film",
+            duration_minutes=100,
+            ids={"tmdb": 7301},
+            trackers=["trakt"],
+        ),
+        "owner",
+    )
+    await _drain(h)
+    notifications.clear()
+
+    h["clock"].advance(95 * 60)
+    h["mono"].advance(95 * 60)
+    # Simulate an active native Plex session overlapping without going through reconcile_native_overlap yet.
+    native_media = ParsedMedia(
+        event="media.play",
+        username="owner",
+        media_type="movie",
+        title="Overlap Notify Film",
+        ids={"tmdb": 7301},
+        server_type="plex",
+        player="Plex",
+        rating_key="rk-overlap",
+    )
+    h["playback"].sessions["plex-overlap"] = {
+        "key": "plex-overlap",
+        "username": "owner",
+        "state": "playing",
+        "server_type": "plex",
+        "parsed_media": native_media,
+        "updated_at": h["clock"](),
+        "_native_plex": True,
+    }
+
+    out = await h["workflow"].process_due_sessions()
+    assert out[0]["status"] == "superseded_by_native"
+    assert ("updated", "owner") in notifications
+    assert h["playback"].sessions[started["session_key"]]["manual_playback"]["status"] == "superseded_by_native"

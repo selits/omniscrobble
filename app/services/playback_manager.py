@@ -42,7 +42,6 @@ MAX_PENDING_PLEX_TERMINALS = 128
 PLEX_ORDERED_EVENTS = frozenset({"media.play", "media.resume", "media.pause", "media.stop", "media.scrobble"})
 MANUAL_RESTART_CATCHUP_MAX_OVERDUE_SECONDS = 1800.0
 MANUAL_CLOCK_REGRESSION_TOLERANCE_SECONDS = 30.0
-MANUAL_CLOCK_DISCONTINUITY_TOLERANCE_SECONDS = 300.0
 MAX_MANUAL_GENERATION_OUTCOMES = 256
 MAX_MANUAL_TELEMETRY_EVENTS = 50
 NATIVE_MEDIA_SERVERS = frozenset({"plex", "jellyfin", "emby", "tautulli"})
@@ -2695,7 +2694,6 @@ class PlaybackManager:
         destination_outcomes: dict[str, Any],
         watched_at_iso: str | None = None,
         finished_entry: dict[str, Any] | None = None,
-        release_claim: bool = False,
     ) -> bool:
         """Finalize a claimed manual session, remove it from active playback, and record its terminal outcome."""
         session = self.sessions.get(session_key)
@@ -2744,10 +2742,43 @@ class PlaybackManager:
                     ),
                     retry_disposition=(str(outcome["retry_disposition"]) if outcome.get("retry_disposition") else None),
                 )
-        _ = release_claim
         self._save_state()
         if was_visible:
             self._notify_change("ended", session.get("username") if session is not None else None)
+        return True
+
+    def mark_manual_superseded(self, session_key: str, generation: str, *, now: float | None = None) -> bool:
+        """Hold a manual session as superseded by native playback, persist, and notify SSE subscribers."""
+        session = self.sessions.get(session_key)
+        if session is None or str(session.get("_generation") or "") != generation:
+            return False
+        manual = session.get("manual_playback")
+        if not isinstance(manual, dict):
+            return False
+        now_ts = self._clock() if now is None else now
+        elapsed_ms = self.manual_elapsed_ms(session, now_ts)
+        manual["active_elapsed_ms"] = elapsed_ms
+        manual["playing_since_utc"] = None
+        manual["due_at_utc"] = None
+        manual["auto_complete"] = False
+        manual["status"] = "superseded_by_native"
+        manual["reason_code"] = "native_playback_overlap_held"
+        session["state"] = "paused"
+        session["updated_at"] = now_ts
+        session.pop("_playing_since_monotonic", None)
+        corr = str(manual.get("correlation_id") or self._manual_correlation_id(generation))
+        self._record_manual_outcome(
+            generation,
+            "superseded_by_native",
+            "native_playback_overlap_held",
+            correlation_id=corr,
+        )
+        visible = self._allows_active_snapshot(session)
+        if visible:
+            self._record_manual_telemetry("manual_overlap", "native_playback_overlap_held", corr)
+        self._save_state()
+        if visible:
+            self._notify_change("updated", session.get("username"))
         return True
 
     def reconcile_native_overlap(self, native_media: ParsedMedia) -> list[dict[str, Any]]:

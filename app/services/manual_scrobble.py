@@ -1046,12 +1046,17 @@ class ManualScrobbleWorkflow:
             }
         media = session.get("parsed_media")
         if isinstance(media, ParsedMedia):
+            started_ts = float(manual.get("started_at_utc") or self._now_epoch())
             live_decision = self.multi_tracker.eligibility.live_viewing(media)
-            if not live_decision.eligible:
+            saved_decision = self.multi_tracker.eligibility.saved_viewing(
+                media, occurred_at=_epoch_to_iso(started_ts), persist=False
+            )
+            if not live_decision.eligible or not saved_decision.eligible:
                 return {
                     "status": "skipped",
                     "manual_status": manual.get("status"),
-                    "reason": live_decision.reason,
+                    "reason_code": "incognito_blocked",
+                    "reason": live_decision.reason if not live_decision.eligible else saved_decision.reason,
                     "session_key": session["key"],
                     "generation": session["_generation"],
                 }
@@ -1119,23 +1124,7 @@ class ManualScrobbleWorkflow:
                 continue
 
             if self.playback_mgr.has_overlapping_native_playback(media):
-                elapsed_ms = self.playback_mgr.manual_elapsed_ms(current_session, now_ts)
-                manual["active_elapsed_ms"] = elapsed_ms
-                manual["playing_since_utc"] = None
-                manual["due_at_utc"] = None
-                manual["auto_complete"] = False
-                manual["status"] = "superseded_by_native"
-                manual["reason_code"] = "native_playback_overlap_held"
-                current_session["state"] = "paused"
-                current_session["updated_at"] = now_ts
-                current_session.pop("_playing_since_monotonic", None)
-                self.playback_mgr._record_manual_outcome(
-                    gen,
-                    "superseded_by_native",
-                    "native_playback_overlap_held",
-                    correlation_id=str(manual.get("correlation_id") or ""),
-                )
-                self.playback_mgr._save_state()
+                self.playback_mgr.mark_manual_superseded(key, gen, now=now_ts)
                 results.append(
                     {
                         "status": "superseded_by_native",
@@ -1164,7 +1153,6 @@ class ManualScrobbleWorkflow:
                         status="skipped",
                         reason_code=skip_code,
                         destination_outcomes={},
-                        release_claim=True,
                     )
                     results.append({"status": "skipped", "reason_code": skip_code, "session_key": key})
                 continue
@@ -1191,7 +1179,6 @@ class ManualScrobbleWorkflow:
                         reason_code="incognito_blocked",
                         destination_outcomes={},
                         finished_entry=None,
-                        release_claim=True,
                     )
                     results.append(
                         {"status": "blocked_privacy", "reason_code": "incognito_blocked", "session_key": key}
@@ -1504,6 +1491,7 @@ class ManualScrobbleWorkflow:
                     status=queue_status,
                     eligibility_media=media_obj,
                     source_service="dashboard",
+                    require_item_confirmation=True,
                 )
                 self.record_queue_delivery(
                     event_id,

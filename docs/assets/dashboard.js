@@ -2124,6 +2124,7 @@ __registerModule('./core.js', (__exports, __require, __export) => {
 
         async function submitManualScrobble(mediaJsonEncoded, btn, action = 'watched') {
             const isStart = action === 'start';
+            const originalHtml = btn ? btn.innerHTML : '';
             try {
                 const payload = JSON.parse(decodeURIComponent(mediaJsonEncoded));
                 btn.disabled = true;
@@ -2151,7 +2152,7 @@ __registerModule('./core.js', (__exports, __require, __export) => {
                 });
                 let data = res.ok ? await res.json() : null;
                 if (res.ok && data.status === 'runtime_required') {
-                    btn.innerHTML = '▶️ Started';
+                    btn.innerHTML = originalHtml;
                     btn.disabled = false;
                     showRuntimeFallback(body, data.reason || 'Verified runtime is unavailable. Enter minutes, choose Start-Only, or Mark Watched.');
                     return;

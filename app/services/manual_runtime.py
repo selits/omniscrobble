@@ -144,7 +144,19 @@ class ManualRuntimeResolver:
     def _cache_key(self, media: ParsedMedia) -> tuple[object, ...]:
         if media.media_type == "episode":
             show_ids = tuple(sorted((k, str(v)) for k, v in _clean_ids(media.show_ids).items()))
-            return ("episode", media.show_title or "", media.show_year, media.season, media.episode, show_ids)
+            ep_ids = tuple(
+                sorted((k, str(v)) for k, v in (_clean_ids(media.ids) if media.ids_scope != "show" else {}).items())
+            )
+            return (
+                "episode",
+                media.show_title or "",
+                media.show_year,
+                media.season,
+                media.episode,
+                show_ids,
+                ep_ids,
+                media.ids_scope,
+            )
         ids = tuple(sorted((k, str(v)) for k, v in _clean_ids(media.ids).items()))
         return ("movie", media.title, media.year, ids)
 
@@ -374,15 +386,27 @@ class ManualRuntimeResolver:
                 if ep_season != season or ep_number != episode:
                     saw_mismatch = True
                 else:
-                    runtime_ms = _safe_runtime_ms(tmdb_ep.get("runtime"))
-                    if runtime_ms is not None:
-                        return RuntimeResolution(
-                            runtime_ms,
-                            "tmdb_detail",
-                            "tmdb_detail_runtime",
-                            enriched_ids={},
-                            enriched_show_ids=dict(show_ids),
+                    ep_ids = _clean_ids({"tmdb": tmdb_ep.get("id")}) if tmdb_ep.get("id") is not None else {}
+                    existing_ep_ids = _clean_ids(media.ids) if media.ids_scope != "show" else {}
+                    if (
+                        existing_ep_ids
+                        and ep_ids
+                        and conflicting_ids(
+                            match_identity("episode", existing_ep_ids, media.title, None),
+                            match_identity("episode", ep_ids, tmdb_ep.get("name"), None),
                         )
+                    ):
+                        saw_mismatch = True
+                    else:
+                        runtime_ms = _safe_runtime_ms(tmdb_ep.get("runtime"))
+                        if runtime_ms is not None:
+                            return RuntimeResolution(
+                                runtime_ms,
+                                "tmdb_detail",
+                                "tmdb_detail_runtime",
+                                enriched_ids=ep_ids,
+                                enriched_show_ids=dict(show_ids),
+                            )
 
         if saw_mismatch:
             return RuntimeResolution(None, "unavailable", "runtime_identity_mismatch")
