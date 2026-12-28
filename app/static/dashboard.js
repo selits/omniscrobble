@@ -5604,7 +5604,7 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
         let allEvents = null;
         let eventsCurrentPage = 1;
         let eventsPageSize = 10;
-        const activityFilters = { type: 'all', status: 'all', search: '', user: '' };
+        const activityFilters = { type: 'all', status: 'all', sourceType: 'all', search: '', user: '' };
         let activityBaselineReady = false;
         const activityFreshKeys = new Set();
         const queuePageSize = 20;
@@ -5756,6 +5756,7 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
             return events.filter((ev) => {
                 const type = String(ev.type || ev.media_payload?.media_type || '').toLowerCase();
                 if (activityFilters.user && String(ev.user || '') !== activityFilters.user) return false;
+                if (activityFilters.sourceType !== 'all' && String(ev.source_type || '') !== activityFilters.sourceType) return false;
                 if (activityFilters.type === 'movie' && !['movie', 'film'].includes(type)) return false;
                 if (activityFilters.type === 'tv' && !['episode', 'show', 'series', 'tv'].includes(type)) return false;
                 if (activityFilters.type === 'anime' && !(ev.is_anime || ev.media_payload?.is_anime || type.includes('anime'))) return false;
@@ -6050,13 +6051,18 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                     actionText = `${cleanAction} (${prog})`;
                 }
 
+                const sourceTypeBadge = ev.source_type === 'stream'
+                    ? '<span class="activity-server-badge activity-source-stream" title="Observed playback stream">Stream</span>'
+                    : (ev.source_type === 'manual_reconcile'
+                        ? '<span class="activity-server-badge activity-source-reconcile" title="Marked watched or reconciled without active stream">Reconciled</span>'
+                        : '');
                 const rowClass = ['activity-row', activityFreshKeys.has(activityEventKey(ev)) ? 'activity-row-enter' : ''].filter(Boolean).join(' ');
                 html += `
                 <tr class="${rowClass}">
                     <td class="activity-time" data-label="When">${escapeHtml(ev.timestamp)}</td>
                     <td class="activity-title" data-label="Title">${escapeHtml(ev.title)}</td>
                     <td data-label="Type"><span class="activity-type">${escapeHtml(ev.type)}</span></td>
-                    <td class="activity-user" data-label="User"><div class="activity-user-content">${serverBadge}<span>${escapeHtml(ev.user)}</span></div></td>
+                    <td class="activity-user" data-label="User"><div class="activity-user-content">${serverBadge}${sourceTypeBadge}<span>${escapeHtml(ev.user)}</span></div></td>
                     <td data-label="Action"><div class="activity-action-content"><span class="activity-action">${escapeHtml(actionText)}</span>${memberRule}${memberTrace}</div></td>
                     <td data-label="Status"><div class="activity-status-group">${statusBadgeHtml}${renderTrackerDeliveryBadges(ev.tracker_delivery)}</div></td>
                     ${actionCol}

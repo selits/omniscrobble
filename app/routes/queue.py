@@ -61,6 +61,9 @@ class QueueHandlers:
     settings_manager: SettingsManager
     collection_enabled: bool | Callable[[], bool] | None = None
     item_allowed: Callable[[dict[str, Any]], bool]
+    anilist_client: Any = None
+    mal_client: Any = None
+    tmdb_client: Any = None
 
     def list_queue_items(
         self,
@@ -208,6 +211,13 @@ class QueueHandlers:
             if self.collection_enabled is None
             else self.collection_enabled
         )
+        extra_clients: dict[str, Any] = {}
+        if self.anilist_client is not None:
+            extra_clients["anilist_client"] = self.anilist_client
+        if self.mal_client is not None:
+            extra_clients["mal_client"] = self.mal_client
+        if self.tmdb_client is not None:
+            extra_clients["tmdb_client"] = self.tmdb_client
         res = await self.process_queue(
             self.trakt,
             self.queue_mgr,
@@ -217,6 +227,7 @@ class QueueHandlers:
             eligibility_policy=self.eligibility_policy,
             settings_manager=self.settings_manager,
             collection_enabled=live_collection_enabled,
+            **extra_clients,
         )
         return {"status": "ok", "result": res, "pending_count": self.queue_mgr.get_pending_count()}
 

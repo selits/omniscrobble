@@ -319,6 +319,7 @@ omniscrobble/
 │   │   ├── watch_list_manager.py    # Versioned local watch lists and JSON/TXT interchange
 │   │   ├── up_next_manager.py       # Next-episode progression & Sonarr/Radarr calendar aggregation
 │   │   ├── list_sources.py          # Content Bridge list-source validation & SSRF-safe MDBList fetcher
+│   │   ├── keep_safe_sync.py        # Keep-Safe exclusion sync applying a Plex label from tracker lists
 │   │   ├── match_override_manager.py # Persistent catalog match overrides and scoping
 │   │   ├── arr_bridge.py            # Content Bridge manager for Trakt watchlist sync & ecosystem health
 │   │   ├── atomic_writer.py         # Crash-resilient atomic JSON/text file persistence with fsync

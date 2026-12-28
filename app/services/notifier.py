@@ -505,18 +505,23 @@ class Notifier(NotificationDelivery):
         failed_count: int,
         confirm_required_count: int = 0,
         client: Optional[httpx.AsyncClient] = None,
+        *,
+        stale_pending_count: int = 0,
+        oldest_pending_age_minutes: float | None = None,
+        bypass_cooldown: bool = False,
     ) -> bool:
-        """Send a privacy-safe daily summary when queued items are stalled or require confirmation."""
+        """Send a privacy-safe summary when queued items are stalled, stale, or require confirmation."""
         failed = max(0, int(failed_count))
         confirm_required = max(0, int(confirm_required_count))
-        total = failed + confirm_required
+        stale_pending = max(0, int(stale_pending_count))
+        total = failed + confirm_required + stale_pending
         if total <= 0:
             return False
         if not self._is_event_enabled("notify_on_queue_stalled", "NOTIFY_ON_QUEUE_STALLED", True):
             return False
 
         now = self._clock()
-        if not self._cooldowns.begin_operational("queue_stalled", now):
+        if not bypass_cooldown and not self._cooldowns.begin_operational("queue_stalled", now):
             return False
 
         delivered = False
@@ -526,6 +531,11 @@ class Notifier(NotificationDelivery):
                 parts.append(f"{failed} failed")
             if confirm_required:
                 parts.append(f"{confirm_required} awaiting manual confirmation")
+            if stale_pending:
+                if oldest_pending_age_minutes is not None:
+                    parts.append(f"{stale_pending} pending over threshold (oldest {oldest_pending_age_minutes:.0f}m)")
+                else:
+                    parts.append(f"{stale_pending} pending over threshold")
             summary = " and ".join(parts)
             title = "Offline queue attention needed"
             message = (
@@ -540,9 +550,15 @@ class Notifier(NotificationDelivery):
                 client=client,
             )
         finally:
-            self._cooldowns.finish_operational("queue_stalled", now if delivered else None)
+            if not bypass_cooldown:
+                self._cooldowns.finish_operational("queue_stalled", now if delivered else None)
         if delivered:
-            logger.info("Dispatched queue stalled alert (%d failed, %d confirm_required)", failed, confirm_required)
+            logger.info(
+                "Dispatched queue stalled alert (%d failed, %d confirm_required, %d stale_pending)",
+                failed,
+                confirm_required,
+                stale_pending,
+            )
         return delivered
 
     async def send_backup_failure_alert(

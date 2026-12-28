@@ -174,10 +174,10 @@ class RecoveryDiagnostics:
             "uptime": self.get_uptime_str(),
             "token_health": token_info,
             "stats": self.scrobble_stats,
-            "queue": {
-                "pending": None if self.queue_mgr._future_schema_version else self.queue_mgr.get_pending_count(),
-                "status": "unsupported" if self.queue_mgr._future_schema_version else "supported",
-            },
+            "queue": self.queue_mgr.get_health_summary(
+                stale_pending_minutes=getattr(self.config, "QUEUE_STALLED_PENDING_MINUTES", 120),
+                item_allowed=self.queue_item_allowed,
+            ),
             "notifications": self.notifier.get_status(),
         }
 

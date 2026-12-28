@@ -801,8 +801,20 @@ URL, token notifications provide manual instructions and omit action links.
 | **`CO_WATCH_MOVIES`** | `false` | Boolean | **Yes** | Enables dual-sync for feature movies. |
 | **`HOUSEHOLD_RULES_DATA_FILE`** | `data/household_rules.json` | Path | No | Persistent JSON store for multi-tenant household routing rules. |
 | **`TRAKT_TOKENS_FILE`** | `trakt_tokens.json` | Path | No | File path for primary Trakt OAuth token storage (Docker defaults to `/app/data/trakt_tokens.json`). |
+| **`LOG_LEVEL`** | `INFO` | String | No | Root Python logging level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). Invalid values fall back to `INFO`. |
 | **`QUEUE_DB_FILE`** | `data/queue.db` | String | No | SQLite database path for offline retry queue. |
 | **`QUEUE_RETRY_INTERVAL`** | `300` | Integer | No | Offline queue retry worker cadence in seconds. |
+| **`QUEUE_STALLED_PENDING_MINUTES`** | `120` | Integer | No | Age threshold (in minutes) after which pending/processing offline queue items are counted as stale in `GET /api/health/details` and trigger queue-stalled alerts. |
+| **`QUEUE_SAFETY_CHECK_TIME`** | `""` | String (`HH:MM`) | No | Optional daily 24-hour time for a scheduled queue safety check that bypasses the regular alert cooldown when items are failed or stale. |
+| **`QUEUE_SAFETY_CHECK_TIMEZONE`** | `UTC` | String (IANA TZ) | No | IANA timezone name (e.g., `America/Los_Angeles`) used to evaluate `QUEUE_SAFETY_CHECK_TIME` safely across DST transitions. |
+| **`KEEP_SAFE_ENABLED`** | `false` | Boolean | No | Enables daily syncing of a protected TV show list onto a Plex show label. |
+| **`KEEP_SAFE_LABEL`** | `keep` | String | No | Plex label applied to protected shows (preserving all other existing labels). |
+| **`KEEP_SAFE_SOURCE_TYPE`** | `""` | String | No | Source list type for Keep-Safe sync: `trakt_list`, `trakt_watchlist`, `simkl_watchlist`, or `mdblist_url`. |
+| **`KEEP_SAFE_LIST_SLUG`** | `""` | String | No | Trakt list slug when `KEEP_SAFE_SOURCE_TYPE=trakt_list`. |
+| **`KEEP_SAFE_LIST_USERNAME`** | `""` | String | No | Optional Trakt list owner username when `KEEP_SAFE_SOURCE_TYPE=trakt_list` (defaults to authenticated user `me`). |
+| **`KEEP_SAFE_MDBLIST_URL`** | `""` | String (HTTPS URL) | No | SSRF-validated MDBList JSON URL when `KEEP_SAFE_SOURCE_TYPE=mdblist_url`. |
+| **`KEEP_SAFE_SYNC_TIME`** | `02:45` | String (`HH:MM`) | No | Daily 24-hour time for the Keep-Safe Plex label sync. |
+| **`KEEP_SAFE_SYNC_TIMEZONE`** | `UTC` | String (IANA TZ) | No | IANA timezone name used to evaluate `KEEP_SAFE_SYNC_TIME` safely across DST transitions. |
 | **`PROMETHEUS_METRICS_ENABLED`** | `true` | Boolean | No | Exposes Prometheus telemetry at `/metrics`. |
 | **`DISCORD_WEBHOOK_URL`** | `""` | String | **Yes** | Discord incoming webhook URL. |
 | **`TELEGRAM_BOT_TOKEN`** | `""` | String | **Yes** | Telegram Bot API token from `@BotFather`. |
@@ -824,7 +836,7 @@ URL, token notifications provide manual instructions and omit action links.
 | **`NOTIFY_ON_RATE`** | `true` | Boolean | **Yes** | Dispatches alerts when items are rated. |
 | **`NOTIFY_ON_COLLECTION`** | `true` | Boolean | **Yes** | Dispatches collection import notification alerts (**Collection Import Alerts** in Settings Hub; independent of `SYNC_COLLECTION` collection writes). |
 | **`NOTIFY_ON_FAILURE`** | `true` | Boolean | **Yes** | Master toggle for failure alerts across tracker sync failures and scheduled backup failures. Granular per-category modes and narrowing tracker overrides live under **Settings Hub → Notifications → Failure Alerts**. |
-| **`NOTIFY_ON_QUEUE_STALLED`** | `true` | Boolean | **Yes** | Dispatches a privacy-safe daily operational alert (aggregate counts only, no titles or usernames) when offline queue items are failed or awaiting confirmation. |
+| **`NOTIFY_ON_QUEUE_STALLED`** | `true` | Boolean | **Yes** | Dispatches a privacy-safe daily operational alert (aggregate counts only, no titles or usernames) when offline queue items are failed, awaiting confirmation, or pending longer than `QUEUE_STALLED_PENDING_MINUTES`. |
 | **`NOTIFY_ON_TOKEN_EXPIRY`** | `true` | Boolean | **Yes** | Dispatches daily token expiration alerts when Trakt or Simkl OAuth tokens need reauthorization. |
 
 ---

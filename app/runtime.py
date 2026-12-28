@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 from datetime import timezone
 from pathlib import Path
 from typing import Annotated, Any, Literal, Optional, cast
+from zoneinfo import ZoneInfo
 
 import httpx
 import uvicorn as uvicorn
@@ -43,7 +44,7 @@ from app.clients.tmdb_client import TMDbClient as TMDbClient
 from app.clients.trakt_client import TraktClient as TraktClient
 from app.clocks import Clock, Sleep, resolve_sleep, wait_for_event
 from app.composition import ProductionServices, build_services
-from app.config import Config
+from app.config import Config, parse_daily_time, resolve_timezone_name
 from app.dependencies import TrackerClients
 from app.emby_parser import parse_emby_webhook as parse_emby_webhook
 from app.jellyfin_parser import parse_jellyfin_webhook as parse_jellyfin_webhook
@@ -212,6 +213,7 @@ from app.services.event_bus import EventBus
 from app.services.failure_alerts import opaque_account_scope
 from app.services.household_manager import HouseholdManager as HouseholdManager
 from app.services.incognito_store import ALLOWED_CANONICAL_PROVIDERS, IncognitoStoreError
+from app.services.keep_safe_sync import KeepSafeSyncManager
 from app.services.log_context import install_access_redaction
 from app.services.manual_runtime import ManualRuntimeResolver
 from app.services.manual_scrobble import ManualScrobbleRequest as ManualScrobbleRequest
@@ -241,6 +243,7 @@ from app.services.result_normalizer import (
 )
 from app.services.retained_activity import (
     ACTIVITY_SESSION_KEY,
+    classify_event_source_type,
     visible_activity_rows,
 )
 from app.services.session_polling import SessionPollingWorker
@@ -1451,6 +1454,15 @@ class ProductionRuntime:
     async def queue_worker_loop(self) -> None:
         """Background worker periodically checking and retrying offline queued events."""
         last_prune_time = 0.0
+        last_safety_check_date: str | None = None
+        last_keep_safe_date: str | None = None
+        keep_safe_mgr = KeepSafeSyncManager(
+            self.config,
+            plex_client=self.reverse_sync_mgr.plex,
+            trakt_client=self.trakt,
+            simkl_client=self.simkl,
+            transport_factory=self.application_services.transport_factory,
+        )
         while True:
             try:
                 interval = max(5, self.config.QUEUE_RETRY_INTERVAL)
@@ -1485,20 +1497,68 @@ class ProductionRuntime:
                         collection_enabled=self.settings_mgr.is_sync_collection_enabled,
                         metrics_registry=self.metrics_registry,
                         on_collection_recovered=_on_collection_recovered,
+                        anilist_client=self.anilist,
+                        mal_client=self.mal,
+                        tmdb_client=self.tmdb,
                     )
                 if not self.queue_mgr._future_schema_version:
                     try:
-                        stalled = self.queue_mgr.get_stalled_counts()
-                        if stalled["total"] > 0:
-                            await self.notifier.send_queue_stalled_alert(
-                                stalled["failed"],
-                                stalled["confirm_required"],
-                            )
+                        stale_minutes = max(1, int(getattr(self.config, "QUEUE_STALLED_PENDING_MINUTES", 120)))
+                        stalled = self.queue_mgr.get_stalled_counts(stale_pending_minutes=stale_minutes)
+                        has_issue = stalled["total"] > 0 or stalled["stale_pending"] > 0
+                        safety_time = parse_daily_time(getattr(self.config, "QUEUE_SAFETY_CHECK_TIME", ""))
+                        ran_safety_alert = False
+                        if safety_time is not None:
+                            tz_name = resolve_timezone_name(getattr(self.config, "QUEUE_SAFETY_CHECK_TIMEZONE", "UTC"))
+                            local_dt = datetime.datetime.fromtimestamp(now, tz=ZoneInfo(tz_name))
+                            today_key = local_dt.date().isoformat()
+                            if (local_dt.hour, local_dt.minute) >= safety_time and today_key != last_safety_check_date:
+                                if has_issue:
+                                    ran_safety_alert = True
+                                    delivered = await self.notifier.send_queue_stalled_alert(
+                                        stalled["failed"],
+                                        stalled["confirm_required"],
+                                        stale_pending_count=stalled["stale_pending"],
+                                        oldest_pending_age_minutes=stalled["oldest_pending_age_minutes"],
+                                        bypass_cooldown=True,
+                                    )
+                                    if delivered:
+                                        last_safety_check_date = today_key
+                                else:
+                                    last_safety_check_date = today_key
+                        if has_issue and not ran_safety_alert:
+                            if stalled["stale_pending"] > 0:
+                                await self.notifier.send_queue_stalled_alert(
+                                    stalled["failed"],
+                                    stalled["confirm_required"],
+                                    stale_pending_count=stalled["stale_pending"],
+                                    oldest_pending_age_minutes=stalled["oldest_pending_age_minutes"],
+                                )
+                            else:
+                                await self.notifier.send_queue_stalled_alert(
+                                    stalled["failed"],
+                                    stalled["confirm_required"],
+                                )
                     except Exception as qe:
                         self.logger.debug(
                             "Queue stalled alert check failed: %s",
                             self.log_mgr.sanitize_line(str(qe)),
                         )
+                if keep_safe_mgr.is_enabled():
+                    keep_time = parse_daily_time(getattr(self.config, "KEEP_SAFE_SYNC_TIME", "02:45"))
+                    if keep_time is not None:
+                        keep_tz = resolve_timezone_name(getattr(self.config, "KEEP_SAFE_SYNC_TIMEZONE", "UTC"))
+                        keep_local = datetime.datetime.fromtimestamp(now, tz=ZoneInfo(keep_tz))
+                        keep_day = keep_local.date().isoformat()
+                        if (keep_local.hour, keep_local.minute) >= keep_time and keep_day != last_keep_safe_date:
+                            try:
+                                await keep_safe_mgr.run_sync()
+                                last_keep_safe_date = keep_day
+                            except Exception as ke:
+                                self.logger.warning(
+                                    "Keep-safe sync failed: %s",
+                                    self.log_mgr.sanitize_line(str(ke)),
+                                )
                 try:
                     self.notifier.incident_store.prune()
                 except Exception as pe:
@@ -2744,6 +2804,20 @@ class ProductionRuntime:
         normalized_trace = [dict(step) for step in decision_trace if isinstance(step, dict)] if decision_trace else []
         if normalized_trace and not any(step.get("gate") == "delivery" for step in normalized_trace):
             update_trace_delivery(normalized_trace, tracker_delivery)
+        has_active_session = False
+        try:
+            session_key_lookup = self.playback_mgr._resolve_session_key(media)
+            has_active_session = bool(
+                session_key_lookup in self.playback_mgr.sessions or self.playback_mgr.is_scrobbled(media)
+            )
+        except Exception:
+            has_active_session = False
+        source_type = classify_event_source_type(
+            media.event,
+            server=operation.source.service,
+            action=action,
+            has_active_session=has_active_session,
+        )
         entry = {
             "event_id": event_id,
             "operation_id": operation.identity.operation_id,
@@ -2752,6 +2826,7 @@ class ProductionRuntime:
             "server": operation.source.service,
             "event": media.event,
             "action": action_str,
+            "source_type": source_type,
             "title": title_str,
             "type": media.media_type,
             "show_title": media.show_title
@@ -3919,8 +3994,14 @@ self.addEventListener('fetch', (event) => {{
         """Restore server configuration and tokens from an uploaded zip or encrypted backup."""
         return await self._backup_handlers().import_backup(request)
 
-    def get_events(self, request: Request, limit: Optional[int] = None, offset: int = 0) -> Any:
-        return self._activity_handlers().get_events(request, limit, offset)
+    def get_events(
+        self,
+        request: Request,
+        limit: Optional[int] = None,
+        offset: int = 0,
+        source_type: Optional[str] = None,
+    ) -> Any:
+        return self._activity_handlers().get_events(request, limit, offset, source_type=source_type)
 
     async def get_up_next(self, request: Request, days: int = 7, force: bool = False) -> Any:
         return await self._activity_handlers().get_up_next(request, days=days, force=force)
@@ -5240,6 +5321,9 @@ self.addEventListener('fetch', (event) => {{
             item_allowed=self._recovery_diagnostics().queue_item_allowed,
             settings_manager=self.settings_mgr,
             collection_enabled=self.settings_mgr.is_sync_collection_enabled,
+            anilist_client=self.anilist,
+            mal_client=self.mal,
+            tmdb_client=self.tmdb,
         )
 
     def _settings_handlers(self) -> SettingsHandlers:
