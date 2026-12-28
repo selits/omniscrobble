@@ -767,11 +767,15 @@ class TraktClient:
             logger.warning(f"Error searching movie '{title}': {e}")
         return []
 
-    async def search_media(self, query: str, media_type: Optional[str] = None) -> list[dict[str, Any]]:
+    async def search_media(
+        self, query: str, media_type: Optional[str] = None, *, extended: str | None = "full"
+    ) -> list[dict[str, Any]]:
         """Search Trakt catalog for movies and/or shows."""
         type_path = media_type if media_type in ("movie", "show", "episode") else "movie,show"
         url = f"{self.api_url}/search/{type_path}"
         params: dict[str, Any] = {"query": query, "limit": 10}
+        if extended:
+            params["extended"] = extended
         try:
             client = self.get_client()
             headers = await self._get_headers(authenticated=False)
@@ -781,6 +785,67 @@ class TraktClient:
                 return results
         except Exception as e:
             logger.warning(f"Error searching media '{query}': {e}")
+        return []
+
+    async def get_movie_details(self, id_or_slug: str | int) -> dict[str, Any] | None:
+        """Fetch full Trakt movie metadata (including integer runtime in minutes)."""
+        target = str(id_or_slug).strip()
+        if not target:
+            return None
+        url = f"{self.api_url}/movies/{target}"
+        try:
+            client = self.get_client()
+            headers = await self._get_headers(authenticated=False)
+            res = await client.get(url, headers=headers, params={"extended": "full"})
+            if res.status_code == 200:
+                data = res.json()
+                return data if isinstance(data, dict) else None
+        except Exception as e:
+            logger.warning(f"Error fetching Trakt movie details for '{target}': {e}")
+        return None
+
+    async def get_episode_details(self, show_id_or_slug: str | int, season: int, episode: int) -> dict[str, Any] | None:
+        """Fetch full Trakt episode metadata (including integer runtime in minutes)."""
+        target = str(show_id_or_slug).strip()
+        if not target or season < 0 or episode < 1:
+            return None
+        url = f"{self.api_url}/shows/{target}/seasons/{season}/episodes/{episode}"
+        try:
+            client = self.get_client()
+            headers = await self._get_headers(authenticated=False)
+            res = await client.get(url, headers=headers, params={"extended": "full"})
+            if res.status_code == 200:
+                data = res.json()
+                return data if isinstance(data, dict) else None
+        except Exception as e:
+            logger.warning(f"Error fetching Trakt episode details for '{target}' S{season:02d}E{episode:02d}: {e}")
+        return None
+
+    async def lookup_by_external_id(
+        self,
+        id_type: str,
+        id_value: str | int,
+        *,
+        media_type: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Look up Trakt catalog entries by canonical external ID (imdb, tmdb, tvdb)."""
+        provider = str(id_type or "").strip().lower()
+        value = str(id_value).strip()
+        if provider not in {"imdb", "tmdb", "tvdb"} or not value:
+            return []
+        url = f"{self.api_url}/search/{provider}/{value}"
+        params: dict[str, Any] = {"extended": "full"}
+        if media_type in {"movie", "show", "episode"}:
+            params["type"] = media_type
+        try:
+            client = self.get_client()
+            headers = await self._get_headers(authenticated=False)
+            res = await client.get(url, headers=headers, params=params)
+            if res.status_code == 200:
+                data = res.json()
+                return data if isinstance(data, list) else []
+        except Exception as e:
+            logger.warning(f"Error looking up Trakt ID {provider}:{value}: {e}")
         return []
 
     async def _post_authenticated(

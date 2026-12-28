@@ -101,6 +101,7 @@ def build_services(
     config: type[Config],
     *,
     clock: Callable[[], float] | None = None,
+    monotonic: Callable[[], float] | None = None,
     transport_factory: TransportFactory | None = None,
     sleep: Sleep | None = None,
     observation_guard: ObservationGuard | None = None,
@@ -161,6 +162,7 @@ def build_services(
         )
         playback = PlaybackManager(
             clock=clock,
+            monotonic=monotonic,
             state_path=data / "playback_sessions.json",
             visibility_guard=incognito.allows_active_playback,
             finished_visibility_guard=incognito.allows_finished_playback,
@@ -279,17 +281,18 @@ def build_services(
             if isinstance(account, dict) and account.get("username"):
                 known_usernames.append(str(account["username"]))
         users.migrate_legacy_token_files(known_usernames)
+        queue_mgr = QueueManager(
+            config.QUEUE_DB_FILE,
+            clock=clock,
+            sanitize_error=logs.sanitize_line,
+            on_change=lambda: event_bus.publish("queue", {"action": "updated"}, audience="admin"),
+        )
         return ProductionServices(
             settings=settings,
             transport_factory=transport_factory,
             sleep=resolve_sleep(sleep),
             playback=playback,
-            queue=QueueManager(
-                config.QUEUE_DB_FILE,
-                clock=clock,
-                sanitize_error=logs.sanitize_line,
-                on_change=lambda: event_bus.publish("queue", {"action": "updated"}, audience="admin"),
-            ),
+            queue=queue_mgr,
             users=users,
             household=household,
             reconciliation=reconciliation,
@@ -331,6 +334,7 @@ def build_services(
                 clock=clock,
                 transport_factory=transport_factory,
                 sleep=sleep,
+                queue_mgr=queue_mgr,
             ),
             watch_lists=watch_lists,
             automation_rules=AutomationRulesManager(data / "automation_rules.json", clock=clock),

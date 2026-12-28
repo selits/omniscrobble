@@ -310,6 +310,46 @@ class TMDbClient:
             logger.error("TMDb sync_watchlist failed: %s", e)
             return {"status": "error", "error": str(e)}
 
+    async def get_movie_details(self, tmdb_id: int | str) -> dict[str, Any] | None:
+        """Fetch TMDb movie metadata (including integer runtime in minutes) when configured."""
+        if not self.is_configured():
+            return None
+        try:
+            movie_id = int(tmdb_id)
+        except (TypeError, ValueError):
+            return None
+        if movie_id <= 0:
+            return None
+        url = f"{self.BASE_URL}/movie/{movie_id}"
+        try:
+            resp = await self.get_client().get(url, headers=self._get_headers(), params=self._get_params())
+            if resp.status_code == 200:
+                data = resp.json()
+                return data if isinstance(data, dict) else None
+        except Exception as e:
+            logger.warning("TMDb get_movie_details failed for %s: %s", movie_id, e)
+        return None
+
+    async def get_episode_details(self, tmdb_id: int | str, season: int, episode: int) -> dict[str, Any] | None:
+        """Fetch TMDb episode metadata (including integer runtime in minutes) when configured."""
+        if not self.is_configured() or season < 0 or episode < 1:
+            return None
+        try:
+            show_id = int(tmdb_id)
+        except (TypeError, ValueError):
+            return None
+        if show_id <= 0:
+            return None
+        url = f"{self.BASE_URL}/tv/{show_id}/season/{season}/episode/{episode}"
+        try:
+            resp = await self.get_client().get(url, headers=self._get_headers(), params=self._get_params())
+            if resp.status_code == 200:
+                data = resp.json()
+                return data if isinstance(data, dict) else None
+        except Exception as e:
+            logger.warning("TMDb get_episode_details failed for %s S%02dE%02d: %s", show_id, season, episode, e)
+        return None
+
     async def close(self) -> None:
         if self._internal_client and not self._internal_client.is_closed:
             await self._internal_client.aclose()

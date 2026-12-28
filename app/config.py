@@ -2,13 +2,50 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 from typing import Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+_VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
+
+
+def resolve_log_level(raw: str | None) -> tuple[str, int]:
+    """Validate a log level name, defaulting to ('INFO', logging.INFO)."""
+    candidate = (raw or "").strip().upper()
+    if candidate in _VALID_LOG_LEVELS:
+        return candidate, int(getattr(logging, candidate))
+    return "INFO", logging.INFO
+
+
+def resolve_timezone_name(raw: str | None) -> str:
+    """Validate an IANA timezone name, defaulting to 'UTC'."""
+    candidate = (raw or "").strip()
+    if candidate:
+        try:
+            ZoneInfo(candidate)
+            return candidate
+        except (ZoneInfoNotFoundError, ValueError):
+            pass
+    return "UTC"
+
+
+def parse_daily_time(raw: str | None) -> tuple[int, int] | None:
+    """Parse an HH:MM 24-hour time string, returning None if empty or invalid."""
+    candidate = (raw or "").strip()
+    if not candidate:
+        return None
+    parts = candidate.split(":")
+    if len(parts) != 2 or not (parts[0].isdigit() and parts[1].isdigit()):
+        return None
+    hour, minute = int(parts[0]), int(parts[1])
+    if 0 <= hour <= 23 and 0 <= minute <= 59:
+        return hour, minute
+    return None
 
 
 def normalize_root_path(raw: str | None) -> str:
@@ -43,6 +80,18 @@ class Config:
     _queue_env: Optional[str]
     QUEUE_DB_FILE: Path
     QUEUE_RETRY_INTERVAL: int
+    QUEUE_STALLED_PENDING_MINUTES: int
+    QUEUE_SAFETY_CHECK_TIME: str
+    QUEUE_SAFETY_CHECK_TIMEZONE: str
+    KEEP_SAFE_ENABLED: bool
+    KEEP_SAFE_LABEL: str
+    KEEP_SAFE_SOURCE_TYPE: str
+    KEEP_SAFE_LIST_SLUG: str
+    KEEP_SAFE_LIST_USERNAME: str
+    KEEP_SAFE_MDBLIST_URL: str
+    KEEP_SAFE_SYNC_TIME: str
+    KEEP_SAFE_SYNC_TIMEZONE: str
+    LOG_LEVEL: str
     WEBHOOK_SECRET: str
     ALLOW_OPEN_ADMIN: bool
     ALLOW_QUERY_ADMIN_TOKEN: bool
@@ -226,6 +275,33 @@ class Config:
             Path(cls._queue_env) if Path(cls._queue_env).is_absolute() else (cls.BASE_DIR / cls._queue_env)
         )
         cls.QUEUE_RETRY_INTERVAL = int(os.getenv("QUEUE_RETRY_INTERVAL", "300"))
+        raw_stalled_pending = os.getenv("QUEUE_STALLED_PENDING_MINUTES", "120").strip()
+        try:
+            cls.QUEUE_STALLED_PENDING_MINUTES = max(1, int(raw_stalled_pending))
+        except ValueError:
+            cls.QUEUE_STALLED_PENDING_MINUTES = 120
+        parsed_safety_time = parse_daily_time(os.getenv("QUEUE_SAFETY_CHECK_TIME", ""))
+        cls.QUEUE_SAFETY_CHECK_TIME = (
+            f"{parsed_safety_time[0]:02d}:{parsed_safety_time[1]:02d}" if parsed_safety_time is not None else ""
+        )
+        cls.QUEUE_SAFETY_CHECK_TIMEZONE = resolve_timezone_name(os.getenv("QUEUE_SAFETY_CHECK_TIMEZONE", "UTC"))
+        cls.KEEP_SAFE_ENABLED = os.getenv("KEEP_SAFE_ENABLED", "false").lower() in ("true", "1", "yes")
+        cls.KEEP_SAFE_LABEL = os.getenv("KEEP_SAFE_LABEL", "keep").strip() or "keep"
+        keep_safe_src = os.getenv("KEEP_SAFE_SOURCE_TYPE", "").strip().lower()
+        cls.KEEP_SAFE_SOURCE_TYPE = (
+            keep_safe_src
+            if keep_safe_src in {"trakt_list", "trakt_watchlist", "simkl_watchlist", "mdblist_url"}
+            else ""
+        )
+        cls.KEEP_SAFE_LIST_SLUG = os.getenv("KEEP_SAFE_LIST_SLUG", "").strip()
+        cls.KEEP_SAFE_LIST_USERNAME = os.getenv("KEEP_SAFE_LIST_USERNAME", "").strip()
+        cls.KEEP_SAFE_MDBLIST_URL = os.getenv("KEEP_SAFE_MDBLIST_URL", "").strip()
+        parsed_keep_time = parse_daily_time(os.getenv("KEEP_SAFE_SYNC_TIME", "02:45"))
+        cls.KEEP_SAFE_SYNC_TIME = (
+            f"{parsed_keep_time[0]:02d}:{parsed_keep_time[1]:02d}" if parsed_keep_time is not None else "02:45"
+        )
+        cls.KEEP_SAFE_SYNC_TIMEZONE = resolve_timezone_name(os.getenv("KEEP_SAFE_SYNC_TIMEZONE", "UTC"))
+        cls.LOG_LEVEL, _ = resolve_log_level(os.getenv("LOG_LEVEL", "INFO"))
         cls.WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "").strip()
         cls.ALLOW_OPEN_ADMIN = os.getenv("ALLOW_OPEN_ADMIN", "false").lower() in ("true", "1", "yes")
         cls.ALLOW_QUERY_ADMIN_TOKEN = False

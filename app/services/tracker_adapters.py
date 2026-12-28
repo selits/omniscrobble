@@ -46,10 +46,15 @@ class TraktDeliveryAdapter:
                     }
                 ],
             }
-            if media.year:
-                show["year"] = media.year
-            if media.ids:
-                show["ids"] = media.ids
+            if media.show_ids:
+                if media.show_year:
+                    show["year"] = media.show_year
+                show["ids"] = media.show_ids
+            else:
+                if media.year:
+                    show["year"] = media.year
+                if media.ids:
+                    show["ids"] = media.ids
             return {"shows": [show]}
         movie: dict[str, Any] = {"title": media.title, "watched_at": watched_at}
         if media.year:

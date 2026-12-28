@@ -4,12 +4,12 @@ import logging
 import time
 from asyncio import Task
 from collections import Counter
-from collections.abc import Callable, Coroutine, Iterator, Sequence
+from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 from itertools import count
-from math import isfinite
+from math import ceil, isfinite
 from pathlib import Path
 from typing import Any, Literal, Optional
 from uuid import uuid4
@@ -40,6 +40,11 @@ MAX_PLEX_CLOSE_RECORDS = 256
 MAX_PLEX_RECEIPT_SLOTS = 2048
 MAX_PENDING_PLEX_TERMINALS = 128
 PLEX_ORDERED_EVENTS = frozenset({"media.play", "media.resume", "media.pause", "media.stop", "media.scrobble"})
+MANUAL_RESTART_CATCHUP_MAX_OVERDUE_SECONDS = 1800.0
+MANUAL_CLOCK_REGRESSION_TOLERANCE_SECONDS = 30.0
+MAX_MANUAL_GENERATION_OUTCOMES = 256
+MAX_MANUAL_TELEMETRY_EVENTS = 50
+NATIVE_MEDIA_SERVERS = frozenset({"plex", "jellyfin", "emby", "tautulli"})
 
 
 @dataclass(frozen=True)
@@ -84,6 +89,7 @@ class PlaybackManager:
         stale_timeout_seconds: int = 21600,
         clock: Callable[[], float] | None = None,
         *,
+        monotonic: Callable[[], float] | None = None,
         state_path: Path | None = None,
         visibility_guard: Callable[[ParsedMedia, float], bool] | None = None,
         finished_visibility_guard: Callable[[ParsedMedia, float], bool] | None = None,
@@ -91,6 +97,7 @@ class PlaybackManager:
         on_change: Callable[[str, str | None], Any] | None = None,
     ):
         self._clock = clock or (lambda: time.time())
+        self._monotonic = monotonic
         self.stale_timeout_seconds = stale_timeout_seconds
         self._visibility_guard = visibility_guard
         self._plex_media_filter = plex_media_filter
@@ -108,6 +115,10 @@ class PlaybackManager:
         self._inflight_completions: dict[object, tuple[str, ParsedMedia]] = {}
         self._completion_suppression_counts: Counter[tuple[str, str]] = Counter()
         self._recent_completion_suppressions: list[dict[str, Any]] = []
+        self._manual_generation_outcomes: dict[str, dict[str, Any]] = {}
+        self._manual_telemetry_counts: Counter[str] = Counter()
+        self._manual_telemetry_records: list[tuple[float, str]] = []
+        self._recent_manual_telemetry: list[dict[str, Any]] = []
         self._pending_plex_terminals: set[tuple[str, str]] = set()
         self._pending_plex_terminal_records: dict[tuple[str, str], dict[str, Any]] = {}
         self._closed_plex_viewings: dict[str, float] = {}
@@ -139,6 +150,8 @@ class PlaybackManager:
             "server_type",
             "rating_key",
             "ids",
+            "show_ids",
+            "ids_scope",
         }
         values = media.model_dump(include=fields)
         playback = PlaybackManager._source(media)
@@ -161,18 +174,78 @@ class PlaybackManager:
                 "DeviceId": playback.device_id,
                 "PlaySessionId": playback.reference.session_id,
             }
+        elif media.server_type == "dashboard" and playback.reference.session_id:
+            values["raw_payload"] = {"PlaySessionId": playback.reference.session_id}
         return values
+
+    @staticmethod
+    def _manual_correlation_id(generation: str) -> str:
+        digest = hashlib.sha256(f"omniscrobble:manual-trace:v1:{generation}".encode()).hexdigest()
+        return f"m-{digest[:16]}"
+
+    def _record_manual_telemetry(
+        self,
+        event_kind: str,
+        reason_code: str,
+        correlation_id: str,
+        *,
+        destination: str | None = None,
+        http_status: int | None = None,
+        item_confirmed: bool | None = None,
+        retry_disposition: str | None = None,
+    ) -> None:
+        """Record bounded, sanitized manual playback lifecycle diagnostics without titles/IDs/users."""
+        now = self._clock()
+        kind = str(event_kind or "unknown")[:48]
+        reason = str(reason_code or "unknown")[:64]
+        count_key = f"{kind}:{reason}"
+        self._manual_telemetry_counts[count_key] += 1
+        self._manual_telemetry_records.append((now, count_key))
+        if len(self._manual_telemetry_records) > 512:
+            self._manual_telemetry_records = self._manual_telemetry_records[-512:]
+        entry: dict[str, Any] = {
+            "event": kind,
+            "reason_code": reason,
+            "correlation_id": str(correlation_id)[:32],
+            "recorded_at": now,
+        }
+        if destination is not None:
+            entry["destination"] = str(destination)[:32]
+        if http_status is not None:
+            entry["http_status"] = int(http_status)
+        if item_confirmed is not None:
+            entry["item_confirmed"] = bool(item_confirmed)
+        if retry_disposition is not None:
+            entry["retry_disposition"] = str(retry_disposition)[:32]
+        self._recent_manual_telemetry.append(entry)
+        if len(self._recent_manual_telemetry) > MAX_MANUAL_TELEMETRY_EVENTS:
+            self._recent_manual_telemetry = self._recent_manual_telemetry[-MAX_MANUAL_TELEMETRY_EVENTS:]
+
+    def _manual_session_stale_limit(self, session: dict[str, Any]) -> float:
+        manual = session.get("manual_playback")
+        if (
+            isinstance(manual, dict)
+            and manual.get("mode") == "timed"
+            and session.get("state") == "playing"
+            and isinstance(manual.get("runtime_ms"), (int, float))
+            and manual["runtime_ms"] > 0
+        ):
+            return max(float(self.stale_timeout_seconds), float(manual["runtime_ms"]) / 1000.0 + 3600.0)
+        return float(self.stale_timeout_seconds)
 
     def _load_state(self) -> None:
         """Restore fresh sessions and completion claims without raw webhook payloads."""
         assert self._state_path is not None
         try:
             data = json.loads(self._state_path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or data.get("version") not in {1, 2}:
+            if not isinstance(data, dict) or data.get("version") not in {1, 2, 3}:
                 return
             now = self._clock()
             for item in data.get("sessions", []):
-                if not isinstance(item, dict) or now - float(item.get("updated_at", 0)) > self.stale_timeout_seconds:
+                if not isinstance(item, dict):
+                    continue
+                stale_limit = self._manual_session_stale_limit(item)
+                if now - float(item.get("updated_at", 0)) > stale_limit:
                     continue
                 media_data = item.get("media")
                 if not isinstance(media_data, dict):
@@ -197,7 +270,135 @@ class PlaybackManager:
                     session["_plex_restored"] = True
                 session.setdefault("_last_webhook_state", session.get("state"))
                 session.setdefault("last_heartbeat_at", session.get("updated_at", now))
+                session_generation = str(session["_generation"])
+                if not session["_native_plex"] and (
+                    isinstance(session.get("manual_playback"), dict) or session.get("player") == "Web Dashboard"
+                ):
+                    visible_on_restore = self._allows_active_snapshot(session)
+                    if not isinstance(session.get("manual_playback"), dict):
+                        # Legacy v1/v2 stuck manual session: never migrate into auto-completion.
+                        corr = self._manual_correlation_id(session_generation)
+                        raw_dur = session.get("duration_ms")
+                        session["manual_playback"] = {
+                            "version": 1,
+                            "source_kind": "legacy_manual",
+                            "session_id": f"legacy-{session_generation[:12]}",
+                            "correlation_id": corr,
+                            "mode": "start_only",
+                            "auto_complete": False,
+                            "status": "legacy_stuck",
+                            "reason_code": "legacy_session_confirmation_required",
+                            "runtime_ms": int(raw_dur) if isinstance(raw_dur, (int, float)) and raw_dur > 0 else None,
+                            "runtime_source": "legacy",
+                            "started_at_utc": float(session.get("_first_observed_at", session.get("updated_at", now))),
+                            "playing_since_utc": None,
+                            "active_elapsed_ms": 0,
+                            "total_paused_ms": 0,
+                            "pause_intervals": [],
+                            "threshold_percent": 90.0,
+                            "min_duration_seconds": 0,
+                            "due_at_utc": None,
+                            "selected_trackers": None,
+                            "cowatch_intended": False,
+                            "cowatch_partner": None,
+                            "start_outcomes": {},
+                            "completion_claimed": False,
+                            "completion_operation_id": None,
+                            "watched_at": None,
+                            "restored_catchup": False,
+                        }
+                        if visible_on_restore:
+                            self._record_manual_telemetry(
+                                "manual_restore", "legacy_session_confirmation_required", corr
+                            )
+                    else:
+                        manual = dict(session["manual_playback"])
+                        corr = str(manual.get("correlation_id") or self._manual_correlation_id(session_generation))
+                        manual["correlation_id"] = corr
+                        session["manual_playback"] = manual
+                        if manual.get("completion_claimed") or manual.get("status") in {"completing", "uncertain"}:
+                            session["state"] = "paused"
+                            manual["status"] = "uncertain"
+                            manual["reason_code"] = "completion_interrupted_restart"
+                            manual["auto_complete"] = False
+                            manual["completion_claimed"] = True
+                            manual["completion_interrupted"] = True
+                            manual["playing_since_utc"] = None
+                            manual["due_at_utc"] = None
+                            if visible_on_restore:
+                                self._record_manual_telemetry("manual_restore", "completion_interrupted_restart", corr)
+                        elif (
+                            manual.get("mode") == "timed"
+                            and manual.get("auto_complete") is True
+                            and not manual.get("completion_claimed")
+                            and session.get("state") == "playing"
+                            and isinstance(manual.get("runtime_ms"), (int, float))
+                            and manual["runtime_ms"] > 0
+                            and isinstance(manual.get("playing_since_utc"), (int, float))
+                        ):
+                            playing_since = float(manual["playing_since_utc"])
+                            runtime_ms = int(manual["runtime_ms"])
+                            base_elapsed = max(0, int(manual.get("active_elapsed_ms") or 0))
+                            threshold_pct = float(manual.get("threshold_percent") or 90.0)
+                            required_ms = ceil(runtime_ms * (threshold_pct / 100.0))
+                            if now < playing_since - MANUAL_CLOCK_REGRESSION_TOLERANCE_SECONDS:
+                                session["state"] = "paused"
+                                manual["status"] = "confirmation_required"
+                                manual["reason_code"] = "clock_discontinuity_confirmation_required"
+                                manual["playing_since_utc"] = None
+                                manual["due_at_utc"] = None
+                                if visible_on_restore:
+                                    self._record_manual_telemetry(
+                                        "manual_restore", "clock_discontinuity_confirmation_required", corr
+                                    )
+                            else:
+                                elapsed_ms = base_elapsed + int(round(max(0.0, now - playing_since) * 1000.0))
+                                if elapsed_ms < required_ms:
+                                    manual["status"] = "playing"
+                                    manual["reason_code"] = "restored_in_progress"
+                                    manual["active_elapsed_ms"] = elapsed_ms
+                                    manual["playing_since_utc"] = now
+                                    manual["due_at_utc"] = now + max(0.0, (required_ms - elapsed_ms) / 1000.0)
+                                    if self._monotonic is not None:
+                                        session["_playing_since_monotonic"] = self._monotonic()
+                                    if visible_on_restore:
+                                        self._record_manual_telemetry("manual_restore", "restored_in_progress", corr)
+                                else:
+                                    due_at = playing_since + max(0.0, (required_ms - base_elapsed) / 1000.0)
+                                    overdue = now - due_at
+                                    if (
+                                        0.0 <= overdue <= MANUAL_RESTART_CATCHUP_MAX_OVERDUE_SECONDS
+                                        and visible_on_restore
+                                    ):
+                                        manual["status"] = "completion_due"
+                                        manual["reason_code"] = "restart_catchup_bounded"
+                                        manual["restored_catchup"] = True
+                                        manual["active_elapsed_ms"] = min(runtime_ms, elapsed_ms)
+                                        manual["playing_since_utc"] = now
+                                        manual["due_at_utc"] = due_at
+                                        if self._monotonic is not None:
+                                            session["_playing_since_monotonic"] = self._monotonic()
+                                        self._record_manual_telemetry("manual_restore", "restart_catchup_bounded", corr)
+                                    else:
+                                        session["state"] = "paused"
+                                        manual["status"] = "confirmation_required"
+                                        manual["reason_code"] = "restart_stale_confirmation_required"
+                                        manual["active_elapsed_ms"] = min(runtime_ms, elapsed_ms)
+                                        manual["playing_since_utc"] = None
+                                        manual["due_at_utc"] = None
+                                        if visible_on_restore:
+                                            self._record_manual_telemetry(
+                                                "manual_restore", "restart_stale_confirmation_required", corr
+                                            )
                 self.sessions[key] = session
+            outcomes = data.get("manual_generation_outcomes", {})
+            if isinstance(outcomes, dict):
+                self._manual_generation_outcomes = {
+                    gen: rec for gen, rec in outcomes.items() if isinstance(gen, str) and isinstance(rec, dict)
+                }
+                while len(self._manual_generation_outcomes) > MAX_MANUAL_GENERATION_OUTCOMES:
+                    oldest_gen = next(iter(self._manual_generation_outcomes))
+                    self._manual_generation_outcomes.pop(oldest_gen, None)
             for item in data.get("completion_claims", []):
                 if not isinstance(item, dict) or now - float(item.get("claimed_at", 0)) > self.stale_timeout_seconds:
                     continue
@@ -262,7 +463,7 @@ class PlaybackManager:
             return
         try:
             data = {
-                "version": 2,
+                "version": 3,
                 "sessions": [
                     {
                         **{
@@ -274,6 +475,7 @@ class PlaybackManager:
                                 "_deferred_plex_start",
                                 "_plex_poll_filter_evidence",
                                 "_plex_restored",
+                                "_playing_since_monotonic",
                             }
                         },
                         "media": self._stored_media(session["parsed_media"]),
@@ -285,6 +487,7 @@ class PlaybackManager:
                     {"key": slot_key, "claimed_at": claimed_at, "media": self._stored_media(media)}
                     for slot_key, media, claimed_at in self._completion_claims.values()
                 ],
+                "manual_generation_outcomes": self._manual_generation_outcomes,
                 "closed_plex_viewings": self._closed_plex_viewings,
                 "closed_plex_policy_denials": sorted(self._closed_plex_policy_denials),
                 "pending_plex_terminals": list(self._pending_plex_terminal_records.values()),
@@ -867,6 +1070,8 @@ class PlaybackManager:
             closed_key = self._plex_close_key(media)
             if closed_key is not None:
                 self._forget_plex_close(closed_key)
+        if media.server_type in NATIVE_MEDIA_SERVERS and state == "playing":
+            self.reconcile_native_overlap(media)
         self._save_state()
         if self._allows_active_snapshot(session):
             self._notify_change("updated", session.get("username"))
@@ -900,6 +1105,17 @@ class PlaybackManager:
         if self._on_change is not None:
             self._on_change(reason, username)
 
+    @staticmethod
+    def effective_manual_cowatch(session: Mapping[str, Any]) -> bool:
+        """Resolve effective Co-Watch intent for a manual session, honoring live overrides."""
+        override = session.get("cowatch_override")
+        if override == "exclude":
+            return False
+        if override == "include":
+            return True
+        manual = session.get("manual_playback")
+        return bool(manual.get("cowatch_intended")) if isinstance(manual, Mapping) else False
+
     def set_cowatch_override(self, session_key: str, mode: Optional[str]) -> Optional[dict[str, Any]]:
         """Set or clear a per-session movie Co-Watch override ('include', 'exclude', or None)."""
         if mode not in (None, "include", "exclude"):
@@ -913,6 +1129,7 @@ class PlaybackManager:
         if session.get("media_type") != "movie":
             raise ValueError("Per-session Co-Watch override is only supported for active movies.")
         session["cowatch_override"] = mode
+        self._save_state()
         self._notify_change("updated", session.get("username"))
         return session
 
@@ -995,6 +1212,8 @@ class PlaybackManager:
         while len(self._completion_claims) > 256:
             oldest = min(self._completion_claims, key=lambda item: self._completion_claims[item][2])
             self._completion_claims.pop(oldest, None)
+        if media.server_type in NATIVE_MEDIA_SERVERS:
+            self.reconcile_native_overlap(media)
         self._save_state()
         return True
 
@@ -1187,7 +1406,7 @@ class PlaybackManager:
         expired = [
             key
             for key, session in self.sessions.items()
-            if now - session.get("updated_at", 0) > self.stale_timeout_seconds
+            if now - session.get("updated_at", 0) > self._manual_session_stale_limit(session)
         ]
         visible_expired = any(self._allows_active_snapshot(self.sessions[key]) for key in expired)
         for key in expired:
@@ -1213,54 +1432,136 @@ class PlaybackManager:
             if not self._allows_active_snapshot(s):
                 continue
             item = {name: value for name, value in s.items() if not name.startswith("_") and name != "parsed_media"}
-
-            # Estimate real-time playback progress when streaming
-            pos = self.estimate_position(s, now)
-            measurement = None
-            if s.get("_native_plex"):
-                item["progress_available"] = pos is not None
-                if pos is None:
-                    item["progress"] = 0.0
+            manual = s.get("manual_playback")
+            if isinstance(manual, dict):
+                item.pop("manual_playback", None)
+                mode = str(manual.get("mode") or "start_only")
+                status = str(manual.get("status") or ("playing" if s.get("state") == "playing" else "paused"))
+                runtime_raw = manual.get("runtime_ms")
+                runtime_ms = (
+                    int(runtime_raw)
+                    if isinstance(runtime_raw, (int, float)) and not isinstance(runtime_raw, bool) and runtime_raw > 0
+                    else None
+                )
+                threshold_pct = float(manual.get("threshold_percent") or 90.0)
+                elapsed_ms, clock_discontinuity = self._manual_elapsed_details(s, now)
+                item["is_manual"] = True
+                item["manual_mode"] = mode
+                item["manual_status"] = status
+                item["manual_reason_code"] = (
+                    "clock_discontinuity_confirmation_required"
+                    if clock_discontinuity and mode == "timed"
+                    else manual.get("reason_code")
+                )
+                item["runtime_ms"] = runtime_ms
+                item["runtime_source"] = manual.get("runtime_source")
+                item["due_at_utc"] = manual.get("due_at_utc")
+                item["threshold_percent"] = threshold_pct
+                item["cowatch_intended"] = self.effective_manual_cowatch(s)
+                item["elapsed_ms"] = elapsed_ms if mode == "timed" else None
+                item["remaining_ms"] = (
+                    max(0, runtime_ms - elapsed_ms) if mode == "timed" and runtime_ms is not None else None
+                )
+                if mode == "timed" and runtime_ms is not None:
+                    item["progress_available"] = True
+                    item["progress_estimated"] = True
+                    item["progress_stale"] = bool(
+                        clock_discontinuity or status in {"confirmation_required", "uncertain"}
+                    )
+                    item["progress_source"] = "manual_timer"
+                    item["measurement_age_seconds"] = None
+                    pct = min(100.0, max(0.0, (elapsed_ms / runtime_ms) * 100.0))
+                    item["progress"] = round(pct, 1)
+                    rem_min = int(round(max(0, runtime_ms - elapsed_ms) / 60000.0))
+                    if status == "uncertain":
+                        item["progress_state"] = "uncertain"
+                        item["remaining_str"] = "Completion interrupted — check history"
+                    elif status == "confirmation_required":
+                        item["progress_state"] = "confirmation_required"
+                        item["remaining_str"] = "Confirmation required"
+                    elif status == "completion_due":
+                        item["progress_state"] = "due"
+                        item["remaining_str"] = "Completion due"
+                    elif status == "superseded_by_native":
+                        item["progress_state"] = "superseded"
+                        item["remaining_str"] = "Superseded by player"
+                    elif s.get("state") == "paused":
+                        item["progress_state"] = "estimated"
+                        item["remaining_str"] = f"{rem_min}m left (paused)"
+                    else:
+                        item["progress_state"] = "estimated"
+                        item["remaining_str"] = f"{rem_min}m left"
                 else:
-                    measurement = self._measurement(s, now)
-            if pos:
-                current_sec, dur_sec = pos
-                rem_min = int(round(max(0.0, dur_sec - current_sec) / 60.0))
-                if s.get("state") == "playing":
-                    ceiling = max(99.0, measurement.progress) if measurement else 99.0
-                    est_prog = min(ceiling, max(0.0, (current_sec / dur_sec) * 100.0))
-                    item["progress"] = round(est_prog, 1)
-                    item["remaining_str"] = f"{rem_min}m left"
-                elif s.get("state") == "paused":
-                    item["remaining_str"] = f"{rem_min}m left (paused)"
-                else:
-                    item["remaining_str"] = f"{rem_min}m left"
-
-            if measurement is not None:
-                item["progress_estimated"] = item["progress"] != round(measurement.progress, 1)
-                age = measurement.age_seconds
-                item["progress_stale"] = age is None or age > PLEX_COMPLETION_OFFSET_MAX_AGE
-                item["progress_source"] = measurement.source or "none"
-                item["measurement_age_seconds"] = round(age, 1) if age is not None else None
-                if item["progress_stale"]:
-                    item.pop("remaining_str", None)
+                    item["progress_available"] = False
+                    item["progress_estimated"] = False
+                    item["progress_stale"] = status == "uncertain"
+                    item["progress_source"] = "none"
+                    item["measurement_age_seconds"] = None
+                    item["progress"] = round(float(s.get("progress") or 0.0), 1)
+                    if status == "uncertain":
+                        item["progress_state"] = "uncertain"
+                        item["remaining_str"] = "Completion interrupted — check history"
+                    elif status == "legacy_stuck":
+                        item["progress_state"] = "legacy_stuck"
+                        item["remaining_str"] = "Legacy session — confirmation required"
+                    else:
+                        item["progress_state"] = "start_only"
+                        item["remaining_str"] = "Start-only (manual finish)"
+                if is_admin:
+                    item["generation"] = s.get("_generation")
+                    item["selected_trackers"] = manual.get("selected_trackers")
+                    item["start_outcomes"] = manual.get("start_outcomes") or {}
+                    item["destination_outcomes"] = manual.get("destination_outcomes") or {}
+                    item["cowatch_partner"] = manual.get("cowatch_partner")
+                    item["activity_event_id"] = manual.get("activity_event_id")
             else:
-                item["progress_source"] = "none"
-                item["measurement_age_seconds"] = None
+                # Estimate real-time playback progress when streaming
+                pos = self.estimate_position(s, now)
+                measurement = None
+                if s.get("_native_plex"):
+                    item["progress_available"] = pos is not None
+                    if pos is None:
+                        item["progress"] = 0.0
+                    else:
+                        measurement = self._measurement(s, now)
+                if pos:
+                    current_sec, dur_sec = pos
+                    rem_min = int(round(max(0.0, dur_sec - current_sec) / 60.0))
+                    if s.get("state") == "playing":
+                        ceiling = max(99.0, measurement.progress) if measurement else 99.0
+                        est_prog = min(ceiling, max(0.0, (current_sec / dur_sec) * 100.0))
+                        item["progress"] = round(est_prog, 1)
+                        item["remaining_str"] = f"{rem_min}m left"
+                    elif s.get("state") == "paused":
+                        item["remaining_str"] = f"{rem_min}m left (paused)"
+                    else:
+                        item["remaining_str"] = f"{rem_min}m left"
 
-            if s.get("scrobbled"):
-                item["progress_state"] = "completed"
-            elif s.get("_native_plex") and pos is None:
-                item["progress_state"] = "unknown"
-            elif measurement is not None:
-                if item.get("progress_stale"):
-                    item["progress_state"] = "stale"
-                elif item.get("progress_estimated"):
-                    item["progress_state"] = "estimated"
+                if measurement is not None:
+                    item["progress_estimated"] = item["progress"] != round(measurement.progress, 1)
+                    age = measurement.age_seconds
+                    item["progress_stale"] = age is None or age > PLEX_COMPLETION_OFFSET_MAX_AGE
+                    item["progress_source"] = measurement.source or "none"
+                    item["measurement_age_seconds"] = round(age, 1) if age is not None else None
+                    if item["progress_stale"]:
+                        item.pop("remaining_str", None)
+                else:
+                    item["progress_source"] = "none"
+                    item["measurement_age_seconds"] = None
+
+                if s.get("scrobbled"):
+                    item["progress_state"] = "completed"
+                elif s.get("_native_plex") and pos is None:
+                    item["progress_state"] = "unknown"
+                elif measurement is not None:
+                    if item.get("progress_stale"):
+                        item["progress_state"] = "stale"
+                    elif item.get("progress_estimated"):
+                        item["progress_state"] = "estimated"
+                    else:
+                        item["progress_state"] = "measured"
                 else:
                     item["progress_state"] = "measured"
-            else:
-                item["progress_state"] = "measured"
 
             if not is_admin:
                 item["username"] = mask_username_simple(item["username"])
@@ -1794,6 +2095,812 @@ class PlaybackManager:
             self._freeze_display_position(session, now)
             session.update(state="ending", _plex_missing_since=now)
 
+    def _record_manual_outcome(
+        self,
+        generation: str,
+        status: str,
+        reason_code: str,
+        *,
+        destination_outcomes: dict[str, Any] | None = None,
+        watched_at: str | None = None,
+        correlation_id: str | None = None,
+    ) -> dict[str, Any]:
+        record: dict[str, Any] = {
+            "status": status,
+            "reason_code": reason_code,
+            "recorded_at": self._clock(),
+            "correlation_id": correlation_id or self._manual_correlation_id(generation),
+        }
+        if destination_outcomes is not None:
+            record["destination_outcomes"] = destination_outcomes
+        if watched_at is not None:
+            record["watched_at"] = watched_at
+        self._manual_generation_outcomes[generation] = record
+        while len(self._manual_generation_outcomes) > MAX_MANUAL_GENERATION_OUTCOMES:
+            oldest_gen = next(iter(self._manual_generation_outcomes))
+            self._manual_generation_outcomes.pop(oldest_gen, None)
+        return record
+
+    def _manual_elapsed_details(self, session: dict[str, Any], now: float | None = None) -> tuple[int, bool]:
+        manual = session.get("manual_playback")
+        if not isinstance(manual, dict):
+            return (0, False)
+        raw_base = manual.get("active_elapsed_ms") or 0
+        base_elapsed = max(0, int(raw_base)) if isinstance(raw_base, (int, float)) else 0
+        raw_dur = manual.get("runtime_ms")
+        runtime_ms = (
+            int(raw_dur) if isinstance(raw_dur, (int, float)) and not isinstance(raw_dur, bool) and raw_dur > 0 else 0
+        )
+        if (
+            session.get("state") != "playing"
+            or manual.get("mode") != "timed"
+            or not isinstance(manual.get("playing_since_utc"), (int, float))
+        ):
+            return (min(runtime_ms, base_elapsed) if runtime_ms else base_elapsed, False)
+        now = self._clock() if now is None else now
+        wall_elapsed = now - float(manual["playing_since_utc"])
+        mono_anchor = session.get("_playing_since_monotonic")
+        if self._monotonic is not None and isinstance(mono_anchor, (int, float)):
+            mono_elapsed = self._monotonic() - float(mono_anchor)
+            if mono_elapsed < -MANUAL_CLOCK_REGRESSION_TOLERANCE_SECONDS:
+                return (min(runtime_ms, base_elapsed) if runtime_ms else base_elapsed, True)
+            elapsed_sec = max(0.0, mono_elapsed)
+            discontinuity = False
+        else:
+            if wall_elapsed < -MANUAL_CLOCK_REGRESSION_TOLERANCE_SECONDS:
+                return (min(runtime_ms, base_elapsed) if runtime_ms else base_elapsed, True)
+            elapsed_sec = max(0.0, wall_elapsed)
+            discontinuity = False
+        total = base_elapsed + int(round(elapsed_sec * 1000.0))
+        return (min(runtime_ms, total) if runtime_ms else total, discontinuity)
+
+    def manual_elapsed_ms(self, session: dict[str, Any], now: float | None = None) -> int:
+        """Return safe elapsed active playback milliseconds for a manual session."""
+        return self._manual_elapsed_details(session, now)[0]
+
+    def start_manual_session(
+        self,
+        media: ParsedMedia,
+        *,
+        mode: Literal["timed", "start_only"],
+        runtime_ms: int | None,
+        runtime_source: str,
+        threshold_percent: float = 90.0,
+        min_duration_seconds: int = 0,
+        selected_trackers: list[str] | None = None,
+        cowatch_intended: bool = False,
+        cowatch_partner: str | None = None,
+        activity_event_id: int | str | None = None,
+        start_outcomes: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Register a new dashboard-owned manual playback session with an immutable generation."""
+        now = self._clock()
+        raw_payload = dict(media.raw_payload) if isinstance(media.raw_payload, dict) else {}
+        if not identifier(raw_payload.get("PlaySessionId")):
+            raw_payload["PlaySessionId"] = f"m-{uuid4().hex[:16]}"
+        valid_runtime = int(runtime_ms) if runtime_ms is not None and runtime_ms > 0 else None
+        session_media = media.model_copy(
+            update={
+                "server_type": "dashboard",
+                "raw_payload": raw_payload,
+                "duration_ms": valid_runtime if valid_runtime is not None else media.duration_ms,
+                "player": media.player or "Web Dashboard",
+            }
+        )
+        key = self._get_key(session_media)
+        generation = uuid4().hex
+        corr = self._manual_correlation_id(generation)
+        effective_mode: Literal["timed", "start_only"] = (
+            "timed" if mode == "timed" and valid_runtime is not None else "start_only"
+        )
+        threshold = min(100.0, max(1.0, float(threshold_percent or 90.0)))
+        required_ms = ceil(valid_runtime * (threshold / 100.0)) if effective_mode == "timed" and valid_runtime else None
+        due_at_utc = (now + required_ms / 1000.0) if required_ms is not None else None
+        normalized_trackers = (
+            [str(t).strip().lower() for t in selected_trackers if str(t).strip()]
+            if selected_trackers is not None
+            else None
+        )
+        manual_meta: dict[str, Any] = {
+            "version": 1,
+            "source_kind": "manual",
+            "session_id": str(raw_payload["PlaySessionId"]),
+            "correlation_id": corr,
+            "mode": effective_mode,
+            "auto_complete": effective_mode == "timed",
+            "status": "playing",
+            "reason_code": "manual_timed_started" if effective_mode == "timed" else "manual_start_only_started",
+            "runtime_ms": valid_runtime,
+            "runtime_source": runtime_source,
+            "started_at_utc": now,
+            "playing_since_utc": now if effective_mode == "timed" else None,
+            "active_elapsed_ms": 0,
+            "total_paused_ms": 0,
+            "pause_intervals": [],
+            "threshold_percent": threshold,
+            "min_duration_seconds": max(0, int(min_duration_seconds or 0)),
+            "due_at_utc": due_at_utc,
+            "selected_trackers": normalized_trackers,
+            "cowatch_intended": bool(cowatch_intended),
+            "cowatch_partner": cowatch_partner,
+            "start_outcomes": dict(start_outcomes) if start_outcomes else {},
+            "destination_outcomes": {},
+            "completion_claimed": False,
+            "completion_operation_id": None,
+            "watched_at": None,
+            "activity_event_id": activity_event_id,
+            "restored_catchup": False,
+        }
+        session: dict[str, Any] = {
+            "key": key,
+            "title": format_media_title(session_media),
+            "username": session_media.username,
+            "player": session_media.player or "Web Dashboard",
+            "device": session_media.device or "",
+            "server_type": "dashboard",
+            "media_type": session_media.media_type,
+            "state": "playing",
+            "progress": 0.0 if effective_mode == "timed" else round(float(media.progress or 1.0), 1),
+            "duration_ms": valid_runtime,
+            "view_offset_ms": 0 if effective_mode == "timed" else None,
+            "observed_offset_ms": None,
+            "updated_at": now,
+            "last_heartbeat_at": now,
+            "scrobbled": False,
+            "trakt_url": get_trakt_url(session_media),
+            "poster_url": session_media.poster_url,
+            "backdrop_url": session_media.backdrop_url,
+            "cowatch_override": None,
+            "parsed_media": session_media,
+            "_generation": generation,
+            "_first_observed_at": now,
+            "_native_plex": False,
+            "_progress_observed_at": None,
+            "_progress_source": None,
+            "_last_webhook_state": "playing",
+            "manual_playback": manual_meta,
+        }
+        if self._monotonic is not None and effective_mode == "timed":
+            session["_playing_since_monotonic"] = self._monotonic()
+        self.sessions[key] = session
+        visible = self._allows_active_snapshot(session)
+        if visible:
+            self._record_manual_telemetry(
+                "manual_start",
+                manual_meta["reason_code"],
+                corr,
+            )
+        self._save_state()
+        if visible:
+            self._notify_change("updated", session_media.username)
+        return session
+
+    def get_manual_generation_outcome(self, generation: str | None) -> dict[str, Any] | None:
+        """Return recorded outcome for a completed, cancelled, or superseded manual generation."""
+        if not generation:
+            return None
+        return self._manual_generation_outcomes.get(generation)
+
+    def find_matching_manual_session(
+        self,
+        media: ParsedMedia,
+        *,
+        session_key: str | None = None,
+        generation: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Find a uniquely matching manual playback session by key/generation or owner + canonical identity."""
+        if session_key:
+            session = self.sessions.get(session_key)
+            if session is None or not isinstance(session.get("manual_playback"), dict):
+                return None
+            if generation and session.get("_generation") != generation:
+                return None
+            return session
+        owner = media.username.strip().casefold()
+        if not owner:
+            return None
+        matches: list[dict[str, Any]] = []
+        for session in self.sessions.values():
+            if not isinstance(session.get("manual_playback"), dict):
+                continue
+            if str(session.get("username") or "").strip().casefold() != owner:
+                continue
+            s_media = session.get("parsed_media")
+            if isinstance(s_media, ParsedMedia) and self._same_item(media, s_media, allow_legacy_slot=False):
+                matches.append(session)
+        return matches[0] if len(matches) == 1 else None
+
+    def update_manual_start_outcomes(
+        self,
+        session_key: str,
+        generation: str,
+        outcomes: dict[str, Any],
+        *,
+        activity_event_id: int | str | None = None,
+    ) -> bool:
+        """Store per-destination manual start outcomes for the matching active generation."""
+        session = self.sessions.get(session_key)
+        if session is None or session.get("_generation") != generation:
+            return False
+        manual = session.get("manual_playback")
+        if not isinstance(manual, dict):
+            return False
+        manual["start_outcomes"] = dict(outcomes)
+        if activity_event_id is not None:
+            manual["activity_event_id"] = activity_event_id
+        self._save_state()
+        if self._allows_active_snapshot(session):
+            self._notify_change("updated", session.get("username"))
+        return True
+
+    def update_manual_threshold(self, session_key: str, generation: str, threshold_percent: float) -> bool:
+        """Re-apply completion threshold to an active timed manual session without losing elapsed time."""
+        session = self.sessions.get(session_key)
+        if session is None or session.get("_generation") != generation:
+            return False
+        manual = session.get("manual_playback")
+        if not isinstance(manual, dict) or manual.get("mode") != "timed" or manual.get("completion_claimed"):
+            return False
+        threshold = min(100.0, max(1.0, float(threshold_percent)))
+        manual["threshold_percent"] = threshold
+        runtime_ms = manual.get("runtime_ms")
+        if isinstance(runtime_ms, (int, float)) and not isinstance(runtime_ms, bool) and runtime_ms > 0:
+            now = self._clock()
+            required_ms = ceil(float(runtime_ms) * (threshold / 100.0))
+            elapsed_ms, discontinuity = self._manual_elapsed_details(session, now)
+            if session.get("state") == "playing" and isinstance(manual.get("playing_since_utc"), (int, float)):
+                if not discontinuity:
+                    if elapsed_ms < required_ms:
+                        if manual.get("status") == "completion_due":
+                            manual["status"] = "playing"
+                            manual["restored_catchup"] = False
+                            manual["reason_code"] = "threshold_updated"
+                        manual["due_at_utc"] = now + max(0.0, (required_ms - elapsed_ms) / 1000.0)
+                    else:
+                        existing_due = manual.get("due_at_utc")
+                        if not isinstance(existing_due, (int, float)) or float(existing_due) > now:
+                            manual["due_at_utc"] = now
+        self._save_state()
+        return True
+
+    def pause_manual_session(
+        self, session_key: str, generation: str | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
+        """Pause a timed manual playback session, preserving accumulated elapsed playback time."""
+        session = self.sessions.get(session_key)
+        if session is None:
+            if generation and generation in self._manual_generation_outcomes:
+                return (None, "already_completed")
+            return (None, "not_found")
+        manual = session.get("manual_playback")
+        if not isinstance(manual, dict):
+            return (None, "not_manual")
+        if generation and session.get("_generation") != generation:
+            return (None, "generation_conflict")
+        media = session.get("parsed_media")
+        if isinstance(media, ParsedMedia) and self.is_completion_in_flight(media):
+            return (session, "completion_in_flight")
+        if manual.get("completion_interrupted"):
+            return (session, "uncertain_completion")
+        if manual.get("completion_claimed"):
+            return (session, "completion_in_flight")
+        if manual.get("mode") != "timed":
+            return (session, "not_timed")
+        if session.get("state") == "paused" and manual.get("status") == "paused":
+            return (session, "already_paused")
+        now = self._clock()
+        elapsed_ms, _ = self._manual_elapsed_details(session, now)
+        manual["active_elapsed_ms"] = elapsed_ms
+        manual["playing_since_utc"] = None
+        manual["due_at_utc"] = None
+        manual["status"] = "paused"
+        manual["reason_code"] = "paused_by_user"
+        intervals = list(manual.get("pause_intervals") or [])
+        intervals.append({"paused_at_utc": now, "resumed_at_utc": None})
+        manual["pause_intervals"] = intervals[-100:]
+        session["state"] = "paused"
+        session["updated_at"] = now
+        session.pop("_playing_since_monotonic", None)
+        visible = self._allows_active_snapshot(session)
+        if visible:
+            self._record_manual_telemetry("manual_pause", "paused_by_user", str(manual.get("correlation_id") or ""))
+        self._save_state()
+        if visible:
+            self._notify_change("updated", session.get("username"))
+        return (session, "paused")
+
+    def resume_manual_session(
+        self, session_key: str, generation: str | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
+        """Resume a paused or confirmation-required timed manual session and recalculate its due time."""
+        session = self.sessions.get(session_key)
+        if session is None:
+            if generation and generation in self._manual_generation_outcomes:
+                return (None, "already_completed")
+            return (None, "not_found")
+        manual = session.get("manual_playback")
+        if not isinstance(manual, dict):
+            return (None, "not_manual")
+        if generation and session.get("_generation") != generation:
+            return (None, "generation_conflict")
+        media = session.get("parsed_media")
+        if isinstance(media, ParsedMedia) and self.is_completion_in_flight(media):
+            return (session, "completion_in_flight")
+        if manual.get("completion_interrupted"):
+            return (session, "uncertain_completion")
+        if manual.get("completion_claimed"):
+            return (session, "completion_in_flight")
+        if manual.get("mode") != "timed":
+            return (session, "not_timed")
+        if session.get("state") == "playing" and manual.get("status") in {"playing", "completion_due"}:
+            return (session, "already_playing")
+        now = self._clock()
+        intervals = list(manual.get("pause_intervals") or [])
+        if intervals and intervals[-1].get("resumed_at_utc") is None:
+            paused_at = float(intervals[-1].get("paused_at_utc") or now)
+            intervals[-1]["resumed_at_utc"] = now
+            manual["total_paused_ms"] = int(manual.get("total_paused_ms") or 0) + max(
+                0, int(round((now - paused_at) * 1000.0))
+            )
+            manual["pause_intervals"] = intervals[-100:]
+        runtime_ms = int(manual.get("runtime_ms") or 0)
+        base_elapsed = max(0, int(manual.get("active_elapsed_ms") or 0))
+        threshold_pct = float(manual.get("threshold_percent") or 90.0)
+        required_ms = ceil(runtime_ms * (threshold_pct / 100.0)) if runtime_ms > 0 else 0
+        manual["playing_since_utc"] = now
+        manual["auto_complete"] = True
+        if required_ms > 0 and base_elapsed >= required_ms:
+            manual["status"] = "completion_due"
+            manual["due_at_utc"] = now
+        else:
+            manual["status"] = "playing"
+            manual["due_at_utc"] = now + max(0.0, (required_ms - base_elapsed) / 1000.0)
+        manual["reason_code"] = "resumed_by_user"
+        session["state"] = "playing"
+        session["updated_at"] = now
+        session["last_heartbeat_at"] = now
+        if self._monotonic is not None:
+            session["_playing_since_monotonic"] = self._monotonic()
+        visible = self._allows_active_snapshot(session)
+        if visible:
+            self._record_manual_telemetry("manual_resume", "resumed_by_user", str(manual.get("correlation_id") or ""))
+        self._save_state()
+        if visible:
+            self._notify_change("updated", session.get("username"))
+        return (session, "resumed")
+
+    def cancel_manual_session(
+        self, session_key: str, generation: str | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
+        """Cancel a manual playback session if no completion write is currently in flight or claimed."""
+        session = self.sessions.get(session_key)
+        if session is None:
+            if generation and generation in self._manual_generation_outcomes:
+                outcome = self._manual_generation_outcomes[generation]
+                return (None, "already_cancelled" if outcome.get("status") == "cancelled" else "already_completed")
+            return (None, "not_found")
+        manual = session.get("manual_playback")
+        if not isinstance(manual, dict):
+            return (None, "not_manual")
+        if generation and session.get("_generation") != generation:
+            return (None, "generation_conflict")
+        media = session.get("parsed_media")
+        if isinstance(media, ParsedMedia) and self.is_completion_in_flight(media):
+            return (session, "completion_in_flight")
+        if manual.get("completion_claimed") and not manual.get("completion_interrupted"):
+            return (session, "completion_in_flight")
+        visible = self._allows_active_snapshot(session)
+        self.sessions.pop(session_key, None)
+        gen = str(session.get("_generation") or "")
+        corr = str(manual.get("correlation_id") or self._manual_correlation_id(gen))
+        if manual.get("completion_interrupted"):
+            if gen:
+                self._record_manual_outcome(gen, "uncertain", "interrupted_completion_dismissed", correlation_id=corr)
+            if visible:
+                self._record_manual_telemetry("manual_cancel", "interrupted_completion_dismissed", corr)
+            self._save_state()
+            if visible:
+                self._notify_change("ended", session.get("username"))
+            return (session, "dismissed_uncertain")
+        if gen:
+            self._record_manual_outcome(gen, "cancelled", "cancelled_by_user", correlation_id=corr)
+        if visible:
+            self._record_manual_telemetry("manual_cancel", "cancelled_by_user", corr)
+        self._save_state()
+        if visible:
+            self._notify_change("ended", session.get("username"))
+        return (session, "cancelled")
+
+    def earliest_manual_due_at(self, now: float | None = None, *, visible_only: bool = False) -> float | None:
+        """Return the earliest due UTC timestamp among active timed manual sessions."""
+        _ = now
+        earliest: float | None = None
+        for session in self.sessions.values():
+            manual = session.get("manual_playback")
+            if not isinstance(manual, dict):
+                continue
+            if (
+                manual.get("mode") != "timed"
+                or manual.get("auto_complete") is not True
+                or manual.get("completion_claimed")
+                or session.get("state") != "playing"
+                or manual.get("status") not in {"playing", "completion_due"}
+            ):
+                continue
+            if visible_only and not self._allows_active_snapshot(session):
+                continue
+            due_at = manual.get("due_at_utc")
+            if isinstance(due_at, (int, float)) and not isinstance(due_at, bool):
+                val = float(due_at)
+                if earliest is None or val < earliest:
+                    earliest = val
+        return earliest
+
+    def get_due_manual_sessions(self, now: float | None = None) -> list[dict[str, Any]]:
+        """Return active timed manual sessions whose completion threshold has been reached."""
+        now = self._clock() if now is None else now
+        due: list[dict[str, Any]] = []
+        for session in list(self.sessions.values()):
+            manual = session.get("manual_playback")
+            if not isinstance(manual, dict):
+                continue
+            if (
+                manual.get("mode") != "timed"
+                or manual.get("auto_complete") is not True
+                or manual.get("completion_claimed")
+                or session.get("state") != "playing"
+                or manual.get("status") not in {"playing", "completion_due"}
+            ):
+                continue
+            runtime_raw = manual.get("runtime_ms")
+            if not isinstance(runtime_raw, (int, float)) or isinstance(runtime_raw, bool) or runtime_raw <= 0:
+                continue
+            elapsed_ms, discontinuity = self._manual_elapsed_details(session, now)
+            if discontinuity:
+                manual["active_elapsed_ms"] = elapsed_ms
+                manual["playing_since_utc"] = None
+                manual["due_at_utc"] = None
+                manual["status"] = "confirmation_required"
+                manual["reason_code"] = "clock_discontinuity_confirmation_required"
+                session["state"] = "paused"
+                session["updated_at"] = now
+                session.pop("_playing_since_monotonic", None)
+                if self._allows_active_snapshot(session):
+                    corr = str(
+                        manual.get("correlation_id")
+                        or self._manual_correlation_id(str(session.get("_generation") or ""))
+                    )
+                    self._record_manual_telemetry("manual_clock", "clock_discontinuity_confirmation_required", corr)
+                    self._notify_change("updated", session.get("username"))
+                self._save_state()
+                continue
+            threshold_pct = float(manual.get("threshold_percent") or 90.0)
+            required_ms = ceil(float(runtime_raw) * (threshold_pct / 100.0))
+            if elapsed_ms < required_ms:
+                if manual.get("status") == "completion_due":
+                    manual["status"] = "playing"
+                    manual["restored_catchup"] = False
+                    manual["due_at_utc"] = now + max(0.0, (required_ms - elapsed_ms) / 1000.0)
+                    self._save_state()
+                continue
+            due.append(session)
+        return due
+
+    def claim_manual_completion(
+        self,
+        session_key: str,
+        generation: str | None = None,
+        *,
+        reason_code: str = "threshold_reached",
+        watched_at_utc: float | None = None,
+        allow_stale: bool = False,
+        automatic: bool = False,
+        required_threshold_percent: float | None = None,
+        allow_interrupted_retry: bool = False,
+    ) -> tuple[dict[str, Any] | None, str]:
+        """Atomically claim completion for a manual session generation before any external write."""
+        session = self.sessions.get(session_key)
+        if session is None:
+            if generation and generation in self._manual_generation_outcomes:
+                return (None, "already_completed")
+            return (None, "not_found")
+        manual = session.get("manual_playback")
+        if not isinstance(manual, dict):
+            return (None, "not_manual")
+        gen = str(session.get("_generation") or "")
+        if generation and gen != generation:
+            return (None, "generation_conflict")
+        if gen in self._manual_generation_outcomes and self._manual_generation_outcomes[gen].get("status") not in {
+            "superseded_by_native"
+        }:
+            return (session, "already_completed")
+        media = session.get("parsed_media")
+        if isinstance(media, ParsedMedia) and self.is_completion_in_flight(media):
+            return (session, "completion_in_flight")
+        if manual.get("completion_claimed"):
+            if manual.get("completion_interrupted"):
+                if automatic or not allow_interrupted_retry:
+                    return (session, "confirmation_required")
+                manual["completion_interrupted"] = False
+            else:
+                return (session, "completion_in_flight")
+        if manual.get("status") in {"confirmation_required", "legacy_stuck", "uncertain"} and not allow_stale:
+            return (session, "confirmation_required")
+        now = self._clock()
+        if automatic:
+            if (
+                manual.get("mode") != "timed"
+                or manual.get("auto_complete") is not True
+                or session.get("state") != "playing"
+                or manual.get("status") not in {"playing", "completion_due"}
+            ):
+                return (session, "not_due")
+            runtime_raw = manual.get("runtime_ms")
+            if not isinstance(runtime_raw, (int, float)) or isinstance(runtime_raw, bool) or runtime_raw <= 0:
+                return (session, "not_due")
+            threshold_pct = (
+                min(100.0, max(1.0, float(required_threshold_percent)))
+                if required_threshold_percent is not None
+                else float(manual.get("threshold_percent") or 90.0)
+            )
+            if required_threshold_percent is not None:
+                manual["threshold_percent"] = threshold_pct
+            elapsed_ms, discontinuity = self._manual_elapsed_details(session, now)
+            if discontinuity:
+                manual["active_elapsed_ms"] = elapsed_ms
+                manual["playing_since_utc"] = None
+                manual["due_at_utc"] = None
+                manual["status"] = "confirmation_required"
+                manual["reason_code"] = "clock_discontinuity_confirmation_required"
+                session["state"] = "paused"
+                session["updated_at"] = now
+                session.pop("_playing_since_monotonic", None)
+                self._save_state()
+                return (session, "confirmation_required")
+            required_ms = ceil(float(runtime_raw) * (threshold_pct / 100.0))
+            if elapsed_ms < required_ms:
+                if manual.get("status") == "completion_due":
+                    manual["status"] = "playing"
+                    manual["restored_catchup"] = False
+                manual["due_at_utc"] = now + max(0.0, (required_ms - elapsed_ms) / 1000.0)
+                self._save_state()
+                return (session, "not_due")
+            if isinstance(media, ParsedMedia) and self.has_overlapping_native_playback(media):
+                return (session, "superseded_by_native")
+        manual["completion_claimed"] = True
+        manual["completion_interrupted"] = False
+        manual["completion_operation_id"] = f"op-{uuid4().hex[:16]}"
+        manual["status"] = "completing"
+        manual["reason_code"] = reason_code
+        manual["watched_at"] = watched_at_utc if watched_at_utc is not None else now
+        session["scrobbled"] = True
+        session["updated_at"] = now
+        if self._allows_active_snapshot(session):
+            self._record_manual_telemetry(
+                "manual_completion_claim",
+                reason_code,
+                str(manual.get("correlation_id") or self._manual_correlation_id(gen)),
+            )
+        self._save_state()
+        return (session, "claimed")
+
+    def complete_manual_session(
+        self,
+        session_key: str,
+        generation: str,
+        *,
+        status: str,
+        reason_code: str,
+        destination_outcomes: dict[str, Any],
+        watched_at_iso: str | None = None,
+        finished_entry: dict[str, Any] | None = None,
+    ) -> bool:
+        """Finalize a claimed manual session, remove it from active playback, and record its terminal outcome."""
+        session = self.sessions.get(session_key)
+        if session is not None and session.get("_generation") != generation:
+            return False
+        manual = session.get("manual_playback") if isinstance(session, dict) else None
+        corr = (
+            str(manual.get("correlation_id") or self._manual_correlation_id(generation))
+            if isinstance(manual, dict)
+            else self._manual_correlation_id(generation)
+        )
+        was_visible = session is not None and self._allows_active_snapshot(session)
+        if session is not None:
+            self.sessions.pop(session_key, None)
+        self._record_manual_outcome(
+            generation,
+            status,
+            reason_code,
+            destination_outcomes=destination_outcomes,
+            watched_at=watched_at_iso,
+            correlation_id=corr,
+        )
+        if finished_entry is not None and status != "blocked_privacy" and session is not None:
+            media = session.get("parsed_media")
+            finished_snapshot = {
+                **finished_entry,
+                "_parsed_media": media,
+                "_first_observed_at": session.get("_first_observed_at", finished_entry.get("finished_at", 0.0)),
+            }
+            if self._allows_finished_snapshot(finished_snapshot):
+                self.recently_finished = finished_snapshot
+                was_visible = True
+        if was_visible and status != "blocked_privacy":
+            self._record_manual_telemetry("manual_completion_result", reason_code, corr)
+            for dest, outcome in destination_outcomes.items():
+                if not isinstance(outcome, dict):
+                    continue
+                self._record_manual_telemetry(
+                    "manual_destination",
+                    str(outcome.get("status") or "unknown"),
+                    corr,
+                    destination=str(dest),
+                    http_status=(int(outcome["http_status"]) if isinstance(outcome.get("http_status"), int) else None),
+                    item_confirmed=(
+                        bool(outcome["item_confirmed"]) if isinstance(outcome.get("item_confirmed"), bool) else None
+                    ),
+                    retry_disposition=(str(outcome["retry_disposition"]) if outcome.get("retry_disposition") else None),
+                )
+        self._save_state()
+        if was_visible:
+            self._notify_change("ended", session.get("username") if session is not None else None)
+        return True
+
+    def mark_manual_superseded(self, session_key: str, generation: str, *, now: float | None = None) -> bool:
+        """Hold a manual session as superseded by native playback, persist, and notify SSE subscribers."""
+        session = self.sessions.get(session_key)
+        if session is None or str(session.get("_generation") or "") != generation:
+            return False
+        manual = session.get("manual_playback")
+        if not isinstance(manual, dict):
+            return False
+        now_ts = self._clock() if now is None else now
+        elapsed_ms = self.manual_elapsed_ms(session, now_ts)
+        manual["active_elapsed_ms"] = elapsed_ms
+        manual["playing_since_utc"] = None
+        manual["due_at_utc"] = None
+        manual["auto_complete"] = False
+        manual["status"] = "superseded_by_native"
+        manual["reason_code"] = "native_playback_overlap_held"
+        session["state"] = "paused"
+        session["updated_at"] = now_ts
+        session.pop("_playing_since_monotonic", None)
+        corr = str(manual.get("correlation_id") or self._manual_correlation_id(generation))
+        self._record_manual_outcome(
+            generation,
+            "superseded_by_native",
+            "native_playback_overlap_held",
+            correlation_id=corr,
+        )
+        visible = self._allows_active_snapshot(session)
+        if visible:
+            self._record_manual_telemetry("manual_overlap", "native_playback_overlap_held", corr)
+        self._save_state()
+        if visible:
+            self._notify_change("updated", session.get("username"))
+        return True
+
+    def reconcile_native_overlap(self, native_media: ParsedMedia) -> list[dict[str, Any]]:
+        """Hold any manual session owned by the same user for the same canonical item as native playback."""
+        if native_media.server_type not in NATIVE_MEDIA_SERVERS:
+            return []
+        native_owner = native_media.username.strip().casefold()
+        if not native_owner:
+            return []
+        now = self._clock()
+        superseded: list[dict[str, Any]] = []
+        for session in list(self.sessions.values()):
+            manual = session.get("manual_playback")
+            if not isinstance(manual, dict) or manual.get("completion_claimed"):
+                continue
+            if manual.get("status") == "superseded_by_native":
+                continue
+            if str(session.get("username") or "").strip().casefold() != native_owner:
+                continue
+            manual_media = session.get("parsed_media")
+            if not isinstance(manual_media, ParsedMedia):
+                continue
+            if not self._same_item(native_media, manual_media, allow_legacy_slot=False):
+                continue
+            elapsed_ms, _ = self._manual_elapsed_details(session, now)
+            manual["active_elapsed_ms"] = elapsed_ms
+            manual["playing_since_utc"] = None
+            manual["due_at_utc"] = None
+            manual["auto_complete"] = False
+            manual["status"] = "superseded_by_native"
+            manual["reason_code"] = "native_playback_overlap_held"
+            session["state"] = "paused"
+            session["updated_at"] = now
+            session.pop("_playing_since_monotonic", None)
+            gen = str(session.get("_generation") or "")
+            corr = str(manual.get("correlation_id") or self._manual_correlation_id(gen))
+            if gen:
+                self._record_manual_outcome(
+                    gen, "superseded_by_native", "native_playback_overlap_held", correlation_id=corr
+                )
+            if self._allows_active_snapshot(session):
+                self._record_manual_telemetry("manual_overlap", "native_playback_overlap_held", corr)
+            superseded.append(session)
+        if superseded:
+            self._save_state()
+        return superseded
+
+    def has_overlapping_native_playback(self, manual_media: ParsedMedia) -> bool:
+        """Return whether native playback is active or recently claimed for the same owner and canonical item."""
+        owner = manual_media.username.strip().casefold()
+        if not owner:
+            return False
+        now = self._clock()
+        for session in self.sessions.values():
+            s_media = session.get("parsed_media")
+            if not isinstance(s_media, ParsedMedia) or s_media.server_type not in NATIVE_MEDIA_SERVERS:
+                continue
+            if str(s_media.username or "").strip().casefold() != owner:
+                continue
+            if self._same_item(s_media, manual_media, allow_legacy_slot=False):
+                return True
+        for _, claim_media, claimed_at in self._completion_claims.values():
+            if now - claimed_at > self.stale_timeout_seconds:
+                continue
+            if claim_media.server_type not in NATIVE_MEDIA_SERVERS:
+                continue
+            if str(claim_media.username or "").strip().casefold() != owner:
+                continue
+            if self._same_item(claim_media, manual_media, allow_legacy_slot=False):
+                return True
+        return False
+
+    def manual_playback_diagnostics(self, permits_time: Callable[[float], bool] | None = None) -> dict[str, Any]:
+        """Return sanitized manual playback lifecycle diagnostics excluding protected viewings and PII."""
+        counts = {
+            "timed": 0,
+            "start_only": 0,
+            "legacy_stuck": 0,
+            "paused": 0,
+            "confirmation_required": 0,
+            "superseded_by_native": 0,
+            "uncertain": 0,
+        }
+        for session in self.sessions.values():
+            manual = session.get("manual_playback")
+            if not isinstance(manual, dict):
+                continue
+            if not self._allows_active_snapshot(session):
+                continue
+            status = str(manual.get("status") or "")
+            mode = str(manual.get("mode") or "start_only")
+            if status == "legacy_stuck":
+                counts["legacy_stuck"] += 1
+            elif status == "uncertain":
+                counts["uncertain"] += 1
+            elif status == "confirmation_required":
+                counts["confirmation_required"] += 1
+            elif status == "superseded_by_native":
+                counts["superseded_by_native"] += 1
+            elif session.get("state") == "paused" or status == "paused":
+                counts["paused"] += 1
+            elif mode == "timed":
+                counts["timed"] += 1
+            else:
+                counts["start_only"] += 1
+        recent = [
+            dict(entry)
+            for entry in self._recent_manual_telemetry
+            if permits_time is None or permits_time(float(entry.get("recorded_at", 0.0)))
+        ]
+        filtered_counts: Counter[str] = Counter()
+        for recorded_at, count_key in self._manual_telemetry_records:
+            if permits_time is None or permits_time(recorded_at):
+                filtered_counts[count_key] += 1
+        return {
+            "schema_version": 3,
+            "active_manual_counts": counts,
+            "earliest_due_at": self.earliest_manual_due_at(visible_only=True),
+            "telemetry_counts": dict(filtered_counts),
+            "recent_events": recent,
+        }
+
     def get_heartbeat_candidates(self, interval_seconds: int = 600) -> list[dict[str, Any]]:
         """Return active streaming sessions in playing state that need keep-alive heartbeats."""
         now = self._clock()
@@ -1804,11 +2911,24 @@ class PlaybackManager:
         return candidates
 
     def _heartbeat_is_due(self, session: dict[str, Any], now: float, interval_seconds: int) -> bool:
+        manual = session.get("manual_playback")
+        if isinstance(manual, dict):
+            if manual.get("mode") != "timed" or manual.get("status") != "playing" or manual.get("completion_claimed"):
+                return False
+            runtime_raw = manual.get("runtime_ms")
+            if not isinstance(runtime_raw, (int, float)) or isinstance(runtime_raw, bool) or runtime_raw <= 0:
+                return False
+            elapsed_ms, discontinuity = self._manual_elapsed_details(session, now)
+            if discontinuity:
+                return False
+            threshold_pct = float(manual.get("threshold_percent") or 90.0)
+            if (elapsed_ms / float(runtime_raw)) * 100.0 >= threshold_pct:
+                return False
         updated_at = session.get("updated_at", 0)
         return (
             session.get("state") == "playing"
             and not session.get("scrobbled")
-            and now - updated_at <= self.stale_timeout_seconds
+            and now - updated_at <= self._manual_session_stale_limit(session)
             and now - session.get("last_heartbeat_at", updated_at) >= interval_seconds
             and self._allows_active_snapshot(session)
         )
@@ -1867,6 +2987,16 @@ class PlaybackManager:
             entry["player"] = ""
             entry["device"] = ""
             entry.pop("cowatch_override", None)
+            for field in (
+                "generation",
+                "selected_trackers",
+                "cowatch_intended",
+                "cowatch_partner",
+                "destination_outcomes",
+                "start_outcomes",
+                "activity_event_id",
+            ):
+                entry.pop(field, None)
         return entry
 
     def _allows_finished_snapshot(self, entry: dict[str, Any]) -> bool:
@@ -1887,6 +3017,10 @@ class PlaybackManager:
         self._completion_claims.clear()
         self._completion_suppression_counts.clear()
         self._recent_completion_suppressions.clear()
+        self._manual_generation_outcomes.clear()
+        self._manual_telemetry_counts.clear()
+        self._manual_telemetry_records.clear()
+        self._recent_manual_telemetry.clear()
         self._pending_plex_terminals.clear()
         self._pending_plex_terminal_records.clear()
         self._closed_plex_viewings.clear()

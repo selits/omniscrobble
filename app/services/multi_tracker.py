@@ -30,7 +30,12 @@ from app.plex_parser import ParsedMedia
 from app.services.anime_resolver import AnimeResolver
 from app.services.completion_policy import CompletionPolicy
 from app.services.eligibility import EligibilityPolicy
-from app.services.result_normalizer import normalize_result
+from app.services.result_normalizer import (
+    RetryDisposition,
+    delivery_outcome,
+    normalize_result,
+    trakt_history_confirmed,
+)
 from app.services.tracker_adapters import SimklDeliveryAdapter, TraktDeliveryAdapter
 from app.services.tracker_capabilities import TRACKER_REGISTRY, capability_skip_reason, project_tracker_status
 from app.transports import TransportFactory
@@ -60,6 +65,7 @@ class MultiTrackerManager:
         clock: Clock | None = None,
         transport_factory: TransportFactory | None = None,
         sleep: Sleep | None = None,
+        queue_mgr: Any = None,
     ) -> None:
         self._transport_factory = transport_factory
         self._sleep = resolve_sleep(sleep)
@@ -68,6 +74,7 @@ class MultiTrackerManager:
         self.task_factory = task_factory or asyncio.create_task
         self._settings = settings
         self.trakt_client = trakt_client
+        self.queue_mgr = queue_mgr
         self._completion_policy = CompletionPolicy(settings or self.settings, fallback_config=config)
         self.eligibility = eligibility_policy or EligibilityPolicy(
             media_filter=self.settings.is_media_allowed,
@@ -134,6 +141,30 @@ class MultiTrackerManager:
         if decision.code in ("media_filtered", "playback_event_superseded", "automation_rule_changed"):
             skipped[tracker] = {"status": "skipped", "reason": decision.reason}
         return decision.eligible
+
+    def _enqueue_secondary_if_transient(
+        self,
+        event_type: str,
+        payload: dict[str, Any],
+        res: Any,
+        media: ParsedMedia,
+    ) -> dict[str, Any] | None:
+        """Enqueue a secondary tracker request (AniList/MAL/TMDb) when failure is transient."""
+        queue_mgr = getattr(self, "queue_mgr", None)
+        if queue_mgr is None:
+            return None
+        error_result = res if isinstance(res, dict) else {"status": "error", "error": str(res)}
+        outcome = delivery_outcome(error_result, duplicate_sensitive=False)
+        if outcome.legacy_state != "failed" or outcome.retry == RetryDisposition.NONE:
+            return None
+        err_msg = str(error_result.get("error") or error_result.get("errors") or error_result)
+        item_id = queue_mgr.enqueue(
+            event_type,
+            payload,
+            error=err_msg,
+            eligibility_media=media,
+        )
+        return {"status": "queued", "queue_item_id": item_id, "error": err_msg}
 
     async def write_letterboxd_entry(
         self, media: ParsedMedia, rating: int | None, *, source_service: str | None = None
@@ -450,9 +481,31 @@ class MultiTrackerManager:
                             results["trackers"].remove("tmdb")
                             results["skipped"]["tmdb"] = tmdb_res
                         results["tmdb"] = tmdb_res
+                        queued = self._enqueue_secondary_if_transient(
+                            "tmdb_sync_watchlist",
+                            {
+                                "media_type": media.media_type,
+                                "tmdb_id": media.ids["tmdb"],
+                                "watchlist": True,
+                            },
+                            tmdb_res,
+                            media,
+                        )
+                        if queued is not None:
+                            results["tmdb"] = queued
                     except Exception as e:
                         logger.error("TMDb dispatch failed: %s", e)
-                        results["tmdb"] = {"status": "error", "error": str(e)}
+                        queued = self._enqueue_secondary_if_transient(
+                            "tmdb_sync_watchlist",
+                            {
+                                "media_type": media.media_type,
+                                "tmdb_id": media.ids["tmdb"],
+                                "watchlist": True,
+                            },
+                            {"status": "error", "error": str(e)},
+                            media,
+                        )
+                        results["tmdb"] = queued if queued is not None else {"status": "error", "error": str(e)}
 
             # ---------------------------------------------------------
             # 4. Anime Trackers (AniList, MyAnimeList)
@@ -496,7 +549,20 @@ class MultiTrackerManager:
                                 results["trackers"].remove("anilist")
                                 results["skipped"]["anilist"] = ani_res
                             results["anilist"] = ani_res
-                            if isinstance(ani_res, dict) and ani_res.get("status") == "error":
+                            ani_payload = {
+                                "media_id": resolved_anime["anilist_id"],
+                                "episode": resolved_anime.get("episode_number") or media.episode or 1,
+                                "total_episodes": resolved_anime.get("episodes"),
+                            }
+                            queued = self._enqueue_secondary_if_transient(
+                                "anilist_update_progress",
+                                ani_payload,
+                                ani_res,
+                                media,
+                            )
+                            if queued is not None:
+                                results["anilist"] = queued
+                            elif isinstance(ani_res, dict) and ani_res.get("status") == "error":
                                 err_msg = str(ani_res.get("errors", "AniList error"))
                                 self.task_factory(
                                     self.notifier.send_failure_alert(
@@ -511,7 +577,18 @@ class MultiTrackerManager:
                                 )
                         except Exception as e:
                             logger.error("AniList progress dispatch failed: %s", e)
-                            results["anilist"] = {"status": "error", "error": str(e)}
+                            ani_payload = {
+                                "media_id": resolved_anime["anilist_id"],
+                                "episode": resolved_anime.get("episode_number") or media.episode or 1,
+                                "total_episodes": resolved_anime.get("episodes"),
+                            }
+                            queued = self._enqueue_secondary_if_transient(
+                                "anilist_update_progress",
+                                ani_payload,
+                                {"status": "error", "error": str(e)},
+                                media,
+                            )
+                            results["anilist"] = queued if queued is not None else {"status": "error", "error": str(e)}
 
                     # MyAnimeList
                     if (
@@ -537,7 +614,20 @@ class MultiTrackerManager:
                                 results["trackers"].remove("myanimelist")
                                 results["skipped"]["myanimelist"] = mal_res
                             results["myanimelist"] = mal_res
-                            if isinstance(mal_res, dict) and mal_res.get("status") == "error":
+                            mal_payload = {
+                                "anime_id": resolved_anime["mal_id"],
+                                "episode": resolved_anime.get("episode_number") or media.episode or 1,
+                                "total_episodes": resolved_anime.get("episodes"),
+                            }
+                            queued = self._enqueue_secondary_if_transient(
+                                "mal_update_progress",
+                                mal_payload,
+                                mal_res,
+                                media,
+                            )
+                            if queued is not None:
+                                results["myanimelist"] = queued
+                            elif isinstance(mal_res, dict) and mal_res.get("status") == "error":
                                 err_msg = str(mal_res.get("error", "MAL error"))
                                 self.task_factory(
                                     self.notifier.send_failure_alert(
@@ -552,7 +642,20 @@ class MultiTrackerManager:
                                 )
                         except Exception as e:
                             logger.error("MAL progress dispatch failed: %s", e)
-                            results["myanimelist"] = {"status": "error", "error": str(e)}
+                            mal_payload = {
+                                "anime_id": resolved_anime["mal_id"],
+                                "episode": resolved_anime.get("episode_number") or media.episode or 1,
+                                "total_episodes": resolved_anime.get("episodes"),
+                            }
+                            queued = self._enqueue_secondary_if_transient(
+                                "mal_update_progress",
+                                mal_payload,
+                                {"status": "error", "error": str(e)},
+                                media,
+                            )
+                            results["myanimelist"] = (
+                                queued if queued is not None else {"status": "error", "error": str(e)}
+                            )
             except Exception as e:
                 logger.error("Anime scrobble resolution failed: %s", e)
 
@@ -564,6 +667,8 @@ class MultiTrackerManager:
         trakt_client: TraktClient,
         selected_trackers: Optional[list[str]] = None,
         watched_at: Optional[str] = None,
+        *,
+        require_item_confirmation: bool = False,
     ) -> dict[str, Any]:
         """Manually mark media as watched across chosen or all active cloud trackers."""
 
@@ -578,6 +683,9 @@ class MultiTrackerManager:
             "errors": {},
             "retryable_trackers": [],
             "tracker_error_codes": {},
+            "tracker_confirmations": {},
+            "tracker_http_statuses": {},
+            "unconfirmed_trackers": [],
             "retry_payloads": {},
         }
         if not targets:
@@ -600,19 +708,29 @@ class MultiTrackerManager:
                     "history",
                     adapter.write_history(history_payload),
                 )
+                trakt_norm = normalize_result(trakt_res)
+                if trakt_norm.status_code is not None:
+                    results["tracker_http_statuses"]["trakt"] = trakt_norm.status_code
                 if isinstance(trakt_res, dict) and trakt_res.get("send_blocked") is True:
                     results.setdefault("skipped", {})["trakt"] = trakt_res
                 elif isinstance(trakt_res, dict) and trakt_res.get("error"):
                     results["errors"]["trakt"] = trakt_res["error"]
-                    normalized = normalize_result(trakt_res)
-                    if normalized.retryable:
+                    results["tracker_confirmations"]["trakt"] = False
+                    if trakt_norm.retryable:
                         results["retryable_trackers"].append("trakt")
-                        results["tracker_error_codes"]["trakt"] = normalized.status_code
+                        results["tracker_error_codes"]["trakt"] = trakt_norm.status_code
                         results["retry_payloads"]["trakt"] = history_payload
                 else:
-                    results["synced_trackers"].append("trakt")
+                    trakt_confirmed = trakt_history_confirmed(trakt_res)
+                    results["tracker_confirmations"]["trakt"] = trakt_confirmed
+                    if trakt_confirmed is False or (require_item_confirmation and trakt_confirmed is not True):
+                        results["unconfirmed_trackers"].append("trakt")
+                        results["errors"]["trakt"] = "Trakt returned 2xx without confirming the watched item."
+                    else:
+                        results["synced_trackers"].append("trakt")
             except Exception as e:
                 results["errors"]["trakt"] = str(e)
+                results["tracker_confirmations"]["trakt"] = False
                 if normalize_result({"error": str(e)}).retryable:
                     results["retryable_trackers"].append("trakt")
                     results["retry_payloads"]["trakt"] = history_payload
@@ -642,18 +760,40 @@ class MultiTrackerManager:
                     "history",
                     SimklDeliveryAdapter(self.simkl_client).write_history(media, watched_at_ts),
                 )
+                simkl_norm = normalize_result(simkl_res)
+                if simkl_norm.status_code is not None:
+                    results["tracker_http_statuses"]["simkl"] = simkl_norm.status_code
                 if isinstance(simkl_res, dict) and simkl_res.get("send_blocked") is True:
                     results.setdefault("skipped", {})["simkl"] = simkl_res
                 elif isinstance(simkl_res, dict) and simkl_res.get("status") == "error":
                     results["errors"]["simkl"] = simkl_res.get("error", "Simkl sync error")
-                    normalized = normalize_result(simkl_res)
-                    if normalized.retryable:
+                    results["tracker_confirmations"]["simkl"] = False
+                    if simkl_norm.retryable:
                         results["retryable_trackers"].append("simkl")
-                        results["tracker_error_codes"]["simkl"] = normalized.status_code
+                        results["tracker_error_codes"]["simkl"] = simkl_norm.status_code
                 else:
-                    results["synced_trackers"].append("simkl")
+                    simkl_confirmed = simkl_res.get("item_confirmed") if isinstance(simkl_res, dict) else None
+                    simkl_payload = (
+                        simkl_res.get("data")
+                        if isinstance(simkl_res, dict) and isinstance(simkl_res.get("data"), dict)
+                        else simkl_res
+                    )
+                    has_item_confirmation_fields = isinstance(simkl_payload, dict) and any(
+                        key in simkl_payload for key in ("added", "not_found")
+                    )
+                    if simkl_confirmed is True:
+                        results["tracker_confirmations"]["simkl"] = True
+                        results["synced_trackers"].append("simkl")
+                    elif simkl_confirmed is False or has_item_confirmation_fields or require_item_confirmation:
+                        results["tracker_confirmations"]["simkl"] = False if simkl_confirmed is False else None
+                        results["unconfirmed_trackers"].append("simkl")
+                        results["errors"]["simkl"] = "Simkl returned 2xx without confirming the watched item."
+                    else:
+                        results["tracker_confirmations"]["simkl"] = None
+                        results["synced_trackers"].append("simkl")
             except Exception as e:
                 results["errors"]["simkl"] = str(e)
+                results["tracker_confirmations"]["simkl"] = False
                 if normalize_result({"error": str(e)}).retryable:
                     results["retryable_trackers"].append("simkl")
                 if not media._incognito_override_confirmed:
@@ -689,11 +829,33 @@ class MultiTrackerManager:
                     if isinstance(tmdb_res, dict) and tmdb_res.get("send_blocked") is True:
                         results.setdefault("skipped", {})["tmdb"] = tmdb_res
                     elif isinstance(tmdb_res, dict) and tmdb_res.get("status") == "error":
-                        results["errors"]["tmdb"] = tmdb_res.get("error", "TMDb sync error")
+                        tmdb_payload = {
+                            "media_type": media.media_type,
+                            "tmdb_id": media.ids["tmdb"],
+                            "watchlist": True,
+                        }
+                        queued = self._enqueue_secondary_if_transient(
+                            "tmdb_sync_watchlist", tmdb_payload, tmdb_res, media
+                        )
+                        if queued is not None:
+                            results.setdefault("queued", {})["tmdb"] = queued
+                        else:
+                            results["errors"]["tmdb"] = tmdb_res.get("error", "TMDb sync error")
                     else:
                         results["synced_trackers"].append("tmdb")
                 except Exception as e:
-                    results["errors"]["tmdb"] = str(e)
+                    tmdb_payload = {
+                        "media_type": media.media_type,
+                        "tmdb_id": media.ids["tmdb"],
+                        "watchlist": True,
+                    }
+                    queued = self._enqueue_secondary_if_transient(
+                        "tmdb_sync_watchlist", tmdb_payload, {"status": "error", "error": str(e)}, media
+                    )
+                    if queued is not None:
+                        results.setdefault("queued", {})["tmdb"] = queued
+                    else:
+                        results["errors"]["tmdb"] = str(e)
 
         # 4. Letterboxd Diary (Movies Only)
         if (
@@ -749,11 +911,33 @@ class MultiTrackerManager:
                         if isinstance(ani_res, dict) and ani_res.get("send_blocked") is True:
                             results.setdefault("skipped", {})["anilist"] = ani_res
                         elif isinstance(ani_res, dict) and ani_res.get("status") == "error":
-                            results["errors"]["anilist"] = str(ani_res.get("errors", "AniList error"))
+                            ani_payload = {
+                                "media_id": resolved["anilist_id"],
+                                "episode": resolved.get("episode_number") or media.episode or 1,
+                                "total_episodes": resolved.get("episodes"),
+                            }
+                            queued = self._enqueue_secondary_if_transient(
+                                "anilist_update_progress", ani_payload, ani_res, media
+                            )
+                            if queued is not None:
+                                results.setdefault("queued", {})["anilist"] = queued
+                            else:
+                                results["errors"]["anilist"] = str(ani_res.get("errors", "AniList error"))
                         else:
                             results["synced_trackers"].append("anilist")
                     except Exception as e:
-                        results["errors"]["anilist"] = str(e)
+                        ani_payload = {
+                            "media_id": resolved["anilist_id"],
+                            "episode": resolved.get("episode_number") or media.episode or 1,
+                            "total_episodes": resolved.get("episodes"),
+                        }
+                        queued = self._enqueue_secondary_if_transient(
+                            "anilist_update_progress", ani_payload, {"status": "error", "error": str(e)}, media
+                        )
+                        if queued is not None:
+                            results.setdefault("queued", {})["anilist"] = queued
+                        else:
+                            results["errors"]["anilist"] = str(e)
 
                 # MyAnimeList
                 if (
@@ -777,11 +961,33 @@ class MultiTrackerManager:
                         if isinstance(mal_res, dict) and mal_res.get("send_blocked") is True:
                             results.setdefault("skipped", {})["myanimelist"] = mal_res
                         elif isinstance(mal_res, dict) and mal_res.get("status") == "error":
-                            results["errors"]["myanimelist"] = str(mal_res.get("error", "MAL error"))
+                            mal_payload = {
+                                "anime_id": resolved["mal_id"],
+                                "episode": resolved.get("episode_number") or media.episode or 1,
+                                "total_episodes": resolved.get("episodes"),
+                            }
+                            queued = self._enqueue_secondary_if_transient(
+                                "mal_update_progress", mal_payload, mal_res, media
+                            )
+                            if queued is not None:
+                                results.setdefault("queued", {})["myanimelist"] = queued
+                            else:
+                                results["errors"]["myanimelist"] = str(mal_res.get("error", "MAL error"))
                         else:
                             results["synced_trackers"].append("myanimelist")
                     except Exception as e:
-                        results["errors"]["myanimelist"] = str(e)
+                        mal_payload = {
+                            "anime_id": resolved["mal_id"],
+                            "episode": resolved.get("episode_number") or media.episode or 1,
+                            "total_episodes": resolved.get("episodes"),
+                        }
+                        queued = self._enqueue_secondary_if_transient(
+                            "mal_update_progress", mal_payload, {"status": "error", "error": str(e)}, media
+                        )
+                        if queued is not None:
+                            results.setdefault("queued", {})["myanimelist"] = queued
+                        else:
+                            results["errors"]["myanimelist"] = str(e)
         except Exception as e:
             logger.warning("Anime resolution exception during manual scrobble: %s", e)
 
@@ -883,10 +1089,27 @@ class MultiTrackerManager:
                     tmdb_id=media.ids["tmdb"],
                     rating=rating,
                 )
-                results["tmdb"] = tmdb_res
+                tmdb_payload = {
+                    "media_type": media.media_type,
+                    "tmdb_id": media.ids["tmdb"],
+                    "rating": rating,
+                }
+                queued = self._enqueue_secondary_if_transient("tmdb_sync_rating", tmdb_payload, tmdb_res, media)
+                results["tmdb"] = queued if queued is not None else tmdb_res
             except Exception as e:
                 logger.error("TMDb rating dispatch failed: %s", e)
-                results["tmdb"] = {"status": "error", "error": str(e)}
+                tmdb_payload = {
+                    "media_type": media.media_type,
+                    "tmdb_id": media.ids["tmdb"],
+                    "rating": rating,
+                }
+                queued = self._enqueue_secondary_if_transient(
+                    "tmdb_sync_rating",
+                    tmdb_payload,
+                    {"status": "error", "error": str(e)},
+                    media,
+                )
+                results["tmdb"] = queued if queued is not None else {"status": "error", "error": str(e)}
 
         # 4. Letterboxd Rating (Movies Only — also writes a dated diary entry)
         if media.media_type == "movie" and "letterboxd" in targets:
@@ -922,10 +1145,27 @@ class MultiTrackerManager:
                             media_id=resolved_anime["anilist_id"],
                             rating=float(rating),
                         )
-                        results["anilist"] = ani_res
+                        ani_payload = {
+                            "media_id": resolved_anime["anilist_id"],
+                            "rating": float(rating),
+                        }
+                        queued = self._enqueue_secondary_if_transient(
+                            "anilist_update_rating", ani_payload, ani_res, media
+                        )
+                        results["anilist"] = queued if queued is not None else ani_res
                     except Exception as e:
                         logger.error("AniList rating dispatch failed: %s", e)
-                        results["anilist"] = {"status": "error", "error": str(e)}
+                        ani_payload = {
+                            "media_id": resolved_anime["anilist_id"],
+                            "rating": float(rating),
+                        }
+                        queued = self._enqueue_secondary_if_transient(
+                            "anilist_update_rating",
+                            ani_payload,
+                            {"status": "error", "error": str(e)},
+                            media,
+                        )
+                        results["anilist"] = queued if queued is not None else {"status": "error", "error": str(e)}
 
                 # MyAnimeList Rating
                 if (
@@ -941,10 +1181,25 @@ class MultiTrackerManager:
                             anime_id=resolved_anime["mal_id"],
                             rating=rating,
                         )
-                        results["myanimelist"] = mal_res
+                        mal_payload = {
+                            "anime_id": resolved_anime["mal_id"],
+                            "rating": rating,
+                        }
+                        queued = self._enqueue_secondary_if_transient("mal_update_rating", mal_payload, mal_res, media)
+                        results["myanimelist"] = queued if queued is not None else mal_res
                     except Exception as e:
                         logger.error("MAL rating dispatch failed: %s", e)
-                        results["myanimelist"] = {"status": "error", "error": str(e)}
+                        mal_payload = {
+                            "anime_id": resolved_anime["mal_id"],
+                            "rating": rating,
+                        }
+                        queued = self._enqueue_secondary_if_transient(
+                            "mal_update_rating",
+                            mal_payload,
+                            {"status": "error", "error": str(e)},
+                            media,
+                        )
+                        results["myanimelist"] = queued if queued is not None else {"status": "error", "error": str(e)}
         except Exception as e:
             logger.error("Anime rating dispatch exception: %s", e)
 
