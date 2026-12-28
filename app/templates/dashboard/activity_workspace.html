@@ -51,6 +51,11 @@
                     <button type="button" class="activity-filter-chip" aria-pressed="false" onclick="setActivityFilter('status', 'queued', this)">In Queue</button>
                     <button type="button" class="activity-filter-chip" aria-pressed="false" onclick="setActivityFilter('status', 'failed', this)">Failed</button>
                 </div>
+                <div class="activity-filter-group" role="group" aria-label="Filter by playback source">
+                    <button type="button" class="activity-filter-chip" aria-pressed="true" onclick="setActivityFilter('sourceType', 'all', this)">All origins</button>
+                    <button type="button" class="activity-filter-chip" aria-pressed="false" onclick="setActivityFilter('sourceType', 'stream', this)">Stream</button>
+                    <button type="button" class="activity-filter-chip" aria-pressed="false" onclick="setActivityFilter('sourceType', 'manual_reconcile', this)">Reconciled</button>
+                </div>
                 <select id="activity-user-filter" class="activity-search" aria-label="Filter activity by user" onchange="setActivityUser(this.value)">
                     <option value="">All users</option>
                 </select>

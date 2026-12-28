@@ -14,6 +14,34 @@ ACTIVITY_SESSION_KEY = "_incognito_session"
 ActivityProjection = Callable[[list[dict[str, Any]]], list[dict[str, Any]]]
 LogTimeFilter = Callable[[str | None], bool]
 
+_SOURCE_TYPES = frozenset({"stream", "manual_reconcile"})
+_STREAM_EVENTS = frozenset({"media.play", "media.pause", "media.resume", "media.stop"})
+_MANUAL_RECONCILE_EVENTS = frozenset({"manual.scrobble", "reconciliation", "reverse_sync"})
+_MANUAL_RECONCILE_ACTIONS = frozenset({"mark_watched", "manual_scrobble", "reconcile"})
+
+
+def classify_event_source_type(
+    event: str | None,
+    *,
+    server: str | None = None,
+    action: str | None = None,
+    has_active_session: bool = False,
+) -> str | None:
+    """Classify playback origin as 'stream' (real play) vs 'manual_reconcile'."""
+    ev = str(event or "").strip().lower()
+    srv = str(server or "").strip().lower()
+    act = str(action or "").strip().lower()
+    if srv == "tautulli" or ev in _STREAM_EVENTS:
+        return "stream"
+    if ev == "media.scrobble":
+        return "stream" if has_active_session else "manual_reconcile"
+    if ev in _MANUAL_RECONCILE_EVENTS:
+        return "manual_reconcile"
+    if act in _MANUAL_RECONCILE_ACTIONS and not has_active_session and srv != "tautulli":
+        return "manual_reconcile"
+    return None
+
+
 _FILTER_LOG = re.compile(
     r"^(?:\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} \[\w+\] plex_trakt_scrobbler: )?"
     r"Rules filter: bypassing event '([^'\r\n]*)' for '"
@@ -57,10 +85,12 @@ def project_dashboard_activity(
         else {}
     )
     row = {key: event.get(key) for key in ("timestamp", "event", "action", "title", "type", "progress")}
+    raw_source_type = event.get("source_type")
     row.update(
         user=event.get("user") if member else mask_username(event.get("user")),
         is_anime=bool(event.get("is_anime")),
         show_title=event.get("show_title") if member else None,
+        source_type=raw_source_type if isinstance(raw_source_type, str) and raw_source_type in _SOURCE_TYPES else None,
         tracker_delivery=delivery,
         delivery_status=_visible_status(event.get("delivery_status")),
         result_status=_visible_status(event.get("result_status")),

@@ -105,6 +105,9 @@ def handlers(events, tmp_path, monkeypatch):
         execute_cowatch_sync=AsyncMock(),
         on_events_cleared=Mock(),
         up_next_mgr=None,
+        anilist_client=None,
+        mal_client=None,
+        tmdb_client=None,
     )
     values["demo_mgr"].get_demo_events.return_value = [{"title": "demo film"}, {"title": "second demo"}]
     values["demo_mgr"].get_demo_webhook_debug_history.return_value = [{"id": "demo-entry"}]

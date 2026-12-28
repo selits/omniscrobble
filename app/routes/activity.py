@@ -38,15 +38,28 @@ class ActivityHandlers:
     up_next_mgr: UpNextManager | None = None
     on_events_cleared: Callable[[], Any] | None = None
 
-    def get_events(self, request: Request, limit: Optional[int] = None, offset: int = 0) -> dict[str, Any]:
+    def get_events(
+        self,
+        request: Request,
+        limit: Optional[int] = None,
+        offset: int = 0,
+        source_type: Optional[str] = None,
+    ) -> dict[str, Any]:
+        normalized_source_type = (source_type or "").strip().lower()
+        if normalized_source_type not in {"stream", "manual_reconcile"}:
+            normalized_source_type = ""
         if request.query_params.get("demo") == "true":
             all_demo = self.demo_mgr.get_demo_events()
+            if normalized_source_type:
+                all_demo = [ev for ev in all_demo if ev.get("source_type") == normalized_source_type]
             total_demo = len(all_demo)
             paged_demo = all_demo[offset : offset + limit] if limit is not None else all_demo
             return {"events": paged_demo, "total": total_demo}
         principal = self.get_dashboard_principal(request)
         is_admin = bool(principal and principal.role == "admin")
         raw_events = self.project_activity(list(self.recent_events))
+        if normalized_source_type:
+            raw_events = [ev for ev in raw_events if ev.get("source_type") == normalized_source_type]
         if principal and principal.role == "member":
             raw_events = [
                 event
@@ -75,6 +88,7 @@ class ActivityHandlers:
                 if not show and ev.get("media_payload") and ev.get("media_payload", {}).get("media_type") == "show":
                     show = ev["media_payload"].get("title")
                 ev["is_cowatch_show"] = self.cowatch_mgr.is_cowatch_show(show) if show else False
+                ev.setdefault("source_type", None)
         if limit is not None:
             events = events[offset : offset + limit]
         return {"events": events, "total": total_count}
