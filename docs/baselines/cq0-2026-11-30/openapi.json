@@ -2366,6 +2366,18 @@
             ],
             "title": "External Url"
           },
+          "keep_safe": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep Safe"
+          },
           "letterboxd_local_diary": {
             "anyOf": [
               {
@@ -6830,6 +6842,23 @@
         "tags": [
           "Incognito"
         ]
+      }
+    },
+    "/api/keep-safe/sync": {
+      "post": {
+        "description": "Trigger an immediate Keep-Safe Plex label sync.",
+        "operationId": "trigger_keep_safe_sync_endpoint_api_keep_safe_sync_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Trigger Keep Safe Sync Endpoint"
       }
     },
     "/api/letterboxd/diary": {

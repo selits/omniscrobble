@@ -86,6 +86,54 @@
                             <input type="number" id="settings-max-event-history" min="10" max="5000" value="100" class="u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-10px u-color-text-main u-font-size-12px" style="width: 110px;" />
                         </div>
                     </section>
+                    <section id="settings-keep-safe-section" class="u-background-bg-subtle u-border-1px-solid-var-border-color u-border-radius-8px u-padding-14px">
+                        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+                            <h4 class="u-margin-0 u-font-size-14px u-color-text-heading">Keep-Safe Plex Label Sync</h4>
+                            <button type="button" id="settings-keep-safe-run-btn" class="btn-sm" onclick="triggerKeepSafeSyncNow(this)">Run Sync Now</button>
+                        </div>
+                        <p class="u-margin-0-0-12px u-font-size-12px u-color-text-muted">Daily sync applying a Plex label (preserving existing labels) to protected TV shows from Trakt, Simkl, or MDBList. Aborts removals on API error or empty list.</p>
+                        <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
+                            <label class="backup-schedule-toggle" style="margin-bottom: 4px;">
+                                <input type="checkbox" id="settings-keep-safe-enabled" />
+                                <span>Enable daily Keep-Safe sync</span>
+                            </label>
+                            <label class="u-display-flex u-flex-direction-column u-gap-4px u-font-size-11px u-color-text-heading">
+                                <span>Plex Label</span>
+                                <input type="text" id="settings-keep-safe-label" value="keep" placeholder="keep" class="u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-12px" style="width: 120px;" />
+                            </label>
+                            <label class="u-display-flex u-flex-direction-column u-gap-4px u-font-size-11px u-color-text-heading">
+                                <span>Source Type</span>
+                                <select id="settings-keep-safe-source-type" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-12px">
+                                    <option value="">Disabled / Unset</option>
+                                    <option value="trakt_list">Trakt List</option>
+                                    <option value="trakt_watchlist">Trakt Watchlist</option>
+                                    <option value="simkl_watchlist">Simkl Watchlist</option>
+                                    <option value="mdblist_url">MDBList URL</option>
+                                </select>
+                            </label>
+                            <label class="u-display-flex u-flex-direction-column u-gap-4px u-font-size-11px u-color-text-heading">
+                                <span>Trakt List Slug</span>
+                                <input type="text" id="settings-keep-safe-list-slug" placeholder="keep" class="u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-12px" style="width: 140px;" />
+                            </label>
+                            <label class="u-display-flex u-flex-direction-column u-gap-4px u-font-size-11px u-color-text-heading">
+                                <span>Trakt Owner</span>
+                                <input type="text" id="settings-keep-safe-list-username" placeholder="me" class="u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-12px" style="width: 120px;" />
+                            </label>
+                            <label class="u-display-flex u-flex-direction-column u-gap-4px u-font-size-11px u-color-text-heading">
+                                <span>MDBList URL</span>
+                                <input type="url" id="settings-keep-safe-mdblist-url" placeholder="https://mdblist.com/lists/..." class="u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-12px" style="width: 240px;" />
+                            </label>
+                            <label class="u-display-flex u-flex-direction-column u-gap-4px u-font-size-11px u-color-text-heading">
+                                <span>Sync Time (HH:MM)</span>
+                                <input type="text" id="settings-keep-safe-sync-time" value="02:45" placeholder="02:45" class="u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-12px" style="width: 110px;" />
+                            </label>
+                            <label class="u-display-flex u-flex-direction-column u-gap-4px u-font-size-11px u-color-text-heading">
+                                <span>Timezone (IANA)</span>
+                                <input type="text" id="settings-keep-safe-sync-timezone" value="UTC" placeholder="America/Los_Angeles" class="u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-12px" style="width: 180px;" />
+                            </label>
+                        </div>
+                        <p id="settings-keep-safe-status" class="recovery-checks-updated" aria-live="polite"></p>
+                    </section>
                 </div>
                 <!-- COMPONENT:settings_servers -->
 

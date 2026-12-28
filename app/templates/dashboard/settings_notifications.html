@@ -35,6 +35,28 @@
                         <p class="settings-field-help">These toggles only control notifications. To stop Trakt collection writes, use <strong>Automatic collection adds</strong> under Trackers &amp; Scrobblers.</p>
                     </div>
 
+                    <!-- Queue Safety Check -->
+                    <div id="settings-queue-safety-section" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
+                        <div class="u-font-size-13px u-font-weight-600 u-color-text-heading u-margin-bottom-6px u-display-flex u-align-items-center u-gap-6px">
+                            <span>🛡️</span> Queue Safety Check
+                        </div>
+                        <p class="settings-field-help u-margin-top-0">Flag pending items older than the threshold and optionally trigger a once-per-day pre-cleanup alert using an IANA timezone (bypasses the normal alert cooldown).</p>
+                        <div class="u-display-flex u-flex-wrap-wrap u-gap-10px u-align-items-end">
+                            <label class="u-display-flex u-flex-direction-column u-gap-4px u-font-size-11px u-color-text-heading">
+                                <span>Stale Pending Threshold (min)</span>
+                                <input type="number" id="settings-queue-stalled-minutes" min="1" value="120" class="u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-12px" style="width: 140px;" />
+                            </label>
+                            <label class="u-display-flex u-flex-direction-column u-gap-4px u-font-size-11px u-color-text-heading">
+                                <span>Daily Check Time (HH:MM)</span>
+                                <input type="text" id="settings-queue-safety-time" placeholder="02:30" class="u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-12px" style="width: 120px;" />
+                            </label>
+                            <label class="u-display-flex u-flex-direction-column u-gap-4px u-font-size-11px u-color-text-heading">
+                                <span>Timezone (IANA)</span>
+                                <input type="text" id="settings-queue-safety-timezone" placeholder="America/Los_Angeles" class="u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-12px" style="width: 190px;" />
+                            </label>
+                        </div>
+                    </div>
+
                     <!-- Granular Failure Alerts & Deduplication -->
                     <div id="settings-failure-alerts-section" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
                         <div class="u-display-flex u-justify-content-space-between u-align-items-center u-flex-wrap-wrap u-gap-6px u-margin-bottom-6px">

@@ -656,6 +656,29 @@
                         ? Boolean(notifs.notify_on_token_expiry)
                         : true;
                 }
+                const queueStalledMin = document.getElementById('settings-queue-stalled-minutes');
+                const queueSafetyTime = document.getElementById('settings-queue-safety-time');
+                const queueSafetyTz = document.getElementById('settings-queue-safety-timezone');
+                if (queueStalledMin) queueStalledMin.value = String(notifs.queue_stalled_pending_minutes || 120);
+                if (queueSafetyTime) queueSafetyTime.value = String(notifs.queue_safety_check_time || '');
+                if (queueSafetyTz) queueSafetyTz.value = String(notifs.queue_safety_check_timezone || 'UTC');
+                const keepSafe = data.keep_safe || {};
+                const ksEnabled = document.getElementById('settings-keep-safe-enabled');
+                const ksLabel = document.getElementById('settings-keep-safe-label');
+                const ksSource = document.getElementById('settings-keep-safe-source-type');
+                const ksSlug = document.getElementById('settings-keep-safe-list-slug');
+                const ksOwner = document.getElementById('settings-keep-safe-list-username');
+                const ksMdb = document.getElementById('settings-keep-safe-mdblist-url');
+                const ksTime = document.getElementById('settings-keep-safe-sync-time');
+                const ksTz = document.getElementById('settings-keep-safe-sync-timezone');
+                if (ksEnabled) ksEnabled.checked = Boolean(keepSafe.enabled);
+                if (ksLabel) ksLabel.value = String(keepSafe.label || 'keep');
+                if (ksSource) ksSource.value = String(keepSafe.source_type || '');
+                if (ksSlug) ksSlug.value = String(keepSafe.list_slug || '');
+                if (ksOwner) ksOwner.value = String(keepSafe.list_username || '');
+                if (ksMdb) ksMdb.value = String(keepSafe.mdblist_url || '');
+                if (ksTime) ksTime.value = String(keepSafe.sync_time || '02:45');
+                if (ksTz) ksTz.value = String(keepSafe.sync_timezone || 'UTC');
                 const failureAlerts = notifs.failure_alerts || {};
                 const faCategories = failureAlerts.categories || {};
                 for (const cat of FAILURE_ALERT_CATEGORIES) {
@@ -848,6 +871,16 @@
                         enabled: Boolean(document.getElementById('settings-backup-schedule-enabled')?.checked),
                         interval_hours: parseInt(document.getElementById('settings-backup-schedule-interval')?.value, 10) || 24,
                     },
+                    keep_safe: {
+                        enabled: Boolean(document.getElementById('settings-keep-safe-enabled')?.checked),
+                        label: document.getElementById('settings-keep-safe-label')?.value.trim() || 'keep',
+                        source_type: document.getElementById('settings-keep-safe-source-type')?.value || '',
+                        list_slug: document.getElementById('settings-keep-safe-list-slug')?.value.trim() || '',
+                        list_username: document.getElementById('settings-keep-safe-list-username')?.value.trim() || '',
+                        mdblist_url: document.getElementById('settings-keep-safe-mdblist-url')?.value.trim() || '',
+                        sync_time: document.getElementById('settings-keep-safe-sync-time')?.value.trim() || '02:45',
+                        sync_timezone: document.getElementById('settings-keep-safe-sync-timezone')?.value.trim() || 'UTC',
+                    },
                     backup_retention_count: Math.max(1, Math.min(50, parseInt(document.getElementById('settings-backup-retention-count')?.value, 10) || 5)),
                     anime_auto_detect: Boolean(document.getElementById('settings-anime-auto-detect')?.checked),
                     background_cloud_sync_interval_hours: Math.max(
@@ -950,6 +983,12 @@
                         notify_on_failure: Boolean(document.getElementById('settings-notif-failure-check')?.checked),
                         notify_on_queue_stalled: Boolean(document.getElementById('settings-notif-queue-stalled-check')?.checked),
                         notify_on_token_expiry: Boolean(document.getElementById('settings-notif-token-expiry-check')?.checked),
+                        queue_stalled_pending_minutes: Math.max(
+                            1,
+                            parseInt(document.getElementById('settings-queue-stalled-minutes')?.value, 10) || 120
+                        ),
+                        queue_safety_check_time: document.getElementById('settings-queue-safety-time')?.value.trim() || '',
+                        queue_safety_check_timezone: document.getElementById('settings-queue-safety-timezone')?.value.trim() || 'UTC',
                         notification_routes: Object.fromEntries(['scrobble', 'rate', 'collection', 'arr_add', 'playback_start', 'queue_recovery', 'token_expiry', 'digest', 'failure'].map(event => [event, {
                             destinations: Array.from(document.getElementById(`settings-notif-route-${event}-destinations`)?.selectedOptions || []).map(option => option.value),
                             severity: document.getElementById(`settings-notif-route-${event}-severity`)?.value || 'normal',
@@ -2054,6 +2093,25 @@
             }
         }
 
+        async function triggerKeepSafeSyncNow(btn) {
+            const statusEl = document.getElementById('settings-keep-safe-status');
+            if (btn) btn.disabled = true;
+            if (statusEl) statusEl.textContent = 'Running Keep-Safe Plex label sync…';
+            try {
+                const res = await apiJson('/api/keep-safe/sync', { method: 'POST' });
+                if (!statusEl) return;
+                if (res.status === 'ok' || res.status === 'partial') {
+                    statusEl.textContent = `Synced (${res.status}): ${res.matched ?? 0} matched, ${res.added ?? 0} labeled, ${res.removed ?? 0} removed${res.errors ? `, ${res.errors} error(s)` : ''}.`;
+                } else {
+                    statusEl.textContent = `${res.status || 'skipped'}: ${res.reason || 'No changes made.'}`;
+                }
+            } catch (err) {
+                if (statusEl) statusEl.textContent = `Error: ${err.message || 'Keep-Safe sync failed.'}`;
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
         export {
             addArrListSource,
             closeReconcileSettingsModal,
@@ -2094,5 +2152,6 @@
             toggleServerFromSettings,
             toggleSyncCollectionFromSettings,
             toggleTrackerFromSettings,
+            triggerKeepSafeSyncNow,
             triggerWeeklyDigestNow,
         };

@@ -15,6 +15,7 @@ from app.services.settings_domains import (
     AcquisitionSettings,
     BackupScheduleSettings,
     FailureAlertSettings,
+    KeepSafeSettings,
     MediaRules,
     NotificationSettings,
     ReconciliationSettings,
@@ -100,11 +101,28 @@ def default_notifications(config: type[Config]) -> NotificationSettings:
         "notify_on_failure": bool(getattr(config, "NOTIFY_ON_FAILURE", True)),
         "notify_on_queue_stalled": bool(getattr(config, "NOTIFY_ON_QUEUE_STALLED", True)),
         "notify_on_token_expiry": bool(getattr(config, "NOTIFY_ON_TOKEN_EXPIRY", True)),
+        "queue_stalled_pending_minutes": max(1, int(getattr(config, "QUEUE_STALLED_PENDING_MINUTES", 120))),
+        "queue_safety_check_time": str(getattr(config, "QUEUE_SAFETY_CHECK_TIME", "") or ""),
+        "queue_safety_check_timezone": str(getattr(config, "QUEUE_SAFETY_CHECK_TIMEZONE", "UTC") or "UTC"),
         "notification_routes": {
             event: {"destinations": sorted(NOTIFICATION_CHANNELS), "severity": "normal", "profiles": []}
             for event in NOTIFICATION_ROUTE_EVENTS
         },
         "failure_alerts": default_failure_alerts(),
+    }
+
+
+def default_keep_safe(config: type[Config]) -> KeepSafeSettings:
+    """Detect initial Keep-Safe Plex label sync settings from Config."""
+    return {
+        "enabled": bool(getattr(config, "KEEP_SAFE_ENABLED", False)),
+        "label": str(getattr(config, "KEEP_SAFE_LABEL", "keep") or "keep").strip() or "keep",
+        "source_type": str(getattr(config, "KEEP_SAFE_SOURCE_TYPE", "") or "").strip().lower(),
+        "list_slug": str(getattr(config, "KEEP_SAFE_LIST_SLUG", "") or "").strip(),
+        "list_username": str(getattr(config, "KEEP_SAFE_LIST_USERNAME", "") or "").strip(),
+        "mdblist_url": str(getattr(config, "KEEP_SAFE_MDBLIST_URL", "") or "").strip(),
+        "sync_time": str(getattr(config, "KEEP_SAFE_SYNC_TIME", "02:45") or "02:45").strip() or "02:45",
+        "sync_timezone": str(getattr(config, "KEEP_SAFE_SYNC_TIMEZONE", "UTC") or "UTC").strip() or "UTC",
     }
 
 

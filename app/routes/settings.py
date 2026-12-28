@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -46,6 +46,7 @@ class SettingsUpdateRequest(BaseModel):
     rules: Optional[dict[str, Any]] = None
     notifications: Optional[dict[str, Any]] = None
     backup_schedule: Optional[dict[str, Any]] = None
+    keep_safe: Optional[dict[str, Any]] = None
     session_polling: Optional[dict[str, Any]] = None
     logs: Optional[dict[str, int]] = None
     multi_server_mirroring: Optional[bool] = None
@@ -107,6 +108,16 @@ def _demo_settings_payload() -> dict[str, Any]:
         "letterboxd_local_diary": True,
         "multi_server_mirroring": False,
         "backup_schedule": {"enabled": False, "interval_hours": 24},
+        "keep_safe": {
+            "enabled": False,
+            "label": "keep",
+            "source_type": "",
+            "list_slug": "",
+            "list_username": "",
+            "mdblist_url": "",
+            "sync_time": "02:45",
+            "sync_timezone": "UTC",
+        },
         "backup_retention_count": 5,
         "session_polling": {
             "enabled": False,
@@ -163,6 +174,7 @@ class SettingsHandlers:
     digest_mgr: DigestManager
     is_admin_request: Callable[[Request], bool]
     invalidate_arr_acquisition_config_cache: Callable[[], None]
+    run_keep_safe_sync: Optional[Callable[[], Awaitable[dict[str, Any]]]] = None
 
     def get_settings_endpoint(self, request: Request) -> dict[str, Any]:
         """Retrieve current runtime enablement settings for servers and trackers."""
@@ -537,6 +549,24 @@ class SettingsHandlers:
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         return await self.digest_mgr.send_digest()
 
+    async def trigger_keep_safe_sync_endpoint(self, request: Request) -> dict[str, Any]:
+        """Trigger an immediate Keep-Safe Plex label sync."""
+        if request.query_params.get("demo") == "true":
+            return {
+                "status": "ok",
+                "label": "keep",
+                "list_count": 3,
+                "matched": 3,
+                "added": 1,
+                "removed": 0,
+                "errors": 0,
+            }
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        if self.run_keep_safe_sync is None:
+            return {"status": "skipped", "reason": "Keep-safe sync is unavailable."}
+        return await self.run_keep_safe_sync()
+
 
 _ROUTES = (
     ("/api/settings", "get_settings_endpoint", ["GET"]),
@@ -547,6 +577,7 @@ _ROUTES = (
     ("/api/notifications/incidents", "get_notification_incidents_endpoint", ["GET"]),
     ("/api/notifications/incidents/{incident_key}/reset", "reset_notification_incident_endpoint", ["POST"]),
     ("/api/notifications/digest", "trigger_weekly_digest_endpoint", ["POST"]),
+    ("/api/keep-safe/sync", "trigger_keep_safe_sync_endpoint", ["POST"]),
     ("/api/settings/save-all", "save_all_settings_alias", ["POST"]),
     ("/api/settings/rules", "get_rules_endpoint", ["GET"]),
     ("/api/settings/rules", "update_rules_endpoint", ["POST"]),

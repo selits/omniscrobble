@@ -701,6 +701,7 @@ class ProductionRuntime:
                     "get_notification_incidents_endpoint": self.get_notification_incidents_endpoint,
                     "reset_notification_incident_endpoint": self.reset_notification_incident_endpoint,
                     "trigger_weekly_digest_endpoint": self.trigger_weekly_digest_endpoint,
+                    "trigger_keep_safe_sync_endpoint": self.trigger_keep_safe_sync_endpoint,
                     "save_all_settings_alias": self.save_all_settings_alias,
                     "get_rules_endpoint": self.get_rules_endpoint,
                     "update_rules_endpoint": self.update_rules_endpoint,
@@ -1462,6 +1463,7 @@ class ProductionRuntime:
             trakt_client=self.trakt,
             simkl_client=self.simkl,
             transport_factory=self.application_services.transport_factory,
+            settings_mgr=self.settings_mgr,
         )
         while True:
             try:
@@ -1503,13 +1505,27 @@ class ProductionRuntime:
                     )
                 if not self.queue_mgr._future_schema_version:
                     try:
-                        stale_minutes = max(1, int(getattr(self.config, "QUEUE_STALLED_PENDING_MINUTES", 120)))
+                        notif_settings = self.settings_mgr.get_notifications(mask=False)
+                        stale_minutes = max(
+                            1,
+                            int(
+                                notif_settings.get("queue_stalled_pending_minutes")
+                                or getattr(self.config, "QUEUE_STALLED_PENDING_MINUTES", 120)
+                            ),
+                        )
                         stalled = self.queue_mgr.get_stalled_counts(stale_pending_minutes=stale_minutes)
                         has_issue = stalled["total"] > 0 or stalled["stale_pending"] > 0
-                        safety_time = parse_daily_time(getattr(self.config, "QUEUE_SAFETY_CHECK_TIME", ""))
+                        safety_time = parse_daily_time(
+                            notif_settings.get("queue_safety_check_time")
+                            if "queue_safety_check_time" in notif_settings
+                            else getattr(self.config, "QUEUE_SAFETY_CHECK_TIME", "")
+                        )
                         ran_safety_alert = False
                         if safety_time is not None:
-                            tz_name = resolve_timezone_name(getattr(self.config, "QUEUE_SAFETY_CHECK_TIMEZONE", "UTC"))
+                            tz_name = resolve_timezone_name(
+                                notif_settings.get("queue_safety_check_timezone")
+                                or getattr(self.config, "QUEUE_SAFETY_CHECK_TIMEZONE", "UTC")
+                            )
                             local_dt = datetime.datetime.fromtimestamp(now, tz=ZoneInfo(tz_name))
                             today_key = local_dt.date().isoformat()
                             if (local_dt.hour, local_dt.minute) >= safety_time and today_key != last_safety_check_date:
@@ -1545,9 +1561,10 @@ class ProductionRuntime:
                             self.log_mgr.sanitize_line(str(qe)),
                         )
                 if keep_safe_mgr.is_enabled():
-                    keep_time = parse_daily_time(getattr(self.config, "KEEP_SAFE_SYNC_TIME", "02:45"))
+                    keep_cfg = keep_safe_mgr._effective_settings()
+                    keep_time = parse_daily_time(str(keep_cfg.get("sync_time") or "02:45"))
                     if keep_time is not None:
-                        keep_tz = resolve_timezone_name(getattr(self.config, "KEEP_SAFE_SYNC_TIMEZONE", "UTC"))
+                        keep_tz = resolve_timezone_name(str(keep_cfg.get("sync_timezone") or "UTC"))
                         keep_local = datetime.datetime.fromtimestamp(now, tz=ZoneInfo(keep_tz))
                         keep_day = keep_local.date().isoformat()
                         if (keep_local.hour, keep_local.minute) >= keep_time and keep_day != last_keep_safe_date:
@@ -4087,6 +4104,20 @@ self.addEventListener('fetch', (event) => {{
         "Trigger an immediate dispatch of the weekly activity digest."
         return await self._settings_handlers().trigger_weekly_digest_endpoint(request)
 
+    async def trigger_keep_safe_sync_endpoint(self, request: Request) -> Any:
+        "Trigger an immediate Keep-Safe Plex label sync."
+        return await self._settings_handlers().trigger_keep_safe_sync_endpoint(request)
+
+    async def _run_keep_safe_sync(self) -> dict[str, Any]:
+        return await KeepSafeSyncManager(
+            self.config,
+            plex_client=self.reverse_sync_mgr.plex,
+            trakt_client=self.trakt,
+            simkl_client=self.simkl,
+            transport_factory=self.application_services.transport_factory,
+            settings_mgr=self.settings_mgr,
+        ).run_sync()
+
     def get_automation_rules(self, request: Request) -> Any:
         return self._automation_handlers().get_automation_rules(request)
 
@@ -5349,6 +5380,7 @@ self.addEventListener('fetch', (event) => {{
             digest_mgr=self.digest_mgr,
             is_admin_request=self.is_admin_request,
             invalidate_arr_acquisition_config_cache=self.invalidate_arr_acquisition_config_cache,
+            run_keep_safe_sync=self._run_keep_safe_sync,
         )
 
     def _automation_handlers(self) -> AutomationHandlers:

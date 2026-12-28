@@ -175,7 +175,17 @@ class RecoveryDiagnostics:
             "token_health": token_info,
             "stats": self.scrobble_stats,
             "queue": self.queue_mgr.get_health_summary(
-                stale_pending_minutes=getattr(self.config, "QUEUE_STALLED_PENDING_MINUTES", 120),
+                stale_pending_minutes=max(
+                    1,
+                    int(
+                        (
+                            self.settings_mgr.get_notifications(mask=False).get("queue_stalled_pending_minutes")
+                            if hasattr(self.settings_mgr, "get_notifications")
+                            else None
+                        )
+                        or getattr(self.config, "QUEUE_STALLED_PENDING_MINUTES", 120)
+                    ),
+                ),
                 item_allowed=self.queue_item_allowed,
             ),
             "notifications": self.notifier.get_status(),
