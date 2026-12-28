@@ -584,7 +584,8 @@ class SettingsManager:
 
     def get_custom_notifications(self) -> dict[str, Any]:
         """Returns explicitly customized notification overrides."""
-        return deepcopy(self._settings["notifications"])
+        raw = deepcopy(self._settings["notifications"])
+        return dict(raw) if isinstance(raw, dict) else {}
 
     def get_notifications(self, mask: bool = True) -> dict[str, Any]:
         """Returns the current notifications settings with optional credential masking."""
