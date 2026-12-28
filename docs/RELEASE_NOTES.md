@@ -1,5 +1,22 @@
 # Release Notes
 
+## v4.5.0 (2026-12-28)
+
+### Added
+
+- **Pre-Deletion Queue Safety Checks & Configurable `LOG_LEVEL` (#170):** Added `LOG_LEVEL` (loaded before `logging.basicConfig()`), `QUEUE_STALLED_PENDING_MINUTES`, `QUEUE_SAFETY_CHECK_TIME`, and `QUEUE_SAFETY_CHECK_TIMEZONE`. Extended admin-gated `GET /api/health/details` (`queue` block) with `pending_count`, `failed_count`, `stale_pending_count`, `oldest_pending_age_minutes`, and Incognito-filtered, masked, and sanitized `failed_items`. Extended queue-stalled alerting for stale pending items and a once-per-day IANA-timezone safety check that bypasses the regular alert cooldown.
+- **Playback Origin Reconciliation (`source_type`) (#170):** Added `classify_event_source_type()` (`stream` vs `manual_reconcile` vs `null`) using `PlaybackManager` session presence plus server/event/action context, whitelisted `source_type` in `project_dashboard_activity()`, added `?source_type=` filtering to `GET /api/events`, and added `Stream` / `Reconciled` badges and origin filter chips in the dashboard.
+- **Keep-Safe Plex Label Sync (#170):** Added `PlexApiClient.get_shows()` and `update_show_labels()` (preserving existing labels and handling final-label removal) plus `KeepSafeSyncManager` reusing `list_sources.py` (`trakt_list`, `trakt_watchlist`, `simkl_watchlist`, `mdblist_url`) with outage/empty-list abort guards, sanitized error logging, and daily IANA-timezone scheduling.
+- **Secondary Tracker Retry Queue Coverage (#170):** Added offline retry queue event types and replay branches for AniList (`update_progress`, `update_rating`), MyAnimeList (`update_progress`, `update_rating`), and TMDb (`sync_rating`, `sync_watchlist`), with `saved_viewing()` Incognito re-checks for queued progress retries and upfront payload validation.
+
+### Fixed
+
+- **Timed Manual Playback Lifecycle & Item Confirmation (#169):** Added timed manual playback tracking, explicit confirmation workflows for uncertain history writes, and stricter episode ID scoping across Trakt and TMDb manual completion flows.
+
+### Changed
+
+- **Tooling & Dependency Maintenance (#165, #166, #171):** Bumped `mypy` to `2.5.0` (resolving 3 new `[no-any-return]` checks), `ruff` to `0.17.8` (regenerating `scripts/ruff_baseline.json` with 0 diagnostics), `playwright` to `>=1.66.1,<2.0.0`, and `actions/upload-pages-artifact` to `5.0.1`.
+
 ## v4.4.3 (2026-12-23)
 
 ### Fixed
