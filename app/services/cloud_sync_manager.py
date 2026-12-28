@@ -420,7 +420,7 @@ class CloudSyncManager:
                 f"Completed cloud reconciliation cycle ({cycle_status}): "
                 f"{items_reconciled} items reconciled in {duration_s}s. Next run: {next_run}"
             )
-            return self._last_state
+            return dict(self._last_state)
 
 
 @lru_cache(maxsize=1)

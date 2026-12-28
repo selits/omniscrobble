@@ -55,6 +55,13 @@ if __name__ == "__main__":
         server_kwargs["ssl_certfile"] = Config.SSL_CERTFILE
         server_kwargs["ssl_keyfile"] = Config.SSL_KEYFILE
     if Config.DEBUG:
-        uvicorn.run("app.main:app", host=Config.SERVER_HOST, port=Config.SERVER_PORT, reload=True, reload_excludes=["*.json", "data/*"], **server_kwargs)
+        uvicorn.run(
+            "app.main:app",
+            host=Config.SERVER_HOST,
+            port=Config.SERVER_PORT,
+            reload=True,
+            reload_excludes=["*.json", "data/*"],
+            **server_kwargs,
+        )
     else:
         uvicorn.run("app.main:app", host=Config.SERVER_HOST, port=Config.SERVER_PORT, reload=False, **server_kwargs)

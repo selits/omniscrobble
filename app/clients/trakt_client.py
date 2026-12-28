@@ -233,7 +233,8 @@ class TraktClient:
             return self._tokens
         if self.tokens_file.exists():
             try:
-                self._tokens = self.crypto.read_secure_json(self.tokens_file)
+                raw_tokens = self.crypto.read_secure_json(self.tokens_file)
+                self._tokens = raw_tokens if isinstance(raw_tokens, dict) else None
                 if self._tokens:
                     self.account_generation += 1
                 return self._tokens
