@@ -135,6 +135,9 @@ This is the canonical instruction file for all autonomous and pair-programming a
   - When designing new features or extending architecture, always evaluate the application holistically rather than creating isolated or duplicate components.
   - Integrate new services directly into existing frameworks (e.g., adding trackers into the unified tracker architecture and Multi-Tracker Hub, not creating separate cards or duplicate listings).
   - Continuously audit and update card headers, subtitles, modals, and telemetry descriptions across the codebase so they accurately reflect the true scope (e.g., avoid legacy single-tracker names like "Simkl Integration" when multiple cloud trackers are supported).
+- **Settings Hub UI Parity (`.env` Fallback Pattern):**
+  - Whenever adding user-facing runtime configuration (schedules, thresholds, alert policies, sync toggles, list sources, or integration options), expose it in the **Settings Hub UI** (`app/services/settings_domains.py`, `app/services/settings_defaults.py`, `app/services/settings_manager.py`, `app/services/settings_migration.py`, `app/templates/dashboard/settings_*.html`, `app/static/dashboard_modules/settings.js`) with `.env` fallback and live runtime reads—plus a manual **Run Now** trigger when the feature is a scheduled job.
+  - Only keep process-bootstrap and infrastructure settings `.env`-only (e.g., `SERVER_HOST`, `SERVER_PORT`, `ROOT_PATH`, `LOG_LEVEL`, `DEBUG`, `WEBHOOK_SECRET`, `CONFIG_ENCRYPTION_KEY`, file paths).
 - **Admin Authorization & Security Gates:**
   - State-mutating endpoints (`POST`, `DELETE`) and sensitive telemetry endpoints (`/api/logs`, `/api/backup`, `/api/restore`) must check `is_admin_request(request)`.
   - Webhook endpoints must support `Config.WEBHOOK_SECRET` via query parameter `?token=` or header `x-webhook-secret`.

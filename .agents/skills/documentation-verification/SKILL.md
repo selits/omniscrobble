@@ -47,6 +47,7 @@ Execute this verification procedure:
 
 ### 3. Configuration Reference (`CONFIGURATION.md` & `.env.example`)
 - [ ] Inspect `app/config.py` for any new or modified environment variables or default value changes.
+- [ ] Confirm every new non-bootstrap env var (schedules, thresholds, alert policies, sync toggles, list sources, integration options) has Settings Hub UI parity with `.env` fallback and `settings_migration.py` reload support (marked **Yes** in `CONFIGURATION.md`), or a clear reason to remain `.env`-only.
 - [ ] Ensure every new variable is added to `.env.example` with clear comments.
 - [ ] Ensure new variables are explained in their topical guide section in `CONFIGURATION.md`.
 - [ ] **Exhaustive Reference Table**: Ensure new variables are added to **Section 7: Complete Environment Variable Reference** in `CONFIGURATION.md` with:
