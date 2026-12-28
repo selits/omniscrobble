@@ -1570,6 +1570,20 @@ class DemoManager:
                 "counts_by_event_type": {"sync_history": {"completed": 10}, "simkl_sync_history": {"completed": 4}},
                 "recent_errors": [],
             },
+            "manual_playback": {
+                "schema_version": 3,
+                "active_manual_counts": {
+                    "timed": 0,
+                    "start_only": 0,
+                    "legacy_stuck": 0,
+                    "paused": 0,
+                    "confirmation_required": 0,
+                    "superseded_by_native": 0,
+                },
+                "earliest_due_at": None,
+                "telemetry_counts": {},
+                "recent_events": [],
+            },
             "logs": {
                 "source": "demo",
                 "line_count": 3,

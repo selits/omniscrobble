@@ -430,6 +430,80 @@ class PlexApiClient:
             logger.error("Network error fetching episodes from section %s: %s", section_key, exc)
             raise RuntimeError(f"Plex episodes in section {section_key} could not be read completely.") from exc
 
+    async def get_shows(self, section_key: str) -> list[dict[str, Any]]:
+        """Fetch TV shows from a Plex library section including external IDs and labels."""
+        if not self.is_configured():
+            return []
+        url = f"{self.base_url}/library/sections/{section_key}/all"
+        params = {"type": "2", "includeGuids": "1"}
+        client = self.get_client()
+        try:
+            resp = await client.get(url, headers=self._get_headers(), params=params)
+            if resp.status_code != 200:
+                logger.warning("Failed to fetch shows from Plex section %s: HTTP %s", section_key, resp.status_code)
+                raise RuntimeError(f"Plex shows in section {section_key} could not be read completely.")
+            _, items = _plex_collection(resp, "Metadata", f"Plex shows in section {section_key}")
+            shows: list[dict[str, Any]] = []
+            for item in items:
+                raw_labels = item.get("Label") or []
+                labels = [
+                    str(lbl.get("tag")).strip()
+                    for lbl in raw_labels
+                    if isinstance(lbl, dict) and str(lbl.get("tag") or "").strip()
+                ]
+                shows.append(
+                    {
+                        "rating_key": str(item.get("ratingKey", "")),
+                        "section_key": str(section_key),
+                        "title": str(item.get("title") or "").strip(),
+                        "year": item.get("year"),
+                        "ids": parse_plex_ids(item.get("Guid", []), item.get("guid", "")),
+                        "labels": labels,
+                    }
+                )
+            return shows
+        except httpx.RequestError as exc:
+            logger.error("Network error fetching shows from section %s: %s", section_key, exc)
+            raise RuntimeError(f"Plex shows in section {section_key} could not be read completely.") from exc
+
+    async def update_show_labels(
+        self,
+        section_key: str,
+        rating_key: str,
+        labels: list[str],
+        *,
+        removed_labels: list[str] | None = None,
+    ) -> bool:
+        """Replace a Plex show's labels with the provided list, preserving all other caller-kept labels."""
+        if not self.is_configured() or not section_key or not rating_key:
+            return False
+        cleaned = list(dict.fromkeys(str(lbl).strip() for lbl in labels if str(lbl).strip()))
+        url = f"{self.base_url}/library/sections/{section_key}/all"
+        params: dict[str, str] = {"type": "2", "id": str(rating_key)}
+        if cleaned:
+            params["label.locked"] = "1"
+            for idx, tag in enumerate(cleaned):
+                params[f"label[{idx}].tag.tag"] = tag
+        else:
+            params["label.locked"] = "0"
+            to_remove = [str(lbl).strip() for lbl in (removed_labels or []) if str(lbl).strip()]
+            params["label[].tag.tag-"] = ",".join(to_remove) if to_remove else ""
+        client = self.get_client()
+        try:
+            resp = await client.put(url, headers=self._get_headers(), params=params)
+            if resp.status_code not in (200, 204):
+                logger.warning(
+                    "Failed to update labels for Plex show %s in section %s: HTTP %s",
+                    rating_key,
+                    section_key,
+                    resp.status_code,
+                )
+                return False
+            return True
+        except httpx.RequestError as exc:
+            logger.error("Network error updating labels for Plex show %s: %s", rating_key, exc)
+            return False
+
     async def mark_as_watched(self, rating_key: str) -> bool:
         """Mark an item as watched (scrobble) directly on the Plex server."""
         if not self.is_configured() or not rating_key:

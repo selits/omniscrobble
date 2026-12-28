@@ -137,6 +137,31 @@ def trakt_history_result(result: dict[str, Any]) -> dict[str, Any]:
     return {**result, "status": 422, "error": "Trakt did not match the watched item."}
 
 
+def trakt_history_confirmed(result: Any) -> bool | None:
+    """Return True if Trakt confirmed an added/existing watch, False if explicit 0/unmatched, or None if unspecified."""
+    if not isinstance(result, dict):
+        return None
+    if result.get("send_blocked") is True or result.get("error"):
+        return False
+    status = result.get("status")
+    if status == 409 or result.get("action") == "conflict":
+        return True
+    added = result.get("added")
+    existing = result.get("existing")
+    if isinstance(added, dict) or isinstance(existing, dict):
+        added_positive = isinstance(added, dict) and any(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 for v in added.values()
+        )
+        existing_positive = isinstance(existing, dict) and any(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 for v in existing.values()
+        )
+        return added_positive or existing_positive
+    not_found = result.get("not_found")
+    if isinstance(not_found, dict) and any(not_found.values()):
+        return False
+    return None
+
+
 def trakt_rating_result(result: dict[str, Any]) -> dict[str, Any]:
     """Treat an explicit unmatched ratings response with no accepted writes as failure."""
     missing = result.get("not_found")

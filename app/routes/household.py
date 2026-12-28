@@ -282,13 +282,27 @@ class HouseholdHandlers:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if session is None:
             raise HTTPException(status_code=404, detail="Active playback session not found.")
-        parsed = session.get("parsed_media")
+        manual = session.get("manual_playback")
         effective = False
         reason = ""
-        if parsed is not None:
-            eligible, reason = self.cowatch_mgr.check_cowatch_eligibility(parsed, session_override=override_val)
-            targets = self.cowatch_mgr.resolve_targets(parsed, session_override=override_val)
-            effective = bool(targets or eligible)
+        if isinstance(manual, dict):
+            has_partner = bool(manual.get("cowatch_partner") or is_valid_named_profile(self.config.CO_WATCH_USER))
+            intended = self.playback_mgr.effective_manual_cowatch(session)
+            effective = intended and has_partner
+            if override_val == "exclude":
+                reason = "Manual session Co-Watch excluded by override."
+            elif intended and not has_partner:
+                reason = "No valid Co-Watch partner configured."
+            elif effective:
+                reason = "Manual session Co-Watch enabled."
+            else:
+                reason = "Manual session set to Solo."
+        else:
+            parsed = session.get("parsed_media")
+            if parsed is not None:
+                eligible, reason = self.cowatch_mgr.check_cowatch_eligibility(parsed, session_override=override_val)
+                targets = self.cowatch_mgr.resolve_targets(parsed, session_override=override_val)
+                effective = bool(targets or eligible)
         return {
             "status": "ok",
             "session_key": payload.session_key,

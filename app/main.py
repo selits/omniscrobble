@@ -50,8 +50,10 @@ from app.services import (
 
 APP_VERSION = "4.4.3"
 REPO_URL = _implementation.REPO_URL
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 Config.load_environment()
+_log_level = int(getattr(logging, Config.LOG_LEVEL, logging.INFO))
+logging.basicConfig(level=_log_level, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+logging.getLogger().setLevel(_log_level)
 runtime: Any = _implementation.ProductionRuntime(Config, version=APP_VERSION)
 app: Any = runtime.app
 

@@ -301,6 +301,9 @@ async def test_manual_history_keeps_legacy_provider_payload_and_original_time(di
         "errors": {},
         "retryable_trackers": [],
         "tracker_error_codes": {},
+        "tracker_confirmations": {"trakt": None, "simkl": None},
+        "tracker_http_statuses": {},
+        "unconfirmed_trackers": [],
         "retry_payloads": {},
     }
     payload = h.clients["trakt"].sync_history.call_args.args[0]

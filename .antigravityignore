@@ -1,0 +1,52 @@
+# Virtual environments & dependencies
+.venv/
+venv/
+env/
+ENV/
+node_modules/
+
+# Python caches & build outputs
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+out/
+
+# Test, lint, type-check caches & coverage
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage/
+coverage.xml
+coverage.json
+htmlcov/
+
+# Lockfiles & archives
+package-lock.json
+*.lock
+*.whl
+*.zip
+*.tar.gz
+
+# Runtime data, secrets, databases & logs
+data/
+.env
+*.env
+trakt_tokens.json
+*.db
+*.sqlite
+*.sqlite3
+*.log
+logs/
+
+# Local IDE & OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db

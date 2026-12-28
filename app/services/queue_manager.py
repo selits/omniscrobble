@@ -30,6 +30,8 @@ from app.services.operation_conversion import LegacyQueueOperation, from_queue_r
 from app.services.result_normalizer import (
     RetryDisposition,
     delivery_outcome,
+    normalize_result,
+    trakt_history_confirmed,
     trakt_history_result,
     trakt_rating_result,
 )
@@ -42,6 +44,22 @@ QUEUE_SCHEMA_VERSION = 4
 QUEUE_CLAIM_LEASE_SECONDS = 300
 _WAIT_LOG_INTERVAL_SECONDS = 300
 SIMKL_QUEUE_EVENT_TYPES = ("simkl_sync_history", "simkl_scrobble_stop")
+SECONDARY_TRACKER_EVENT_TYPES = (
+    "anilist_update_progress",
+    "anilist_update_rating",
+    "mal_update_progress",
+    "mal_update_rating",
+    "tmdb_sync_rating",
+    "tmdb_sync_watchlist",
+)
+_SECONDARY_TRACKER_MAP: dict[str, tuple[str, str]] = {
+    "anilist_update_progress": ("anilist", "progress"),
+    "anilist_update_rating": ("anilist", "ratings"),
+    "mal_update_progress": ("mal", "progress"),
+    "mal_update_rating": ("mal", "ratings"),
+    "tmdb_sync_rating": ("tmdb", "ratings"),
+    "tmdb_sync_watchlist": ("tmdb", "watchlist"),
+}
 DUPLICATE_SENSITIVE_EVENT_TYPES = {"sync_history", "scrobble_stop", *SIMKL_QUEUE_EVENT_TYPES}
 _SOURCE_CONTEXT = "_source_context"
 
@@ -314,6 +332,7 @@ class QueueManager:
         in_flight: bool = False,
         household: bool = False,
         prepared_completion_id: str | None = None,
+        require_item_confirmation: bool = False,
     ) -> int:
         """Insert a failed event into the offline retry queue."""
         if status not in {"pending", "failed"}:
@@ -344,9 +363,13 @@ class QueueManager:
                 queue_payload[ELIGIBILITY_MEDIA_KEY]["prepared_completion_id"] = prepared_completion_id
             if eligibility_media._requires_filter_evidence:
                 queue_payload[ELIGIBILITY_MEDIA_KEY]["require_filter_evidence"] = True
+            if require_item_confirmation:
+                queue_payload[ELIGIBILITY_MEDIA_KEY]["require_item_confirmation"] = True
             source_context = json.dumps(
                 source_facts_from_media(eligibility_media, service=source_service, occurred_at=occurred_at)
             )
+        elif require_item_confirmation:
+            queue_payload[ELIGIBILITY_MEDIA_KEY] = {"require_item_confirmation": True}
         payload_str = json.dumps(queue_payload)
         now = int(self._clock())
         with self._get_connection() as conn:
@@ -1037,17 +1060,41 @@ class QueueManager:
                 counts["pending"] += int(r["cnt"])
         return counts
 
-    def get_stalled_counts(self) -> dict[str, int]:
-        """Return counts of failed queue rows split into failed vs manual-confirmation required."""
+    def get_stalled_counts(self, *, stale_pending_minutes: int | None = None) -> dict[str, Any]:
+        """Return failed and confirm_required counts, plus stale pending metrics when requested."""
+        include_stale = stale_pending_minutes is not None
         if self._future_schema_version is not None:
-            return {"failed": 0, "confirm_required": 0, "total": 0}
+            empty: dict[str, Any] = {"failed": 0, "confirm_required": 0, "total": 0}
+            if include_stale:
+                empty.update({"stale_pending": 0, "oldest_pending_age_minutes": 0.0})
+            return empty
+        now = self._clock()
+        stale_pending = 0
+        oldest_pending_age_minutes = 0.0
         try:
             with self._get_connection() as conn:
                 rows = conn.execute(
                     "SELECT event_type, COUNT(*) as cnt FROM queued_events WHERE status = 'failed' GROUP BY event_type"
                 ).fetchall()
+                if include_stale:
+                    oldest_row = conn.execute(
+                        "SELECT MIN(created_at) as oldest FROM queued_events WHERE status IN ('pending', 'processing')"
+                    ).fetchone()
+                    if oldest_row and oldest_row["oldest"] is not None:
+                        oldest_pending_age_minutes = round(max(0.0, (now - float(oldest_row["oldest"])) / 60.0), 1)
+                    if stale_pending_minutes is not None and stale_pending_minutes > 0:
+                        cutoff = int(now - stale_pending_minutes * 60)
+                        stale_row = conn.execute(
+                            "SELECT COUNT(*) as cnt FROM queued_events "
+                            "WHERE status IN ('pending', 'processing') AND created_at <= ?",
+                            (cutoff,),
+                        ).fetchone()
+                        stale_pending = int(stale_row["cnt"]) if stale_row else 0
         except (RuntimeError, sqlite3.Error):
-            return {"failed": 0, "confirm_required": 0, "total": 0}
+            empty = {"failed": 0, "confirm_required": 0, "total": 0}
+            if include_stale:
+                empty.update({"stale_pending": 0, "oldest_pending_age_minutes": 0.0})
+            return empty
         failed = 0
         confirm_required = 0
         for row in rows:
@@ -1056,7 +1103,99 @@ class QueueManager:
                 confirm_required += count
             else:
                 failed += count
-        return {"failed": failed, "confirm_required": confirm_required, "total": failed + confirm_required}
+        result: dict[str, Any] = {
+            "failed": failed,
+            "confirm_required": confirm_required,
+            "total": failed + confirm_required,
+        }
+        if include_stale:
+            result.update(
+                {
+                    "stale_pending": stale_pending,
+                    "oldest_pending_age_minutes": oldest_pending_age_minutes,
+                }
+            )
+        return result
+
+    def get_health_summary(
+        self,
+        *,
+        stale_pending_minutes: int = 120,
+        failed_limit: int = 20,
+        item_allowed: Callable[[dict[str, Any]], bool] | None = None,
+    ) -> dict[str, Any]:
+        """Return a read-only, privacy-safe queue health snapshot for admin diagnostics."""
+        if self._future_schema_version is not None:
+            return {
+                "status": "unsupported",
+                "pending": None,
+                "pending_count": None,
+                "failed_count": None,
+                "stale_pending_count": None,
+                "oldest_pending_age_minutes": None,
+                "failed_items": [],
+            }
+        from app.services.playback_manager import mask_username_simple
+
+        pending_count = self.get_pending_count()
+        stalled = self.get_stalled_counts(stale_pending_minutes=stale_pending_minutes)
+        failed_items: list[dict[str, Any]] = []
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, username, event_type, payload, created_at, retry_count, last_error, status,
+                       event_id, source_context
+                FROM queued_events
+                WHERE status = 'failed'
+                ORDER BY created_at ASC
+                LIMIT ?
+                """,
+                (max(1, int(failed_limit)),),
+            ).fetchall()
+        for row in rows:
+            item = self._item_from_row(row, True, True)
+            if item_allowed is not None and not item_allowed(item):
+                failed_items.append(
+                    {
+                        "id": item["id"],
+                        "label": "Held by privacy policy",
+                        "status": "held",
+                    }
+                )
+                continue
+            error = item["last_error"]
+            failure = normalize_result({"error": error}) if error else None
+            safe_error = (
+                "The tracker limited the request rate."
+                if failure and failure.status_code == 429
+                else {
+                    "transient": "Temporary delivery failure.",
+                    "authorization_or_configuration": "Check tracker authentication and configuration.",
+                }.get(failure.category, "Delivery failed; inspect the tracker connection.")
+                if failure
+                else ""
+            )
+            item_status = "confirm_required" if item["event_type"] in DUPLICATE_SENSITIVE_EVENT_TYPES else "failed"
+            failed_items.append(
+                {
+                    "id": item["id"],
+                    "event_type": item["event_type"],
+                    "status": item_status,
+                    "retry_count": item["retry_count"],
+                    "created_at": item["created_at"],
+                    "username": mask_username_simple(item["username"]),
+                    "last_error": safe_error,
+                }
+            )
+        return {
+            "status": "supported",
+            "pending": pending_count,
+            "pending_count": pending_count,
+            "failed_count": stalled["total"],
+            "stale_pending_count": stalled["stale_pending"],
+            "oldest_pending_age_minutes": stalled["oldest_pending_age_minutes"],
+            "failed_items": failed_items,
+        }
 
     @staticmethod
     def _extract_payload_titles(payload: Any) -> list[str]:
@@ -1244,6 +1383,9 @@ async def process_queue(
     collection_enabled: bool | Callable[[], bool] | None = None,
     metrics_registry: Optional[Any] = None,
     on_collection_recovered: Optional[Callable[[str, str], None]] = None,
+    anilist_client: Optional[Any] = None,
+    mal_client: Optional[Any] = None,
+    tmdb_client: Optional[Any] = None,
 ) -> dict[str, int]:
     """Drain pending items from the offline queue and dispatch to their tracker."""
     succeeded = 0
@@ -1282,6 +1424,7 @@ async def process_queue(
         operation = from_queue_record(item, source_context=item.pop(_SOURCE_CONTEXT, None))
         event_type = operation.context.action or ""
         is_simkl = event_type in SIMKL_QUEUE_EVENT_TYPES
+        is_secondary = event_type in SECONDARY_TRACKER_EVENT_TYPES
         raw_payload = operation.to_payload()
         payload_is_valid = isinstance(raw_payload, dict)
         payload = cast(dict[str, Any], raw_payload) if payload_is_valid else {}
@@ -1349,7 +1492,9 @@ async def process_queue(
 
         is_household = isinstance(eligibility_data, dict) and eligibility_data.get("household") is True
         raw_username = str(username or "").strip()
-        is_primary_target = (not is_household) and (is_simkl or not raw_username or raw_username.lower() == "default")
+        is_primary_target = (not is_household) and (
+            is_simkl or is_secondary or not raw_username or raw_username.lower() == "default"
+        )
 
         if not is_primary_target:
             if not is_valid_named_profile(raw_username):
@@ -1383,7 +1528,7 @@ async def process_queue(
                 report("failed", reason)
                 failed += 1
                 continue
-        if not is_simkl and not is_primary_target and _shares_primary_tokens(client, trakt_client):
+        if not is_simkl and not is_secondary and not is_primary_target and _shares_primary_tokens(client, trakt_client):
             reason = "Queued Trakt delivery for a named profile cannot target the primary client."
             queue_mgr.mark_failure(item_id, reason, max_retries=1)
             report("failed", reason)
@@ -1400,8 +1545,8 @@ async def process_queue(
         # Recheck global tracker pause immediately before replay. Paused work
         # remains pending so an operator can resume the destination later.
         queued_media = None
+        tracker = _SECONDARY_TRACKER_MAP[event_type][0] if is_secondary else ("simkl" if is_simkl else "trakt")
         if eligibility_policy is not None:
-            tracker = "simkl" if is_simkl else "trakt"
             capability_by_event = {
                 "scrobble_start": "realtime_playback",
                 "scrobble_pause": "realtime_playback",
@@ -1412,6 +1557,12 @@ async def process_queue(
                 "sync_ratings": "ratings",
                 "sync_collection": "collection",
                 "sync_watchlist": "watchlist",
+                "anilist_update_progress": "progress",
+                "anilist_update_rating": "ratings",
+                "mal_update_progress": "progress",
+                "mal_update_rating": "ratings",
+                "tmdb_sync_rating": "ratings",
+                "tmdb_sync_watchlist": "watchlist",
             }
             capability = capability_by_event.get(event_type, "history")
             simkl_media = payload.get("media") if tracker == "simkl" else None
@@ -1448,7 +1599,7 @@ async def process_queue(
                 file_path=eligibility_data.get("file_path"),
             )
             queued_media._requires_filter_evidence = eligibility_data.get("require_filter_evidence") is True
-            viewing = capability in {"history", "realtime_playback"}
+            viewing = capability in {"history", "realtime_playback", "progress"}
 
             def queued_media_decision() -> EligibilityDecision:
                 if eligibility_policy is None:
@@ -1480,8 +1631,23 @@ async def process_queue(
                 logger.debug("Queued Simkl event %s is waiting: %s.", item_id, wait_reason)
                 queue_mgr.release_claim(item_id)
                 continue
-        if not is_simkl and (
-            (user_mgr and not client.is_authenticated()) or getattr(client, "_reauth_required", False) is True
+        if is_secondary:
+            sec_tracker, _ = _SECONDARY_TRACKER_MAP[event_type]
+            sec_client = {"anilist": anilist_client, "mal": mal_client, "tmdb": tmdb_client}.get(sec_tracker)
+            sec_wait = None
+            if sec_client is None or (hasattr(sec_client, "is_enabled") and not sec_client.is_enabled()):
+                sec_wait = "unavailable"
+            elif not sec_client.is_authenticated() or getattr(sec_client, "_reauth_required", False) is True:
+                sec_wait = "authentication required"
+            if sec_wait is not None:
+                key = (sec_tracker.upper() if sec_tracker == "mal" else sec_tracker.capitalize(), sec_wait)
+                delivery_waits[key] = delivery_waits.get(key, 0) + 1
+                queue_mgr.release_claim(item_id)
+                continue
+        if (
+            not is_simkl
+            and not is_secondary
+            and ((user_mgr and not client.is_authenticated()) or getattr(client, "_reauth_required", False) is True)
         ):
             key = ("Trakt", "authentication required")
             delivery_waits[key] = delivery_waits.get(key, 0) + 1
@@ -1523,6 +1689,82 @@ async def process_queue(
                     request = active_simkl.scrobble_stop(media, progress=media.progress)
                 else:
                     request = active_simkl.sync_history(media, watched_at=payload.get("watched_at"))
+            elif event_type == "anilist_update_progress":
+                assert anilist_client is not None
+                if "media_id" not in payload or "episode" not in payload:
+                    reason = "Queued AniList progress payload is missing required fields."
+                    queue_mgr.mark_failure(item_id, reason, max_retries=1)
+                    report("failed", reason)
+                    failed += 1
+                    continue
+                request = anilist_client.update_progress(
+                    media_id=payload["media_id"],
+                    episode=payload["episode"],
+                    total_episodes=payload.get("total_episodes"),
+                )
+            elif event_type == "anilist_update_rating":
+                assert anilist_client is not None
+                if "media_id" not in payload or "rating" not in payload:
+                    reason = "Queued AniList rating payload is missing required fields."
+                    queue_mgr.mark_failure(item_id, reason, max_retries=1)
+                    report("failed", reason)
+                    failed += 1
+                    continue
+                request = anilist_client.update_rating(
+                    media_id=payload["media_id"],
+                    rating=float(payload["rating"]),
+                )
+            elif event_type == "mal_update_progress":
+                assert mal_client is not None
+                if "anime_id" not in payload or "episode" not in payload:
+                    reason = "Queued MyAnimeList progress payload is missing required fields."
+                    queue_mgr.mark_failure(item_id, reason, max_retries=1)
+                    report("failed", reason)
+                    failed += 1
+                    continue
+                request = mal_client.update_progress(
+                    anime_id=payload["anime_id"],
+                    episode=payload["episode"],
+                    total_episodes=payload.get("total_episodes"),
+                )
+            elif event_type == "mal_update_rating":
+                assert mal_client is not None
+                if "anime_id" not in payload or "rating" not in payload:
+                    reason = "Queued MyAnimeList rating payload is missing required fields."
+                    queue_mgr.mark_failure(item_id, reason, max_retries=1)
+                    report("failed", reason)
+                    failed += 1
+                    continue
+                request = mal_client.update_rating(
+                    anime_id=payload["anime_id"],
+                    rating=payload["rating"],
+                )
+            elif event_type == "tmdb_sync_rating":
+                assert tmdb_client is not None
+                if "media_type" not in payload or "tmdb_id" not in payload or "rating" not in payload:
+                    reason = "Queued TMDb rating payload is missing required fields."
+                    queue_mgr.mark_failure(item_id, reason, max_retries=1)
+                    report("failed", reason)
+                    failed += 1
+                    continue
+                request = tmdb_client.sync_rating(
+                    media_type=payload["media_type"],
+                    tmdb_id=payload["tmdb_id"],
+                    rating=payload["rating"],
+                )
+            elif event_type == "tmdb_sync_watchlist":
+                assert tmdb_client is not None
+                if "media_type" not in payload or "tmdb_id" not in payload:
+                    reason = "Queued TMDb watchlist payload is missing required fields."
+                    queue_mgr.mark_failure(item_id, reason, max_retries=1)
+                    report("failed", reason)
+                    failed += 1
+                    continue
+                request = tmdb_client.sync_watchlist(
+                    media_type=payload["media_type"],
+                    tmdb_id=payload["tmdb_id"],
+                    watchlist=bool(payload.get("watchlist", True)),
+                )
             elif event_type == "scrobble_stop":
                 request = client.scrobble_stop(payload)
             elif event_type == "sync_history":
@@ -1588,6 +1830,24 @@ async def process_queue(
                 metrics_registry.record_collection_policy("queue_drain", "attempted", collection_source())
 
             outcome = delivery_outcome(res, duplicate_sensitive=event_type in DUPLICATE_SENSITIVE_EVENT_TYPES)
+            require_confirmation = (
+                isinstance(eligibility_data, dict) and eligibility_data.get("require_item_confirmation") is True
+            )
+            if require_confirmation and outcome.legacy_state == "success":
+                if event_type == "sync_history" and trakt_history_confirmed(res) is not True:
+                    reason = "Trakt returned 2xx without confirming the watched item; check history before retrying."
+                    queue_mgr.mark_failure(item_id, reason, max_retries=1)
+                    report("failed", reason)
+                    failed += 1
+                    continue
+                if event_type == "simkl_sync_history" and not (
+                    isinstance(res, dict) and res.get("item_confirmed") is True
+                ):
+                    reason = "Simkl returned 2xx without confirming the watched item; check history before retrying."
+                    queue_mgr.mark_failure(item_id, reason, max_retries=1)
+                    report("failed", reason)
+                    failed += 1
+                    continue
             status = res.get("status")
             error_val = res.get("error")
             if outcome.legacy_state == "failed":
