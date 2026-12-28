@@ -1,5 +1,13 @@
 # Release Notes
 
+## v4.5.1 (2026-12-28)
+
+### Added
+
+- **Settings Hub UI Parity for Queue Safety Check & Keep-Safe Sync (#173):** Exposed `queue_stalled_pending_minutes`, `queue_safety_check_time`, and `queue_safety_check_timezone` in **Settings Hub → Notifications**, and all `keep_safe` options (`enabled`, `label`, `source_type`, `list_slug`, `list_username`, `mdblist_url`, `sync_time`, `sync_timezone`) plus a **Run Sync Now** button in **Settings Hub → General** with full `.env` fallback, reload migration, and live runtime updates (no restart required).
+- **Manual Keep-Safe Sync Endpoint (#173):** Added admin-gated `POST /api/keep-safe/sync` (with `?demo=true` preview).
+- **Strict Timezone Validation (#173):** Validated non-empty IANA timezone overrides with `ZoneInfo` (returning `422` on typos instead of silently falling back to `UTC`).
+
 ## v4.5.0 (2026-12-28)
 
 ### Added
