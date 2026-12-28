@@ -11,6 +11,7 @@ from app.services.settings_domains import (
     SESSION_POLLING_INTERVAL_MIN_SECONDS,
     AcquisitionSettings,
     BackupScheduleSettings,
+    KeepSafeSettings,
     LogArchiveSettings,
     MediaRules,
     NotificationSettings,
@@ -61,6 +62,12 @@ def migrate_settings(
                 BACKUP_SCHEDULE_INTERVAL_MIN_HOURS, min(BACKUP_SCHEDULE_INTERVAL_MAX_HOURS, raw_interval)
             )
         state["backup_schedule"] = backup_schedule
+
+    if "keep_safe" in state or isinstance(document.get("keep_safe"), dict):
+        keep_safe = dict(state.get("keep_safe") or {})
+        raw_keep_safe = validate_fields(KeepSafeSettings, document.get("keep_safe"))
+        keep_safe.update(raw_keep_safe)
+        state["keep_safe"] = keep_safe
 
     if "session_polling" in state or isinstance(document.get("session_polling"), dict):
         default_sp = state.get("session_polling") or {

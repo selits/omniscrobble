@@ -39,6 +39,7 @@ Execute this 6-point checklist against `git diff main...HEAD` (or staged/working
 - [ ] If templates, dashboard JS, or `demo_manager.py` changed: `docs/index.html` is regenerated via `scripts/generate_static_demo.py`.
 - [ ] If API endpoints or schemas changed: `docs/API.md` and `docs/baselines/cq0-2026-11-30/openapi.json` (`scripts/update_openapi_baseline.py`) are updated.
 - [ ] Review `docs/ARCHITECTURE.md`, `CONFIGURATION.md`, and `.env.example` if modules or env vars changed.
+- [ ] Evaluate new `app/config.py` environment variables for Settings Hub UI parity (with `.env` fallback, `settings_migration.py` reload support, and live runtime reads) rather than leaving user-facing runtime settings `.env`-only.
 
 ### 6. Quality Gate Parity & Test Status
 - [ ] Run `./scripts/check_ci_quality.sh` and confirm exit code `0`.

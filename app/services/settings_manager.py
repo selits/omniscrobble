@@ -5,15 +5,18 @@ from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from app.config import Config
+from app.config import Config, parse_daily_time
 from app.services.connection_target import ConnectionTargetError, same_destination
 from app.services.eligibility import media_file_path
+from app.services.list_sources import ALLOWED_SOURCE_TYPES, ListSourceError, validate_mdblist_url
 from app.services.persistence_guard import persisted_mutation
 from app.services.settings_defaults import (
     default_arr,
     default_backup_schedule,
     default_credentials,
+    default_keep_safe,
     default_notifications,
     default_reconciliation,
     default_rules,
@@ -91,6 +94,7 @@ class SettingsManager:
             "rules": default_rules(self.config),
             "notifications": {},
             "backup_schedule": default_backup_schedule(self.config),
+            "keep_safe": default_keep_safe(self.config),
             "session_polling": default_session_polling(self.config),
             "logs": log_archive_defaults,
             "multi_server_mirroring": bool(getattr(self.config, "MULTI_SERVER_MIRRORING", False)),
@@ -658,6 +662,32 @@ class SettingsManager:
                     if flag in value:
                         fa[flag] = value[flag]
                 custom[key] = fa
+            elif key == "queue_stalled_pending_minutes":
+                if isinstance(value, bool) or isinstance(value, float):
+                    raise ValueError("queue_stalled_pending_minutes must be an integer.")
+                try:
+                    custom[key] = max(1, int(value))
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("queue_stalled_pending_minutes must be an integer.") from exc
+            elif key == "queue_safety_check_time":
+                cleaned_time = str(value or "").strip()
+                if not cleaned_time:
+                    custom[key] = ""
+                else:
+                    parsed = parse_daily_time(cleaned_time)
+                    if parsed is None:
+                        raise ValueError("queue_safety_check_time must be in HH:MM 24-hour format.")
+                    custom[key] = f"{parsed[0]:02d}:{parsed[1]:02d}"
+            elif key == "queue_safety_check_timezone":
+                cleaned_tz = str(value or "").strip()
+                if not cleaned_tz:
+                    custom[key] = "UTC"
+                else:
+                    try:
+                        ZoneInfo(cleaned_tz)
+                    except (ZoneInfoNotFoundError, ValueError) as exc:
+                        raise ValueError(f"Invalid IANA timezone: '{cleaned_tz}'.") from exc
+                    custom[key] = cleaned_tz
             elif key not in masked_keys or not self._is_masked(value):
                 custom[key] = value.strip() if isinstance(value, str) else value
         self._settings["notifications"] = custom
@@ -902,6 +932,7 @@ class SettingsManager:
             "rules": self.get_rules_settings(),
             "notifications": self.get_notifications(mask=mask_token),
             "backup_schedule": self.get_backup_schedule_settings(),
+            "keep_safe": self.get_keep_safe_settings(),
             "session_polling": self.get_session_polling_settings(),
             "logs": self.get_log_archive_settings(),
             "multi_server_mirroring": self.is_multi_server_mirroring_enabled(),
@@ -923,6 +954,70 @@ class SettingsManager:
             "background_cloud_sync_interval_hours": self.get_background_cloud_sync_interval_hours(),
             "max_event_history": self.get_max_event_history(),
         }
+
+    def get_keep_safe_settings(self) -> dict[str, Any]:
+        """Return Keep-Safe Plex label sync settings with .env fallback."""
+        with self._lock:
+            defaults = default_keep_safe(self.config)
+            stored = self._settings.get("keep_safe")
+            res: dict[str, Any] = dict(defaults)
+            if isinstance(stored, dict):
+                for key, val in stored.items():
+                    if key in res and val is not None:
+                        res[key] = val
+            return res
+
+    @persisted_mutation("_settings", RuntimeError)
+    def update_keep_safe_settings(self, updates: dict[str, Any]) -> dict[str, Any]:
+        """Validate, update, and persist Keep-Safe Plex label sync settings."""
+        from app.services.settings_domains import keep_safe_fields
+
+        validated = keep_safe_fields(updates)
+        current = self.get_keep_safe_settings()
+        if "enabled" in validated:
+            current["enabled"] = bool(validated["enabled"])
+        if "label" in validated:
+            current["label"] = str(validated["label"]).strip() or "keep"
+        if "source_type" in validated:
+            src = str(validated["source_type"]).strip().lower()
+            if src and src not in ALLOWED_SOURCE_TYPES:
+                raise ValueError(f"keep_safe.source_type must be one of: {', '.join(ALLOWED_SOURCE_TYPES)}.")
+            current["source_type"] = src
+        if "list_slug" in validated:
+            current["list_slug"] = str(validated["list_slug"]).strip()
+        if "list_username" in validated:
+            current["list_username"] = str(validated["list_username"]).strip()
+        if "mdblist_url" in validated:
+            raw_url = str(validated["mdblist_url"]).strip()
+            if raw_url:
+                try:
+                    current["mdblist_url"] = validate_mdblist_url(raw_url, resolve_dns=False)
+                except ListSourceError as exc:
+                    raise ValueError(str(exc)) from exc
+            else:
+                current["mdblist_url"] = ""
+        if "sync_time" in validated:
+            raw_time = str(validated["sync_time"]).strip()
+            parsed = parse_daily_time(raw_time)
+            if parsed is None:
+                raise ValueError("keep_safe.sync_time must be in HH:MM 24-hour format.")
+            current["sync_time"] = f"{parsed[0]:02d}:{parsed[1]:02d}"
+        if "sync_timezone" in validated:
+            cleaned_tz = str(validated["sync_timezone"] or "").strip()
+            if not cleaned_tz:
+                current["sync_timezone"] = "UTC"
+            else:
+                try:
+                    ZoneInfo(cleaned_tz)
+                except (ZoneInfoNotFoundError, ValueError) as exc:
+                    raise ValueError(f"Invalid IANA timezone: '{cleaned_tz}'.") from exc
+                current["sync_timezone"] = cleaned_tz
+        self._settings["keep_safe"] = current
+        self._save_settings()
+        logger.info(
+            "Keep-safe sync settings updated: enabled=%s, source=%s", current["enabled"], current["source_type"]
+        )
+        return self.get_keep_safe_settings()
 
     def get_backup_schedule_settings(self) -> dict[str, Any]:
         """Return automated local backup schedule settings."""
@@ -1081,6 +1176,9 @@ class SettingsManager:
 
         if "backup_schedule" in data and isinstance(data["backup_schedule"], dict):
             self.update_backup_schedule_settings(data["backup_schedule"])
+
+        if "keep_safe" in data and isinstance(data["keep_safe"], dict):
+            self.update_keep_safe_settings(data["keep_safe"])
 
         if "session_polling" in data and isinstance(data["session_polling"], dict):
             self.update_session_polling_settings(data["session_polling"])

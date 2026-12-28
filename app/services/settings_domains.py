@@ -129,8 +129,22 @@ class NotificationSettings(TypedDict, total=False):
     notify_on_failure: bool
     notify_on_queue_stalled: bool
     notify_on_token_expiry: bool
+    queue_stalled_pending_minutes: int
+    queue_safety_check_time: str
+    queue_safety_check_timezone: str
     notification_routes: dict[str, NotificationRoute]
     failure_alerts: FailureAlertSettings
+
+
+class KeepSafeSettings(TypedDict, total=False):
+    enabled: bool
+    label: str
+    source_type: str
+    list_slug: str
+    list_username: str
+    mdblist_url: str
+    sync_time: str
+    sync_timezone: str
 
 
 BACKUP_SCHEDULE_INTERVAL_MIN_HOURS = 1
@@ -243,6 +257,10 @@ def failure_alert_fields(data: object) -> FailureAlertSettings:
         if valid_overrides:
             result["tracker_overrides"] = valid_overrides
     return result
+
+
+def keep_safe_fields(data: dict[str, Any]) -> dict[str, Any]:
+    return validate_fields(KeepSafeSettings, data)
 
 
 def notification_fields(data: dict[str, Any]) -> dict[str, Any]:

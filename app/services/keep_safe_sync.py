@@ -59,24 +59,43 @@ class KeepSafeSyncManager:
         trakt_client: Any = None,
         simkl_client: Any = None,
         transport_factory: TransportFactory | None = None,
+        settings_mgr: Any = None,
     ) -> None:
         self.config = config
         self.plex_client = plex_client
         self.trakt_client = trakt_client
         self.simkl_client = simkl_client
         self._transport_factory = transport_factory
+        self.settings_mgr = settings_mgr
+
+    def _effective_settings(self) -> dict[str, Any]:
+        if self.settings_mgr is not None and hasattr(self.settings_mgr, "get_keep_safe_settings"):
+            result = self.settings_mgr.get_keep_safe_settings()
+            if isinstance(result, dict):
+                return result
+        return {
+            "enabled": bool(getattr(self.config, "KEEP_SAFE_ENABLED", False)),
+            "label": str(getattr(self.config, "KEEP_SAFE_LABEL", "keep") or "keep").strip() or "keep",
+            "source_type": str(getattr(self.config, "KEEP_SAFE_SOURCE_TYPE", "") or "").strip().lower(),
+            "list_slug": str(getattr(self.config, "KEEP_SAFE_LIST_SLUG", "") or "").strip(),
+            "list_username": str(getattr(self.config, "KEEP_SAFE_LIST_USERNAME", "") or "").strip(),
+            "mdblist_url": str(getattr(self.config, "KEEP_SAFE_MDBLIST_URL", "") or "").strip(),
+            "sync_time": str(getattr(self.config, "KEEP_SAFE_SYNC_TIME", "02:45") or "02:45").strip() or "02:45",
+            "sync_timezone": str(getattr(self.config, "KEEP_SAFE_SYNC_TIMEZONE", "UTC") or "UTC").strip() or "UTC",
+        }
 
     def is_enabled(self) -> bool:
-        return bool(getattr(self.config, "KEEP_SAFE_ENABLED", False))
+        return bool(self._effective_settings().get("enabled", False))
 
     async def _fetch_protected_shows(self) -> list[dict[str, Any]]:
-        source_type = str(getattr(self.config, "KEEP_SAFE_SOURCE_TYPE", "") or "").strip().lower()
+        settings = self._effective_settings()
+        source_type = str(settings.get("source_type") or "").strip().lower()
         if source_type not in ALLOWED_SOURCE_TYPES:
             raise ValueError(f"Unsupported KEEP_SAFE_SOURCE_TYPE: '{source_type}'")
         raw_items: list[dict[str, Any]] = []
         if source_type == "trakt_list":
-            slug = str(getattr(self.config, "KEEP_SAFE_LIST_SLUG", "") or "").strip()
-            owner = str(getattr(self.config, "KEEP_SAFE_LIST_USERNAME", "") or "").strip() or "me"
+            slug = str(settings.get("list_slug") or "").strip()
+            owner = str(settings.get("list_username") or "").strip() or "me"
             if not slug:
                 raise ValueError("KEEP_SAFE_LIST_SLUG is required for trakt_list.")
             if self.trakt_client is None:
@@ -91,7 +110,7 @@ class KeepSafeSyncManager:
                 raise RuntimeError("Simkl client is unavailable.")
             raw_items = list(await self.simkl_client.get_watchlist("shows"))
         elif source_type == "mdblist_url":
-            url = str(getattr(self.config, "KEEP_SAFE_MDBLIST_URL", "") or "").strip()
+            url = str(settings.get("mdblist_url") or "").strip()
             if not url:
                 raise ValueError("KEEP_SAFE_MDBLIST_URL is required for mdblist_url.")
             fetched = await fetch_mdblist_json(url, transport_factory=self._transport_factory)
@@ -117,7 +136,7 @@ class KeepSafeSyncManager:
         """Apply the keep-safe Plex label to listed shows and safely remove stale ones."""
         if self.plex_client is None or not self.plex_client.is_configured():
             return {"status": "skipped", "reason": "Plex client is not configured."}
-        label = str(getattr(self.config, "KEEP_SAFE_LABEL", "keep") or "keep").strip() or "keep"
+        label = str(self._effective_settings().get("label") or "keep").strip() or "keep"
         label_lower = label.lower()
         try:
             protected = await self._fetch_protected_shows()

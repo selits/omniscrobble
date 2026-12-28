@@ -513,6 +513,7 @@ Applied cross-tracker watched-history imports and rating conflict decisions are 
 | **`/api/notifications/incidents`** | `GET` | Admin | **List Failure Alert Incidents**: Returns redacted active and recently resolved incident-deduplication state (`open_count`, `total_suppressed`, `last_notified_at`, `incidents`, `store_status`) from `data/notification_incidents.db` without media titles or usernames. Supports `?demo=true`. |
 | **`/api/notifications/incidents/{incident_key}/reset`** | `POST` | Admin | **Reset Failure Alert Incident**: Closes and resets a tracked failure incident by key so subsequent failures are eligible to alert immediately. Supports `?demo=true` simulation. |
 | **`/api/notifications/digest`** | `POST` | Admin | **Dispatch Weekly Activity Digest**: Manually triggers immediate dispatch of the weekly activity digest across all active channels. Supports `?demo=true` simulation. |
+| **`/api/keep-safe/sync`** | `POST` | Admin | **Trigger Keep-Safe Plex Label Sync**: Immediately runs `KeepSafeSyncManager.run_sync()` using effective Settings Hub / `.env` configuration. Supports `?demo=true` simulation. |
 
 Runtime settings saves also require re-entering or clearing saved credentials
 when an acquisition, ntfy, Gotify, or Matrix destination changes. A rejected
