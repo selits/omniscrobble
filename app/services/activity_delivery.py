@@ -1,5 +1,7 @@
 """Activity delivery classification and event outcome persistence."""
 
+from __future__ import annotations
+
 import asyncio
 import datetime
 from collections.abc import Callable, Iterable
