@@ -619,6 +619,8 @@
                 const overseerrEnabledCheck = document.getElementById('settings-arr-overseerr-enabled');
                 const arrAutoAddCheck = document.getElementById('settings-arr-auto-add');
                 const arrSearchAddCheck = document.getElementById('settings-arr-search-add');
+                const arrWlRemoveFinishCheck = document.getElementById('settings-arr-wl-auto-remove-finish');
+                const arrWlRemoveDeleteCheck = document.getElementById('settings-arr-wl-auto-remove-arr-delete');
                 if (sonarrUrlInput) sonarrUrlInput.value = arr.sonarr_url || '';
                 if (sonarrKeyInput) sonarrKeyInput.value = arr.masked_sonarr_key || '';
                 if (radarrUrlInput) radarrUrlInput.value = arr.radarr_url || '';
@@ -628,6 +630,8 @@
                 if (overseerrEnabledCheck) overseerrEnabledCheck.checked = Boolean(arr.overseerr_enabled);
                 if (arrAutoAddCheck) arrAutoAddCheck.checked = Boolean(arr.auto_add_watchlist || arr.auto_add_from_watchlist);
                 if (arrSearchAddCheck) arrSearchAddCheck.checked = Boolean(arr.search_on_add);
+                if (arrWlRemoveFinishCheck) arrWlRemoveFinishCheck.checked = Boolean(arr.watch_lists_auto_remove_on_finish);
+                if (arrWlRemoveDeleteCheck) arrWlRemoveDeleteCheck.checked = Boolean(arr.watch_lists_auto_remove_on_arr_delete);
                 const arrWlIntervalInput = document.getElementById('settings-arr-watchlist-interval');
                 if (arrWlIntervalInput) arrWlIntervalInput.value = String(arr.watchlist_interval_seconds !== undefined ? arr.watchlist_interval_seconds : 0);
                 loadArrListSources();
@@ -954,6 +958,8 @@
                         overseerr_api_key: document.getElementById('settings-arr-overseerr-key')?.value.trim() || '',
                         overseerr_enabled: Boolean(document.getElementById('settings-arr-overseerr-enabled')?.checked),
                         auto_add_watchlist: Boolean(document.getElementById('settings-arr-auto-add')?.checked),
+                        watch_lists_auto_remove_on_finish: Boolean(document.getElementById('settings-arr-wl-auto-remove-finish')?.checked),
+                        watch_lists_auto_remove_on_arr_delete: Boolean(document.getElementById('settings-arr-wl-auto-remove-arr-delete')?.checked),
                         search_on_add: Boolean(document.getElementById('settings-arr-search-add')?.checked),
                         watchlist_interval_seconds: Math.max(
                             0,

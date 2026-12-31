@@ -86,10 +86,16 @@ class RadarrClient:
             return {"status": "error", "message": str(e)}
 
     async def get_movies(
-        self, client: Optional[httpx.AsyncClient] = None, force_refresh: bool = False
+        self,
+        client: Optional[httpx.AsyncClient] = None,
+        force_refresh: bool = False,
+        *,
+        raise_on_error: bool = False,
     ) -> list[dict[str, Any]]:
         """Fetch all movies from Radarr, using an in-memory cache."""
         if not self.is_configured:
+            if raise_on_error:
+                raise RuntimeError("Radarr is not configured.")
             return []
 
         now = self._clock()
@@ -114,6 +120,7 @@ class RadarrClient:
                             "status": m.get("status", ""),
                             "monitored": m.get("monitored", True),
                             "hasFile": m.get("hasFile", False),
+                            "tags": list(m.get("tags") or []),
                         }
                         for m in data
                         if m.get("title")
@@ -123,12 +130,55 @@ class RadarrClient:
                     self._cached_movies = simplified
                     self._cache_timestamp = now
                     return self._cached_movies
+                if raise_on_error:
+                    raise RuntimeError("Radarr movies response was not a list.")
             else:
                 logger.warning(f"Radarr API returned status {resp.status_code}: {resp.text[:200]}")
+                if raise_on_error:
+                    raise RuntimeError(f"Radarr returned HTTP {resp.status_code}.")
+        except RuntimeError:
+            raise
         except Exception as e:
             logger.error(f"Failed to fetch movies from Radarr ({url}): {e}")
+            if raise_on_error:
+                raise RuntimeError(f"Failed to fetch movies from Radarr: {e}") from e
 
         return self._cached_movies
+
+    async def get_tags(
+        self,
+        client: Optional[httpx.AsyncClient] = None,
+        *,
+        raise_on_error: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Fetch configured tags from Radarr."""
+        if not self.is_configured:
+            if raise_on_error:
+                raise RuntimeError("Radarr is not configured.")
+            return []
+        url = f"{self.base_url}/api/v3/tag"
+        active_client = client or self.get_client()
+        try:
+            resp = await active_client.get(url, headers=self._get_headers())
+            if resp.status_code == 200:
+                data = resp.json()
+                if isinstance(data, list):
+                    return [
+                        {"id": int(t["id"]), "label": str(t.get("label") or "")}
+                        for t in data
+                        if isinstance(t, dict) and t.get("id") is not None
+                    ]
+                if raise_on_error:
+                    raise RuntimeError("Radarr tags response was not a list.")
+            elif raise_on_error:
+                raise RuntimeError(f"Radarr tags returned HTTP {resp.status_code}.")
+        except RuntimeError:
+            raise
+        except Exception as e:
+            logger.warning(f"Failed to fetch tags from Radarr ({url}): {e}")
+            if raise_on_error:
+                raise RuntimeError(f"Failed to fetch tags from Radarr: {e}") from e
+        return []
 
     async def get_calendar(
         self,

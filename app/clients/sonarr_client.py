@@ -125,10 +125,16 @@ class SonarrClient:
             return {"status": "error", "message": str(e)}
 
     async def get_series(
-        self, client: Optional[httpx.AsyncClient] = None, force_refresh: bool = False
+        self,
+        client: Optional[httpx.AsyncClient] = None,
+        force_refresh: bool = False,
+        *,
+        raise_on_error: bool = False,
     ) -> list[dict[str, Any]]:
         """Fetch all series from Sonarr, using an in-memory cache."""
         if not self.is_configured:
+            if raise_on_error:
+                raise RuntimeError("Sonarr is not configured.")
             return []
 
         now = self._clock()
@@ -149,9 +155,13 @@ class SonarrClient:
                             "title": s.get("title", ""),
                             "year": s.get("year"),
                             "tvdbId": s.get("tvdbId"),
+                            "tmdbId": s.get("tmdbId"),
                             "imdbId": s.get("imdbId"),
                             "status": s.get("status", ""),
                             "monitored": s.get("monitored", True),
+                            "tags": list(s.get("tags") or []),
+                            "seriesType": s.get("seriesType", ""),
+                            "statistics": s.get("statistics") if isinstance(s.get("statistics"), dict) else {},
                         }
                         for s in data
                         if s.get("title")
@@ -161,12 +171,55 @@ class SonarrClient:
                     self._cached_series = simplified
                     self._cache_timestamp = now
                     return self._cached_series
+                if raise_on_error:
+                    raise RuntimeError("Sonarr series response was not a list.")
             else:
                 logger.warning(f"Sonarr API returned status {resp.status_code}: {resp.text[:200]}")
+                if raise_on_error:
+                    raise RuntimeError(f"Sonarr returned HTTP {resp.status_code}.")
+        except RuntimeError:
+            raise
         except Exception as e:
             logger.error(f"Failed to fetch series from Sonarr ({url}): {e}")
+            if raise_on_error:
+                raise RuntimeError(f"Failed to fetch series from Sonarr: {e}") from e
 
         return self._cached_series
+
+    async def get_tags(
+        self,
+        client: Optional[httpx.AsyncClient] = None,
+        *,
+        raise_on_error: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Fetch configured tags from Sonarr."""
+        if not self.is_configured:
+            if raise_on_error:
+                raise RuntimeError("Sonarr is not configured.")
+            return []
+        url = f"{self.base_url}/api/v3/tag"
+        active_client = client or self.get_client()
+        try:
+            resp = await active_client.get(url, headers=self._get_headers())
+            if resp.status_code == 200:
+                data = resp.json()
+                if isinstance(data, list):
+                    return [
+                        {"id": int(t["id"]), "label": str(t.get("label") or "")}
+                        for t in data
+                        if isinstance(t, dict) and t.get("id") is not None
+                    ]
+                if raise_on_error:
+                    raise RuntimeError("Sonarr tags response was not a list.")
+            elif raise_on_error:
+                raise RuntimeError(f"Sonarr tags returned HTTP {resp.status_code}.")
+        except RuntimeError:
+            raise
+        except Exception as e:
+            logger.warning(f"Failed to fetch tags from Sonarr ({url}): {e}")
+            if raise_on_error:
+                raise RuntimeError(f"Failed to fetch tags from Sonarr: {e}") from e
+        return []
 
     async def get_calendar(
         self,
@@ -442,6 +495,43 @@ def parse_sonarr_webhook(payload: dict[str, Any]) -> tuple[str, Optional[dict[st
     if event_type == "Test":
         return ("test", None, None)
 
+    if event_type in ("SeriesDelete", "SeriesAdd"):
+        series = payload.get("series")
+        if not isinstance(series, dict):
+            return ("invalid", None, None)
+        series_title = str(series.get("title") or "").strip()
+        series_year = series.get("year")
+        tvdb_id = series.get("tvdbId")
+        tmdb_id = series.get("tmdbId")
+        imdb_id = series.get("imdbId")
+        if not series_title:
+            return ("invalid", None, None)
+        event_ids: dict[str, Any] = {}
+        if tvdb_id is not None:
+            try:
+                event_ids["tvdb"] = int(tvdb_id)
+            except (TypeError, ValueError):
+                pass
+        if tmdb_id is not None:
+            try:
+                event_ids["tmdb"] = int(tmdb_id)
+            except (TypeError, ValueError):
+                pass
+        if imdb_id:
+            event_ids["imdb"] = str(imdb_id)
+        action_key = "series_delete" if event_type == "SeriesDelete" else "series_add"
+        parsed = ParsedMedia(
+            event=f"sonarr.{action_key}",
+            username="Sonarr",
+            media_type="show",
+            title=series_title,
+            show_title=series_title,
+            show_year=series_year,
+            ids=event_ids,
+            raw_payload=payload,
+        )
+        return (action_key, None, parsed)
+
     if event_type not in ("Download", "Upgrade"):
         return ("ignored", None, None)
 
@@ -449,6 +539,7 @@ def parse_sonarr_webhook(payload: dict[str, Any]) -> tuple[str, Optional[dict[st
     series_title = series.get("title", "")
     series_year = series.get("year")
     tvdb_id = series.get("tvdbId")
+    tmdb_id = series.get("tmdbId")
     imdb_id = series.get("imdbId")
 
     episodes = payload.get("episodes", [])
@@ -472,8 +563,16 @@ def parse_sonarr_webhook(payload: dict[str, Any]) -> tuple[str, Optional[dict[st
     media_type = map_arr_media_type(quality_raw)
 
     show_ids: dict[str, Any] = {}
-    if tvdb_id:
-        show_ids["tvdb"] = int(tvdb_id)
+    if tvdb_id is not None:
+        try:
+            show_ids["tvdb"] = int(tvdb_id)
+        except (TypeError, ValueError):
+            pass
+    if tmdb_id is not None:
+        try:
+            show_ids["tmdb"] = int(tmdb_id)
+        except (TypeError, ValueError):
+            pass
     if imdb_id:
         show_ids["imdb"] = str(imdb_id)
 
@@ -531,6 +630,36 @@ def parse_radarr_webhook(payload: dict[str, Any]) -> tuple[str, Optional[dict[st
     event_type = payload.get("eventType", "")
     if event_type == "Test":
         return ("test", None, None)
+
+    if event_type in ("MovieDelete", "MovieAdded"):
+        movie = payload.get("movie")
+        if not isinstance(movie, dict):
+            return ("invalid", None, None)
+        movie_title = str(movie.get("title") or "").strip()
+        movie_year = movie.get("year")
+        tmdb_id = movie.get("tmdbId")
+        imdb_id = movie.get("imdbId")
+        if not movie_title:
+            return ("invalid", None, None)
+        event_ids: dict[str, Any] = {}
+        if tmdb_id is not None:
+            try:
+                event_ids["tmdb"] = int(tmdb_id)
+            except (TypeError, ValueError):
+                pass
+        if imdb_id:
+            event_ids["imdb"] = str(imdb_id)
+        action_key = "movie_delete" if event_type == "MovieDelete" else "movie_add"
+        parsed = ParsedMedia(
+            event=f"radarr.{action_key}",
+            username="Radarr",
+            media_type="movie",
+            title=movie_title,
+            year=movie_year,
+            ids=event_ids,
+            raw_payload=payload,
+        )
+        return (action_key, None, parsed)
 
     if event_type not in ("Download", "Upgrade"):
         return ("ignored", None, None)

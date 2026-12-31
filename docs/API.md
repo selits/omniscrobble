@@ -2,7 +2,7 @@
 
 This document provides the complete API reference for **Omniscrobble**, including HTTP methods, paths, authorization requirements, payload structures, and sample responses.
 
-The application registers **216 method/path operations across 180 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
+The application registers **218 method/path operations across 182 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
 
 <p align="center">
   <a href="../README.md"><b>Overview</b></a> •
@@ -237,8 +237,8 @@ playing.
 | **`/webhook/emby`**, **`/emby`** | `GET` | Public | **Emby Setup Information**: Returns endpoint information without processing a webhook. |
 | **`/webhook/tautulli`**, **`/tautulli`** | `POST` | Webhook Secret | **Tautulli Ingestion**: Ingests Tautulli Webhook Notification Agent JSON payloads (no Plex Pass required); the shorter path is a compatibility alias. Disabled by default on clean installs and upgrades. |
 | **`/webhook/tautulli`**, **`/tautulli`** | `GET` | Public | **Tautulli Setup Information**: Returns endpoint information without processing a webhook. |
-| **`/sonarr`** | `POST` | Webhook Secret | **Sonarr Download Ingestion**: Instantly adds newly imported downloads to your Trakt collection. |
-| **`/radarr`** | `POST` | Webhook Secret | **Radarr Download Ingestion**: Instantly adds newly imported movies to your Trakt collection. |
+| **`/sonarr`** | `POST` | Webhook Secret | **Sonarr Webhook Ingestion**: Handles `Download`/`Upgrade` for Trakt collection sync, plus `SeriesDelete` (auto-remove) and `SeriesAdd` (auto-add) for opted-in local Watch Lists. |
+| **`/radarr`** | `POST` | Webhook Secret | **Radarr Webhook Ingestion**: Handles `Download`/`Upgrade` for Trakt collection sync, plus `MovieDelete` (auto-remove) and `MovieAdded` (auto-add) for opted-in local Watch Lists. |
 | **`/sonarr`**, **`/radarr`** | `GET` | Public | **Download Webhook Setup Information**: Returns setup instructions without processing downloads. |
 
 Webhook ingestion, simulator, and replay POST endpoints enforce a 1 MiB limit
@@ -573,7 +573,8 @@ Watch lists are stored locally in `data/watch_lists.json` and remain independent
 | **`/api/watch-lists/{list_id}`** | `PATCH` | Owner or admin | Rename a list. Body: `{"name":"New name"}`. |
 | **`/api/watch-lists/{list_id}`** | `DELETE` | Owner or admin | Delete a list and its items. |
 | **`/api/watch-lists/{list_id}/access`** | `PUT` | Owner or admin | Replace list access grants. Body: `{"members":{"username":"editor"}}`; roles are `editor` or `viewer`, and targets must be enabled member accounts. |
-| **`/api/watch-lists/{list_id}/automation`** | `PUT` | Owner or admin | Choose `manual`, `request`, or `acquire` for additions. Automatic request requires enabled Overseerr/Jellyseerr; automatic acquisition requires configured Sonarr or Radarr. Imported lists always use `manual`. |
+| **`/api/watch-lists/{list_id}/automation`** | `PUT` | Owner or admin | Configure per-list automation (`action`: `manual`/`request`/`acquire`, `auto_remove_on_finish`: `inherit`/`on`/`off`, `auto_remove_on_arr_delete`: `inherit`/`on`/`off`, `auto_add_from_arr`: `none`/`sonarr`/`radarr`/`both`). At least one field is required; `request` requires enabled Overseerr/Jellyseerr and `acquire` requires configured Sonarr or Radarr. Imported lists reset to safe defaults. |
+| **`/api/watch-lists/{list_id}/import-arr`** | `POST` | Admin + editor/owner | Import existing Sonarr series and/or Radarr movies into one Watch List (`source`: `sonarr`/`radarr`/`both`, optional `tag` label filter, `skip_watched`: boolean default `true`). Duplicates are skipped and per-list add automation is bypassed. |
 | **`/api/watch-lists/{list_id}/items`** | `POST` | Owner, editor, or admin | Add a movie, TV show, or anime. Body includes `title`, `media_type`, optional `year`, `ids`, `poster_url`, up to 20 `tags`, and optional `notes` (1,000 characters maximum). Duplicate title/type/year entries in the same list are rejected. An owner-selected automatic action runs after the item is saved; its outcome is returned and persisted on the item. |
 | **`/api/watch-lists/{list_id}/items/{item_id}`** | `PATCH` | Owner, editor, or admin | Update item metadata, including `tags` and `notes`. Sending an empty tags array or empty notes string clears those fields. |
 | **`/api/watch-lists/{list_id}/items/order`** | `PATCH` | Owner, editor, or admin | Reorder all items. Body: `{"item_ids":["...","..."]}`; each saved item ID must appear exactly once. |

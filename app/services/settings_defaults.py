@@ -164,6 +164,8 @@ def default_arr(config: type[Config]) -> AcquisitionSettings:
         "radarr_url": getattr(config, "RADARR_URL", "") or "",
         "radarr_api_key": getattr(config, "RADARR_API_KEY", "") or "",
         "auto_add_from_watchlist": bool(getattr(config, "AUTO_ADD_FROM_WATCHLIST", False)),
+        "watch_lists_auto_remove_on_finish": bool(getattr(config, "WATCH_LISTS_AUTO_REMOVE_ON_FINISH", False)),
+        "watch_lists_auto_remove_on_arr_delete": bool(getattr(config, "WATCH_LISTS_AUTO_REMOVE_ON_ARR_DELETE", False)),
         "search_on_add": bool(getattr(config, "SEARCH_ON_ADD", True)),
         "sonarr_quality_profile_id": getattr(config, "SONARR_QUALITY_PROFILE_ID", None),
         "sonarr_root_folder": getattr(config, "SONARR_ROOT_FOLDER", None),

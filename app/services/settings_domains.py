@@ -64,6 +64,8 @@ class AcquisitionSettings(TypedDict, total=False):
     overseerr_api_key: str
     overseerr_enabled: bool
     auto_add_from_watchlist: bool
+    watch_lists_auto_remove_on_finish: bool
+    watch_lists_auto_remove_on_arr_delete: bool
     search_on_add: bool
     watchlist_interval_seconds: int
     sonarr_quality_profile_id: int | None

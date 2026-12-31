@@ -352,6 +352,12 @@ Configure automated synchronization between your Trakt Watchlist and Sonarr/Rada
 # Automatically add movies and shows added to your Trakt watchlist
 AUTO_ADD_FROM_WATCHLIST=true
 
+# Default Watch Lists lifecycle rules (overridable per list in Watch Lists -> Automation)
+# Auto-remove finished movies and truly ended, fully watched TV shows/anime
+WATCH_LISTS_AUTO_REMOVE_ON_FINISH=false
+# Auto-remove items when Sonarr sends SeriesDelete or Radarr sends MovieDelete
+WATCH_LISTS_AUTO_REMOVE_ON_ARR_DELETE=false
+
 # Trigger an immediate download search when adding to Sonarr/Radarr
 SEARCH_ON_ADD=true
 
@@ -776,6 +782,8 @@ URL, token notifications provide manual instructions and omit action links.
 | **`OVERSEERR_API_KEY`** | `""` | String | **Yes** | Overseerr / Jellyseerr API key found in Settings &rarr; General. |
 | **`OVERSEERR_ENABLED`** | `false` | Boolean | **Yes** | Routes Trakt Watchlist bookmarks to Overseerr/Jellyseerr media requests. |
 | **`AUTO_ADD_FROM_WATCHLIST`** | `false` | Boolean | **Yes** | Automatically grab movies/shows added to your Trakt watchlist. |
+| **`WATCH_LISTS_AUTO_REMOVE_ON_FINISH`** | `false` | Boolean | **Yes** | Global default for auto-removing finished movies and truly ended, fully watched TV shows/anime from local Watch Lists (overridable per list). |
+| **`WATCH_LISTS_AUTO_REMOVE_ON_ARR_DELETE`** | `false` | Boolean | **Yes** | Global default for auto-removing items from local Watch Lists on Sonarr `SeriesDelete` / Radarr `MovieDelete` webhooks (overridable per list). |
 | **`SEARCH_ON_ADD`** | `true` | Boolean | **Yes** | Trigger immediate download searches in Sonarr/Radarr when importing. |
 | **`ARR_WATCHLIST_INTERVAL`** | `0` | Integer | No | Watchlist sync polling frequency in seconds (`0` = manual, `1800` = 30m, max `86400`). Overridable in **Settings Hub → Automation & Arrs**. |
 | **`ARR_NOTIFY_ON_ADD`** | `true` | Boolean | **Yes** | Dispatches a notification when Content Bridge adds a movie or series to Overseerr, Sonarr, or Radarr. |

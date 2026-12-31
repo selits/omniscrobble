@@ -95,6 +95,7 @@ class WebhookHandlers:
     process_media_event: ProcessMediaEvent
     execute_cowatch_sync: CowatchSync
     observation_policy: EligibilityPolicy | None = None
+    on_arr_watch_list_event: Callable[[str, str, ParsedMedia], list[dict[str, str]]] | None = None
 
     def get_webhook_info(self) -> dict[str, Any]:
         """Friendly information endpoint when /webhook is visited in a browser (HTTP GET)."""
@@ -233,6 +234,62 @@ class WebhookHandlers:
             )
             return {"status": "success", "message": "Sonarr webhook received successfully"}
 
+        if event_type in ("series_delete", "series_add") and parsed is not None:
+            if not self.config.WEBHOOK_SECRET and not self.config.ALLOW_OPEN_ADMIN:
+                reject_reason = "WEBHOOK_SECRET must be configured for Watch List webhook mutations"
+                self.metrics_registry.record_request("sonarr", 401)
+                self.webhook_debugger.update_status(
+                    debug_entry["id"],
+                    status="rejected",
+                    reason=reject_reason,
+                    decision_trace=[make_trace_step("auth", "fail", reject_reason)],
+                )
+                raise HTTPException(status_code=401, detail=reject_reason)
+            try:
+                affected = (
+                    self.on_arr_watch_list_event("sonarr", event_type, parsed)
+                    if self.on_arr_watch_list_event is not None
+                    else []
+                )
+            except Exception as exc:
+                self.logger.error(f"Error handling Sonarr watch-list event '{event_type}': {exc}")
+                self.metrics_registry.record_request("sonarr", 500)
+                self.webhook_debugger.update_status(
+                    debug_entry["id"],
+                    status="error",
+                    reason=str(exc),
+                    decision_trace=[
+                        make_trace_step("auth", "pass"),
+                        make_trace_step("server_enabled", "pass", "sonarr"),
+                        make_trace_step("delivery", "fail", str(exc)),
+                    ],
+                )
+                return {"status": "error", "error": str(exc)}
+            action_name = "watch_list_remove" if event_type == "series_delete" else "watch_list_add"
+            status_label = "processed" if affected else "ignored"
+            reason = (
+                f"Updated {len(affected)} watch list(s)"
+                if affected
+                else f"No matching watch lists opted in for '{event_type}'"
+            )
+            self.metrics_registry.record_request("sonarr", 200)
+            self.webhook_debugger.update_status(
+                debug_entry["id"],
+                status=status_label,
+                reason=reason,
+                decision_trace=[
+                    make_trace_step("auth", "pass"),
+                    make_trace_step("server_enabled", "pass", "sonarr"),
+                    make_trace_step("delivery", "pass" if affected else "skip", reason),
+                ],
+            )
+            return {
+                "status": "success" if affected else "ignored",
+                "event": parsed.event,
+                "action": action_name,
+                "updated_count": len(affected),
+            }
+
         if event_type == "ignored" or not trakt_payload or not parsed:
             event_label = payload.get("eventType") if isinstance(payload, dict) else "unknown"
             self.metrics_registry.record_request("sonarr", 200)
@@ -247,6 +304,17 @@ class WebhookHandlers:
                 ],
             )
             return {"status": "ignored", "reason": f"Event '{event_label}' ignored"}
+
+        if (
+            event_type == "download"
+            and parsed is not None
+            and self.on_arr_watch_list_event is not None
+            and (self.config.WEBHOOK_SECRET or self.config.ALLOW_OPEN_ADMIN)
+        ):
+            try:
+                self.on_arr_watch_list_event("sonarr", "download", parsed)
+            except Exception as exc:
+                self.logger.warning(f"Watch-list availability update failed for Sonarr download: {exc}")
 
         if not self.settings_mgr.is_sync_collection_enabled():
             reason, trace_detail = self.settings_mgr.get_collection_disabled_reason()
@@ -436,6 +504,62 @@ class WebhookHandlers:
             )
             return {"status": "success", "message": "Radarr webhook received successfully"}
 
+        if event_type in ("movie_delete", "movie_add") and parsed is not None:
+            if not self.config.WEBHOOK_SECRET and not self.config.ALLOW_OPEN_ADMIN:
+                reject_reason = "WEBHOOK_SECRET must be configured for Watch List webhook mutations"
+                self.metrics_registry.record_request("radarr", 401)
+                self.webhook_debugger.update_status(
+                    debug_entry["id"],
+                    status="rejected",
+                    reason=reject_reason,
+                    decision_trace=[make_trace_step("auth", "fail", reject_reason)],
+                )
+                raise HTTPException(status_code=401, detail=reject_reason)
+            try:
+                affected = (
+                    self.on_arr_watch_list_event("radarr", event_type, parsed)
+                    if self.on_arr_watch_list_event is not None
+                    else []
+                )
+            except Exception as exc:
+                self.logger.error(f"Error handling Radarr watch-list event '{event_type}': {exc}")
+                self.metrics_registry.record_request("radarr", 500)
+                self.webhook_debugger.update_status(
+                    debug_entry["id"],
+                    status="error",
+                    reason=str(exc),
+                    decision_trace=[
+                        make_trace_step("auth", "pass"),
+                        make_trace_step("server_enabled", "pass", "radarr"),
+                        make_trace_step("delivery", "fail", str(exc)),
+                    ],
+                )
+                return {"status": "error", "error": str(exc)}
+            action_name = "watch_list_remove" if event_type == "movie_delete" else "watch_list_add"
+            status_label = "processed" if affected else "ignored"
+            reason = (
+                f"Updated {len(affected)} watch list(s)"
+                if affected
+                else f"No matching watch lists opted in for '{event_type}'"
+            )
+            self.metrics_registry.record_request("radarr", 200)
+            self.webhook_debugger.update_status(
+                debug_entry["id"],
+                status=status_label,
+                reason=reason,
+                decision_trace=[
+                    make_trace_step("auth", "pass"),
+                    make_trace_step("server_enabled", "pass", "radarr"),
+                    make_trace_step("delivery", "pass" if affected else "skip", reason),
+                ],
+            )
+            return {
+                "status": "success" if affected else "ignored",
+                "event": parsed.event,
+                "action": action_name,
+                "updated_count": len(affected),
+            }
+
         if event_type == "ignored" or not trakt_payload or not parsed:
             event_label = payload.get("eventType") if isinstance(payload, dict) else "unknown"
             self.metrics_registry.record_request("radarr", 200)
@@ -450,6 +574,17 @@ class WebhookHandlers:
                 ],
             )
             return {"status": "ignored", "reason": f"Event '{event_label}' ignored"}
+
+        if (
+            event_type == "download"
+            and parsed is not None
+            and self.on_arr_watch_list_event is not None
+            and (self.config.WEBHOOK_SECRET or self.config.ALLOW_OPEN_ADMIN)
+        ):
+            try:
+                self.on_arr_watch_list_event("radarr", "download", parsed)
+            except Exception as exc:
+                self.logger.warning(f"Watch-list availability update failed for Radarr download: {exc}")
 
         if not self.settings_mgr.is_sync_collection_enabled():
             reason, trace_detail = self.settings_mgr.get_collection_disabled_reason()

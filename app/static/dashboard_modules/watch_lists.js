@@ -7,9 +7,11 @@
         let watchListsCanTransfer = false;
         let watchListsCanRequest = false;
         let watchListAutomationOptions = ['manual'];
+        let watchListGlobalDefaults = { auto_remove_on_finish: false, auto_remove_on_arr_delete: false };
+        let watchListArrSources = { sonarr: false, radarr: false };
         let watchListRequestService = 'Overseerr';
         let watchListCatalogMatches = [];
-        function watchListDialog({title, message, value = '', type = 'text', confirmLabel = 'Continue', danger = false, options = []}) {
+        function watchListDialog({title, message, value = '', type = 'text', confirmLabel = 'Continue', danger = false, options = [], fields = []}) {
             return new Promise(resolve => {
                 const returnFocus = document.activeElement;
                 const modal = document.getElementById('watch-list-modal');
@@ -20,14 +22,60 @@
                 const cancel = document.getElementById('watch-list-dialog-cancel');
                 heading.textContent = title; description.textContent = message;
                 field.replaceChildren();
-                if (type === 'text' || type === 'select' || type === 'textarea') {
-                    const control = document.createElement(type === 'textarea' ? 'textarea' : type === 'select' ? 'select' : 'input');
-                    if (type === 'text') control.type = 'text';
-                    control.id = 'watch-list-dialog-input'; control.className = 'watch-list-dialog-input';
-                    control.setAttribute('aria-label', title);
-                    if (type === 'select') options.forEach(option => { const node = document.createElement('option'); node.value = option.value; node.textContent = option.label; control.append(node); });
-                    else control.value = value;
-                    field.append(control);
+                const formControls = {};
+                if (type === 'form') {
+                    field.style.display = 'flex';
+                    field.style.flexDirection = 'column';
+                    field.style.gap = '10px';
+                    fields.forEach(def => {
+                        const row = document.createElement('label');
+                        row.style.display = 'flex';
+                        row.style.flexDirection = def.type === 'checkbox' ? 'row' : 'column';
+                        row.style.alignItems = def.type === 'checkbox' ? 'center' : 'stretch';
+                        row.style.gap = def.type === 'checkbox' ? '8px' : '4px';
+                        row.style.fontSize = '12px';
+                        row.style.color = 'var(--text-main)';
+                        const labelText = document.createElement('span');
+                        labelText.textContent = def.label;
+                        const control = document.createElement(def.type === 'select' ? 'select' : 'input');
+                        if (def.type === 'checkbox') {
+                            control.type = 'checkbox';
+                            control.checked = Boolean(def.value);
+                            row.append(control, labelText);
+                        } else {
+                            if (def.type === 'text') {
+                                control.type = 'text';
+                                if (def.placeholder) control.placeholder = def.placeholder;
+                                control.value = def.value ?? '';
+                            } else if (def.type === 'select') {
+                                (def.options || []).forEach(option => {
+                                    const node = document.createElement('option');
+                                    node.value = option.value;
+                                    node.textContent = option.label;
+                                    control.append(node);
+                                });
+                                control.value = def.value ?? '';
+                            }
+                            control.className = 'watch-list-dialog-input';
+                            control.setAttribute('aria-label', def.label);
+                            row.append(labelText, control);
+                        }
+                        formControls[def.name] = { control, type: def.type };
+                        field.append(row);
+                    });
+                } else {
+                    field.style.display = '';
+                    field.style.flexDirection = '';
+                    field.style.gap = '';
+                    if (type === 'text' || type === 'select' || type === 'textarea') {
+                        const control = document.createElement(type === 'textarea' ? 'textarea' : type === 'select' ? 'select' : 'input');
+                        if (type === 'text') control.type = 'text';
+                        control.id = 'watch-list-dialog-input'; control.className = 'watch-list-dialog-input';
+                        control.setAttribute('aria-label', title);
+                        if (type === 'select') options.forEach(option => { const node = document.createElement('option'); node.value = option.value; node.textContent = option.label; control.append(node); });
+                        else control.value = value;
+                        field.append(control);
+                    }
                 }
                 confirm.textContent = confirmLabel;
                 confirm.classList.toggle('is-danger', danger);
@@ -41,10 +89,20 @@
                     if (returnFocus?.isConnected) returnFocus.focus();
                     resolve(result);
                 };
-                const accept = () => finish(type === 'confirm' ? true : (input ? input.value : true));
+                const accept = () => {
+                    if (type === 'form') {
+                        const values = {};
+                        Object.entries(formControls).forEach(([name, entry]) => {
+                            values[name] = entry.type === 'checkbox' ? entry.control.checked : entry.control.value;
+                        });
+                        finish(values);
+                        return;
+                    }
+                    finish(type === 'confirm' ? true : (input ? input.value : true));
+                };
                 const decline = () => finish(null);
                 const outside = event => { if (event.target === modal) decline(); };
-                const keydown = event => { if (event.key === 'Escape') decline(); else if (event.key === 'Enter' && event.target === input && type !== 'textarea') { event.preventDefault(); accept(); } };
+                const keydown = event => { if (event.key === 'Escape') decline(); else if (event.key === 'Enter' && event.target === input && type !== 'textarea' && type !== 'form') { event.preventDefault(); accept(); } };
                 confirm.addEventListener('click', accept); cancel.addEventListener('click', decline);
                 modal.addEventListener('click', outside); document.addEventListener('keydown', keydown);
             });
@@ -67,6 +125,8 @@
                 watchListsCanTransfer = false;
                 watchListsCanRequest = false;
                 watchListAutomationOptions = ['manual'];
+                watchListGlobalDefaults = { auto_remove_on_finish: false, auto_remove_on_arr_delete: false };
+                watchListArrSources = { sonarr: false, radarr: false };
                 document.querySelectorAll('#card-watch-lists button, #card-watch-lists input, #card-watch-lists select').forEach(control => { control.disabled = true; });
                 document.getElementById('watch-list-select').innerHTML = '<option value="demo-watch-list">Weekend picks</option>';
                 renderWatchListItems();
@@ -82,6 +142,8 @@
                 watchListsCanTransfer = Boolean(data.can_transfer);
                 watchListsCanRequest = Boolean(data.can_request);
                 watchListAutomationOptions = data.automation_options || ['manual'];
+                watchListGlobalDefaults = data.global_defaults || { auto_remove_on_finish: false, auto_remove_on_arr_delete: false };
+                watchListArrSources = data.arr_import_sources || { sonarr: false, radarr: false };
                 watchListRequestService = data.request_service_name || 'Overseerr';
                 watchListCowatchShows = shows.status?.shows || [];
                 watchListCowatchAvailable = Boolean(data.cowatch_available);
@@ -107,7 +169,12 @@
             const refreshButton = document.getElementById('watch-list-refresh-availability');
             if (refreshButton) refreshButton.disabled = !list || isDemo;
             const automationButton = document.getElementById('watch-list-automation');
-            if (automationButton) automationButton.textContent = `On item added: ${{manual:'Manual',request:'Request',acquire:'Acquire'}[list?.auto_action || 'manual']}`;
+            if (automationButton) {
+                const actionLabel = {manual:'Manual',request:'Request',acquire:'Acquire'}[list?.auto_action || 'manual'];
+                const extras = [];
+                if (list?.auto_add_from_arr && list.auto_add_from_arr !== 'none') extras.push(`+Arr:${list.auto_add_from_arr}`);
+                automationButton.textContent = `Automation: ${actionLabel}${extras.length ? ` (${extras.join(', ')})` : ''}`;
+            }
             for (const id of ['watch-item-title', 'watch-item-type', 'watch-item-year', 'watch-item-tags', 'watch-item-notes']) {
                 const field = document.getElementById(id);
                 if (field) field.disabled = !editable;
@@ -116,6 +183,10 @@
                 button.disabled = !editable || (button.dataset.watchListEdit === 'cowatch' && !watchListCowatchAvailable);
             });
             document.querySelectorAll('#card-watch-lists [data-watch-list-admin-action]').forEach(button => { button.disabled = !isAdmin || isDemo; });
+            const importArrButton = document.getElementById('watch-list-import-arr');
+            if (importArrButton) {
+                importArrButton.disabled = !isAdmin || isDemo || !list || !(watchListArrSources.sonarr || watchListArrSources.radarr);
+            }
             for (const id of ['watch-list-add-item', 'watch-list-search-catalog', 'watch-list-search-anime']) {
                 const button = document.getElementById(id);
                 if (button) button.disabled = !editable;
@@ -146,12 +217,84 @@
         async function configureWatchListAutomation() {
             const list = selectedWatchList(); if (!list?.can_manage || isDemo) return;
             const labels = {manual:'Manual — no automatic action', request:'Request through Overseerr/Jellyseerr', acquire:'Add to Sonarr/Radarr and search'};
-            const action = await watchListDialog({title:'Choose what happens when an item is added', message:'Automatic requests or library acquisition can submit downloads. Provider approval settings apply to requests; acquisition uses the configured root folder and quality profile and starts a search.', type:'select', value:list.auto_action || 'manual', confirmLabel:'Save choice', options:watchListAutomationOptions.map(value => ({value, label:labels[value]}))});
-            if (action === null) return;
+            const finishDefaultLabel = watchListGlobalDefaults.auto_remove_on_finish ? 'On' : 'Off';
+            const deleteDefaultLabel = watchListGlobalDefaults.auto_remove_on_arr_delete ? 'On' : 'Off';
+            const currentAction = list.auto_action || 'manual';
+            const availableActionValues = [...watchListAutomationOptions];
+            if (!availableActionValues.includes(currentAction)) {
+                availableActionValues.push(currentAction);
+            }
+            const actionOptions = availableActionValues.map(value => ({
+                value,
+                label: watchListAutomationOptions.includes(value)
+                    ? labels[value]
+                    : `${labels[value] || value} (integration currently disabled)`,
+            }));
+            const values = await watchListDialog({
+                title:'Watch list automation',
+                message:'Configure what happens when items are added, finished, or added/deleted in Sonarr and Radarr. Per-list remove settings override the global defaults in Settings Hub.',
+                type:'form',
+                confirmLabel:'Save automation',
+                fields:[
+                    {name:'action', label:'On item added manually', type:'select', value:currentAction, options:actionOptions},
+                    {name:'auto_remove_on_finish', label:'Auto-remove finished movies & ended shows', type:'select', value:list.auto_remove_on_finish || 'inherit', options:[{value:'inherit', label:`Use global default (${finishDefaultLabel})`},{value:'on', label:'Always on'},{value:'off', label:'Always off'}]},
+                    {name:'auto_remove_on_arr_delete', label:'Auto-remove when deleted in Sonarr/Radarr', type:'select', value:list.auto_remove_on_arr_delete || 'inherit', options:[{value:'inherit', label:`Use global default (${deleteDefaultLabel})`},{value:'on', label:'Always on'},{value:'off', label:'Always off'}]},
+                    {name:'auto_add_from_arr', label:'Auto-add new items from Sonarr/Radarr webhooks', type:'select', value:list.auto_add_from_arr || 'none', options:[{value:'none', label:'None (disabled)'},{value:'sonarr', label:'Sonarr only (SeriesAdd)'},{value:'radarr', label:'Radarr only (MovieAdded)'},{value:'both', label:'Both Sonarr & Radarr'}]},
+                ],
+            });
+            if (!values) return;
+            const payload = {
+                auto_remove_on_finish: values.auto_remove_on_finish,
+                auto_remove_on_arr_delete: values.auto_remove_on_arr_delete,
+                auto_add_from_arr: values.auto_add_from_arr,
+            };
+            if (values.action && values.action !== currentAction) {
+                payload.action = values.action;
+            }
             try {
-                await watchListRequest(`/api/watch-lists/${encodeURIComponent(list.id)}/automation`, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action})});
-                await loadWatchLists(); watchListMessage(`Automatic action set to ${action}.`);
+                await watchListRequest(`/api/watch-lists/${encodeURIComponent(list.id)}/automation`, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+                await loadWatchLists(); watchListMessage('Watch list automation settings updated.');
             } catch (error) { watchListMessage(error.message, true); }
+        }
+        async function importWatchListFromArr() {
+            const list = selectedWatchList(); if (!list || !isAdmin || isDemo) return;
+            const sourceOptions = [];
+            if (watchListArrSources.sonarr && watchListArrSources.radarr) sourceOptions.push({value:'both', label:'Both Sonarr & Radarr'});
+            if (watchListArrSources.sonarr) sourceOptions.push({value:'sonarr', label:'Sonarr (TV & Anime)'});
+            if (watchListArrSources.radarr) sourceOptions.push({value:'radarr', label:'Radarr (Movies)'});
+            if (!sourceOptions.length) { watchListMessage('Configure Sonarr or Radarr first.', true); return; }
+            const values = await watchListDialog({
+                title:'Import from Sonarr / Radarr',
+                message:`Import existing library items into “${list.name}”. Duplicates are skipped automatically and per-list add automation is bypassed.`,
+                type:'form',
+                confirmLabel:'Import items',
+                fields:[
+                    {name:'source', label:'Source service', type:'select', value:sourceOptions[0].value, options:sourceOptions},
+                    {name:'tag', label:'Filter by tag label (optional)', type:'text', value:'', placeholder:'e.g. watchlist'},
+                    {name:'skip_watched', label:'Skip movies & ended shows already fully watched on Trakt', type:'checkbox', value:true},
+                ],
+            });
+            if (!values) return;
+            const button = document.getElementById('watch-list-import-arr');
+            if (button) { button.disabled = true; button.textContent = 'Importing…'; }
+            try {
+                const payload = {source:values.source, tag:values.tag.trim() || null, skip_watched:Boolean(values.skip_watched)};
+                const result = await watchListRequest(`/api/watch-lists/${encodeURIComponent(list.id)}/import-arr`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+                await loadWatchLists();
+                const parts = [`Added ${result.added_count}`];
+                if (result.skipped_duplicates) parts.push(`${result.skipped_duplicates} duplicate(s) skipped`);
+                if (result.skipped_watched) parts.push(`${result.skipped_watched} watched skipped`);
+                if (result.skipped_tag) parts.push(`${result.skipped_tag} filtered by tag`);
+                if (result.errors?.length) parts.push(`Note: ${result.errors.join('; ')}`);
+                if (result.status === 'error') {
+                    watchListMessage(`*Arr import failed: ${parts.join(' · ')}.`, true);
+                } else if (result.status === 'partial') {
+                    watchListMessage(`*Arr import partially completed: ${parts.join(' · ')}.`, true);
+                } else {
+                    watchListMessage(`*Arr import complete: ${parts.join(' · ')}.`, false);
+                }
+            } catch (error) { watchListMessage(error.message, true); }
+            finally { if (button) { button.textContent = 'Import from *Arr'; updateWatchListControls(); } }
         }
         async function refreshWatchListAvailability() {
             const list = selectedWatchList(); if (!list || isDemo) return;
@@ -350,6 +493,7 @@
             editWatchListItem,
             exportWatchLists,
             importWatchListData,
+            importWatchListFromArr,
             moveWatchListItem,
             openWatchListPaste,
             readWatchListImport,
