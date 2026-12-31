@@ -131,6 +131,7 @@ class NotificationSettings(TypedDict, total=False):
     notify_on_failure: bool
     notify_on_queue_stalled: bool
     notify_on_token_expiry: bool
+    notify_on_upcoming_drops: bool
     queue_stalled_pending_minutes: int
     queue_safety_check_time: str
     queue_safety_check_timezone: str

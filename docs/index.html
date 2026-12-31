@@ -217,6 +217,7 @@
                     notify_on_failure: true,
                     notify_on_queue_stalled: true,
                     notify_on_token_expiry: true,
+                    notify_on_upcoming_drops: false,
                     queue_stalled_pending_minutes: 120,
                     queue_safety_check_time: "03:00",
                     queue_safety_check_timezone: "UTC"
@@ -344,7 +345,7 @@
 
             // 2. Events list
             if (path.endsWith('/api/up-next')) {
-                return jsonResp({"up_next": [{"show_title": "Severance", "last_season": 2, "last_episode": 1, "last_watched_code": "S02E01", "next_season": 2, "next_episode": 2, "next_code": "S02E02", "last_watched_at": "2026-12-21T21:15:00Z", "watch_lists": ["Friday Night"], "cowatch": true}, {"show_title": "Frieren: Beyond Journey's End", "last_season": 1, "last_episode": 12, "last_watched_code": "S01E12", "next_season": 1, "next_episode": 13, "next_code": "S01E13", "last_watched_at": "2026-12-20T19:40:00Z", "watch_lists": ["Anime Queue"], "cowatch": false}], "upcoming": [{"source": "sonarr", "media_type": "episode", "title": "Severance", "subtitle": "S02E02 \u2022 Goodbye, Mrs. Selvig", "series_title": "Severance", "episode_title": "Goodbye, Mrs. Selvig", "season": 2, "episode": 2, "date": "2026-12-24T05:00:00Z", "has_file": false, "monitored": true, "watch_lists": ["Friday Night"], "cowatch": true}, {"source": "radarr", "media_type": "movie", "title": "Dune: Part Two", "subtitle": "2024", "year": 2024, "date": "2026-12-26T00:00:00Z", "has_file": true, "monitored": true, "watch_lists": ["Movie Night"]}], "up_next_count": 2, "upcoming_count": 2, "masked": false, "sources": {"sonarr": true, "radarr": true}, "days": 7});
+                return jsonResp({"up_next": [{"show_title": "Severance", "last_season": 2, "last_episode": 1, "last_watched_code": "S02E01", "next_season": 2, "next_episode": 2, "next_code": "S02E02", "last_watched_at": "2026-12-21T21:15:00Z", "watch_lists": ["Friday Night"], "cowatch": true}, {"show_title": "Frieren: Beyond Journey's End", "last_season": 1, "last_episode": 12, "last_watched_code": "S01E12", "next_season": 1, "next_episode": 13, "next_code": "S01E13", "last_watched_at": "2026-12-20T19:40:00Z", "watch_lists": ["Anime Queue"], "cowatch": false}], "upcoming": [{"source": "sonarr", "media_type": "episode", "title": "Severance", "subtitle": "S02E02 \u2022 Goodbye, Mrs. Selvig", "series_title": "Severance", "episode_title": "Goodbye, Mrs. Selvig", "season": 2, "episode": 2, "date": "2026-12-24T05:00:00Z", "has_file": false, "monitored": true, "watch_lists": ["Friday Night"], "cowatch": true}, {"source": "radarr", "media_type": "movie", "title": "Dune: Part Two", "subtitle": "2024", "year": 2024, "date": "2026-12-26T00:00:00Z", "has_file": true, "monitored": true, "watch_lists": ["Movie Night"]}], "up_next_count": 2, "upcoming_count": 2, "hidden_shows": [], "hidden_count": 0, "masked": false, "sources": {"sonarr": true, "radarr": true}, "days": 7});
             }
 
             if (path.endsWith('/api/events')) {
@@ -1471,6 +1472,15 @@
                     <button type="button" id="up-next-refresh-btn" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading" onclick="fetchUpNext(true)" title="Refresh Up Next &amp; Upcoming">&#x21bb; Refresh</button>
                 </div>
             </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between;" class="u-margin-bottom-8px">
+                <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;" role="group" aria-label="Filter Up Next by Co-Watch">
+                    <button type="button" class="btn-sm up-next-filter u-background-bg-surface u-color-text-heading" style="border: 1px solid var(--accent-color); font-weight: 600;" aria-pressed="true" onclick="setUpNextFilter('all', this)">All</button>
+                    <button type="button" class="btn-sm up-next-filter u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading" aria-pressed="false" onclick="setUpNextFilter('cowatch', this)">Co-Watch</button>
+                    <button type="button" class="btn-sm up-next-filter u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading" aria-pressed="false" onclick="setUpNextFilter('solo', this)">Solo</button>
+                </div>
+                <button type="button" id="up-next-hidden-toggle" class="btn-sm u-display-none u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted" aria-expanded="false" onclick="toggleUpNextHiddenList()">Hidden (<span id="up-next-hidden-count">0</span>)</button>
+            </div>
+            <div id="up-next-hidden-list" class="u-display-none u-margin-bottom-8px u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-8px-10px" style="flex-wrap: wrap; gap: 6px; align-items: center;"></div>
             <div id="up-next-content" class="u-display-flex u-flex-direction-column u-gap-8px" aria-live="polite">
                 <div class="u-color-text-muted u-font-size-12px">Loading Up Next suggestions...</div>
             </div>
@@ -3754,7 +3764,15 @@
                             <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-heading u-cursor-pointer">
                                 <input type="checkbox" id="settings-notif-token-expiry-check" checked /> Token Expiry Alerts
                             </label>
+                            <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-heading u-cursor-pointer">
+                                <input type="checkbox" id="settings-notif-upcoming-drops-check" /> Upcoming Premiere &amp; Co-Watch Drop Alerts
+                            </label>
                         </div>
+                        <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;" class="u-margin-top-8px">
+                            <button type="button" id="settings-notif-check-drops-btn" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-cursor-pointer" onclick="triggerUpcomingDropCheck(this)">&#x26a1; Run Drop Check Now</button>
+                            <span id="settings-notif-check-drops-status" class="u-font-size-11px u-color-text-muted" aria-live="polite"></span>
+                        </div>
+                        <p class="settings-field-help">Upcoming Premiere &amp; Co-Watch Drop Alerts run every 6 hours and use the <strong>Weekly Digest (<code>digest</code>)</strong> notification route.</p>
                         <p class="settings-field-help">These toggles only control notifications. To stop Trakt collection writes, use <strong>Automatic collection adds</strong> under Trackers &amp; Scrobblers.</p>
                     </div>
 

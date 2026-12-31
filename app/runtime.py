@@ -70,7 +70,7 @@ from app.routes.acquisition import (
 from app.routes.acquisition import (
     create_router as create_acquisition_router,
 )
-from app.routes.activity import ActivityHandlers
+from app.routes.activity import ActivityHandlers, UpNextShowRequest
 from app.routes.activity import create_router as create_activity_router
 from app.routes.analytics import AnalyticsHandlers
 from app.routes.analytics import create_router as create_analytics_router
@@ -650,6 +650,7 @@ class ProductionRuntime:
             task_factory=self.create_task,
             clock=self.clock,
             on_event_updated=self._publish_activity_update,
+            metrics_registry=self.metrics_registry,
         )
         self._tracker_result_state = self.activity_delivery_mgr._tracker_result_state
         self._tracker_delivery_from_result = self.activity_delivery_mgr._tracker_delivery_from_result
@@ -666,6 +667,9 @@ class ProductionRuntime:
                 {
                     "get_events": self.get_events,
                     "get_up_next": self.get_up_next,
+                    "hide_up_next_show": self.hide_up_next_show,
+                    "unhide_up_next_show": self.unhide_up_next_show,
+                    "check_up_next_alerts": self.check_up_next_alerts,
                     "clear_events": self.clear_events,
                     "reset_stats_endpoint": self.reset_stats_endpoint,
                     "get_playback_status": self.get_playback_status,
@@ -1651,6 +1655,20 @@ class ProductionRuntime:
                     mal_client=self.mal,
                     user_mgr=self.user_mgr,
                 )
+                if self.up_next_mgr is not None:
+                    try:
+                        await self.up_next_mgr.check_and_notify_upcoming_drops(
+                            list(self.recent_events),
+                            notifier=self.notifier,
+                            settings_mgr=self.settings_mgr,
+                            days=1,
+                            force_refresh=False,
+                            raise_on_error=False,
+                        )
+                    except Exception as drop_exc:
+                        self.logger.warning(
+                            self.log_mgr.sanitize_line(f"Error checking upcoming drop alerts: {drop_exc}")
+                        )
                 # Evaluate every 6 hours
                 await self.sleep(21600.0)
             except asyncio.CancelledError:
@@ -4035,6 +4053,15 @@ self.addEventListener('fetch', (event) => {{
     async def get_up_next(self, request: Request, days: int = 7, force: bool = False) -> Any:
         return await self._activity_handlers().get_up_next(request, days=days, force=force)
 
+    def hide_up_next_show(self, payload: UpNextShowRequest, request: Request) -> Any:
+        return self._activity_handlers().hide_up_next_show(payload, request)
+
+    def unhide_up_next_show(self, payload: UpNextShowRequest, request: Request) -> Any:
+        return self._activity_handlers().unhide_up_next_show(payload, request)
+
+    async def check_up_next_alerts(self, request: Request) -> Any:
+        return await self._activity_handlers().check_up_next_alerts(request)
+
     def clear_events(self, request: Request) -> Any:
         return self._activity_handlers().clear_events(request)
 
@@ -5421,6 +5448,8 @@ self.addEventListener('fetch', (event) => {{
             save_scrobble_stats=self.save_scrobble_stats,
             project_activity=self.incognito_mgr.visible_activity,
             up_next_mgr=self.up_next_mgr,
+            settings_mgr=self.settings_mgr,
+            notifier=self.notifier,
             on_events_cleared=lambda: self.event_bus.publish("activity", {"action": "cleared"}, audience="all"),
         )
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
@@ -83,6 +83,7 @@ class UpNextManager:
         self.watch_list_mgr = watch_list_mgr
         self._project_activity = project_activity or (lambda rows: list(rows))
         self._clock = resolve_clock(clock)
+        self._notified_drops: list[str] = []
 
     def _is_incognito_excluded(
         self,
@@ -503,6 +504,7 @@ class UpNextManager:
         username: str | None = None,
         mask_private: bool = False,
         force_refresh: bool = False,
+        hidden_shows: Collection[str] | None = None,
     ) -> dict[str, Any]:
         """Return Up Next episodes and upcoming Sonarr/Radarr releases."""
         window_days = max(1, min(int(days), 30))
@@ -512,6 +514,8 @@ class UpNextManager:
                 "upcoming": [],
                 "up_next_count": 0,
                 "upcoming_count": 0,
+                "hidden_shows": [],
+                "hidden_count": 0,
                 "masked": True,
                 "sources": {
                     "sonarr": False,
@@ -543,6 +547,11 @@ class UpNextManager:
                 else:
                     up_next = self._build_up_next(visible, watch_lists)
 
+        hidden_list = [str(title).strip() for title in (hidden_shows or []) if str(title).strip()]
+        hidden_keys = {title.lower() for title in hidden_list}
+        if hidden_keys:
+            up_next = [row for row in up_next if str(row.get("show_title") or "").strip().lower() not in hidden_keys]
+
         for row in up_next:
             row["cowatch"] = self._is_cowatch_show(str(row.get("show_title") or ""), username=username)
 
@@ -558,34 +567,16 @@ class UpNextManager:
 
         upcoming: list[dict[str, Any]] = []
         if sonarr_configured and self.sonarr is not None:
-            for ep in await self.sonarr.get_calendar(start_iso, end_iso, force_refresh=force_refresh):
-                if ep.get("monitored") is False or ep.get("has_file") is True:
-                    continue
-                show_key = str(ep.get("series_title") or "").strip().lower()
-                season = _positive_int(ep.get("season")) or 1
-                episode = _positive_int(ep.get("episode")) or 1
-                if self._is_incognito_excluded(
-                    media_kind="episode",
-                    ids={},
-                    season=season,
-                    episode=episode,
-                    series_ids={"tvdb": ep.get("tvdb_id"), "imdb": ep.get("imdb_id")},
-                ):
-                    continue
-                title_val = str(ep.get("series_title") or ep.get("episode_title") or "")
-                upcoming.append(
-                    {
-                        **ep,
-                        "title": title_val,
-                        "subtitle": (
-                            f"S{season:02d}E{episode:02d}"
-                            + (f" • {ep['episode_title']}" if ep.get("episode_title") else "")
-                        ),
-                        "date": str(ep.get("air_date") or ""),
-                        "watch_lists": list(watch_lists.get(show_key, [])),
-                        "cowatch": self._is_cowatch_show(str(ep.get("series_title") or ""), username=username),
-                    }
+            upcoming.extend(
+                await self._get_sonarr_upcoming(
+                    start_iso=start_iso,
+                    end_iso=end_iso,
+                    watch_lists=watch_lists,
+                    username=username,
+                    hidden_keys=hidden_keys,
+                    force_refresh=force_refresh,
                 )
+            )
         if radarr_configured and self.radarr is not None:
             for movie in await self.radarr.get_calendar(start_iso, end_iso, force_refresh=force_refresh):
                 if movie.get("monitored") is False or movie.get("has_file") is True:
@@ -622,7 +613,154 @@ class UpNextManager:
             "upcoming": upcoming,
             "up_next_count": len(up_next),
             "upcoming_count": len(upcoming),
+            "hidden_shows": hidden_list,
+            "hidden_count": len(hidden_list),
             "masked": False,
             "sources": sources,
             "days": window_days,
+        }
+
+    async def _get_sonarr_upcoming(
+        self,
+        *,
+        start_iso: str,
+        end_iso: str,
+        watch_lists: dict[str, list[str]],
+        username: str | None = None,
+        hidden_keys: set[str] | None = None,
+        force_refresh: bool = False,
+        raise_on_error: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Fetch and filter Sonarr calendar episodes without UI truncation."""
+        if self.sonarr is None or not self.sonarr.is_configured:
+            return []
+        excluded_shows = hidden_keys or set()
+        if raise_on_error:
+            calendar_items = await self.sonarr.get_calendar(
+                start_iso, end_iso, force_refresh=force_refresh, raise_on_error=True
+            )
+        else:
+            calendar_items = await self.sonarr.get_calendar(start_iso, end_iso, force_refresh=force_refresh)
+        results: list[dict[str, Any]] = []
+        for ep in calendar_items:
+            if ep.get("monitored") is False or ep.get("has_file") is True:
+                continue
+            show_key = str(ep.get("series_title") or "").strip().lower()
+            if show_key and show_key in excluded_shows:
+                continue
+            season = _positive_int(ep.get("season")) or 1
+            episode = _positive_int(ep.get("episode")) or 1
+            if self._is_incognito_excluded(
+                media_kind="episode",
+                ids={},
+                season=season,
+                episode=episode,
+                series_ids={"tvdb": ep.get("tvdb_id"), "imdb": ep.get("imdb_id")},
+            ):
+                continue
+            title_val = str(ep.get("series_title") or ep.get("episode_title") or "")
+            results.append(
+                {
+                    **ep,
+                    "title": title_val,
+                    "subtitle": (
+                        f"S{season:02d}E{episode:02d}"
+                        + (f" • {ep['episode_title']}" if ep.get("episode_title") else "")
+                    ),
+                    "date": str(ep.get("air_date") or ""),
+                    "watch_lists": list(watch_lists.get(show_key, [])),
+                    "cowatch": self._is_cowatch_show(str(ep.get("series_title") or ""), username=username),
+                }
+            )
+        return results
+
+    async def check_and_notify_upcoming_drops(
+        self,
+        events: list[dict[str, Any]],
+        *,
+        notifier: Any,
+        settings_mgr: Any = None,
+        days: int = 1,
+        force_refresh: bool = False,
+        raise_on_error: bool = False,
+    ) -> dict[str, Any]:
+        """Notify once per upcoming season premiere or Co-Watch episode drop."""
+        if notifier is None or not notifier._is_event_enabled(
+            "notify_on_upcoming_drops", "NOTIFY_ON_UPCOMING_DROPS", False
+        ):
+            return {"status": "disabled", "checked": 0, "sent": 0, "skipped_duplicate": 0}
+
+        if self.sonarr is None or not self.sonarr.is_configured:
+            return {"status": "ok", "checked": 0, "sent": 0, "skipped_duplicate": 0}
+
+        hidden_shows = (
+            settings_mgr.get_up_next_hidden_shows()
+            if settings_mgr is not None and hasattr(settings_mgr, "get_up_next_hidden_shows")
+            else []
+        )
+        hidden_keys = {str(title).strip().lower() for title in hidden_shows if str(title).strip()}
+        window_days = max(1, min(int(days), 30))
+        now_dt = datetime.fromtimestamp(self._clock(), timezone.utc)
+        start_iso = now_dt.date().isoformat()
+        end_iso = (now_dt + timedelta(days=window_days)).date().isoformat()
+        upcoming_items = await self._get_sonarr_upcoming(
+            start_iso=start_iso,
+            end_iso=end_iso,
+            watch_lists={},
+            hidden_keys=hidden_keys,
+            force_refresh=force_refresh,
+            raise_on_error=raise_on_error,
+        )
+
+        use_settings_store = settings_mgr is not None and hasattr(settings_mgr, "get_up_next_notified_drops")
+        seen_keys: set[str] = (
+            set(settings_mgr.get_up_next_notified_drops()) if use_settings_store else set(self._notified_drops)
+        )
+
+        qualifying: list[dict[str, Any]] = []
+        for item in upcoming_items:
+            show_key = str(item.get("series_title") or item.get("title") or "").strip().lower()
+            if show_key and show_key in hidden_keys:
+                continue
+            ep_num = _positive_int(item.get("episode")) or 0
+            is_premiere = ep_num == 1
+            is_cowatch = bool(item.get("cowatch"))
+            if is_premiere or is_cowatch:
+                qualifying.append(item)
+
+        sent_count = 0
+        skipped_duplicate = 0
+        for item in qualifying:
+            season = _positive_int(item.get("season")) or 1
+            episode = _positive_int(item.get("episode")) or 1
+            series_key = item.get("tvdb_id") or str(item.get("series_title") or item.get("title") or "").strip().lower()
+            drop_key = f"{series_key}:S{season:02d}E{episode:02d}"
+            if drop_key in seen_keys:
+                skipped_duplicate += 1
+                continue
+            delivered = await notifier.send_upcoming_drop_alert(
+                title=str(item.get("title") or item.get("series_title") or "Upcoming episode"),
+                subtitle=str(item.get("subtitle") or f"S{season:02d}E{episode:02d}"),
+                air_date=str(item.get("date") or ""),
+                is_premiere=episode == 1,
+                is_cowatch=bool(item.get("cowatch")),
+            )
+            if delivered:
+                sent_count += 1
+                seen_keys.add(drop_key)
+                if use_settings_store and hasattr(settings_mgr, "record_up_next_notified_drop"):
+                    try:
+                        settings_mgr.record_up_next_notified_drop(drop_key)
+                    except Exception as exc:
+                        logger.warning("Could not persist notified drop key: %s", type(exc).__name__)
+                else:
+                    if drop_key not in self._notified_drops:
+                        self._notified_drops.append(drop_key)
+                        del self._notified_drops[:-200]
+
+        return {
+            "status": "ok",
+            "checked": len(qualifying),
+            "sent": sent_count,
+            "skipped_duplicate": skipped_duplicate,
         }

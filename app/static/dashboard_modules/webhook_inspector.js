@@ -7,6 +7,7 @@
             isAdmin,
             isDemo,
         } from './api.js';
+        import { openFixMatchWithPrefill } from './activity.js';
         import { openUnlockModal } from './core.js';
         import { closeDiagnosticsDrawer, openDiagnosticsDrawer } from './diagnostics.js';
         import { confirmAction, renderDecisionTrace, summarizeDecisionTrace } from './ui.js';
@@ -137,6 +138,9 @@
                         </div>
                         <div class="debug-webhook-actions">
                             <time class="u-font-size-10px u-color-text-muted" datetime="${utcTimestamp}" title="UTC: ${utcTimestamp}">${ts}</time>
+                            ${isAdmin ? `<button type="button" onclick="openFixMatchFromWebhook(decodeURIComponent('${wid}'))" class="btn-sm u-padding-2px-8px u-font-size-11px u-background-bg-surface u-border-1px-solid-var-border-color u-color-text-heading u-cursor-pointer" title="Fix match metadata/IDs and remember override">
+                                🔧 Fix Match
+                            </button>` : ''}
                             <button type="button" onclick="togglePayloadViewer(decodeURIComponent('${wid}'))" class="btn-sm u-padding-2px-8px u-font-size-11px u-background-bg-surface u-border-1px-solid-var-border-color u-color-text-heading u-cursor-pointer">
                                 View Payload
                             </button>
@@ -215,12 +219,57 @@
             }
         }
 
+        function openFixMatchFromWebhook(wid) {
+            if (!isAdmin) { openUnlockModal(); return; }
+            const wh = currentDebugWebhooks.find(w => String(w.id || '') === String(wid));
+            if (!wh) return;
+            const payload = wh.payload && typeof wh.payload === 'object' ? wh.payload : {};
+            const metadata = (payload.Metadata && typeof payload.Metadata === 'object' && payload.Metadata)
+                || (payload.Item && typeof payload.Item === 'object' && payload.Item)
+                || payload;
+            const rawType = String(metadata.type || metadata.Type || payload.media_type || wh.media_type || '').toLowerCase();
+            const isEpisode = rawType === 'episode' || Boolean(metadata.grandparentTitle || metadata.SeriesName || payload.show_title || payload.show_name);
+            const showTitle = isEpisode
+                ? String(metadata.grandparentTitle || metadata.SeriesName || payload.show_title || payload.show_name || '')
+                : '';
+            const title = String(metadata.title || metadata.Name || payload.episode_name || payload.title || wh.media_title || '');
+            // Episode metadata scoping invariant: never fall back from show_year to episode year
+            const yearValue = isEpisode
+                ? (metadata.grandparentYear ?? payload.show_year ?? '')
+                : (metadata.year ?? metadata.ProductionYear ?? payload.year ?? '');
+            const showRatingKey = isEpisode
+                ? String(metadata.grandparentRatingKey || metadata.SeriesId || '')
+                : String(metadata.ratingKey || metadata.Id || '');
+            // Episode metadata scoping invariant: never leak episode-scoped IDs into show IDs
+            const ids = isEpisode
+                ? ((payload.series_ids && typeof payload.series_ids === 'object' && payload.series_ids)
+                    || (payload.show_ids && typeof payload.show_ids === 'object' && payload.show_ids)
+                    || {})
+                : ((payload.ids && typeof payload.ids === 'object' && payload.ids) || {});
+            openFixMatchWithPrefill({
+                eventId: '',
+                mediaType: isEpisode ? 'episode' : 'movie',
+                title,
+                showTitle,
+                year: yearValue,
+                season: metadata.parentIndex ?? metadata.ParentIndexNumber ?? payload.season ?? payload.season_num ?? 1,
+                episode: metadata.index ?? metadata.IndexNumber ?? payload.episode ?? payload.episode_num ?? 1,
+                serverType: String(wh.source || 'any').toLowerCase(),
+                showRatingKey,
+                ids,
+                watchedAt: wh.iso_timestamp || wh.timestamp || '',
+                remember: true,
+                subtitle: `From Webhook Inspector (${String(wh.source || 'webhook').toUpperCase()}): ${wh.media_title || title || 'Media event'}. Remember is enabled by default to save a persistent match override.`,
+            });
+        }
+
         export {
             clearDebugWebhooks,
             closeWebhookDebuggerModal,
             copyVisibleWebhookPayloads,
             filterDebugWebhooks,
             loadDebugWebhooks,
+            openFixMatchFromWebhook,
             openWebhookDebuggerModal,
             renderDebugWebhooksList,
             replayPayloadFromDebugger,

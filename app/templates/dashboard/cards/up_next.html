@@ -10,6 +10,15 @@
                     <button type="button" id="up-next-refresh-btn" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading" onclick="fetchUpNext(true)" title="Refresh Up Next &amp; Upcoming">&#x21bb; Refresh</button>
                 </div>
             </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between;" class="u-margin-bottom-8px">
+                <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;" role="group" aria-label="Filter Up Next by Co-Watch">
+                    <button type="button" class="btn-sm up-next-filter u-background-bg-surface u-color-text-heading" style="border: 1px solid var(--accent-color); font-weight: 600;" aria-pressed="true" onclick="setUpNextFilter('all', this)">All</button>
+                    <button type="button" class="btn-sm up-next-filter u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading" aria-pressed="false" onclick="setUpNextFilter('cowatch', this)">Co-Watch</button>
+                    <button type="button" class="btn-sm up-next-filter u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading" aria-pressed="false" onclick="setUpNextFilter('solo', this)">Solo</button>
+                </div>
+                <button type="button" id="up-next-hidden-toggle" class="btn-sm u-display-none u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted" aria-expanded="false" onclick="toggleUpNextHiddenList()">Hidden (<span id="up-next-hidden-count">0</span>)</button>
+            </div>
+            <div id="up-next-hidden-list" class="u-display-none u-margin-bottom-8px u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-8px-10px" style="flex-wrap: wrap; gap: 6px; align-items: center;"></div>
             <div id="up-next-content" class="u-display-flex u-flex-direction-column u-gap-8px" aria-live="polite">
                 <div class="u-color-text-muted u-font-size-12px">Loading Up Next suggestions...</div>
             </div>

@@ -30,6 +30,7 @@ This document provides in-depth technical guides for Omniscrobble's advanced cap
 22. [Flexible Event Automation Rules](#22-flexible-event-automation-rules)
 23. [Cross-Tracker Ratings Reconciliation](#23-cross-tracker-ratings-reconciliation)
 24. [Authoritative Scrobble Thresholds](#24-authoritative-scrobble-thresholds)
+25. [Actionable Up Next & Upcoming Drop Alerts](#25-actionable-up-next--upcoming-drop-alerts)
 
 ---
 
@@ -521,7 +522,7 @@ For lightweight or portable setups running without a centralized media server (s
 
 ## 12. In-Browser Webhook Inspector & Payload Debugger
 
-Omniscrobble includes an in-memory raw webhook ring buffer and debugger (`WebhookDebugger`) that captures incoming media server payloads across Plex, Jellyfin, Emby, Radarr, Sonarr, and standalone players.
+Omniscrobble includes an in-memory raw webhook ring buffer and debugger (`WebhookDebugger`) that captures incoming media server payloads across Plex, Jellyfin, Emby, Radarr, Sonarr, and standalone players. Administrators can also launch **Fix Match** directly from any captured webhook entry (including Tautulli payloads) with **Remember** enabled by default to save a persistent match override while preserving episode metadata scoping.
 
 ```mermaid
 flowchart LR
@@ -746,3 +747,11 @@ For Pushover, critical notification routes use high priority (1). Emergency prio
 Automatic watched-history submissions use the shared completion policy and effective movie or episode threshold configured in Settings. Plex, Jellyfin, Emby, and standalone webhook progress remains the reported progress; a server's watched signal alone does not promote progress to 100%. Events below the threshold are deferred before household fan-out, while explicit manual watched-history actions remain available. The active playback card shows the applicable threshold and remaining percentage, and Activity/Webhook Inspector decision traces show the actual progress and threshold result. Queued live completions are rechecked against current settings before retry delivery. Trakt stop requests are withheld between its native 80% watched point and a higher Omniscrobble threshold. Simkl saves a resumable position on below-threshold stops using `min_progress=100`, or uses pause if the submitted progress rounds to 100%. Simkl starts also set `min_progress=100` because a start can finalize a previous open item. Lower-progress stops remain available to save resumable playback. A qualifying Trakt completion sends one write per destination: a native stop above 80% or explicit history at and below that boundary. Simkl uses explicit history for server watched signals and household history and a native stop for qualifying playback stops above 80%. Queue recovery keeps the selected operation and prevents replay of an older paired Trakt request after a successful or uncertain companion. Historical reconciliation remains a separate workflow and does not reject legitimate imports merely because old records lack playback progress. See the [Trakt stop contract](https://trakt.docs.apiary.io/reference/sync) and [Simkl scrobbling guide](https://api.simkl.org/guides/scrobble).
 
 The dedicated [live validation runbook](./SCROBBLE_THRESHOLD_VALIDATION.md) covers the remaining staging smoke tests, including test-account isolation, threshold boundaries, Co-Watch, Incognito, and retry rechecks.
+
+## 25. Actionable Up Next & Upcoming Drop Alerts
+
+The **Up Next & Upcoming** card provides tiered episode progression (Plex On Deck / Jellyfin & Emby Next Up, Sonarr `hasFile`, and Incognito-filtered activity fallback) alongside 7-day Sonarr/Radarr upcoming drops:
+
+- **Co-Watch / Solo Filtering**: Filter both tabs by **All**, **Co-Watch**, or **Solo** without leaving the Operations workspace.
+- **Inline Actions (Admin)**: Mark the next episode watched directly via the shared manual scrobble pipeline (`POST /api/scrobble/manual`, surfacing Incognito/policy skips and partial/failed outcomes) or **Hide** a show persistently (`POST /api/up-next/hide` and `POST /api/up-next/unhide`, stored in `up_next_hidden_shows` and isolated from non-admin members).
+- **Upcoming Premiere & Co-Watch Drop Alerts**: Opt-in notification toggle (`NOTIFY_ON_UPCOMING_DROPS` / **Settings Hub → Notifications → Upcoming Premiere & Co-Watch Drop Alerts**) with a manual **Run Drop Check Now** trigger (`POST /api/up-next/check-alerts`). Checks 1-day Sonarr upcoming drops for season premieres (`E01`) and Co-Watch episodes, respects Incognito exclusions and hidden shows, and deduplicates notified drops persistently in `up_next_notified_drops`.
