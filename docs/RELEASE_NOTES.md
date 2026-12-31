@@ -1,5 +1,19 @@
 # Release Notes
 
+## v4.6.0 (2026-12-30)
+
+### Added
+
+- **Watch List Lifecycle Automation (#175):** Added global defaults (`WATCH_LISTS_AUTO_REMOVE_ON_FINISH`, `WATCH_LISTS_AUTO_REMOVE_ON_ARR_DELETE`) in **Settings Hub → Automation & Arrs** with `.env` fallback, plus per-list `inherit` / `on` / `off` overrides and `auto_add_from_arr` (`none` / `sonarr` / `radarr` / `both`). Completed movies and truly ended, fully watched TV shows/anime are automatically removed from eligible lists (scoped to the viewing user with `editor` permission checks, `show_ids` precedence, verified Trakt search fallbacks, and Incognito / viewing policy guards).
+- **Sonarr & Radarr Webhook Sync & Availability Updates (#175):** Extended `/sonarr` and `/radarr` webhooks to handle `SeriesAdd`, `SeriesDelete`, `MovieAdded`, and `MovieDelete` (fail-closed when `WEBHOOK_SECRET` is unset, returning minimal `updated_count` summaries) and automatically sync `in_library` / `available` availability across all Watch Lists on add and download events without downgrading `available`.
+- **One-Click Import from `*Arr` (#175):** Added admin-gated `POST /api/watch-lists/{list_id}/import-arr` and dashboard UI with optional tag filtering, skip-watched filtering, cross-type `tv`/`anime` ID deduplication, batched persistence, and explicit `ok` / `partial` / `error` outage reporting.
+- **Automated Static Demo Freshness & Parity Checks (#175):** Added a deterministic UTC clock and `--check` mode to `scripts/generate_static_demo.py` (wired into `./scripts/check_ci_quality.sh`), updated demo mocks for recent Settings Hub and API features, and added `tests/test_static_demo_parity.py`.
+
+### Fixed
+
+- **Multi-Tracker Hub Card Layout (#175):** Switched `.hub-tracker-item` cards to a 2-row vertical flex layout so tracker names and descriptions no longer truncate or wrap behind status badges.
+- **UTC Demo Timestamps & Degraded Automation UI (#175):** Made `DemoManager` timestamps UTC-aware for timezone determinism and preserved disabled `auto_action` selections when editing unrelated Watch List automation rules.
+
 ## v4.5.1 (2026-12-28)
 
 ### Added
