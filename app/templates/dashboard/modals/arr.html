@@ -45,11 +45,54 @@
                     <label><input type="checkbox" id="arr-add-search-now" checked> Search immediately</label>
                     <label id="arr-add-cowatch-wrap" class="u-display-none u-color-fbbf24"><input type="checkbox" id="arr-add-cowatch"> <span id="arr-add-cowatch-label">Enable Co-Watching (optional)</span></label>
                     <label id="arr-add-monitor-mode-wrap" class="u-color-text-muted">Monitor episodes<select id="arr-add-monitor-mode" class="u-margin-left-6px u-background-bg-page u-color-text-main u-border-1px-solid-334155 u-border-radius-6px u-padding-5px"><option value="all">All seasons</option><option value="future">Future episodes</option><option value="missing">Missing episodes</option><option value="none">None</option></select></label>
+                    <label id="arr-add-min-availability-wrap" class="u-display-none u-color-text-muted">Availability<select id="arr-add-min-availability" class="u-margin-left-6px u-background-bg-page u-color-text-main u-border-1px-solid-334155 u-border-radius-6px u-padding-5px"><option value="released">Released</option><option value="inCinemas">In Cinemas</option><option value="announced">Announced</option></select></label>
                 </div>
-                <div class="u-display-flex u-justify-content-flex-end u-gap-8px u-margin-top-14px u-flex-wrap-wrap">
+                <div id="arr-add-tags-wrap" class="u-display-none u-margin-top-10px">
+                    <div class="u-color-text-muted u-font-size-12px u-margin-bottom-6px">Tags</div>
+                    <div id="arr-add-tags" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
+                </div>
+                <div class="u-display-flex u-justify-content-flex-end u-margin-top-14px" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
                     <span id="arr-add-message" class="u-flex-1 u-min-width-180px u-color-text-muted u-font-size-12px u-align-self-center"></span>
-                    <button onclick="submitArrAdd()" id="arr-add-submit" class="btn-sm u-background-10b981 u-color-fff u-font-weight-600">Add to service</button>
+                    <button onclick="submitArrAdd(true)" id="arr-add-pick-submit" class="btn-sm u-background-0369a1 u-color-fff u-font-weight-600">🔍 Add &amp; Pick Release</button>
+                    <button onclick="submitArrAdd(false)" id="arr-add-submit" class="btn-sm u-background-10b981 u-color-fff u-font-weight-600">Add to service</button>
                 </div>
+            </div>
+            <div id="arr-release-picker" class="u-display-none u-border-top-1px-solid-334155 u-margin-top-14px u-padding-top-14px">
+                <div style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;" class="u-margin-bottom-10px">
+                    <div class="u-color-text-main u-font-weight-600 u-font-size-14px">
+                        Releases for <span id="arr-release-title"></span>
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+                        <a id="arr-release-open-link" href="#" target="_blank" rel="noopener noreferrer" class="btn-sm u-display-none u-background-bg-surface u-border-1px-solid-334155 u-color-accent-color u-text-decoration-none">Open ↗</a>
+                        <button type="button" onclick="reloadArrReleases()" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading">↻ Refresh</button>
+                        <button type="button" onclick="closeArrReleasePicker()" class="btn-sm u-background-334155 u-color-text-heading">&times;</button>
+                    </div>
+                </div>
+                <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;" class="u-margin-bottom-10px u-font-size-12px u-color-text-muted">
+                    <label>Sort
+                        <select id="arr-release-sort" onchange="filterAndRenderArrReleases()" class="u-margin-left-4px u-background-bg-page u-color-text-main u-border-1px-solid-334155 u-border-radius-6px u-padding-4px-6px">
+                            <option value="best">Best (approved &amp; score)</option>
+                            <option value="seeders">Most seeders</option>
+                            <option value="size_asc">Smallest size</option>
+                            <option value="size_desc">Largest size</option>
+                            <option value="cf_score">Highest CF score</option>
+                        </select>
+                    </label>
+                    <label>Max GB
+                        <input id="arr-release-max-gb" type="number" min="0" step="0.5" placeholder="Any" oninput="filterAndRenderArrReleases()" class="u-margin-left-4px u-background-bg-page u-color-text-main u-border-1px-solid-334155 u-border-radius-6px u-padding-4px-6px" style="width: 72px;">
+                    </label>
+                    <label>Min seeders
+                        <input id="arr-release-min-seeders" type="number" min="0" step="1" placeholder="0" oninput="filterAndRenderArrReleases()" class="u-margin-left-4px u-background-bg-page u-color-text-main u-border-1px-solid-334155 u-border-radius-6px u-padding-4px-6px" style="width: 64px;">
+                    </label>
+                    <label class="u-color-text-heading u-cursor-pointer">
+                        <input id="arr-release-hide-rejected" type="checkbox" onchange="filterAndRenderArrReleases()"> Hide rejected
+                    </label>
+                    <label id="arr-release-season-wrap" class="u-display-none">Season
+                        <input id="arr-release-season" type="number" min="0" step="1" placeholder="All" onchange="reloadArrReleases()" class="u-margin-left-4px u-background-bg-page u-color-text-main u-border-1px-solid-334155 u-border-radius-6px u-padding-4px-6px" style="width: 64px;">
+                    </label>
+                </div>
+                <div id="arr-release-status" class="u-color-text-muted u-font-size-12px u-margin-bottom-8px"></div>
+                <div id="arr-release-list" class="u-display-flex u-flex-direction-column u-gap-6px u-max-height-38vh u-overflow-auto"></div>
             </div>
         </div>
     </div>

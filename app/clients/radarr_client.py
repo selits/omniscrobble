@@ -341,6 +341,7 @@ class RadarrClient:
         monitored: bool = True,
         search_for_movie: bool = True,
         tags: Optional[list[int]] = None,
+        minimum_availability: Optional[str] = None,
     ) -> dict[str, Any]:
         """Add a movie to Radarr library."""
         if not self.is_configured:
@@ -373,6 +374,8 @@ class RadarrClient:
         }
         if tags:
             payload["tags"] = [int(t) for t in tags]
+        if minimum_availability in {"announced", "inCinemas", "released"}:
+            payload["minimumAvailability"] = minimum_availability
 
         url = f"{self.base_url}/api/v3/movie"
         client = self.get_client()
@@ -385,6 +388,88 @@ class RadarrClient:
         except Exception as e:
             logger.error(f"Failed to add movie to Radarr: {e}")
             return {"success": False, "error": str(e)}
+
+    async def get_releases(self, movie_id: int) -> list[dict[str, Any]]:
+        """Query Radarr indexers for interactive release selection."""
+        if not self.is_configured:
+            return []
+        url = f"{self.base_url}/api/v3/release"
+        client = self.get_client()
+        try:
+            resp = await client.get(
+                url,
+                headers=self._get_headers(),
+                params={"movieId": int(movie_id)},
+                timeout=45.0,
+            )
+            if resp.status_code != 200:
+                raise RuntimeError(f"Radarr returned HTTP {resp.status_code} while searching releases.")
+            data = resp.json()
+            if not isinstance(data, list):
+                raise RuntimeError("Radarr releases response was not a list.")
+        except RuntimeError:
+            raise
+        except Exception as e:
+            logger.error("Failed to fetch releases from Radarr: %s", type(e).__name__)
+            raise RuntimeError(f"Failed to fetch releases from Radarr ({type(e).__name__}).") from e
+
+        results: list[dict[str, Any]] = []
+        for entry in data:
+            if not isinstance(entry, dict):
+                continue
+            q_obj = entry.get("quality")
+            if isinstance(q_obj, dict):
+                inner_q = q_obj.get("quality")
+                q_name = str(
+                    (inner_q.get("name") if isinstance(inner_q, dict) else None) or q_obj.get("name") or ""
+                ).strip()
+            else:
+                q_name = str(q_obj or "").strip()
+            langs_raw = entry.get("languages") or []
+            languages = [
+                str(lang.get("name") or "").strip() for lang in langs_raw if isinstance(lang, dict) and lang.get("name")
+            ]
+            rejections_raw = entry.get("rejections") or []
+            rejections = [str(r) for r in rejections_raw if r is not None]
+            results.append(
+                {
+                    "guid": str(entry.get("guid") or ""),
+                    "indexer_id": _safe_int(entry.get("indexerId")) or 0,
+                    "indexer": str(entry.get("indexer") or "").strip(),
+                    "title": str(entry.get("title") or "").strip(),
+                    "quality": q_name,
+                    "size_bytes": _safe_int(entry.get("size")) or 0,
+                    "seeders": _safe_int(entry.get("seeders")),
+                    "leechers": _safe_int(entry.get("leechers")),
+                    "protocol": str(entry.get("protocol") or "").strip(),
+                    "age_days": _safe_int(entry.get("age")),
+                    "custom_format_score": _safe_signed_int(entry.get("customFormatScore")),
+                    "rejected": bool(entry.get("rejected", False)),
+                    "rejections": rejections,
+                    "languages": languages,
+                }
+            )
+        return results
+
+    async def grab_release(self, guid: str, indexer_id: int) -> dict[str, Any]:
+        """Instruct Radarr to grab a specific release by GUID and indexer ID."""
+        if not self.is_configured:
+            return {"success": False, "error": "Radarr not configured"}
+        url = f"{self.base_url}/api/v3/release"
+        client = self.get_client()
+        try:
+            resp = await client.post(
+                url,
+                headers=self._get_headers(),
+                json={"guid": str(guid), "indexerId": int(indexer_id)},
+                timeout=30.0,
+            )
+            if resp.status_code in (200, 201, 202):
+                return {"success": True, "data": resp.json() if resp.content else {}}
+            return {"success": False, "error": f"Radarr HTTP {resp.status_code}: {resp.text[:200]}"}
+        except Exception as e:
+            logger.error("Failed to grab release in Radarr: %s", type(e).__name__)
+            return {"success": False, "error": f"Radarr request failed ({type(e).__name__})."}
 
     async def ensure_tag(
         self,
@@ -501,6 +586,15 @@ def _safe_int(value: Any) -> int | None:
     if raw.isdigit():
         return int(raw)
     return None
+
+
+def _safe_signed_int(value: Any) -> int:
+    if value is None or isinstance(value, bool):
+        return 0
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
 
 
 # Expose parse_radarr_webhook for convenient client module access

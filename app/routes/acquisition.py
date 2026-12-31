@@ -5,6 +5,7 @@ import secrets
 import time
 from collections.abc import Callable, Mapping
 from typing import Any, Optional
+from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
@@ -43,8 +44,46 @@ class ArrAddRequest(BaseModel):
     monitor_option: str = "all"
     search_now: bool = True
     enable_cowatch: bool = False
+    tags: list[int] = []
+    minimum_availability: Optional[str] = None
 
     model_config = {"extra": "ignore"}
+
+
+class ArrReleaseGrabRequest(BaseModel):
+    type: str
+    guid: str
+    indexer_id: int
+
+    model_config = {"extra": "ignore"}
+
+
+_VALID_MINIMUM_AVAILABILITY = frozenset({"announced", "inCinemas", "released"})
+
+
+def _build_arr_item_url(kind: str, base_url: str, data: dict[str, Any]) -> Optional[str]:
+    clean_base = str(base_url or "").strip()
+    if not clean_base:
+        return None
+    parts = urlsplit(clean_base)
+    if parts.scheme not in {"http", "https"} or not parts.hostname:
+        return None
+    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
+    try:
+        port = parts.port
+    except ValueError:
+        return None
+    netloc = f"{host}:{port}" if port is not None else host
+    sanitized_base = f"{parts.scheme}://{netloc}{parts.path.rstrip('/')}"
+    if kind == "movie":
+        slug = data.get("tmdbId") or data.get("titleSlug")
+        if slug:
+            return f"{sanitized_base}/movie/{quote(str(slug), safe='')}"
+    elif kind == "series":
+        slug = data.get("titleSlug")
+        if slug:
+            return f"{sanitized_base}/series/{quote(str(slug), safe='')}"
+    return None
 
 
 class AcquisitionHandlers:
@@ -97,20 +136,57 @@ class AcquisitionHandlers:
         if not client.is_configured:
             return {"results": [], "configured": False}
         candidates = await self.arr_bridge.lookup_media(kind, search)
+        library = await (
+            self.arr_bridge.sonarr.get_series() if kind == "series" else self.arr_bridge.radarr.get_movies()
+        )
+        by_ext: dict[int, int] = {}
+        by_imdb: dict[str, int] = {}
+        by_title: dict[str, int] = {}
+        ext_key = "tvdbId" if kind == "series" else "tmdbId"
+        for entry in library:
+            entry_id = entry.get("id")
+            if entry_id is None:
+                continue
+            try:
+                int_id = int(entry_id)
+            except (TypeError, ValueError):
+                continue
+            ext_val = entry.get(ext_key)
+            if ext_val is not None:
+                try:
+                    by_ext[int(ext_val)] = int_id
+                except (TypeError, ValueError):
+                    pass
+            imdb_val = str(entry.get("imdbId") or "").strip().lower()
+            if imdb_val:
+                by_imdb[imdb_val] = int_id
+            title_val = str(entry.get("title") or "").strip().lower()
+            if title_val:
+                by_title[title_val] = int_id
+
+        is_admin = self.is_admin_request(request)
         results = []
         for item in candidates[:20]:
             title = str(item.get("title") or "").strip()
             if not title:
                 continue
+            library_id: int | None = None
+            raw_ext = item.get(ext_key)
+            if raw_ext is not None:
+                try:
+                    library_id = by_ext.get(int(raw_ext))
+                except (TypeError, ValueError):
+                    library_id = None
+            if library_id is None:
+                imdb_val = str(item.get("imdbId") or "").strip().lower()
+                if imdb_val:
+                    library_id = by_imdb.get(imdb_val)
+            if library_id is None:
+                library_id = by_title.get(title.lower())
+            exists = library_id is not None
             if kind == "series":
-                exists = await self.arr_bridge.sonarr.has_series(
-                    tvdb_id=item.get("tvdbId"), imdb_id=item.get("imdbId"), title=title
-                )
                 external_id, network = item.get("tvdbId"), item.get("network") or ""
             else:
-                exists = await self.arr_bridge.radarr.has_movie(
-                    tmdb_id=item.get("tmdbId"), imdb_id=item.get("imdbId"), title=title
-                )
                 external_id, network = item.get("tmdbId"), item.get("studio") or ""
             images = item.get("images") or []
             poster = next(
@@ -124,6 +200,7 @@ class AcquisitionHandlers:
                     "network": network,
                     "poster_url": poster,
                     "in_library": exists,
+                    "library_id": library_id if is_admin else None,
                     "payload": item,
                     "external_id": external_id,
                 }
@@ -131,11 +208,27 @@ class AcquisitionHandlers:
         return {"results": results, "configured": True}
 
     async def get_config(self, request: Request) -> Any:
-        """Return configured root folders and quality profiles for both services."""
+        """Return configured root folders, quality profiles, and tags for both services."""
         if request.query_params.get("demo") == "true":
             return {
-                "sonarr": {"configured": True, "root_folders": [], "quality_profiles": []},
-                "radarr": {"configured": True, "root_folders": [], "quality_profiles": []},
+                "sonarr": {
+                    "configured": True,
+                    "root_folders": [{"path": "/tv"}],
+                    "quality_profiles": [{"id": 1, "name": "HD-1080p"}, {"id": 2, "name": "Ultra-HD"}],
+                    "tags": [{"id": 1, "label": "compact"}],
+                    "default_root": "/tv",
+                    "default_profile": 1,
+                },
+                "radarr": {
+                    "configured": True,
+                    "root_folders": [{"path": "/movies"}],
+                    "quality_profiles": [{"id": 1, "name": "HD-1080p"}, {"id": 2, "name": "Ultra-HD"}],
+                    "tags": [{"id": 1, "label": "no-remux"}],
+                    "default_root": "/movies",
+                    "default_profile": 1,
+                },
+                "search_on_add": True,
+                "co_watch_user": None,
             }
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
@@ -150,14 +243,20 @@ class AcquisitionHandlers:
                     "configured": False,
                     "root_folders": [],
                     "quality_profiles": [],
+                    "tags": [],
                     "default_root": root_default,
                     "default_profile": profile_default,
                 }
-            folders, profiles = await asyncio.gather(client.get_root_folders(), client.get_quality_profiles())
+            folders, profiles, tags = await asyncio.gather(
+                client.get_root_folders(),
+                client.get_quality_profiles(),
+                client.get_tags(),
+            )
             return {
                 "configured": True,
                 "root_folders": folders,
                 "quality_profiles": profiles,
+                "tags": tags,
                 "default_root": root_default,
                 "default_profile": profile_default,
             }
@@ -173,6 +272,7 @@ class AcquisitionHandlers:
                 arr_settings.get("radarr_root_folder"),
                 arr_settings.get("radarr_quality_profile_id"),
             ),
+            "search_on_add": bool(arr_settings.get("search_on_add", self.config.SEARCH_ON_ADD)),
             "co_watch_user": self.config.CO_WATCH_USER or None,
         }
         self._config_cache.update({"expires_at": self.monotonic() + 300.0, "data": config})
@@ -181,7 +281,7 @@ class AcquisitionHandlers:
     async def add_media(self, payload: ArrAddRequest, request: Request) -> dict[str, Any]:
         """Add a selected catalog item and optionally enroll a show for Co-Watch."""
         if request.query_params.get("demo") == "true":
-            return {"status": "ok", "success": True, "cowatch_enrolled": False}
+            return {"status": "ok", "success": True, "cowatch_enrolled": False, "item_url": None, "item_id": 1}
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         csrf_cookie, csrf_header = request.cookies.get("csrf_token", ""), request.headers.get("x-csrf-token", "")
@@ -192,6 +292,13 @@ class AcquisitionHandlers:
             raise HTTPException(status_code=400, detail="type must be 'series' or 'movie'")
         if kind == "series" and payload.enable_cowatch and not self.config.CO_WATCH_USER:
             raise HTTPException(status_code=400, detail="Co-Watch enrollment requires a configured partner account")
+        min_avail = payload.minimum_availability
+        if min_avail is not None and min_avail not in _VALID_MINIMUM_AVAILABILITY:
+            raise HTTPException(
+                status_code=400,
+                detail="minimum_availability must be one of 'announced', 'inCinemas', or 'released'",
+            )
+        tags = [int(t) for t in payload.tags if isinstance(t, int) and not isinstance(t, bool) and t > 0]
         item = payload.item_data
         title = str(item.get("title") or "").strip()
         if not title:
@@ -204,6 +311,8 @@ class AcquisitionHandlers:
             monitored=payload.monitored,
             search_now=payload.search_now,
             monitor_option=payload.monitor_option,
+            tags=tags or None,
+            minimum_availability=min_avail if kind == "movie" else None,
         )
         if not result.get("success"):
             self.logger.warning(
@@ -225,14 +334,119 @@ class AcquisitionHandlers:
             "Sonarr" if kind == "series" else "Radarr",
             enrolled,
         )
+        data = result.get("data") if isinstance(result.get("data"), dict) else {}
+        client = self.arr_bridge.sonarr if kind == "series" else self.arr_bridge.radarr
         return {
             "status": "ok",
             "success": True,
             "title": title,
             "service": "Sonarr" if kind == "series" else "Radarr",
             "cowatch_enrolled": enrolled,
-            "item_id": (result.get("data") or {}).get("id"),
+            "item_id": data.get("id"),
+            "item_url": _build_arr_item_url(kind, client.base_url, data),
         }
+
+    async def get_releases(
+        self,
+        request: Request,
+        type: str,
+        item_id: int,
+        season_number: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """Search available Sonarr/Radarr releases for interactive picking."""
+        kind = (type or "").strip().lower()
+        if request.query_params.get("demo") == "true":
+            return {
+                "releases": [
+                    {
+                        "guid": "demo-release-1",
+                        "indexer_id": 1,
+                        "indexer": "ExampleIndexer",
+                        "title": "Sample.Title.2024.1080p.WEB-DL.DDP5.1.x264",
+                        "quality": "WEBDL-1080p",
+                        "size_bytes": int(4.2 * 1024**3),
+                        "seeders": 85,
+                        "leechers": 12,
+                        "protocol": "torrent",
+                        "age_days": 14,
+                        "custom_format_score": 100,
+                        "rejected": False,
+                        "rejections": [],
+                        "languages": ["English"],
+                    },
+                    {
+                        "guid": "demo-release-2",
+                        "indexer_id": 1,
+                        "indexer": "ExampleIndexer",
+                        "title": "Sample.Title.2024.2160p.REMUX.HEVC.TrueHD.7.1",
+                        "quality": "Remux-2160p",
+                        "size_bytes": int(32.0 * 1024**3),
+                        "seeders": 2,
+                        "leechers": 4,
+                        "protocol": "torrent",
+                        "age_days": 45,
+                        "custom_format_score": -50,
+                        "rejected": True,
+                        "rejections": ["Exceeds maximum size for profile", "Below minimum seeders"],
+                        "languages": ["English"],
+                    },
+                    {
+                        "guid": "demo-release-3",
+                        "indexer_id": 2,
+                        "indexer": "SecondIndexer",
+                        "title": "Sample.Title.2024.1080p.BluRay.x264.DTS",
+                        "quality": "Bluray-1080p",
+                        "size_bytes": int(9.5 * 1024**3),
+                        "seeders": 42,
+                        "leechers": 5,
+                        "protocol": "torrent",
+                        "age_days": 30,
+                        "custom_format_score": 50,
+                        "rejected": False,
+                        "rejections": [],
+                        "languages": ["English"],
+                    },
+                ]
+            }
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        if kind not in {"series", "movie"}:
+            raise HTTPException(status_code=400, detail="type must be 'series' or 'movie'")
+        if item_id <= 0:
+            raise HTTPException(status_code=400, detail="item_id must be a positive integer")
+        if season_number is not None and season_number < 0:
+            raise HTTPException(status_code=400, detail="season_number must be zero or a positive integer")
+        try:
+            if kind == "movie":
+                releases = await self.arr_bridge.radarr.get_releases(item_id)
+            else:
+                releases = await self.arr_bridge.sonarr.get_releases(item_id, season_number=season_number)
+        except RuntimeError as exc:
+            self.logger.warning("Interactive release search failed (service=%s): %s", kind, exc.__class__.__name__)
+            raise HTTPException(status_code=502, detail="Could not retrieve releases from the *Arr service.") from exc
+        return {"releases": releases}
+
+    async def grab_release(self, payload: ArrReleaseGrabRequest, request: Request) -> dict[str, Any]:
+        """Instruct Sonarr/Radarr to grab a chosen release."""
+        kind = (payload.type or "").strip().lower()
+        if request.query_params.get("demo") == "true":
+            return {"status": "ok", "success": True, "service": "Radarr" if kind == "movie" else "Sonarr"}
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        csrf_cookie, csrf_header = request.cookies.get("csrf_token", ""), request.headers.get("x-csrf-token", "")
+        if not csrf_cookie or not csrf_header or not secrets.compare_digest(csrf_cookie, csrf_header):
+            raise HTTPException(status_code=403, detail="CSRF token missing or invalid")
+        if kind not in {"series", "movie"}:
+            raise HTTPException(status_code=400, detail="type must be 'series' or 'movie'")
+        if not payload.guid.strip():
+            raise HTTPException(status_code=400, detail="Release guid is required")
+        if payload.indexer_id <= 0:
+            raise HTTPException(status_code=400, detail="indexer_id must be a positive integer")
+        client = self.arr_bridge.radarr if kind == "movie" else self.arr_bridge.sonarr
+        result = await client.grab_release(payload.guid.strip(), payload.indexer_id)
+        if not result.get("success"):
+            raise HTTPException(status_code=400, detail="The *Arr service could not grab the selected release.")
+        return {"status": "ok", "success": True, "service": "Radarr" if kind == "movie" else "Sonarr"}
 
     async def test_connection(self, payload: ArrTestConnectionRequest, request: Request) -> Any:
         """Test Sonarr, Radarr, or Overseerr/Jellyseerr using supplied or saved settings."""
@@ -340,6 +554,8 @@ _ROUTES = (
     ("/api/arr/lookup", "lookup_arr_media", ["GET"]),
     ("/api/arr/config", "get_arr_acquisition_config", ["GET"]),
     ("/api/arr/add", "add_arr_media", ["POST"]),
+    ("/api/arr/releases", "get_arr_releases", ["GET"]),
+    ("/api/arr/releases/grab", "grab_arr_release", ["POST"]),
     ("/api/arr/test-connection", "test_arr_connection", ["POST"]),
     ("/api/arr/status", "get_arr_status", ["GET"]),
     ("/api/arr/sync", "trigger_arr_sync", ["POST"]),

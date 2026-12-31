@@ -485,6 +485,106 @@ class SonarrClient:
             logger.error(f"Failed to add series to Sonarr: {e}")
             return {"success": False, "error": str(e)}
 
+    async def get_releases(
+        self,
+        series_id: int,
+        *,
+        season_number: Optional[int] = None,
+        episode_id: Optional[int] = None,
+    ) -> list[dict[str, Any]]:
+        """Query Sonarr indexers for interactive release selection."""
+        if not self.is_configured:
+            return []
+        params: dict[str, int]
+        if episode_id is not None:
+            params = {"episodeId": int(episode_id)}
+        else:
+            params = {"seriesId": int(series_id)}
+            if season_number is not None:
+                params["seasonNumber"] = int(season_number)
+        url = f"{self.base_url}/api/v3/release"
+        client = self.get_client()
+        try:
+            resp = await client.get(
+                url,
+                headers=self._get_headers(),
+                params=params,
+                timeout=45.0,
+            )
+            if resp.status_code != 200:
+                raise RuntimeError(f"Sonarr returned HTTP {resp.status_code} while searching releases.")
+            data = resp.json()
+            if not isinstance(data, list):
+                raise RuntimeError("Sonarr releases response was not a list.")
+        except RuntimeError:
+            raise
+        except Exception as e:
+            logger.error("Failed to fetch releases from Sonarr: %s", type(e).__name__)
+            raise RuntimeError(f"Failed to fetch releases from Sonarr ({type(e).__name__}).") from e
+
+        results: list[dict[str, Any]] = []
+        for entry in data:
+            if not isinstance(entry, dict):
+                continue
+            q_obj = entry.get("quality")
+            if isinstance(q_obj, dict):
+                inner_q = q_obj.get("quality")
+                q_name = str(
+                    (inner_q.get("name") if isinstance(inner_q, dict) else None) or q_obj.get("name") or ""
+                ).strip()
+            else:
+                q_name = str(q_obj or "").strip()
+            langs_raw = entry.get("languages") or []
+            languages = [
+                str(lang.get("name") or "").strip() for lang in langs_raw if isinstance(lang, dict) and lang.get("name")
+            ]
+            rejections_raw = entry.get("rejections") or []
+            rejections = [str(r) for r in rejections_raw if r is not None]
+            ep_nums_raw = entry.get("episodeNumbers") or []
+            episode_numbers = [num for raw_num in ep_nums_raw if (num := _safe_int(raw_num)) is not None]
+            results.append(
+                {
+                    "guid": str(entry.get("guid") or ""),
+                    "indexer_id": _safe_int(entry.get("indexerId")) or 0,
+                    "indexer": str(entry.get("indexer") or "").strip(),
+                    "title": str(entry.get("title") or "").strip(),
+                    "quality": q_name,
+                    "size_bytes": _safe_int(entry.get("size")) or 0,
+                    "seeders": _safe_int(entry.get("seeders")),
+                    "leechers": _safe_int(entry.get("leechers")),
+                    "protocol": str(entry.get("protocol") or "").strip(),
+                    "age_days": _safe_int(entry.get("age")),
+                    "custom_format_score": _safe_signed_int(entry.get("customFormatScore")),
+                    "rejected": bool(entry.get("rejected", False)),
+                    "rejections": rejections,
+                    "languages": languages,
+                    "full_season": bool(entry.get("fullSeason", False)),
+                    "season_number": _safe_int(entry.get("seasonNumber")),
+                    "episode_numbers": episode_numbers,
+                }
+            )
+        return results
+
+    async def grab_release(self, guid: str, indexer_id: int) -> dict[str, Any]:
+        """Instruct Sonarr to grab a specific release by GUID and indexer ID."""
+        if not self.is_configured:
+            return {"success": False, "error": "Sonarr not configured"}
+        url = f"{self.base_url}/api/v3/release"
+        client = self.get_client()
+        try:
+            resp = await client.post(
+                url,
+                headers=self._get_headers(),
+                json={"guid": str(guid), "indexerId": int(indexer_id)},
+                timeout=30.0,
+            )
+            if resp.status_code in (200, 201, 202):
+                return {"success": True, "data": resp.json() if resp.content else {}}
+            return {"success": False, "error": f"Sonarr HTTP {resp.status_code}: {resp.text[:200]}"}
+        except Exception as e:
+            logger.error("Failed to grab release in Sonarr: %s", type(e).__name__)
+            return {"success": False, "error": f"Sonarr request failed ({type(e).__name__})."}
+
     async def ensure_tag(
         self,
         label: str,
@@ -601,6 +701,15 @@ def _safe_int(value: Any) -> int | None:
     if raw.isdigit():
         return int(raw)
     return None
+
+
+def _safe_signed_int(value: Any) -> int:
+    if value is None or isinstance(value, bool):
+        return 0
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
 
 
 def parse_sonarr_webhook(payload: dict[str, Any]) -> tuple[str, Optional[dict[str, Any]], Optional[ParsedMedia]]:

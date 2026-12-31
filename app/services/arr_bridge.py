@@ -216,6 +216,8 @@ class ArrBridgeManager:
         monitored: bool = True,
         search_now: bool = True,
         monitor_option: str = "all",
+        tags: Optional[list[int]] = None,
+        minimum_availability: Optional[str] = None,
     ) -> dict[str, Any]:
         """Add a selected lookup result to Sonarr or Radarr."""
         kind = (media_type or "").strip().lower()
@@ -227,6 +229,7 @@ class ArrBridgeManager:
                 monitored=monitored,
                 search_for_missing_episodes=search_now,
                 monitor_option=monitor_option,
+                tags=tags,
             )
         if kind == "movie":
             return await self.radarr.add_movie(
@@ -235,6 +238,8 @@ class ArrBridgeManager:
                 quality_profile_id=quality_profile_id,
                 monitored=monitored,
                 search_for_movie=search_now,
+                tags=tags,
+                minimum_availability=minimum_availability,
             )
         raise ValueError("media_type must be 'series' or 'movie'")
 
@@ -355,6 +360,11 @@ class ArrBridgeManager:
                 counts = await self.overseerr.get_request_counts()
                 overseerr_requests = counts.get("total", 0)
 
+        try:
+            arr_cfg = self.settings.get_arr_settings(mask=False) if self.settings is not None else {}
+        except Exception:
+            arr_cfg = {}
+
         status = {
             "configured": sonarr_cfg or radarr_cfg or overseerr_cfg,
             "sonarr_configured": sonarr_cfg,
@@ -371,8 +381,8 @@ class ArrBridgeManager:
             "overseerr_app_name": overseerr_app,
             "overseerr_requests_count": overseerr_requests,
             "overseerr_enabled": self.settings.is_overseerr_enabled(),
-            "auto_add_enabled": self.config.AUTO_ADD_FROM_WATCHLIST,
-            "search_on_add": self.config.SEARCH_ON_ADD,
+            "auto_add_enabled": bool(arr_cfg.get("auto_add_from_watchlist", self.config.AUTO_ADD_FROM_WATCHLIST)),
+            "search_on_add": bool(arr_cfg.get("search_on_add", self.config.SEARCH_ON_ADD)),
             "interval_seconds": self.settings.get_arr_watchlist_interval()
             if self.settings is not None
             else self.config.ARR_WATCHLIST_INTERVAL,
@@ -1195,6 +1205,12 @@ class ArrBridgeManager:
                         errors.append(f"Overseerr shows watchlist sync error: {e}")
 
                 else:
+                    try:
+                        arr_cfg = self.settings.get_arr_settings(mask=False) if self.settings is not None else {}
+                    except Exception:
+                        arr_cfg = {}
+                    search_on_add = bool(arr_cfg.get("search_on_add", self.config.SEARCH_ON_ADD))
+
                     # ------------------- 1. Movies -> Radarr -------------------
                     if self.radarr.is_configured:
                         try:
@@ -1259,9 +1275,11 @@ class ArrBridgeManager:
                                 route = item.get("_source") or {}
                                 add_res = await self.radarr.add_movie(
                                     selected,
-                                    root_folder_path=route.get("root_folder"),
-                                    quality_profile_id=route.get("quality_profile_id"),
-                                    search_for_movie=self.config.SEARCH_ON_ADD,
+                                    root_folder_path=route.get("root_folder") or arr_cfg.get("radarr_root_folder"),
+                                    quality_profile_id=(
+                                        route.get("quality_profile_id") or arr_cfg.get("radarr_quality_profile_id")
+                                    ),
+                                    search_for_movie=search_on_add,
                                     tags=route.get("tags") or None,
                                 )
                                 if add_res.get("success"):
@@ -1273,7 +1291,7 @@ class ArrBridgeManager:
                                             "type": "movie",
                                             "status": "added",
                                             "app": "Radarr",
-                                            "search_triggered": self.config.SEARCH_ON_ADD,
+                                            "search_triggered": search_on_add,
                                         }
                                     )
                                     logger.info(f"Added movie '{title}' ({year}) to Radarr from Trakt Watchlist")
@@ -1372,9 +1390,11 @@ class ArrBridgeManager:
                                 route = item.get("_source") or {}
                                 add_res = await self.sonarr.add_series(
                                     selected,
-                                    root_folder_path=route.get("root_folder"),
-                                    quality_profile_id=route.get("quality_profile_id"),
-                                    search_for_missing_episodes=self.config.SEARCH_ON_ADD,
+                                    root_folder_path=route.get("root_folder") or arr_cfg.get("sonarr_root_folder"),
+                                    quality_profile_id=(
+                                        route.get("quality_profile_id") or arr_cfg.get("sonarr_quality_profile_id")
+                                    ),
+                                    search_for_missing_episodes=search_on_add,
                                     tags=route.get("tags") or None,
                                 )
                                 if add_res.get("success"):
@@ -1386,7 +1406,7 @@ class ArrBridgeManager:
                                             "type": "show",
                                             "status": "added",
                                             "app": "Sonarr",
-                                            "search_triggered": self.config.SEARCH_ON_ADD,
+                                            "search_triggered": search_on_add,
                                         }
                                     )
                                     logger.info(f"Added TV show '{title}' ({year}) to Sonarr from Trakt Watchlist")

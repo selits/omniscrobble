@@ -130,6 +130,7 @@ async def test_sonarr_api_routes(runtime):
     with patch.object(runtime.Config, "WEBHOOK_SECRET", "testsecret"):
         # 1. /api/sonarr/shows requires admin
         client.cookies.clear()
+
         res_unauth = await client.get("/api/sonarr/shows")
         assert res_unauth.status_code == 401
 
@@ -726,8 +727,10 @@ async def test_interactive_arr_acquisition_endpoints(monkeypatch, runtime):
         ),
     )
     monkeypatch.setattr(runtime.arr_bridge.sonarr, "has_series", AsyncMock(return_value=False))
+    monkeypatch.setattr(runtime.arr_bridge.sonarr, "get_series", AsyncMock(return_value=[]))
     monkeypatch.setattr(runtime.arr_bridge.sonarr, "get_root_folders", AsyncMock(return_value=[]))
     monkeypatch.setattr(runtime.arr_bridge.sonarr, "get_quality_profiles", AsyncMock(return_value=[]))
+    monkeypatch.setattr(runtime.arr_bridge.sonarr, "get_tags", AsyncMock(return_value=[]))
     monkeypatch.setattr(runtime.arr_bridge.radarr, "base_url", "")
     monkeypatch.setattr(runtime.arr_bridge.radarr, "api_key", "")
 
@@ -786,6 +789,7 @@ async def test_interactive_arr_acquisition_endpoints(monkeypatch, runtime):
         AsyncMock(return_value=[{"title": "Example Movie", "year": 2025, "tmdbId": 456}]),
     )
     monkeypatch.setattr(runtime.arr_bridge.radarr, "has_movie", AsyncMock(return_value=False))
+    monkeypatch.setattr(runtime.arr_bridge.radarr, "get_movies", AsyncMock(return_value=[]))
     movie_lookup = await client.get("/api/arr/lookup?type=movie&term=Example", headers=auth)
     assert movie_lookup.status_code == 200
     assert movie_lookup.json()["results"][0]["title"] == "Example Movie"
@@ -1219,3 +1223,400 @@ async def test_dashboard_sync_collection_toggle_gates_all_ingestion_and_queue_pa
         assert radarr_after.status_code == 200
         assert radarr_after.json()["status"] == "success"
         assert mock_sync.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_radarr_and_sonarr_client_releases_and_min_availability(runtime):
+    """Verify RadarrClient/SonarrClient get_releases, grab_release, and minimum_availability."""
+    from app.clients.radarr_client import RadarrClient
+    from app.clients.sonarr_client import SonarrClient
+
+    rc = RadarrClient(base_url="http://radarr.local:7878", api_key="rkey", config=runtime.Config)
+    sc = SonarrClient(base_url="http://sonarr.local:8989", api_key="skey", config=runtime.Config)
+
+    # Radarr add_movie passes minimumAvailability and ignores invalid values
+    mock_post_resp = MagicMock(status_code=201)
+    mock_post_resp.json.return_value = {"id": 42, "tmdbId": 1234, "title": "Example"}
+    mock_http = AsyncMock()
+    mock_http.post.return_value = mock_post_resp
+    with patch.object(rc, "get_client", return_value=mock_http):
+        res = await rc.add_movie(
+            {"title": "Example", "tmdbId": 1234},
+            root_folder_path="/movies",
+            quality_profile_id=3,
+            tags=[1, 2],
+            minimum_availability="inCinemas",
+        )
+        assert res["success"] is True
+        sent_json = mock_http.post.call_args.kwargs["json"]
+        assert sent_json["minimumAvailability"] == "inCinemas"
+        assert sent_json["tags"] == [1, 2]
+
+        await rc.add_movie(
+            {"title": "Example", "tmdbId": 1234},
+            root_folder_path="/movies",
+            quality_profile_id=3,
+            minimum_availability="invalidValue",
+        )
+        sent_json_invalid = mock_http.post.call_args.kwargs["json"]
+        assert "minimumAvailability" not in sent_json_invalid
+
+    # Radarr get_releases normalizes payload
+    rel_resp = MagicMock(status_code=200)
+    rel_resp.json.return_value = [
+        {
+            "guid": "g1",
+            "indexerId": 7,
+            "indexer": "Idx1",
+            "title": "Movie.2024.1080p.WEB-DL",
+            "quality": {"quality": {"name": "WEBDL-1080p"}},
+            "size": 4500000000,
+            "seeders": 60,
+            "leechers": 5,
+            "protocol": "torrent",
+            "age": 3,
+            "customFormatScore": 25,
+            "rejected": False,
+            "rejections": [],
+            "languages": [{"name": "English"}],
+        }
+    ]
+    mock_http.get.return_value = rel_resp
+    with patch.object(rc, "get_client", return_value=mock_http):
+        releases = await rc.get_releases(42)
+        assert len(releases) == 1
+        assert releases[0]["guid"] == "g1"
+        assert releases[0]["indexer_id"] == 7
+        assert releases[0]["quality"] == "WEBDL-1080p"
+        assert releases[0]["size_bytes"] == 4500000000
+        assert releases[0]["seeders"] == 60
+        assert releases[0]["custom_format_score"] == 25
+        assert releases[0]["languages"] == ["English"]
+
+    # Radarr grab_release
+    grab_resp = MagicMock(status_code=200, content=b"{}")
+    grab_resp.json.return_value = {"guid": "g1"}
+    mock_http.post.return_value = grab_resp
+    with patch.object(rc, "get_client", return_value=mock_http):
+        grab_res = await rc.grab_release("g1", 7)
+        assert grab_res["success"] is True
+
+    # Sonarr get_releases with season_number
+    s_rel_resp = MagicMock(status_code=200)
+    s_rel_resp.json.return_value = [
+        {
+            "guid": "sg1",
+            "indexerId": 9,
+            "indexer": "Idx2",
+            "title": "Show.S01.1080p",
+            "quality": {"quality": {"name": "WEBDL-1080p"}},
+            "size": 8000000000,
+            "seeders": 30,
+            "leechers": 2,
+            "protocol": "torrent",
+            "age": 10,
+            "customFormatScore": -10,
+            "rejected": True,
+            "rejections": ["Too big"],
+            "languages": [{"name": "English"}],
+            "fullSeason": True,
+            "seasonNumber": 1,
+            "episodeNumbers": [1, 2],
+        }
+    ]
+    mock_http.get.return_value = s_rel_resp
+    with patch.object(sc, "get_client", return_value=mock_http):
+        s_releases = await sc.get_releases(55, season_number=1)
+        assert mock_http.get.call_args.kwargs["params"] == {"seriesId": 55, "seasonNumber": 1}
+        assert len(s_releases) == 1
+        assert s_releases[0]["full_season"] is True
+        assert s_releases[0]["season_number"] == 1
+        assert s_releases[0]["episode_numbers"] == [1, 2]
+        assert s_releases[0]["custom_format_score"] == -10
+
+
+def test_settings_manager_clears_arr_defaults(runtime):
+    """Verify empty string or None clears saved Arr default root folder and profile ID."""
+    runtime.settings_mgr.update_arr_settings(
+        {
+            "sonarr_root_folder": "/tv",
+            "sonarr_quality_profile_id": 2,
+            "radarr_root_folder": "/movies",
+            "radarr_quality_profile_id": 4,
+        }
+    )
+    arr = runtime.settings_mgr.get_arr_settings(mask=False)
+    assert arr["sonarr_root_folder"] == "/tv"
+    assert arr["sonarr_quality_profile_id"] == 2
+    assert arr["radarr_root_folder"] == "/movies"
+    assert arr["radarr_quality_profile_id"] == 4
+
+    runtime.settings_mgr.update_arr_settings(
+        {
+            "sonarr_root_folder": "",
+            "sonarr_quality_profile_id": "",
+            "radarr_root_folder": None,
+            "radarr_quality_profile_id": None,
+        }
+    )
+    cleared = runtime.settings_mgr.get_arr_settings(mask=False)
+    assert cleared["sonarr_root_folder"] is None
+    assert cleared["sonarr_quality_profile_id"] is None
+    assert cleared["radarr_root_folder"] is None
+    assert cleared["radarr_quality_profile_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_arr_bridge_sync_uses_settings_defaults(runtime):
+    """Verify ArrBridge sync_watchlist uses settings_mgr defaults when source has no override."""
+    runtime.settings_mgr.update_arr_settings(
+        {
+            "radarr_root_folder": "/movies-ui",
+            "radarr_quality_profile_id": 5,
+            "sonarr_root_folder": "/tv-ui",
+            "sonarr_quality_profile_id": 6,
+            "search_on_add": False,
+        }
+    )
+    mock_trakt = AsyncMock()
+    mock_trakt.is_authenticated = MagicMock(return_value=True)
+    mock_trakt.get_watchlist = AsyncMock(
+        side_effect=lambda kind: (
+            [{"movie": {"title": "Test Movie", "year": 2024, "ids": {"tmdb": 100}}}]
+            if kind == "movies"
+            else [{"show": {"title": "Test Show", "year": 2024, "ids": {"tvdb": 200}}}]
+        )
+    )
+    with (
+        patch.object(runtime.arr_bridge, "get_trakt", return_value=mock_trakt),
+        patch.object(runtime.settings_mgr, "is_overseerr_enabled", return_value=False),
+        patch.object(runtime.arr_bridge.radarr, "base_url", "http://radarr.local:7878"),
+        patch.object(runtime.arr_bridge.radarr, "api_key", "rkey"),
+        patch.object(runtime.arr_bridge.sonarr, "base_url", "http://sonarr.local:8989"),
+        patch.object(runtime.arr_bridge.sonarr, "api_key", "skey"),
+        patch.object(runtime.arr_bridge.radarr, "has_movie", new_callable=AsyncMock, return_value=False),
+        patch.object(
+            runtime.arr_bridge.radarr,
+            "lookup_movie",
+            new_callable=AsyncMock,
+            return_value=[{"title": "Test Movie", "tmdbId": 100}],
+        ),
+        patch.object(
+            runtime.arr_bridge.radarr, "add_movie", new_callable=AsyncMock, return_value={"success": True}
+        ) as mock_add_movie,
+        patch.object(runtime.arr_bridge.sonarr, "has_series", new_callable=AsyncMock, return_value=False),
+        patch.object(
+            runtime.arr_bridge.sonarr,
+            "lookup_series",
+            new_callable=AsyncMock,
+            return_value=[{"title": "Test Show", "tvdbId": 200}],
+        ),
+        patch.object(
+            runtime.arr_bridge.sonarr, "add_series", new_callable=AsyncMock, return_value={"success": True}
+        ) as mock_add_series,
+    ):
+        res = await runtime.arr_bridge.sync_watchlist()
+        assert res["added"]["movies"] == 1
+        assert res["added"]["shows"] == 1
+        assert all(item["search_triggered"] is False for item in res["items"])
+        assert mock_add_movie.call_args.kwargs["root_folder_path"] == "/movies-ui"
+        assert mock_add_movie.call_args.kwargs["quality_profile_id"] == 5
+        assert mock_add_movie.call_args.kwargs["search_for_movie"] is False
+        assert mock_add_series.call_args.kwargs["root_folder_path"] == "/tv-ui"
+        assert mock_add_series.call_args.kwargs["quality_profile_id"] == 6
+        assert mock_add_series.call_args.kwargs["search_for_missing_episodes"] is False
+
+
+@pytest.mark.asyncio
+async def test_arr_config_add_releases_and_grab_routes(runtime):
+    """Verify /api/arr/config tags+search_on_add, /api/arr/add tags+minAvail+item_url, releases, and grab routes."""
+    client = make_async_test_client(runtime.app)
+    with patch.object(runtime.Config, "WEBHOOK_SECRET", "testsecret"):
+        # Demo endpoints work without admin
+        demo_cfg = await client.get("/api/arr/config?demo=true")
+        assert demo_cfg.status_code == 200
+        assert demo_cfg.json()["search_on_add"] is True
+        assert demo_cfg.json()["radarr"]["tags"]
+
+        demo_rel = await client.get("/api/arr/releases?type=movie&item_id=1&demo=true")
+        assert demo_rel.status_code == 200
+        assert len(demo_rel.json()["releases"]) == 3
+
+        demo_grab = await client.post(
+            "/api/arr/releases/grab?demo=true",
+            json={"type": "movie", "guid": "g1", "indexer_id": 1},
+        )
+        assert demo_grab.status_code == 200
+        assert demo_grab.json()["success"] is True
+
+        # Auth checks
+        client.cookies.clear()
+
+        assert (await client.get("/api/arr/releases?type=movie&item_id=1")).status_code == 401
+        assert (
+            await client.post("/api/arr/releases/grab", json={"type": "movie", "guid": "g1", "indexer_id": 1})
+        ).status_code == 401
+
+        # Admin header + CSRF setup (cookie auth enforces CSRF inside is_admin_request with 401;
+        # header auth reaches the route-level double-submit CSRF check with 403)
+        auth_headers = {"x-webhook-secret": "testsecret"}
+        client.cookies.clear()
+
+        client.cookies.set("csrf_token", "csrf123")
+        csrf_headers = {**auth_headers, "x-csrf-token": "csrf123"}
+
+        # CSRF check on grab
+        assert (
+            await client.post(
+                "/api/arr/releases/grab",
+                headers={**auth_headers, "x-csrf-token": ""},
+                json={"type": "movie", "guid": "g1", "indexer_id": 1},
+            )
+        ).status_code == 403
+
+        # Live /api/arr/config includes tags and search_on_add
+        runtime.acquisition_handlers.invalidate_config_cache()
+        runtime.settings_mgr.update_arr_settings({"search_on_add": False})
+        with (
+            patch.object(runtime.arr_bridge.radarr, "base_url", "http://radarr.local:7878"),
+            patch.object(runtime.arr_bridge.radarr, "api_key", "rkey"),
+            patch.object(
+                runtime.arr_bridge.radarr,
+                "get_root_folders",
+                new_callable=AsyncMock,
+                return_value=[{"path": "/movies"}],
+            ),
+            patch.object(
+                runtime.arr_bridge.radarr,
+                "get_quality_profiles",
+                new_callable=AsyncMock,
+                return_value=[{"id": 1, "name": "HD-1080p"}],
+            ),
+            patch.object(
+                runtime.arr_bridge.radarr,
+                "get_tags",
+                new_callable=AsyncMock,
+                return_value=[{"id": 2, "label": "no-remux"}],
+            ),
+            patch.object(runtime.arr_bridge.sonarr, "base_url", ""),
+            patch.object(runtime.arr_bridge.sonarr, "api_key", ""),
+        ):
+            cfg_res = await client.get("/api/arr/config", headers=auth_headers)
+            assert cfg_res.status_code == 200
+            cfg_body = cfg_res.json()
+            assert cfg_body["search_on_add"] is False
+            assert cfg_body["radarr"]["tags"] == [{"id": 2, "label": "no-remux"}]
+
+        # /api/arr/add validates minimum_availability and returns item_url
+        with (
+            patch.object(runtime.arr_bridge.radarr, "base_url", "http://radarr.local:7878"),
+            patch.object(runtime.arr_bridge.radarr, "api_key", "rkey"),
+            patch.object(
+                runtime.arr_bridge,
+                "acquire_media",
+                new_callable=AsyncMock,
+                return_value={"success": True, "data": {"id": 42, "tmdbId": 999}},
+            ) as mock_acq,
+        ):
+            bad = await client.post(
+                "/api/arr/add",
+                headers=csrf_headers,
+                json={"type": "movie", "item_data": {"title": "Bad"}, "minimum_availability": "nope"},
+            )
+            assert bad.status_code == 400
+
+            ok = await client.post(
+                "/api/arr/add",
+                headers=csrf_headers,
+                json={
+                    "type": "movie",
+                    "item_data": {"title": "Dune", "tmdbId": 999},
+                    "tags": [2, -1],
+                    "minimum_availability": "inCinemas",
+                    "search_now": False,
+                },
+            )
+            assert ok.status_code == 200
+            ok_body = ok.json()
+            assert ok_body["item_id"] == 42
+            assert ok_body["item_url"] == "http://radarr.local:7878/movie/999"
+            assert mock_acq.call_args.kwargs["tags"] == [2]
+            assert mock_acq.call_args.kwargs["minimum_availability"] == "inCinemas"
+
+        # /api/arr/releases negative season_number -> 400
+        neg_season = await client.get("/api/arr/releases?type=series&item_id=42&season_number=-1", headers=auth_headers)
+        assert neg_season.status_code == 400
+
+        # /api/arr/releases error -> 502
+        with patch.object(
+            runtime.arr_bridge.radarr,
+            "get_releases",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("boom"),
+        ):
+            rel_err = await client.get("/api/arr/releases?type=movie&item_id=42", headers=auth_headers)
+            assert rel_err.status_code == 502
+
+        # /api/arr/releases/grab success
+        with patch.object(
+            runtime.arr_bridge.radarr,
+            "grab_release",
+            new_callable=AsyncMock,
+            return_value={"success": True},
+        ) as mock_grab:
+            grab_ok = await client.post(
+                "/api/arr/releases/grab",
+                headers=csrf_headers,
+                json={"type": "movie", "guid": "g1", "indexer_id": 7},
+            )
+            assert grab_ok.status_code == 200
+            mock_grab.assert_awaited_once_with("g1", 7)
+
+        client.cookies.clear()
+
+
+def test_build_arr_item_url_sanitizes_userinfo_and_encodes_slug():
+    """Verify _build_arr_item_url strips credentials/query/fragment and quotes slug."""
+    from app.routes.acquisition import _build_arr_item_url
+
+    assert (
+        _build_arr_item_url(
+            "movie",
+            "https://user:pass@radarr.local:7878/base/?apikey=secret#frag",
+            {"tmdbId": "999/../../x"},
+        )
+        == "https://radarr.local:7878/base/movie/999%2F..%2F..%2Fx"
+    )
+    assert _build_arr_item_url("series", "http://sonarr.local:8989", {"titleSlug": "the show"}) == (
+        "http://sonarr.local:8989/series/the%20show"
+    )
+    assert _build_arr_item_url("movie", "ftp://radarr.local:7878", {"tmdbId": 123}) is None
+
+
+@pytest.mark.asyncio
+async def test_lookup_media_hides_library_id_from_non_admin(runtime):
+    """Verify non-admin members with watch-list access do not receive internal *Arr library_id."""
+    from app.routes.acquisition import AcquisitionHandlers
+
+    mock_sonarr = MagicMock(is_configured=True)
+    mock_sonarr.get_series = AsyncMock(return_value=[{"id": 77, "tvdbId": 123, "title": "Example"}])
+    mock_bridge = MagicMock(sonarr=mock_sonarr)
+    mock_bridge.lookup_media = AsyncMock(return_value=[{"title": "Example", "tvdbId": 123, "year": 2024}])
+
+    handlers = AcquisitionHandlers(
+        config=runtime.Config,
+        arr_bridge=mock_bridge,
+        settings_mgr=runtime.settings_mgr,
+        cowatch_mgr=runtime.cowatch_mgr,
+        is_admin_request=lambda _req: False,
+        watch_list_actor=lambda _req: {"role": "member"},
+        sonarr_client=MagicMock(),
+        radarr_client=MagicMock(),
+        overseerr_client=MagicMock(),
+        ecosystem_clients={},
+        logger=MagicMock(),
+    )
+    req = MagicMock(query_params={})
+    res = await handlers.lookup_media(req, type="series", term="Example")
+    assert res["results"][0]["in_library"] is True
+    assert res["results"][0]["library_id"] is None
