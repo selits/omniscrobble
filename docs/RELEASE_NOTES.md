@@ -1,5 +1,18 @@
 # Release Notes
 
+## v4.7.0 (2026-12-31)
+
+### Added
+
+- **Actionable Up Next, Upcoming Drop Alerts, 1-Click Fix Match & Prometheus Labels (#178):** Added low-cardinality Prometheus counters (`omniscrobble_tracker_dispatches_total`, `omniscrobble_webhook_ingestions_total`), 1-click Fix Match prefill from the Webhook Inspector, All/Co-Watch/Solo filtering with inline mark-watched and admin-scoped hide/restore (`POST /api/up-next/hide`, `/unhide`) on the Up Next card, and opt-in `NOTIFY_ON_UPCOMING_DROPS` alerts with manual `POST /api/up-next/check-alerts`.
+- **SQLite `events.db` EventStore (#179):** Added versioned WAL-mode SQLite storage (`app/services/event_store.py`, `EVENTS_SCHEMA_VERSION=1`, `0o600`) with idempotent migration from `data/events.json`, indexed queries, and backup/restore parity.
+- **Trakt-Optional Primary Mode, Post-Watch *Arr Hygiene & Letterboxd CSV Import (#180):** Added `PRIMARY_TRACKER` (`auto | trakt | simkl | anilist | mal | tmdb | letterboxd`), opt-in Radarr/Sonarr post-watch unmonitoring and tagging (`POST_WATCH_UNMONITOR_RADARR`, `POST_WATCH_UNMONITOR_SONARR_ENDED`, `POST_WATCH_RADARR_TAG`, `POST_WATCH_SONARR_TAG`), and RFC-4180 Letterboxd CSV import with preview, deduplication, UTF-8 BOM/lowercase header handling, and real `EligibilityPolicy` Incognito enforcement (`POST /api/letterboxd/import-preview`, `/import`).
+- **First-Run Setup Wizard, Monthly/Annual Wrapped, Encrypted Backup UI & Beta Self-Test (#181):** Added `GET /api/onboarding/status` and dismissible `#card-first-run-wizard` for clean admin installs, auth-gated `GET /api/analytics/wrapped` (with `unscrobble` cancellation, streak/peak stats, and accessible `#wrapped-modal`), custom-window/per-member `POST /api/notifications/digest` (`days`, `profile`), header-based `X-Backup-Passphrase` support for `POST /api/backup/snapshots` and backup card downloads, and non-destructive `POST /api/diagnostics/self-test` across Jellyfin, Emby, AniList, MAL, TMDb, and Letterboxd with full bundle redaction.
+
+### Changed
+
+- **Core Modularization (#179):** Extracted `cowatch_dispatch.py` and `watch_list_actions.py` from `app/runtime.py`, split `playback_manager.py` into `playback_manual.py` and `playback_plex.py`, and split `settings.js` into `settings_notifications.js`, `settings_reconcile.js`, `settings_rules.js`, and `settings_trackers.js` (25 dashboard modules).
+
 ## v4.6.0 (2026-12-30)
 
 ### Added
