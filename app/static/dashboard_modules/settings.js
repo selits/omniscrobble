@@ -646,6 +646,7 @@
                 const failCheck = document.getElementById('settings-notif-failure-check');
                 const queueStalledCheck = document.getElementById('settings-notif-queue-stalled-check');
                 const tokenExpiryCheck = document.getElementById('settings-notif-token-expiry-check');
+                const upcomingDropsCheck = document.getElementById('settings-notif-upcoming-drops-check');
                 if (scrobbleCheck && notifs.notify_on_scrobble !== undefined) scrobbleCheck.checked = Boolean(notifs.notify_on_scrobble);
                 if (rateCheck && notifs.notify_on_rate !== undefined) rateCheck.checked = Boolean(notifs.notify_on_rate);
                 if (colCheck && notifs.notify_on_collection !== undefined) colCheck.checked = Boolean(notifs.notify_on_collection);
@@ -659,6 +660,11 @@
                     tokenExpiryCheck.checked = notifs.notify_on_token_expiry !== undefined
                         ? Boolean(notifs.notify_on_token_expiry)
                         : true;
+                }
+                if (upcomingDropsCheck) {
+                    upcomingDropsCheck.checked = notifs.notify_on_upcoming_drops !== undefined
+                        ? Boolean(notifs.notify_on_upcoming_drops)
+                        : false;
                 }
                 const queueStalledMin = document.getElementById('settings-queue-stalled-minutes');
                 const queueSafetyTime = document.getElementById('settings-queue-safety-time');
@@ -989,6 +995,7 @@
                         notify_on_failure: Boolean(document.getElementById('settings-notif-failure-check')?.checked),
                         notify_on_queue_stalled: Boolean(document.getElementById('settings-notif-queue-stalled-check')?.checked),
                         notify_on_token_expiry: Boolean(document.getElementById('settings-notif-token-expiry-check')?.checked),
+                        notify_on_upcoming_drops: Boolean(document.getElementById('settings-notif-upcoming-drops-check')?.checked),
                         queue_stalled_pending_minutes: Math.max(
                             1,
                             parseInt(document.getElementById('settings-queue-stalled-minutes')?.value, 10) || 120
@@ -2118,6 +2125,33 @@
             }
         }
 
+        async function triggerUpcomingDropCheck(btn) {
+            const statusEl = document.getElementById('settings-notif-check-drops-status');
+            if (btn) btn.disabled = true;
+            if (statusEl) statusEl.textContent = 'Checking upcoming drops...';
+            try {
+                const url = isDemo ? '/api/up-next/check-alerts?demo=true' : '/api/up-next/check-alerts';
+                const res = await apiFetch(url, { method: 'POST' });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    if (statusEl) statusEl.textContent = data.detail || 'Drop check failed.';
+                    return;
+                }
+                if (data.status === 'disabled') {
+                    if (statusEl) statusEl.textContent = 'Disabled — enable and save first.';
+                } else {
+                    const checked = Number(data.checked || 0);
+                    const sent = Number(data.sent || 0);
+                    const skipped = Number(data.skipped_duplicate || 0);
+                    if (statusEl) statusEl.textContent = `Checked ${checked}, sent ${sent}, skipped ${skipped} duplicate(s).`;
+                }
+            } catch (_err) {
+                if (statusEl) statusEl.textContent = 'Could not run drop check right now.';
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
         export {
             addArrListSource,
             closeReconcileSettingsModal,
@@ -2159,5 +2193,6 @@
             toggleSyncCollectionFromSettings,
             toggleTrackerFromSettings,
             triggerKeepSafeSyncNow,
+            triggerUpcomingDropCheck,
             triggerWeeklyDigestNow,
         };

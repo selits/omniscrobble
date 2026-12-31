@@ -141,6 +141,7 @@ class Config:
     NOTIFY_ON_FAILURE: bool
     NOTIFY_ON_QUEUE_STALLED: bool
     NOTIFY_ON_TOKEN_EXPIRY: bool
+    NOTIFY_ON_UPCOMING_DROPS: bool
     SYNC_COLLECTION: bool
     _allowed_libs_env: Optional[str]
     ALLOWED_LIBRARIES: list[str]
@@ -363,6 +364,7 @@ class Config:
         cls.NOTIFY_ON_FAILURE = os.getenv("NOTIFY_ON_FAILURE", "true").lower() in ("true", "1", "yes")
         cls.NOTIFY_ON_QUEUE_STALLED = os.getenv("NOTIFY_ON_QUEUE_STALLED", "true").lower() in ("true", "1", "yes")
         cls.NOTIFY_ON_TOKEN_EXPIRY = os.getenv("NOTIFY_ON_TOKEN_EXPIRY", "true").lower() in ("true", "1", "yes")
+        cls.NOTIFY_ON_UPCOMING_DROPS = os.getenv("NOTIFY_ON_UPCOMING_DROPS", "false").lower() in ("true", "1", "yes")
         cls.SYNC_COLLECTION = os.getenv("SYNC_COLLECTION", "true").lower() in ("true", "1", "yes")
         cls._allowed_libs_env = os.getenv("ALLOWED_LIBRARIES", "")
         cls.ALLOWED_LIBRARIES = [s.strip() for s in cls._allowed_libs_env.split(",") if s.strip()]

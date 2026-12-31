@@ -101,6 +101,7 @@ def default_notifications(config: type[Config]) -> NotificationSettings:
         "notify_on_failure": bool(getattr(config, "NOTIFY_ON_FAILURE", True)),
         "notify_on_queue_stalled": bool(getattr(config, "NOTIFY_ON_QUEUE_STALLED", True)),
         "notify_on_token_expiry": bool(getattr(config, "NOTIFY_ON_TOKEN_EXPIRY", True)),
+        "notify_on_upcoming_drops": bool(getattr(config, "NOTIFY_ON_UPCOMING_DROPS", False)),
         "queue_stalled_pending_minutes": max(1, int(getattr(config, "QUEUE_STALLED_PENDING_MINUTES", 120))),
         "queue_safety_check_time": str(getattr(config, "QUEUE_SAFETY_CHECK_TIME", "") or ""),
         "queue_safety_check_timezone": str(getattr(config, "QUEUE_SAFETY_CHECK_TIMEZONE", "UTC") or "UTC"),

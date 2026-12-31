@@ -1073,6 +1073,7 @@ def render_static_demo() -> tuple[dict[str, str], str]:
                     notify_on_failure: true,
                     notify_on_queue_stalled: true,
                     notify_on_token_expiry: true,
+                    notify_on_upcoming_drops: false,
                     queue_stalled_pending_minutes: 120,
                     queue_safety_check_time: "03:00",
                     queue_safety_check_timezone: "UTC"

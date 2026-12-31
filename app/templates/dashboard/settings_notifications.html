@@ -31,7 +31,15 @@
                             <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-heading u-cursor-pointer">
                                 <input type="checkbox" id="settings-notif-token-expiry-check" checked /> Token Expiry Alerts
                             </label>
+                            <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-heading u-cursor-pointer">
+                                <input type="checkbox" id="settings-notif-upcoming-drops-check" /> Upcoming Premiere &amp; Co-Watch Drop Alerts
+                            </label>
                         </div>
+                        <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;" class="u-margin-top-8px">
+                            <button type="button" id="settings-notif-check-drops-btn" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-cursor-pointer" onclick="triggerUpcomingDropCheck(this)">&#x26a1; Run Drop Check Now</button>
+                            <span id="settings-notif-check-drops-status" class="u-font-size-11px u-color-text-muted" aria-live="polite"></span>
+                        </div>
+                        <p class="settings-field-help">Upcoming Premiere &amp; Co-Watch Drop Alerts run every 6 hours and use the <strong>Weekly Digest (<code>digest</code>)</strong> notification route.</p>
                         <p class="settings-field-help">These toggles only control notifications. To stop Trakt collection writes, use <strong>Automatic collection adds</strong> under Trackers &amp; Scrobblers.</p>
                     </div>
 

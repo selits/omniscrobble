@@ -4,6 +4,11 @@ from typing import Any
 _ALLOWED_COLLECTION_ORIGINS = frozenset({"plex_library_new", "plex_routed", "sonarr", "radarr", "queue_drain"})
 _ALLOWED_COLLECTION_OUTCOMES = frozenset({"attempted", "blocked", "succeeded", "failed"})
 _ALLOWED_COLLECTION_SOURCES = frozenset({"dashboard", "environment", "policy", "unknown"})
+_ALLOWED_TRACKERS = frozenset({"trakt", "simkl", "anilist", "mal", "tmdb", "letterboxd", "other"})
+_ALLOWED_SERVERS = frozenset({"plex", "jellyfin", "emby", "tautulli", "standalone", "dashboard", "other"})
+_ALLOWED_INGESTION_OUTCOMES = frozenset({"processed", "ignored", "auth_rejected", "disabled", "error", "other"})
+_ALLOWED_DISPATCH_OUTCOMES = frozenset({"success", "queued", "failed", "skipped", "partial", "uncertain", "other"})
+_ALLOWED_MEDIA_TYPES = frozenset({"movie", "episode", "show", "unknown"})
 
 
 class MetricsRegistry:
@@ -18,6 +23,8 @@ class MetricsRegistry:
         self.cowatch_total: dict[str, int] = {}
         self.collection_policy_total: dict[tuple[str, str, str], int] = {}
         self.failure_alerts_total: dict[tuple[str, str, str, str], int] = {}
+        self.tracker_dispatches_total: dict[tuple[str, str, str], int] = {}
+        self.webhook_ingestions_total: dict[tuple[str, str], int] = {}
 
     def record_request(self, endpoint: str, status: int) -> None:
         key = (endpoint, status)
@@ -41,6 +48,31 @@ class MetricsRegistry:
     def record_cowatch(self, status: str = "success") -> None:
         with self._lock:
             self.cowatch_total[status] = self.cowatch_total.get(status, 0) + 1
+
+    def record_tracker_dispatch(self, tracker: str, media_type: str, outcome: str) -> None:
+        safe_tracker = (tracker or "").strip().lower()
+        if safe_tracker not in _ALLOWED_TRACKERS:
+            safe_tracker = "other"
+        safe_media_type = (media_type or "").strip().lower()
+        if safe_media_type not in _ALLOWED_MEDIA_TYPES:
+            safe_media_type = "unknown"
+        safe_outcome = (outcome or "").strip().lower()
+        if safe_outcome not in _ALLOWED_DISPATCH_OUTCOMES:
+            safe_outcome = "other"
+        key = (safe_tracker, safe_media_type, safe_outcome)
+        with self._lock:
+            self.tracker_dispatches_total[key] = self.tracker_dispatches_total.get(key, 0) + 1
+
+    def record_webhook_ingestion(self, server: str, outcome: str) -> None:
+        safe_server = (server or "").strip().lower()
+        if safe_server not in _ALLOWED_SERVERS:
+            safe_server = "other"
+        safe_outcome = (outcome or "").strip().lower()
+        if safe_outcome not in _ALLOWED_INGESTION_OUTCOMES:
+            safe_outcome = "other"
+        key = (safe_server, safe_outcome)
+        with self._lock:
+            self.webhook_ingestions_total[key] = self.webhook_ingestions_total.get(key, 0) + 1
 
     def record_collection_policy(self, origin: str, outcome: str, source: str = "unknown") -> None:
         safe_origin = origin if origin in _ALLOWED_COLLECTION_ORIGINS else "other"
@@ -125,6 +157,8 @@ class MetricsRegistry:
             cowatch_snapshot = dict(self.cowatch_total)
             col_policy_snapshot = dict(self.collection_policy_total)
             failure_alert_snapshot = dict(self.failure_alerts_total)
+            tracker_dispatch_snapshot = dict(self.tracker_dispatches_total)
+            webhook_ingestion_snapshot = dict(self.webhook_ingestions_total)
 
         # Requests
         lines.append("# HELP plex_trakt_requests_total Total HTTP requests handled by endpoint.")
@@ -196,6 +230,23 @@ class MetricsRegistry:
                 "omniscrobble_failure_alerts_total"
                 f'{{category="{category}",tracker="{tracker}",reason="{reason}",disposition="{disposition}"}} {count}'
             )
+        lines.append("")
+
+        # Per-Tracker Dispatches (allowlisted low-cardinality labels only)
+        lines.append("# HELP omniscrobble_tracker_dispatches_total Total tracker dispatch outcomes by destination.")
+        lines.append("# TYPE omniscrobble_tracker_dispatches_total counter")
+        for (tracker, mtype, outcome), count in sorted(tracker_dispatch_snapshot.items()):
+            lines.append(
+                "omniscrobble_tracker_dispatches_total"
+                f'{{tracker="{tracker}",media_type="{mtype}",outcome="{outcome}"}} {count}'
+            )
+        lines.append("")
+
+        # Per-Server Webhook Ingestions (allowlisted low-cardinality labels only)
+        lines.append("# HELP omniscrobble_webhook_ingestions_total Total webhook ingestion outcomes by server.")
+        lines.append("# TYPE omniscrobble_webhook_ingestions_total counter")
+        for (server, outcome), count in sorted(webhook_ingestion_snapshot.items()):
+            lines.append(f'omniscrobble_webhook_ingestions_total{{server="{server}",outcome="{outcome}"}} {count}')
         lines.append("")
 
         return "\n".join(lines) + "\n"

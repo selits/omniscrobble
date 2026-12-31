@@ -707,7 +707,7 @@ WEEKLY_DIGEST_HOUR=20
 
 > [!TIP]
 > **Dashboard Configuration & Channel Testing**:
-> All notification channels, event toggles (including **Queue Stalled / Failed Alerts** via `NOTIFY_ON_QUEUE_STALLED` and **Token Expiry Alerts** via `NOTIFY_ON_TOKEN_EXPIRY`), digest settings, and the Trakt/Simkl reauthorization warning window can also be configured dynamically in the **Settings Hub ⚙️ &rarr; 🔔 Notifications** tab on your desktop or mobile browser without modifying `.env` or restarting the server. The warning window defaults to 24 hours and can be set to 48 or 72 hours. Each channel includes a 1-click **Test** button to verify delivery immediately, and the **⚡ Send Digest Now** button tests the digest generator instantly.
+> All notification channels, event toggles (including **Queue Stalled / Failed Alerts** via `NOTIFY_ON_QUEUE_STALLED`, **Token Expiry Alerts** via `NOTIFY_ON_TOKEN_EXPIRY`, and **Upcoming Premiere & Co-Watch Drop Alerts** via `NOTIFY_ON_UPCOMING_DROPS`), digest settings, and the Trakt/Simkl reauthorization warning window can also be configured dynamically in the **Settings Hub ⚙️ &rarr; 🔔 Notifications** tab on your desktop or mobile browser without modifying `.env` or restarting the server. The warning window defaults to 24 hours and can be set to 48 or 72 hours. Each channel includes a 1-click **Test** button to verify delivery immediately, **⚡ Send Digest Now** tests the digest generator instantly, and **⚡ Run Drop Check Now** checks for upcoming premiere and Co-Watch drops on demand.
 
 ---
 
@@ -846,6 +846,7 @@ URL, token notifications provide manual instructions and omit action links.
 | **`NOTIFY_ON_FAILURE`** | `true` | Boolean | **Yes** | Master toggle for failure alerts across tracker sync failures and scheduled backup failures. Granular per-category modes and narrowing tracker overrides live under **Settings Hub → Notifications → Failure Alerts**. |
 | **`NOTIFY_ON_QUEUE_STALLED`** | `true` | Boolean | **Yes** | Dispatches a privacy-safe daily operational alert (aggregate counts only, no titles or usernames) when offline queue items are failed, awaiting confirmation, or pending longer than `QUEUE_STALLED_PENDING_MINUTES`. |
 | **`NOTIFY_ON_TOKEN_EXPIRY`** | `true` | Boolean | **Yes** | Dispatches daily token expiration alerts when Trakt or Simkl OAuth tokens need reauthorization. |
+| **`NOTIFY_ON_UPCOMING_DROPS`** | `false` | Boolean | **Yes** | Dispatches deduplicated notifications every 6 hours (via the **Weekly Digest / `digest`** notification route) for upcoming Sonarr season premieres (`E01`) and Co-Watch episode drops (Incognito-filtered, respects hidden Up Next shows). |
 
 ---
 

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from app.services.automation_review import REVIEW_EVIDENCE_KEY, REVIEW_MEDIA_EXCLUDED_FIELDS
 from app.services.retained_activity import ACTIVITY_SESSION_KEY, project_dashboard_activity
@@ -18,7 +19,12 @@ if TYPE_CHECKING:
     from app.services.household_manager import HouseholdManager
     from app.services.log_manager import LogManager
     from app.services.playback_manager import PlaybackManager
+    from app.services.settings_manager import SettingsManager
     from app.services.up_next_manager import UpNextManager
+
+
+class UpNextShowRequest(BaseModel):
+    show_title: str = Field(..., min_length=1, max_length=240)
 
 
 @dataclass(kw_only=True)
@@ -36,6 +42,8 @@ class ActivityHandlers:
     save_scrobble_stats: Callable[[], None]
     project_activity: Callable[[list[dict[str, Any]]], list[dict[str, Any]]]
     up_next_mgr: UpNextManager | None = None
+    settings_mgr: SettingsManager | None = None
+    notifier: Any = None
     on_events_cleared: Callable[[], Any] | None = None
 
     def get_events(
@@ -182,22 +190,79 @@ class ActivityHandlers:
                 "upcoming": [],
                 "up_next_count": 0,
                 "upcoming_count": 0,
+                "hidden_shows": [],
+                "hidden_count": 0,
                 "masked": not (is_admin or is_member),
                 "sources": {"sonarr": False, "radarr": False},
                 "days": max(1, min(int(days), 30)),
             }
+        hidden_shows = (
+            self.settings_mgr.get_up_next_hidden_shows() if (is_admin and self.settings_mgr is not None) else []
+        )
         return await self.up_next_mgr.get_up_next(
             list(self.recent_events),
             days=days,
             username=principal.username if is_member and principal else None,
             mask_private=not (is_admin or is_member),
             force_refresh=bool(force and is_admin),
+            hidden_shows=hidden_shows,
         )
+
+    def hide_up_next_show(self, payload: UpNextShowRequest, request: Request) -> dict[str, Any]:
+        """Hide a show title from the Up Next card (admin-only)."""
+        title = payload.show_title.strip()
+        if not title:
+            raise HTTPException(status_code=400, detail="show_title is required")
+        if request.query_params.get("demo") == "true":
+            return {"status": "hidden", "show_title": title, "hidden_shows": [title]}
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        if self.settings_mgr is None:
+            raise HTTPException(status_code=503, detail="Settings manager unavailable")
+        hidden = self.settings_mgr.hide_up_next_show(title)
+        return {"status": "hidden", "show_title": title, "hidden_shows": hidden}
+
+    def unhide_up_next_show(self, payload: UpNextShowRequest, request: Request) -> dict[str, Any]:
+        """Restore a hidden show title to the Up Next card (admin-only)."""
+        title = payload.show_title.strip()
+        if not title:
+            raise HTTPException(status_code=400, detail="show_title is required")
+        if request.query_params.get("demo") == "true":
+            return {"status": "unhidden", "show_title": title, "hidden_shows": []}
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        if self.settings_mgr is None:
+            raise HTTPException(status_code=503, detail="Settings manager unavailable")
+        hidden = self.settings_mgr.unhide_up_next_show(title)
+        return {"status": "unhidden", "show_title": title, "hidden_shows": hidden}
+
+    async def check_up_next_alerts(self, request: Request) -> dict[str, Any]:
+        """Manually run the upcoming premiere & Co-Watch drop alert check (admin-only)."""
+        if request.query_params.get("demo") == "true":
+            return {"status": "ok", "checked": 1, "sent": 1, "skipped_duplicate": 0}
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        if self.up_next_mgr is None:
+            return {"status": "disabled", "checked": 0, "sent": 0, "skipped_duplicate": 0}
+        try:
+            return await self.up_next_mgr.check_and_notify_upcoming_drops(
+                list(self.recent_events),
+                notifier=self.notifier,
+                settings_mgr=self.settings_mgr,
+                days=1,
+                force_refresh=True,
+                raise_on_error=True,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail="Could not reach Sonarr calendar.") from exc
 
 
 _ROUTES = (
     ("/api/events", "get_events", ["GET"]),
     ("/api/up-next", "get_up_next", ["GET"]),
+    ("/api/up-next/hide", "hide_up_next_show", ["POST"]),
+    ("/api/up-next/unhide", "unhide_up_next_show", ["POST"]),
+    ("/api/up-next/check-alerts", "check_up_next_alerts", ["POST"]),
     ("/api/events/clear", "clear_events", ["POST"]),
     ("/api/stats/reset", "reset_stats_endpoint", ["POST"]),
     ("/api/playback", "get_playback_status", ["GET"]),

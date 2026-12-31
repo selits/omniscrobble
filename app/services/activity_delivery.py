@@ -3,9 +3,12 @@
 import asyncio
 import datetime
 from collections.abc import Callable, Iterable
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from app.clocks import Clock, resolve_clock
+
+if TYPE_CHECKING:
+    from app.metrics import MetricsRegistry
 from app.services.decision_trace import update_trace_delivery
 from app.services.log_manager import sanitize_diagnostic_data
 from app.services.operation_conversion import LegacyActivityOperation, from_activity_record
@@ -40,6 +43,7 @@ class ActivityDeliveryManager:
         task_factory: Callable[..., Any] | None = None,
         clock: Clock | None = None,
         on_event_updated: Callable[[dict[str, Any]], None] | None = None,
+        metrics_registry: MetricsRegistry | None = None,
     ):
         self._clock = resolve_clock(clock)
         self.task_factory = task_factory or asyncio.create_task
@@ -49,6 +53,7 @@ class ActivityDeliveryManager:
         self.log_manager = log_manager
         self.notifier = notifier
         self._on_event_updated = on_event_updated
+        self.metrics_registry = metrics_registry
 
     def _notify_event_updated(self, entry: dict[str, Any]) -> None:
         if self._on_event_updated is not None:
@@ -175,6 +180,12 @@ class ActivityDeliveryManager:
                 detail["retryable"] = normalized.retryable
                 detail["retry_disposition"] = retry_outcome.retry.value
                 detail["attempts"] = int(detail.get("attempts", 0)) + 1
+                if self.metrics_registry is not None:
+                    self.metrics_registry.record_tracker_dispatch(
+                        tracker,
+                        str(event_entry.get("type") or "unknown").lower(),
+                        state,
+                    )
                 history = detail.setdefault("history", [])
                 history.append(
                     {
