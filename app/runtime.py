@@ -251,6 +251,7 @@ from app.services.token_health_monitor import TokenHealthMonitor
 from app.services.tracker_adapters import SimklDeliveryAdapter
 from app.services.up_next_manager import UpNextManager
 from app.services.user_manager import is_valid_named_profile, named_profile_key
+from app.services.watch_list_lifecycle import WatchListLifecycle
 from app.services.watch_list_manager import WatchListError
 from app.services.watch_list_manager import WatchListManager as WatchListManager
 from app.tautulli_parser import parse_tautulli_webhook as parse_tautulli_webhook
@@ -431,7 +432,16 @@ class WatchListAccessRequest(BaseModel):
 
 
 class WatchListAutomationRequest(BaseModel):
-    action: Literal["manual", "request", "acquire"]
+    action: Optional[Literal["manual", "request", "acquire"]] = None
+    auto_remove_on_finish: Optional[Literal["inherit", "on", "off"]] = None
+    auto_remove_on_arr_delete: Optional[Literal["inherit", "on", "off"]] = None
+    auto_add_from_arr: Optional[Literal["none", "sonarr", "radarr", "both"]] = None
+
+
+class WatchListArrImportRequest(BaseModel):
+    source: Literal["sonarr", "radarr", "both"] = "both"
+    tag: Optional[str] = None
+    skip_watched: bool = True
 
 
 MAX_FAILED_UNLOCK_ATTEMPTS = 5
@@ -852,6 +862,7 @@ class ProductionRuntime:
                     "set_watch_list_access": self.set_watch_list_access,
                     "set_watch_list_automation": self.set_watch_list_automation,
                     "refresh_watch_list_availability": self.refresh_watch_list_availability,
+                    "import_watch_list_from_arr": self.import_watch_list_from_arr,
                     "request_watch_list_item": self.request_watch_list_item,
                     "preview_watch_list_import": self.preview_watch_list_import,
                     "import_watch_lists": self.import_watch_lists,
@@ -3564,6 +3575,7 @@ class ProductionRuntime:
             record_queue_delivery=self.record_queue_delivery,
             refresh_plex_terminal_progress=self._refresh_plex_terminal_progress,
             match_override_mgr=self.match_override_mgr,
+            on_media_completed=self._watch_list_lifecycle().handle_completed_media,
             record_webhook_request=record_webhook_request,
         )
 
@@ -4361,6 +4373,31 @@ self.addEventListener('fetch', (event) => {{
             raise HTTPException(status_code=404, detail="Watch list not found")
         return role
 
+    def _watch_list_lifecycle(self) -> WatchListLifecycle:
+        return WatchListLifecycle(
+            watch_list_mgr=self.watch_list_mgr,
+            settings_mgr=self.settings_mgr,
+            trakt=self.trakt,
+            sonarr=self.arr_bridge.sonarr,
+            radarr=self.arr_bridge.radarr,
+            user_mgr=self.user_mgr,
+            eligibility=self.multi_tracker.eligibility,
+        )
+
+    def _handle_arr_watch_list_event(self, source: str, event_type: str, parsed: _ParsedMedia) -> list[dict[str, str]]:
+        lifecycle = self._watch_list_lifecycle()
+        if source not in ("sonarr", "radarr"):
+            return []
+        src: Literal["sonarr", "radarr"] = "sonarr" if source == "sonarr" else "radarr"
+        if event_type in ("series_delete", "movie_delete"):
+            return lifecycle.handle_arr_delete(src, parsed)
+        if event_type in ("series_add", "movie_add"):
+            return lifecycle.handle_arr_add(src, parsed)
+        if event_type == "download":
+            lifecycle.handle_arr_availability(src, "available", parsed)
+            return []
+        return []
+
     def get_watch_lists(self, request: Request) -> Any:
         principal = self._watch_list_actor(request)
         return {
@@ -4375,6 +4412,14 @@ self.addEventListener('fetch', (event) => {{
             "request_service_name": "Jellyseerr"
             if "jellyseerr" in self.arr_bridge.overseerr.base_url.lower()
             else "Overseerr",
+            "global_defaults": {
+                "auto_remove_on_finish": self.settings_mgr.is_watch_lists_auto_remove_on_finish_enabled(),
+                "auto_remove_on_arr_delete": self.settings_mgr.is_watch_lists_auto_remove_on_arr_delete_enabled(),
+            },
+            "arr_import_sources": {
+                "sonarr": bool(self.arr_bridge.sonarr.is_configured),
+                "radarr": bool(self.arr_bridge.radarr.is_configured),
+            },
             "automation_options": ["manual"]
             + (
                 ["request"]
@@ -4466,6 +4511,13 @@ self.addEventListener('fetch', (event) => {{
     def set_watch_list_automation(self, list_id: str, payload: WatchListAutomationRequest, request: Request) -> Any:
         principal = self._watch_list_actor(request, mutate=True)
         self._require_watch_list_access(list_id, principal, manage=True)
+        if (
+            payload.action is None
+            and payload.auto_remove_on_finish is None
+            and payload.auto_remove_on_arr_delete is None
+            and payload.auto_add_from_arr is None
+        ):
+            raise HTTPException(status_code=400, detail="Provide at least one automation setting to update")
         if payload.action == "request" and not (
             self.settings_mgr.is_overseerr_enabled() and self.arr_bridge.overseerr.is_configured
         ):
@@ -4478,7 +4530,40 @@ self.addEventListener('fetch', (event) => {{
             raise HTTPException(
                 status_code=409, detail="Configure Sonarr or Radarr before selecting automatic acquisition"
             )
-        return self._watch_list_operation(lambda: self.watch_list_mgr.set_auto_action(list_id, payload.action))
+        return self._watch_list_operation(
+            lambda: self.watch_list_mgr.set_automation(
+                list_id,
+                action=payload.action,
+                auto_remove_on_finish=payload.auto_remove_on_finish,
+                auto_remove_on_arr_delete=payload.auto_remove_on_arr_delete,
+                auto_add_from_arr=payload.auto_add_from_arr,
+            )
+        )
+
+    async def import_watch_list_from_arr(
+        self, list_id: str, payload: WatchListArrImportRequest, request: Request
+    ) -> Any:
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        principal = self._watch_list_actor(request, mutate=True)
+        self._require_watch_list_access(list_id, principal, edit=True)
+        if payload.source == "sonarr" and not self.arr_bridge.sonarr.is_configured:
+            raise HTTPException(status_code=409, detail="Configure Sonarr before importing TV shows")
+        if payload.source == "radarr" and not self.arr_bridge.radarr.is_configured:
+            raise HTTPException(status_code=409, detail="Configure Radarr before importing movies")
+        if payload.source == "both" and not (
+            self.arr_bridge.sonarr.is_configured or self.arr_bridge.radarr.is_configured
+        ):
+            raise HTTPException(status_code=409, detail="Configure Sonarr or Radarr before importing")
+        try:
+            return await self._watch_list_lifecycle().import_from_arr(
+                list_id,
+                source=payload.source,
+                tag=payload.tag,
+                skip_watched=payload.skip_watched,
+            )
+        except WatchListError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     async def _run_watch_list_auto_action(self, action: str, item: dict[str, Any]) -> dict[str, str]:
         """Run an explicitly owner-enabled action without undoing a successful list addition."""
@@ -5420,6 +5505,7 @@ self.addEventListener('fetch', (event) => {{
             process_media_event=self.process_media_event,
             execute_cowatch_sync=self.execute_cowatch_sync,
             observation_policy=self.multi_tracker.eligibility,
+            on_arr_watch_list_event=self._handle_arr_watch_list_event,
         )
 
     def _dashboard_handlers(self) -> DashboardHandlers:

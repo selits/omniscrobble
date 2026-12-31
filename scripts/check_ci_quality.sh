@@ -16,22 +16,25 @@ else
     PYTHON_BIN="python"
 fi
 
-echo "==> 1/6 Gradual Python lint gate (scripts/check_quality.py)..."
+echo "==> 1/7 Gradual Python lint gate (scripts/check_quality.py)..."
 "${PYTHON_BIN}" scripts/check_quality.py
 
-echo "==> 2/6 Python formatting checks (ruff format --check)..."
+echo "==> 2/7 Python formatting checks (ruff format --check)..."
 "${PYTHON_BIN}" -m ruff format --check app/ tests/ scripts/ auth.py
 
-echo "==> 3/6 Strict Python type checks (mypy)..."
+echo "==> 3/7 Strict Python type checks (mypy)..."
 "${PYTHON_BIN}" -m mypy
 
-echo "==> 4/6 Dashboard source bundle and docs mirror check..."
+echo "==> 4/7 Dashboard source bundle and docs mirror check..."
 "${PYTHON_BIN}" scripts/build_dashboard_bundle.py --check
 
-echo "==> 5/6 Dashboard JavaScript lint (npm run lint:js)..."
+echo "==> 5/7 Static GitHub Pages demo freshness check..."
+"${PYTHON_BIN}" scripts/generate_static_demo.py --check
+
+echo "==> 6/7 Dashboard JavaScript lint (npm run lint:js)..."
 npm run lint:js
 
-echo "==> 6/6 Markdown documentation lint..."
+echo "==> 7/7 Markdown documentation lint..."
 ./scripts/lint_markdown.sh
 
 echo "✓ All CI quality gates passed."

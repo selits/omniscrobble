@@ -4,6 +4,7 @@ Generate a self-contained, interactive static Demo dashboard for GitHub Pages.
 Outputs to docs/index.html with an embedded in-memory API simulator.
 """
 
+import argparse
 import html
 import json
 import sys
@@ -22,37 +23,42 @@ from app.main import (  # noqa: E402
     format_action_label,
     render_status_badge,
 )
+from app.services.analytics_manager import AnalyticsManager  # noqa: E402
 from app.services.dashboard_renderer import dashboard_renderer, render_tracker_delivery_badges  # noqa: E402
-from app.services.demo_manager import demo_mgr  # noqa: E402
+from app.services.demo_manager import DemoManager  # noqa: E402
 from scripts.build_dashboard_bundle import OUTPUT as DASHBOARD_BUNDLE_PATH  # noqa: E402
 from scripts.build_dashboard_bundle import build_bundle  # noqa: E402
 
+# Fixed UTC reference timestamp so generated demo HTML is byte-reproducible across runs and CI.
+DEMO_REFERENCE_TIMESTAMP = 1767110400.0
 
-def generate_static_demo(output_dir: Path = None) -> Path:
-    if output_dir is None:
-        output_dir = Path(__file__).resolve().parent.parent / "docs"
-    output_dir.mkdir(parents=True, exist_ok=True)
+
+def render_static_demo() -> tuple[dict[str, str], str]:
+    """Render all deterministic text artifacts for the standalone GitHub Pages demo."""
+    static_demo_mgr = DemoManager(
+        analytics=AnalyticsManager(clock=lambda: DEMO_REFERENCE_TIMESTAMP),
+        clock=lambda: DEMO_REFERENCE_TIMESTAMP,
+    )
     dashboard_bundle = build_bundle()
-    DASHBOARD_BUNDLE_PATH.write_text(dashboard_bundle, encoding="utf-8")
 
-    # 1. Prepare demo datasets from DemoManager
-    demo_playback = demo_mgr.get_demo_playback()
-    demo_shows = demo_mgr.get_demo_cowatch_shows()
-    demo_devices = demo_mgr.get_demo_cowatch_devices()
-    demo_events = demo_mgr.get_demo_events()
-    demo_up_next = demo_mgr.get_demo_up_next()
+    # 1. Prepare demo datasets from deterministic DemoManager
+    demo_playback = static_demo_mgr.get_demo_playback()
+    demo_shows = static_demo_mgr.get_demo_cowatch_shows()
+    demo_devices = static_demo_mgr.get_demo_cowatch_devices()
+    demo_events = static_demo_mgr.get_demo_events()
+    demo_up_next = static_demo_mgr.get_demo_up_next()
     demo_shows_lower = {s.lower() for s in demo_shows}
     for ev in demo_events:
         show = ev.get("show_title") or (ev.get("title") if ev.get("type") == "show" else None)
         if not show and ev.get("media_payload") and ev.get("media_payload", {}).get("media_type") == "show":
             show = ev["media_payload"].get("title")
         ev["is_cowatch_show"] = (show.lower() in demo_shows_lower) if show else False
-    demo_logs = demo_mgr.get_demo_logs(lines=60)
-    demo_stats = demo_mgr.get_demo_stats()
-    demo_reconciliation = demo_mgr.get_demo_reconciliation()
-    demo_s2s_reconciliation = demo_mgr.get_demo_server_to_server_reconciliation("plex", "jellyfin")
-    demo_diagnostics_bundle = demo_mgr.get_demo_diagnostics_bundle(app_version=APP_VERSION)
-    sonarr_catalog = demo_mgr.SONARR_CATALOG
+    demo_logs = static_demo_mgr.get_demo_logs(lines=60)
+    demo_stats = static_demo_mgr.get_demo_stats()
+    demo_reconciliation = static_demo_mgr.get_demo_reconciliation()
+    demo_s2s_reconciliation = static_demo_mgr.get_demo_server_to_server_reconciliation("plex", "jellyfin")
+    demo_diagnostics_bundle = static_demo_mgr.get_demo_diagnostics_bundle(app_version=APP_VERSION)
+    sonarr_catalog = static_demo_mgr.SONARR_CATALOG
 
     # 2. Render initial static HTML template variables
     demo_banner = (
@@ -365,7 +371,7 @@ def generate_static_demo(output_dir: Path = None) -> Path:
     """
 
     analytics_card_html = dashboard_renderer.render_analytics_card(
-        demo_mgr.get_demo_analytics_summary(),
+        static_demo_mgr.get_demo_analytics_summary(),
         is_admin=True,
     )
 
@@ -916,11 +922,11 @@ def generate_static_demo(output_dir: Path = None) -> Path:
         const initialEvents = {json.dumps(demo_events)};
         const initialReconciliation = {json.dumps(demo_reconciliation)};
         const initialS2SReconciliation = {json.dumps(demo_s2s_reconciliation)};
-        const initialCrossDiff = {json.dumps(demo_mgr.get_demo_cross_tracker_diff())};
+        const initialCrossDiff = {json.dumps(static_demo_mgr.get_demo_cross_tracker_diff())};
         const sonarrCatalog = {json.dumps(sonarr_catalog)};
         const demoLogs = {json.dumps(demo_logs)};
-        const demoDebugWebhooks = {json.dumps(demo_mgr.get_demo_webhook_debug_history())};
-        const demoAnalyticsSummary = {json.dumps(demo_mgr.get_demo_analytics_summary())};
+        const demoDebugWebhooks = {json.dumps(static_demo_mgr.get_demo_webhook_debug_history())};
+        const demoAnalyticsSummary = {json.dumps(static_demo_mgr.get_demo_analytics_summary())};
 
         const clientState = {{
             watchLists: [{{ id: 'demo-watch-list', name: 'Weekend picks', items: [
@@ -933,6 +939,14 @@ def generate_static_demo(output_dir: Path = None) -> Path:
             reconciliation: [...initialReconciliation],
             s2sReconciliation: {{}},
             reconcilePreviews: {{}},
+            arrSources: [
+                {{id: 'demo-trakt-watchlist', source_type: 'trakt_watchlist', name: 'Trakt Watchlist', enabled: true, tags: []}},
+                {{id: 'demo-simkl-ptw', source_type: 'simkl_watchlist', name: 'Simkl Plan to Watch', enabled: true, tags: [1]}}
+            ],
+            matchOverrides: [
+                {{id: 'demo-ov-1', match_title: 'Frieren: Beyond Journey’s End', match_year: 2023, media_type: 'episode', server_type: 'plex', hit_count: 12, ids: {{anilist: 154587, mal: 52991}}}},
+                {{id: 'demo-ov-2', match_title: 'Dune: Part Two', match_year: 2024, media_type: 'movie', server_type: 'plex', hit_count: 1, ids: {{tmdb: 693134, imdb: 'tt15239678'}}}}
+            ],
             crossDiff: [...initialCrossDiff],
             debugWebhooks: [...demoDebugWebhooks],
             analyticsSummary: {{...demoAnalyticsSummary}},
@@ -966,7 +980,29 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                 sync_on_startup: true
             }},
             settings: {{
-                servers: {{ plex: true, jellyfin: false, emby: false }},
+                servers: {{ plex: true, jellyfin: false, emby: false, tautulli: true }},
+                multi_server_mirroring: false,
+                background_cloud_sync_interval_hours: 6,
+                max_event_history: 200,
+                logs: {{
+                    max_bytes: 5242880,
+                    backup_count: 5
+                }},
+                session_polling: {{
+                    enabled: true,
+                    interval_seconds: 20,
+                    servers: {{ plex: true, jellyfin: false, emby: false }}
+                }},
+                keep_safe: {{
+                    enabled: true,
+                    label: "keep",
+                    source_type: "trakt_watchlist",
+                    list_slug: "",
+                    list_username: "",
+                    mdblist_url: "",
+                    sync_time: "02:45",
+                    sync_timezone: "UTC"
+                }},
                 trackers: {{ trakt: true, simkl: true, anilist: true, mal: true, tmdb: true, letterboxd: true }},
                 tracker_states: {{
                     trakt: 'active', simkl: 'active', anilist: 'active', mal: 'active',
@@ -1012,8 +1048,16 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                     radarr_api_key: "••••••••rdrr",
                     masked_radarr_key: "••••••••rdrr",
                     has_radarr_key: true,
+                    overseerr_url: "http://<your-server-ip-or-domain>:5055",
+                    overseerr_api_key: "••••••••ovsr",
+                    masked_overseerr_key: "••••••••ovsr",
+                    has_overseerr_key: true,
+                    overseerr_enabled: false,
                     auto_add_watchlist: false,
-                    search_on_add: true
+                    search_on_add: true,
+                    watchlist_interval_seconds: 1800,
+                    watch_lists_auto_remove_on_finish: true,
+                    watch_lists_auto_remove_on_arr_delete: true
                 }},
                 notifications: {{
                     discord_webhook_url: "••••••••dcrd",
@@ -1028,7 +1072,10 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                     notify_on_collection: true,
                     notify_on_failure: true,
                     notify_on_queue_stalled: true,
-                    notify_on_token_expiry: true
+                    notify_on_token_expiry: true,
+                    queue_stalled_pending_minutes: 120,
+                    queue_safety_check_time: "03:00",
+                    queue_safety_check_timezone: "UTC"
                 }},
                 backup_schedule: {{
                     enabled: false,
@@ -1091,20 +1138,46 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                 if (path.endsWith('/import/preview')) return jsonResp({{list_count:1,item_count:1,duplicates_skipped:0}});
                 if (path.endsWith('/import')) return jsonResp({{status:'ok',lists:clientState.watchLists,duplicates_skipped:0}});
                 if (path === '/api/watch-lists') {{
-                    if (method === 'GET') return jsonResp({{version:1,lists:clientState.watchLists,cowatch_available:true}});
-                    if (method === 'POST') {{ const body=init.body?JSON.parse(init.body):{{}}; const list={{id:'demo-'+Date.now(),name:body.name,items:[]}}; clientState.watchLists.push(list); return jsonResp(list); }}
+                    if (method === 'GET') return jsonResp({{version:1,lists:clientState.watchLists,cowatch_available:true,global_defaults:{{auto_remove_on_finish:Boolean(clientState.settings.arr?.watch_lists_auto_remove_on_finish),auto_remove_on_arr_delete:Boolean(clientState.settings.arr?.watch_lists_auto_remove_on_arr_delete)}},arr_import_sources:{{sonarr:true,radarr:true}}}});
+                    if (method === 'POST') {{ const body=init.body?JSON.parse(init.body):{{}}; const list={{id:'demo-'+Date.now(),name:body.name,items:[],auto_action:'manual',auto_remove_on_finish:'inherit',auto_remove_on_arr_delete:'inherit',auto_add_from_arr:'none'}}; clientState.watchLists.push(list); return jsonResp(list); }}
                 }}
                 const parts = path.split('/').filter(Boolean), listId = parts[2], list = clientState.watchLists.find(entry => entry.id === listId);
                 if (!list) return jsonResp({{detail:'Watch list not found'}},404);
                 if (parts.length === 3 && method === 'PATCH') {{ const body=JSON.parse(init.body||'{{}}'); list.name=body.name; return jsonResp(list); }}
                 if (parts.length === 3 && method === 'DELETE') {{ clientState.watchLists=clientState.watchLists.filter(entry=>entry.id!==listId); return jsonResp({{status:'ok'}}); }}
+                if (parts[3] === 'automation' && parts.length === 4 && method === 'PUT') {{ const body=JSON.parse(init.body||'{{}}'); Object.assign(list, body); return jsonResp(list); }}
+                if (parts[3] === 'import-arr' && parts.length === 4 && method === 'POST') {{ return jsonResp({{status:'ok',added_count:2,skipped_duplicates:1,skipped_watched:1,skipped_tag:0,watched_filter_applied:true,errors:[]}}); }}
                 if (parts[3] === 'items' && parts.length === 4 && method === 'POST') {{ const body=JSON.parse(init.body||'{{}}'); const item={{...body,id:'demo-item-'+Date.now(),position:list.items.length,ids:body.ids||{{}}}}; list.items.push(item); return jsonResp(item); }}
                 if (parts[3] === 'items' && parts[4] === 'order' && method === 'PATCH') {{ const order=JSON.parse(init.body||'{{}}').item_ids; list.items.sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id)); return jsonResp(list); }}
                 if (parts[3] === 'items' && parts.length === 5 && method === 'DELETE') {{ list.items=list.items.filter(item=>item.id!==parts[4]); return jsonResp({{status:'ok'}}); }}
             }}
 
-            if (path.endsWith('/api/arr/sources')) {{
-                return jsonResp({{sources:[{{id:'demo-trakt-watchlist',source_type:'trakt_watchlist',name:'Trakt Watchlist',enabled:true,tags:[]}},{{id:'demo-simkl-ptw',source_type:'simkl_watchlist',name:'Simkl Plan to Watch',enabled:true,tags:[1]}}]}});
+            if (path.includes('/api/arr/sources')) {{
+                if (method === 'POST') {{
+                    const body = init.body ? JSON.parse(init.body) : {{}};
+                    const src = {{ id: 'demo-src-' + Date.now(), source_type: body.source_type || 'trakt_watchlist', name: body.name || 'Demo Source', list_slug: body.list_slug || '', url: body.url || '', enabled: body.enabled !== false, tags: Array.isArray(body.tags) ? body.tags : [] }};
+                    clientState.arrSources.push(src);
+                    return jsonResp({{ status: 'ok', source: src, sources: clientState.arrSources }});
+                }}
+                if (method === 'DELETE') {{
+                    const sourceId = decodeURIComponent(path.split('/').pop() || '');
+                    clientState.arrSources = clientState.arrSources.filter(s => s.id !== sourceId);
+                    return jsonResp({{ status: 'ok', sources: clientState.arrSources }});
+                }}
+                return jsonResp({{ sources: clientState.arrSources }});
+            }}
+
+            if (path.includes('/api/match-overrides')) {{
+                if (method === 'DELETE') {{
+                    const overrideId = decodeURIComponent(path.split('/').pop() || '');
+                    clientState.matchOverrides = clientState.matchOverrides.filter(o => o.id !== overrideId);
+                    return jsonResp({{ status: 'ok', overrides: clientState.matchOverrides }});
+                }}
+                return jsonResp({{ status: 'ok', overrides: clientState.matchOverrides }});
+            }}
+
+            if (path.endsWith('/api/keep-safe/sync')) {{
+                return jsonResp({{ status: 'ok', matched: 14, added: 3, removed: 1, errors: 0 }});
             }}
 
             if (path.endsWith('/api/arr/lookup')) {{
@@ -1210,7 +1283,7 @@ def generate_static_demo(output_dir: Path = None) -> Path:
 
             // 5b. Co-Watch Partner Trackers
             if (path.endsWith('/api/household/rules')) {{
-                const demoRules = {json.dumps(demo_mgr.get_demo_household_rules())};
+                const demoRules = {json.dumps(static_demo_mgr.get_demo_household_rules())};
                 const partnerRule = {{
                     id: 'legacy_cowatch',
                     name: 'Default Co-Watch Partner',
@@ -1469,6 +1542,12 @@ def generate_static_demo(output_dir: Path = None) -> Path:
                     if (body.reconciliation) Object.assign(clientState.settings.reconciliation, body.reconciliation);
                     if (body.arr) Object.assign(clientState.settings.arr, body.arr);
                     if (body.notifications) Object.assign(clientState.settings.notifications, body.notifications);
+                    if (body.keep_safe) Object.assign(clientState.settings.keep_safe, body.keep_safe);
+                    if (body.session_polling) Object.assign(clientState.settings.session_polling, body.session_polling);
+                    if (body.logs) Object.assign(clientState.settings.logs, body.logs);
+                    if (typeof body.multi_server_mirroring === 'boolean') clientState.settings.multi_server_mirroring = body.multi_server_mirroring;
+                    if (typeof body.background_cloud_sync_interval_hours === 'number') clientState.settings.background_cloud_sync_interval_hours = body.background_cloud_sync_interval_hours;
+                    if (typeof body.max_event_history === 'number') clientState.settings.max_event_history = body.max_event_history;
                     if (body.backup_schedule) Object.assign(clientState.settings.backup_schedule, body.backup_schedule);
                     if (body.rules) Object.assign(clientState.settings.rules, body.rules);
                     return jsonResp({{ status: 'success', settings: clientState.settings, ...clientState.settings }});
@@ -2081,32 +2160,54 @@ def generate_static_demo(output_dir: Path = None) -> Path:
     else:
         rendered = rendered.replace("</body>", f"{mock_interceptor_js}\n</body>")
 
+    artifacts = {
+        "index.html": rendered,
+        "manifest.json": json.dumps(manifest_data, indent=2),
+        "assets/dashboard.css": (PROJECT_ROOT / "app" / "static" / "dashboard.css").read_text(encoding="utf-8"),
+        "assets/dashboard-theme.css": (PROJECT_ROOT / "app" / "static" / "dashboard-theme.css").read_text(
+            encoding="utf-8"
+        ),
+        "assets/dashboard.js": dashboard_bundle,
+    }
+    return artifacts, dashboard_bundle
+
+
+def generate_static_demo(output_dir: Path | None = None, *, check: bool = False) -> Path | int:
+    if output_dir is None:
+        output_dir = Path(__file__).resolve().parent.parent / "docs"
+    artifacts, dashboard_bundle = render_static_demo()
+
+    if check:
+        stale: list[str] = []
+        for rel_path, expected in artifacts.items():
+            target = output_dir / rel_path
+            if not target.is_file() or target.read_text(encoding="utf-8") != expected:
+                stale.append(
+                    str(target.relative_to(PROJECT_ROOT)) if target.is_relative_to(PROJECT_ROOT) else str(target)
+                )
+        if stale:
+            print(
+                "Static GitHub Pages demo is out of date: "
+                + ", ".join(stale)
+                + "\nRun: .venv/bin/python scripts/generate_static_demo.py"
+            )
+            return 1
+        print("Static GitHub Pages demo is up to date.")
+        return 0
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    DASHBOARD_BUNDLE_PATH.write_text(dashboard_bundle, encoding="utf-8")
+
     output_file = output_dir / "index.html"
-    output_file.write_text(rendered, encoding="utf-8")
+    for rel_path, content in artifacts.items():
+        target = output_dir / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
 
     # Write .nojekyll so GitHub Pages does not run Jekyll processing
-    nojekyll_file = output_dir / ".nojekyll"
-    nojekyll_file.write_text("", encoding="utf-8")
-
-    # Write manifest.json with relative asset paths for GitHub Pages
-    manifest_file = output_dir / "manifest.json"
-    manifest_file.write_text(json.dumps(manifest_data, indent=2), encoding="utf-8")
+    (output_dir / ".nojekyll").write_text("", encoding="utf-8")
 
     # Ensure root favicon.ico exists in output_dir
-    assets_dir = output_dir / "assets"
-    assets_dir.mkdir(parents=True, exist_ok=True)
-    (assets_dir / "dashboard.css").write_text(
-        (PROJECT_ROOT / "app" / "static" / "dashboard.css").read_text(encoding="utf-8"),
-        encoding="utf-8",
-    )
-    (assets_dir / "dashboard-theme.css").write_text(
-        (PROJECT_ROOT / "app" / "static" / "dashboard-theme.css").read_text(encoding="utf-8"),
-        encoding="utf-8",
-    )
-    (assets_dir / "dashboard.js").write_text(
-        dashboard_bundle,
-        encoding="utf-8",
-    )
     assets_favicon = output_dir / "assets" / "favicon.ico"
     if not assets_favicon.is_file():
         assets_favicon = PROJECT_ROOT / "docs" / "assets" / "favicon.ico"
@@ -2126,4 +2227,9 @@ def generate_static_demo(output_dir: Path = None) -> Path:
 
 
 if __name__ == "__main__":
-    generate_static_demo()
+    parser = argparse.ArgumentParser(description="Generate or verify the standalone GitHub Pages demo.")
+    parser.add_argument("--check", action="store_true", help="Verify docs/ demo files are up to date without writing.")
+    args = parser.parse_args()
+    result = generate_static_demo(check=args.check)
+    if args.check:
+        raise SystemExit(int(result) if isinstance(result, int) else 0)

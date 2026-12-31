@@ -482,6 +482,25 @@ class SettingsManager:
         arr = self._settings.get("arr", {})
         return bool(arr.get("overseerr_enabled", getattr(self.config, "OVERSEERR_ENABLED", False)))
 
+    def is_watch_lists_auto_remove_on_finish_enabled(self) -> bool:
+        """Return global default for removing finished movies & ended shows from Watch Lists."""
+        arr = self._settings.get("arr", {})
+        return bool(
+            arr.get(
+                "watch_lists_auto_remove_on_finish", getattr(self.config, "WATCH_LISTS_AUTO_REMOVE_ON_FINISH", False)
+            )
+        )
+
+    def is_watch_lists_auto_remove_on_arr_delete_enabled(self) -> bool:
+        """Return global default for removing Watch List items when deleted in Sonarr/Radarr."""
+        arr = self._settings.get("arr", {})
+        return bool(
+            arr.get(
+                "watch_lists_auto_remove_on_arr_delete",
+                getattr(self.config, "WATCH_LISTS_AUTO_REMOVE_ON_ARR_DELETE", False),
+            )
+        )
+
     @persisted_mutation("_settings", RuntimeError)
     def set_overseerr_enabled(self, enabled: bool) -> None:
         """Enable or disable Overseerr / Jellyseerr request routing."""
@@ -512,6 +531,8 @@ class SettingsManager:
             "overseerr_url",
             "overseerr_enabled",
             "auto_add_from_watchlist",
+            "watch_lists_auto_remove_on_finish",
+            "watch_lists_auto_remove_on_arr_delete",
             "search_on_add",
             "watchlist_interval_seconds",
             "sonarr_quality_profile_id",

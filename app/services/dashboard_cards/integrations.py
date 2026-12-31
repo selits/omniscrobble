@@ -211,18 +211,19 @@ def render_multi_tracker_hub_card(view: MultiTrackerHubView) -> str:
         )
 
         hub_items.append(
-            '<div class="hub-tracker-item u-display-flex u-align-items-center '
+            '<div class="hub-tracker-item u-display-flex u-flex-direction-column '
             "u-justify-content-space-between u-background-bg-page u-border-1px-solid-334155 "
-            f'u-border-radius-8px u-padding-10px-14px u-gap-8px" data-cat="{esc(item.category)}">'
+            f'u-border-radius-8px u-padding-12px-14px u-gap-10px" data-cat="{esc(item.category)}">'
+            '<div class="u-display-flex u-justify-content-space-between u-gap-8px" style="align-items: flex-start;">'
             '<div class="u-display-flex u-align-items-center u-gap-10px u-min-width-0">'
             f'<span class="u-font-size-18px u-flex-shrink-0">{item.icon}</span>'
             '<div class="u-min-width-0">'
-            '<div class="u-font-size-13px u-font-weight-600 u-color-text-main '
-            f'u-white-space-nowrap u-overflow-hidden u-text-overflow-ellipsis">{tm_name}</div>'
+            f'<div class="u-font-size-13px u-font-weight-600 u-color-text-main">{tm_name}</div>'
             f'<div class="u-font-size-11px u-color-text-muted">{item.description_html}</div>'
             "</div></div>"
-            '<div class="u-display-flex u-align-items-center u-gap-6px u-flex-shrink-0">'
-            f"{t_badge}{cfg_btn}</div></div>"
+            f'<div class="u-flex-shrink-0">{cfg_btn}</div></div>'
+            '<div class="u-display-flex u-align-items-center u-flex-wrap-wrap u-gap-6px">'
+            f"{t_badge}</div></div>"
         )
 
     return render_card_template(

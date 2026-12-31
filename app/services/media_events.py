@@ -139,6 +139,7 @@ class MediaEventProcessor:
     record_queue_delivery: Callable[[str, str, int, str, str, int], None]
     refresh_plex_terminal_progress: Callable[[ParsedMedia], Awaitable[PlexTerminalProgress]] | None = None
     match_override_mgr: MatchOverrideManager | None = None
+    on_media_completed: Callable[[ParsedMedia], Coroutine[Any, Any, Any]] | None = None
 
     record_webhook_request: bool = True
 
@@ -1036,6 +1037,16 @@ class MediaEventProcessor:
         is_sync_trigger = event == "media.scrobble" or (event == "media.stop" and parsed.progress >= threshold)
         if not released_rejection and action_taken in {"mark_watched", "scrobble_stop", "rate"}:
             self.create_task(self.notifier.dispatch(parsed, action_taken))
+        if (
+            not released_rejection
+            and not result.get("suppressed")
+            and result.get("status") != "skipped"
+            and is_sync_trigger
+            and action_taken in {"mark_watched", "scrobble_stop"}
+            and self.on_media_completed is not None
+            and self.multi_tracker.eligibility.live_viewing(parsed).eligible
+        ):
+            self.create_task(self.on_media_completed(parsed))
         if is_sync_trigger and self.settings_mgr.is_multi_server_mirroring_enabled():
             source_server = self._mirror_source_server(endpoint_name)
             self._schedule_delivery(
@@ -1949,6 +1960,16 @@ class MediaEventProcessor:
                     else None
                 )
                 self.create_task(self.notifier.dispatch(parsed, action_taken, cowatch_partner=partner_target))
+            if (
+                not released_rejection
+                and not result.get("suppressed")
+                and result.get("status") != "skipped"
+                and is_sync_trigger
+                and action_taken in ("mark_watched", "scrobble_stop")
+                and self.on_media_completed is not None
+                and self.multi_tracker.eligibility.live_viewing(parsed).eligible
+            ):
+                self.create_task(self.on_media_completed(parsed))
 
             # Real-time multi-server watched status and rating mirroring
             if is_sync_trigger and self.settings_mgr.is_multi_server_mirroring_enabled():

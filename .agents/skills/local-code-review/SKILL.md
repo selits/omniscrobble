@@ -46,3 +46,13 @@ Execute this 6-point checklist against `git diff main...HEAD` (or staged/working
 - [ ] Confirm targeted and/or full `.venv/bin/pytest` results (explicitly listing any host browser skips and why).
 - [ ] Confirm `gitleaks` reports 0 leaks.
 - [ ] Report findings grouped by severity (`Critical`, `High`, `Medium`, `Low`, `Nits`) with clickable `file://` links.
+
+### 7. Adversarial Edge-Case & Failure-Mode Probes
+When reviewing code written in the same session, **delegate an independent read-only diff review to a fresh `research` subagent** so confirmation bias doesn't mask defects, and explicitly probe these failure modes:
+- [ ] **Fail-Closed Auth & Disclosure**: Verify mutating webhook handlers fail closed when `WEBHOOK_SECRET` is unset (unless `ALLOW_OPEN_ADMIN=true`) and never return internal list names, item IDs, or private metadata in webhook responses.
+- [ ] **Viewing Policy & Incognito**: Verify every completion-triggered side effect checks `result.get("status") != "skipped"` and rechecks `eligibility.live_viewing(parsed).eligible` before external lookups or mutations.
+- [ ] **Multi-User & Identity Matching**: Verify linked-account flows resolve `user_mgr.get_client(parsed.username)` rather than defaulting to the primary account; prefer `parsed.show_ids` for episode-level show matching; and require verified normalized title + year matches on search fallbacks.
+- [ ] **Upstream Outage Reporting**: Verify user-triggered sync/import actions pass `raise_on_error=True` (or equivalent) so upstream 5xx/network failures report `error`/`partial` instead of silently returning `ok` with stale caches or empty lists.
+- [ ] **Timezone Determinism**: When demo code or templates change, run `TZ=Pacific/Auckland .venv/bin/python scripts/generate_static_demo.py --check` to catch naive `datetime.fromtimestamp()` calls.
+- [ ] **Degraded UI State**: When a form references a previously saved integration option that may later be disabled, verify the form preserves the current value and omits unchanged restricted fields on save.
+- [ ] **Endpoint Count Parity**: When routes are added or removed, verify totals match across `docs/API.md`, `README.md`, and `docs/ARCHITECTURE.md`.

@@ -805,6 +805,39 @@ class TraktClient:
             logger.warning(f"Error fetching Trakt movie details for '{target}': {e}")
         return None
 
+    async def get_show_details(self, id_or_slug: str | int) -> dict[str, Any] | None:
+        """Fetch full Trakt show metadata (including status such as 'ended' or 'canceled')."""
+        target = str(id_or_slug).strip()
+        if not target:
+            return None
+        url = f"{self.api_url}/shows/{target}"
+        try:
+            client = self.get_client()
+            headers = await self._get_headers(authenticated=False)
+            res = await client.get(url, headers=headers, params={"extended": "full"})
+            if res.status_code == 200:
+                data = res.json()
+                return data if isinstance(data, dict) else None
+        except Exception as e:
+            logger.warning(f"Error fetching Trakt show details for '{target}': {e}")
+        return None
+
+    async def get_show_watched_progress(self, id_or_slug: str | int) -> dict[str, Any] | None:
+        """GET /shows/{id}/progress/watched - Fetch watched completion progress for a show."""
+        target = str(id_or_slug).strip()
+        if not target:
+            return None
+        url = f"{self.api_url}/shows/{target}/progress/watched"
+        try:
+            data = await self._get_authenticated(
+                url,
+                params={"hidden": "false", "specials": "false", "count_specials": "false"},
+            )
+            return data if isinstance(data, dict) else None
+        except Exception as e:
+            logger.warning(f"Error fetching Trakt show watched progress for '{target}': {e}")
+        return None
+
     async def get_episode_details(self, show_id_or_slug: str | int, season: int, episode: int) -> dict[str, Any] | None:
         """Fetch full Trakt episode metadata (including integer runtime in minutes)."""
         target = str(show_id_or_slug).strip()

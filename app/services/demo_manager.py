@@ -572,7 +572,7 @@ class DemoManager:
         return [s for s in self.SONARR_CATALOG if q in s["title"].lower()]
 
     def get_demo_logs(self, lines: int = 40) -> list[str]:
-        now = datetime.datetime.fromtimestamp(self._clock())
+        now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
         date_str = now.strftime("%b %d")
         iso = now.strftime("%Y-%m-%d")
         prefix = f"{date_str} 08:"
@@ -1257,7 +1257,7 @@ class DemoManager:
         }
 
     def get_demo_background_sync_status(self) -> dict[str, Any]:
-        now = datetime.datetime.fromtimestamp(self._clock())
+        now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
         return {
             "last_run_timestamp": (now - datetime.timedelta(hours=2)).isoformat(),
             "last_run_status": "success",

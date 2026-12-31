@@ -168,6 +168,8 @@ class Config:
     RADARR_URL: str
     RADARR_API_KEY: str
     AUTO_ADD_FROM_WATCHLIST: bool
+    WATCH_LISTS_AUTO_REMOVE_ON_FINISH: bool
+    WATCH_LISTS_AUTO_REMOVE_ON_ARR_DELETE: bool
     SEARCH_ON_ADD: bool
     ARR_WATCHLIST_INTERVAL: int
     SONARR_QUALITY_PROFILE_ID: Optional[int]
@@ -404,6 +406,14 @@ class Config:
         cls.RADARR_URL = os.getenv("RADARR_URL", "").strip().rstrip("/")
         cls.RADARR_API_KEY = os.getenv("RADARR_API_KEY", "").strip()
         cls.AUTO_ADD_FROM_WATCHLIST = os.getenv("AUTO_ADD_FROM_WATCHLIST", "false").lower() in ("true", "1", "yes")
+        cls.WATCH_LISTS_AUTO_REMOVE_ON_FINISH = os.getenv("WATCH_LISTS_AUTO_REMOVE_ON_FINISH", "false").lower() in (
+            "true",
+            "1",
+            "yes",
+        )
+        cls.WATCH_LISTS_AUTO_REMOVE_ON_ARR_DELETE = os.getenv(
+            "WATCH_LISTS_AUTO_REMOVE_ON_ARR_DELETE", "false"
+        ).lower() in ("true", "1", "yes")
         cls.SEARCH_ON_ADD = os.getenv("SEARCH_ON_ADD", "true").lower() in ("true", "1", "yes")
         cls.ARR_WATCHLIST_INTERVAL = int(os.getenv("ARR_WATCHLIST_INTERVAL", "0"))
         cls.SONARR_QUALITY_PROFILE_ID = (

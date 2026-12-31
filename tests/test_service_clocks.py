@@ -121,7 +121,7 @@ async def test_owned_clock_dates_watch_lists_activity_debugger_and_demo(clocked_
     clock.advance(0.1)
     assert runtime.webhook_debugger.get_auth_rejection_summary(60)["count"] == 0
     demo = runtime.demo_mgr.get_demo_background_sync_status()
-    expected = datetime.fromtimestamp(clock()) + timedelta(hours=22)
+    expected = clock.utc() + timedelta(hours=22)
     assert demo["next_scheduled_run"] == expected.isoformat()
 
 

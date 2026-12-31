@@ -18,6 +18,7 @@ _ROUTES = (
     ("/api/watch-lists/{list_id}/access", "set_watch_list_access", ["PUT"]),
     ("/api/watch-lists/{list_id}/automation", "set_watch_list_automation", ["PUT"]),
     ("/api/watch-lists/{list_id}/availability", "refresh_watch_list_availability", ["POST"]),
+    ("/api/watch-lists/{list_id}/import-arr", "import_watch_list_from_arr", ["POST"]),
     ("/api/watch-lists/{list_id}/items/{item_id}/request", "request_watch_list_item", ["POST"]),
     ("/api/watch-lists/import/preview", "preview_watch_list_import", ["POST"]),
     ("/api/watch-lists/import", "import_watch_lists", ["POST"]),

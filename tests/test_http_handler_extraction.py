@@ -109,6 +109,7 @@ def handlers(events, tmp_path, monkeypatch):
         mal_client=None,
         tmdb_client=None,
         run_keep_safe_sync=None,
+        on_arr_watch_list_event=None,
     )
     values["demo_mgr"].get_demo_events.return_value = [{"title": "demo film"}, {"title": "second demo"}]
     values["demo_mgr"].get_demo_webhook_debug_history.return_value = [{"id": "demo-entry"}]

@@ -2907,21 +2907,106 @@
         "title": "WatchListAccessRequest",
         "type": "object"
       },
+      "WatchListArrImportRequest": {
+        "properties": {
+          "skip_watched": {
+            "default": true,
+            "title": "Skip Watched",
+            "type": "boolean"
+          },
+          "source": {
+            "default": "both",
+            "enum": [
+              "sonarr",
+              "radarr",
+              "both"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          }
+        },
+        "title": "WatchListArrImportRequest",
+        "type": "object"
+      },
       "WatchListAutomationRequest": {
         "properties": {
           "action": {
-            "enum": [
-              "manual",
-              "request",
-              "acquire"
+            "anyOf": [
+              {
+                "enum": [
+                  "manual",
+                  "request",
+                  "acquire"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Action",
-            "type": "string"
+            "title": "Action"
+          },
+          "auto_add_from_arr": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "sonarr",
+                  "radarr",
+                  "both"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Add From Arr"
+          },
+          "auto_remove_on_arr_delete": {
+            "anyOf": [
+              {
+                "enum": [
+                  "inherit",
+                  "on",
+                  "off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Remove On Arr Delete"
+          },
+          "auto_remove_on_finish": {
+            "anyOf": [
+              {
+                "enum": [
+                  "inherit",
+                  "on",
+                  "off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Remove On Finish"
           }
         },
-        "required": [
-          "action"
-        ],
         "title": "WatchListAutomationRequest",
         "type": "object"
       },
@@ -9474,6 +9559,58 @@
           }
         },
         "summary": "Refresh Watch List Availability",
+        "tags": [
+          "Watch Lists"
+        ]
+      }
+    },
+    "/api/watch-lists/{list_id}/import-arr": {
+      "post": {
+        "operationId": "import_watch_list_from_arr_api_watch_lists__list_id__import_arr_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "list_id",
+            "required": true,
+            "schema": {
+              "title": "List Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchListArrImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Import Watch List From Arr Api Watch Lists  List Id  Import Arr Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Watch List From Arr",
         "tags": [
           "Watch Lists"
         ]

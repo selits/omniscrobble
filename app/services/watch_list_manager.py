@@ -10,6 +10,7 @@ import threading
 import unicodedata
 import urllib.parse
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,10 @@ class WatchListManager:
     MAX_ITEMS = 5000
     MAX_TITLE = 300
     MEDIA_TYPES = {"movie", "tv", "anime"}
+    AUTO_ACTIONS = {"manual", "request", "acquire"}
+    AUTO_REMOVE_MODES = {"inherit", "on", "off"}
+    AUTO_ADD_ARR_MODES = {"none", "sonarr", "radarr", "both"}
+    ID_KEYS = ("tmdb", "tvdb", "imdb", "anilist", "mal", "kitsu")
 
     def __init__(self, file_path: Path, *, clock: Clock | None = None):
         self._clock = resolve_clock(clock)
@@ -102,9 +107,16 @@ class WatchListManager:
                     "name": name,
                     "owner": owner.strip().lower() if owner else None,
                     "members": members,
-                    "auto_action": raw.get("auto_action")
-                    if raw.get("auto_action") in {"manual", "request", "acquire"}
-                    else "manual",
+                    "auto_action": raw.get("auto_action") if raw.get("auto_action") in self.AUTO_ACTIONS else "manual",
+                    "auto_remove_on_finish": raw.get("auto_remove_on_finish")
+                    if raw.get("auto_remove_on_finish") in self.AUTO_REMOVE_MODES
+                    else "inherit",
+                    "auto_remove_on_arr_delete": raw.get("auto_remove_on_arr_delete")
+                    if raw.get("auto_remove_on_arr_delete") in self.AUTO_REMOVE_MODES
+                    else "inherit",
+                    "auto_add_from_arr": raw.get("auto_add_from_arr")
+                    if raw.get("auto_add_from_arr") in self.AUTO_ADD_ARR_MODES
+                    else "none",
                     "created_at": raw.get("created_at") or self._now(),
                     "updated_at": raw.get("updated_at") or self._now(),
                     "items": items,
@@ -295,16 +307,318 @@ class WatchListManager:
         data: dict[str, Any] = json.loads(json.dumps(watch_list))
         return data
 
+    @staticmethod
+    def _normalize_title(title: str | None) -> str:
+        return re.sub(r"[^\w\s]", "", re.sub(r"\s*[\(\[]\d{4}[\)\]]", "", str(title or ""))).strip().casefold()
+
+    @classmethod
+    def _item_matches(
+        cls,
+        item: dict[str, Any],
+        *,
+        media_types: set[str],
+        title: str | None = None,
+        year: int | None = None,
+        ids: dict[str, Any] | None = None,
+    ) -> bool:
+        if item.get("media_type") not in media_types:
+            return False
+        normalized_ids: dict[str, str] = {}
+        if isinstance(ids, dict):
+            for key in cls.ID_KEYS:
+                raw = ids.get(key)
+                if raw is not None and str(raw).strip():
+                    normalized_ids[key] = str(raw).strip().lower()
+        clean_title = cls._normalize_title(title)
+        if not normalized_ids and not clean_title:
+            return False
+
+        item_ids = item.get("ids") or {}
+        id_matched = False
+        id_conflict = False
+        for key, value in normalized_ids.items():
+            item_val = item_ids.get(key)
+            if item_val is not None and str(item_val).strip():
+                if str(item_val).strip().lower() == value:
+                    id_matched = True
+                else:
+                    id_conflict = True
+        if id_matched and not id_conflict:
+            return True
+        if id_conflict:
+            return False
+        if clean_title and cls._normalize_title(item.get("title")) == clean_title:
+            item_year = item.get("year")
+            if year is None or item_year is None or int(item_year) == int(year):
+                return True
+        return False
+
+    @staticmethod
+    def effective_auto_remove_on_finish(watch_list: dict[str, Any], global_default: bool) -> bool:
+        mode = watch_list.get("auto_remove_on_finish", "inherit")
+        if mode == "on":
+            return True
+        if mode == "off":
+            return False
+        return bool(global_default)
+
+    @staticmethod
+    def effective_auto_remove_on_arr_delete(watch_list: dict[str, Any], global_default: bool) -> bool:
+        mode = watch_list.get("auto_remove_on_arr_delete", "inherit")
+        if mode == "on":
+            return True
+        if mode == "off":
+            return False
+        return bool(global_default)
+
+    def find_matching_items(
+        self,
+        media_types: set[str],
+        *,
+        title: str | None = None,
+        year: int | None = None,
+        ids: dict[str, Any] | None = None,
+        list_predicate: Callable[[dict[str, Any]], bool] | None = None,
+    ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+        """Return (watch_list, item) pairs matching the target across eligible lists."""
+        matches: list[tuple[dict[str, Any], dict[str, Any]]] = []
+        with self._lock:
+            for watch_list in self._document["lists"]:
+                if list_predicate is not None and not list_predicate(watch_list):
+                    continue
+                for item in watch_list.get("items", []):
+                    if self._item_matches(item, media_types=media_types, title=title, year=year, ids=ids):
+                        matches.append((json.loads(json.dumps(watch_list)), json.loads(json.dumps(item))))
+        return matches
+
     @persisted_mutation("_document", WatchListError)
-    def set_auto_action(self, list_id: str, action: str) -> dict[str, Any]:
+    def remove_matching_items(
+        self,
+        media_types: set[str],
+        *,
+        title: str | None = None,
+        year: int | None = None,
+        ids: dict[str, Any] | None = None,
+        list_predicate: Callable[[dict[str, Any]], bool] | None = None,
+    ) -> list[dict[str, str]]:
+        """Remove matching items from all eligible lists, persisting once if changed."""
+        removed: list[dict[str, str]] = []
+        now = self._now()
+        with self._lock:
+            for watch_list in self._document["lists"]:
+                if list_predicate is not None and not list_predicate(watch_list):
+                    continue
+                kept: list[dict[str, Any]] = []
+                list_changed = False
+                for item in watch_list.get("items", []):
+                    if self._item_matches(item, media_types=media_types, title=title, year=year, ids=ids):
+                        removed.append(
+                            {
+                                "list_id": str(watch_list["id"]),
+                                "list_name": str(watch_list["name"]),
+                                "item_id": str(item["id"]),
+                                "title": str(item["title"]),
+                            }
+                        )
+                        list_changed = True
+                    else:
+                        kept.append(item)
+                if list_changed:
+                    for position, item in enumerate(kept):
+                        item["position"] = position
+                    watch_list["items"] = kept
+                    watch_list["updated_at"] = now
+            if removed:
+                self._save()
+        return removed
+
+    @persisted_mutation("_document", WatchListError)
+    def add_items_to_list(self, list_id: str, items: list[dict[str, Any]]) -> tuple[int, int, list[str]]:
+        """Add multiple items to one list with cross-type tv/anime ID dedup, persisting once."""
         watch_list = self._find(list_id)
-        if action not in {"manual", "request", "acquire"}:
-            raise WatchListError("Automatic action must be manual, request, or acquire")
-        watch_list["auto_action"] = action
+        added_count = 0
+        skipped_duplicates = 0
+        errors: list[str] = []
+        now = self._now()
+        with self._lock:
+            total_items = sum(len(entry["items"]) for entry in self._document["lists"])
+            for raw_item in items:
+                title_label = str(raw_item.get("title") or "").strip()
+                try:
+                    clean = self._clean_item(raw_item)
+                except WatchListError as exc:
+                    errors.append(f"'{title_label}': {exc}")
+                    continue
+                dedup_types = {"tv", "anime"} if clean["media_type"] in {"tv", "anime"} else {clean["media_type"]}
+                if any(
+                    self._duplicate_key(entry) == self._duplicate_key(clean)
+                    or self._item_matches(
+                        entry,
+                        media_types=dedup_types,
+                        title=None,
+                        year=None,
+                        ids=clean.get("ids"),
+                    )
+                    for entry in watch_list["items"]
+                ):
+                    skipped_duplicates += 1
+                    continue
+                if total_items >= self.MAX_ITEMS:
+                    errors.append(f"'{clean['title']}': Maximum number of watch-list items reached")
+                    break
+                clean["id"] = self._id()
+                clean["added_at"] = now
+                clean["position"] = len(watch_list["items"])
+                watch_list["items"].append(clean)
+                total_items += 1
+                added_count += 1
+            if added_count:
+                watch_list["updated_at"] = now
+                self._save()
+        return added_count, skipped_duplicates, errors
+
+    @persisted_mutation("_document", WatchListError)
+    def add_item_to_matching_lists(
+        self,
+        item: dict[str, Any],
+        *,
+        list_predicate: Callable[[dict[str, Any]], bool],
+    ) -> list[dict[str, str]]:
+        """Add an item to every eligible list without duplicating existing entries."""
+        clean_base = self._clean_item(item)
+        added: list[dict[str, str]] = []
+        now = self._now()
+        dedup_types = {"tv", "anime"} if clean_base["media_type"] in {"tv", "anime"} else {clean_base["media_type"]}
+        with self._lock:
+            total_items = sum(len(entry["items"]) for entry in self._document["lists"])
+            for watch_list in self._document["lists"]:
+                if not list_predicate(watch_list):
+                    continue
+                if any(
+                    self._duplicate_key(entry) == self._duplicate_key(clean_base)
+                    or self._item_matches(
+                        entry,
+                        media_types=dedup_types,
+                        title=None,
+                        year=None,
+                        ids=clean_base.get("ids"),
+                    )
+                    for entry in watch_list["items"]
+                ):
+                    continue
+                if total_items >= self.MAX_ITEMS:
+                    logger.warning("Cannot auto-add '%s': watch-list item limit reached", clean_base["title"])
+                    break
+                entry = json.loads(json.dumps(clean_base))
+                entry["id"] = self._id()
+                entry["added_at"] = now
+                entry["position"] = len(watch_list["items"])
+                watch_list["items"].append(entry)
+                watch_list["updated_at"] = now
+                total_items += 1
+                added.append(
+                    {
+                        "list_id": str(watch_list["id"]),
+                        "list_name": str(watch_list["name"]),
+                        "item_id": str(entry["id"]),
+                        "title": str(entry["title"]),
+                    }
+                )
+            if added:
+                self._save()
+        return added
+
+    @persisted_mutation("_document", WatchListError)
+    def update_matching_availability(
+        self,
+        media_types: set[str],
+        *,
+        service: str,
+        service_status: str,
+        title: str | None = None,
+        year: int | None = None,
+        ids: dict[str, Any] | None = None,
+    ) -> list[dict[str, str]]:
+        """Update availability status on all matching watch-list items without downgrading available."""
+        if service_status not in {"available", "in_library"}:
+            raise WatchListError("Availability status must be available or in_library")
+        updated: list[dict[str, str]] = []
+        now = self._now()
+        with self._lock:
+            for watch_list in self._document["lists"]:
+                list_changed = False
+                for item in watch_list.get("items", []):
+                    if not self._item_matches(item, media_types=media_types, title=title, year=year, ids=ids):
+                        continue
+                    existing = item.get("availability") if isinstance(item.get("availability"), dict) else {}
+                    services = (
+                        dict(existing.get("services") or {}) if isinstance(existing.get("services"), dict) else {}
+                    )
+                    if services.get(service) == "available" and service_status == "in_library":
+                        continue
+                    overall = (
+                        "available"
+                        if service_status == "available" or existing.get("status") == "available"
+                        else "in_library"
+                    )
+                    if services.get(service) == service_status and existing.get("status") == overall:
+                        continue
+                    services[service] = service_status
+                    item["availability"] = {
+                        "status": overall,
+                        "checked_at": now[:40],
+                        "services": {str(k)[:32]: str(v)[:32] for k, v in services.items()},
+                    }
+                    list_changed = True
+                    updated.append(
+                        {
+                            "list_id": str(watch_list["id"]),
+                            "list_name": str(watch_list["name"]),
+                            "item_id": str(item["id"]),
+                            "title": str(item["title"]),
+                            "change": "availability",
+                        }
+                    )
+                if list_changed:
+                    watch_list["updated_at"] = now
+            if updated:
+                self._save()
+        return updated
+
+    @persisted_mutation("_document", WatchListError)
+    def set_automation(
+        self,
+        list_id: str,
+        *,
+        action: str | None = None,
+        auto_remove_on_finish: str | None = None,
+        auto_remove_on_arr_delete: str | None = None,
+        auto_add_from_arr: str | None = None,
+    ) -> dict[str, Any]:
+        watch_list = self._find(list_id)
+        if action is not None:
+            if action not in self.AUTO_ACTIONS:
+                raise WatchListError("Automatic action must be manual, request, or acquire")
+            watch_list["auto_action"] = action
+        if auto_remove_on_finish is not None:
+            if auto_remove_on_finish not in self.AUTO_REMOVE_MODES:
+                raise WatchListError("Auto-remove on finish must be inherit, on, or off")
+            watch_list["auto_remove_on_finish"] = auto_remove_on_finish
+        if auto_remove_on_arr_delete is not None:
+            if auto_remove_on_arr_delete not in self.AUTO_REMOVE_MODES:
+                raise WatchListError("Auto-remove on Arr delete must be inherit, on, or off")
+            watch_list["auto_remove_on_arr_delete"] = auto_remove_on_arr_delete
+        if auto_add_from_arr is not None:
+            if auto_add_from_arr not in self.AUTO_ADD_ARR_MODES:
+                raise WatchListError("Auto-add from Arr must be none, sonarr, radarr, or both")
+            watch_list["auto_add_from_arr"] = auto_add_from_arr
         watch_list["updated_at"] = self._now()
         self._save()
         data: dict[str, Any] = json.loads(json.dumps(watch_list))
         return data
+
+    def set_auto_action(self, list_id: str, action: str) -> dict[str, Any]:
+        return self.set_automation(list_id, action=action)
 
     @persisted_mutation("_document", WatchListError)
     def set_item_automation(self, list_id: str, item_id: str, result: dict[str, str]) -> dict[str, Any]:
@@ -378,6 +692,9 @@ class WatchListManager:
             "owner": owner.strip().lower(),
             "members": {},
             "auto_action": "manual",
+            "auto_remove_on_finish": "inherit",
+            "auto_remove_on_arr_delete": "inherit",
+            "auto_add_from_arr": "none",
             "created_at": self._now(),
             "updated_at": self._now(),
             "items": [],
@@ -535,6 +852,9 @@ class WatchListManager:
             watch_list["owner"] = None
             watch_list["members"] = {}
             watch_list["auto_action"] = "manual"
+            watch_list["auto_remove_on_finish"] = "inherit"
+            watch_list["auto_remove_on_arr_delete"] = "inherit"
+            watch_list["auto_add_from_arr"] = "none"
             seen = set()
             unique = []
             duplicates = 0
