@@ -14,7 +14,6 @@ from pydantic import BaseModel
 
 from app.plex_parser import ParsedMedia
 from app.routes.ingestion import ProcessMediaEvent
-from app.services.atomic_writer import atomic_write_json
 from app.services.automation_review import REVIEW_EVIDENCE_KEY, REVIEW_MEDIA_EXCLUDED_FIELDS, ReviewEvidence
 from app.services.automation_rules import AutomationRuleError, AutomationRulesManager
 from app.services.decision_trace import make_trace_step
@@ -165,7 +164,7 @@ class AutomationHandlers:
         # Claim synchronously before dispatch yields; a second approval cannot pass pending.
         target_event["review_status"] = "processing"
         try:
-            atomic_write_json(self.EVENTS_FILE, list(self.recent_events))
+            self.save_recent_events()
             replay_result = await self.process_media_event(media, endpoint_name=entrypoint, skip_automation_rules=True)
         except BaseException:
             target_event["review_status"] = "pending"

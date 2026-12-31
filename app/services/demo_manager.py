@@ -748,6 +748,8 @@ class DemoManager:
             ],
             "up_next_count": 2,
             "upcoming_count": 2,
+            "hidden_shows": [],
+            "hidden_count": 0,
             "masked": False,
             "sources": {"sonarr": True, "radarr": True},
             "days": 7,

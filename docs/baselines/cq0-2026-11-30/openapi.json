@@ -2854,6 +2854,21 @@
         "title": "TokenSubmitRequest",
         "type": "object"
       },
+      "UpNextShowRequest": {
+        "properties": {
+          "show_title": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Show Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "show_title"
+        ],
+        "title": "UpNextShowRequest",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -9080,6 +9095,94 @@
           }
         },
         "summary": "Get Up Next"
+      }
+    },
+    "/api/up-next/check-alerts": {
+      "post": {
+        "operationId": "check_up_next_alerts_api_up_next_check_alerts_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Check Up Next Alerts"
+      }
+    },
+    "/api/up-next/hide": {
+      "post": {
+        "operationId": "hide_up_next_show_api_up_next_hide_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpNextShowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hide Up Next Show"
+      }
+    },
+    "/api/up-next/unhide": {
+      "post": {
+        "operationId": "unhide_up_next_show_api_up_next_unhide_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpNextShowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unhide Up Next Show"
       }
     },
     "/api/watch-lists": {

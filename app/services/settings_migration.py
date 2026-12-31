@@ -150,5 +150,28 @@ def migrate_settings(
             sync_col = validate_toggle(raw_sync_collection)
             if sync_col is not None:
                 state["sync_collection"] = sync_col
+    raw_hidden_shows = document.get("up_next_hidden_shows")
+    if isinstance(raw_hidden_shows, list):
+        seen_hidden: set[str] = set()
+        sanitized_hidden: list[str] = []
+        for item in raw_hidden_shows:
+            cleaned = str(item or "").strip()
+            key = cleaned.lower()
+            if cleaned and key not in seen_hidden:
+                seen_hidden.add(key)
+                sanitized_hidden.append(cleaned)
+                if len(sanitized_hidden) >= 200:
+                    break
+        state["up_next_hidden_shows"] = sanitized_hidden
+    raw_notified_drops = document.get("up_next_notified_drops")
+    if isinstance(raw_notified_drops, list):
+        seen_drops: set[str] = set()
+        sanitized_drops: list[str] = []
+        for item in raw_notified_drops:
+            cleaned = str(item or "").strip()
+            if cleaned and cleaned not in seen_drops:
+                seen_drops.add(cleaned)
+                sanitized_drops.append(cleaned)
+        state["up_next_notified_drops"] = sanitized_drops[-200:]
     version = document.get("schema_version", 0)
     return state, version if type(version) is int else None

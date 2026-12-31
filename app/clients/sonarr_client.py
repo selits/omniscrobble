@@ -228,6 +228,7 @@ class SonarrClient:
         *,
         client: Optional[httpx.AsyncClient] = None,
         force_refresh: bool = False,
+        raise_on_error: bool = False,
     ) -> list[dict[str, Any]]:
         """Fetch upcoming episodes from Sonarr calendar API with short in-memory caching."""
         if not self.is_configured:
@@ -253,6 +254,8 @@ class SonarrClient:
             )
             if resp.status_code != 200:
                 logger.warning("Sonarr calendar request returned HTTP %s", resp.status_code)
+                if raise_on_error:
+                    raise RuntimeError(f"Sonarr calendar request failed (HTTP {resp.status_code})")
                 return []
             data = resp.json()
             if not isinstance(data, list):
@@ -285,6 +288,8 @@ class SonarrClient:
             return list(items)
         except Exception as exc:
             logger.warning("Sonarr calendar fetch failed: %s", type(exc).__name__)
+            if raise_on_error:
+                raise
             return []
 
     async def get_episodes(

@@ -213,7 +213,11 @@ class IngestionHandlers:
         self, request: Request, payload: StandaloneScrobblePayload
     ) -> dict[str, Any]:
         """Direct scrobble bridge endpoint for standalone players (Infuse, Kodi, VLC, Stremio)."""
-        self.verify_webhook_token(request, "api_scrobble")
+        try:
+            self.verify_webhook_token(request, "api_scrobble")
+        except HTTPException:
+            self.metrics_registry.record_webhook_ingestion("standalone", "auth_rejected")
+            raise
 
         parsed = payload.to_media(self.settings_mgr.get_allowed_users())
         if not self._observes(parsed, "api_scrobble"):
@@ -239,8 +243,10 @@ class IngestionHandlers:
                     reason=res.get("reason") or res.get("message") or res.get("status"),
                     decision_trace=trace,
                 )
+                self.metrics_registry.record_webhook_ingestion("standalone", status)
                 return res
             except Exception as exc:
+                self.metrics_registry.record_webhook_ingestion("standalone", "error")
                 safe_exc = self._sanitize_error_text(exc)
                 if not trace:
                     trace[:] = [
@@ -265,11 +271,13 @@ class IngestionHandlers:
             self.verify_webhook_token(request, endpoint_name)
         except HTTPException as exc:
             self.webhook_debugger.record_listener_attempt(server, debug_path, exc.status_code, "auth_rejected")
+            self.metrics_registry.record_webhook_ingestion(server, "auth_rejected")
             raise
 
         if not self.settings_mgr.is_server_enabled(server):
             self.webhook_debugger.record_listener_attempt(server, debug_path, 200, "disabled")
             self.metrics_registry.record_request(endpoint_name, 200)
+            self.metrics_registry.record_webhook_ingestion(server, "disabled")
             return {"status": "ignored", "reason": f"{server.capitalize()} ingestion is paused in settings"}
 
         def record_listener_outcome(status: int, outcome: str) -> None:
@@ -280,15 +288,21 @@ class IngestionHandlers:
         try:
             result = await self._handle_enabled_webhook(request, server, endpoint_name, debug_path, parser)
         except WebhookBodyTooLarge:
+            self.metrics_registry.record_webhook_ingestion(server, "error")
             raise
         except HTTPException as exc:
             record_listener_outcome(exc.status_code, "error")
+            self.metrics_registry.record_webhook_ingestion(server, "error")
             raise
         except Exception:
             record_listener_outcome(500, "error")
+            self.metrics_registry.record_webhook_ingestion(server, "error")
             raise
         if result.get("reason") != OBSERVATION_EXCLUDED_REASON:
             record_listener_outcome(200, "received")
+            res_status = str(result.get("status") or "").strip().lower()
+            outcome = "ignored" if res_status == "ignored" else "error" if res_status == "error" else "processed"
+            self.metrics_registry.record_webhook_ingestion(server, outcome)
         return result
 
     async def _handle_enabled_webhook(

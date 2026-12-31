@@ -100,6 +100,8 @@ class SettingsManager:
             "multi_server_mirroring": bool(getattr(self.config, "MULTI_SERVER_MIRRORING", False)),
             "external_url": "",
             "sync_collection": None,
+            "up_next_hidden_shows": [],
+            "up_next_notified_drops": [],
         }
         self._startup_defaults = deepcopy(self._settings)
         self._loaded_schema_version: int | None = self.SCHEMA_VERSION
@@ -812,6 +814,78 @@ class SettingsManager:
             except (TypeError, ValueError):
                 fallback = 100
             return max(MAX_EVENT_HISTORY_MIN, min(MAX_EVENT_HISTORY_MAX, fallback))
+
+    def get_up_next_hidden_shows(self) -> list[str]:
+        """Return show titles dismissed from the Up Next card."""
+        with self._lock:
+            raw = self._settings.get("up_next_hidden_shows")
+            if not isinstance(raw, list):
+                return []
+            seen: set[str] = set()
+            result: list[str] = []
+            for item in raw:
+                cleaned = str(item or "").strip()
+                key = cleaned.lower()
+                if cleaned and key not in seen:
+                    seen.add(key)
+                    result.append(cleaned)
+            return result[:200]
+
+    @persisted_mutation("_settings", RuntimeError)
+    def hide_up_next_show(self, show_title: str) -> list[str]:
+        """Add a show title to the Up Next hidden list and persist."""
+        cleaned = str(show_title or "").strip()
+        if not cleaned:
+            raise ValueError("show_title is required")
+        current = list(self._settings.get("up_next_hidden_shows") or [])
+        lower = cleaned.lower()
+        if not any(str(item or "").strip().lower() == lower for item in current):
+            current.append(cleaned)
+        self._settings["up_next_hidden_shows"] = current[:200]
+        self._save_settings()
+        return list(self._settings["up_next_hidden_shows"])
+
+    @persisted_mutation("_settings", RuntimeError)
+    def unhide_up_next_show(self, show_title: str) -> list[str]:
+        """Remove a show title from the Up Next hidden list and persist."""
+        lower = str(show_title or "").strip().lower()
+        current = list(self._settings.get("up_next_hidden_shows") or [])
+        updated = [str(item).strip() for item in current if str(item or "").strip().lower() != lower]
+        self._settings["up_next_hidden_shows"] = updated[:200]
+        self._save_settings()
+        return list(updated[:200])
+
+    def get_up_next_notified_drops(self) -> list[str]:
+        """Return deduplicated drop keys already notified for upcoming alerts."""
+        with self._lock:
+            raw = self._settings.get("up_next_notified_drops")
+            if not isinstance(raw, list):
+                return []
+            seen: set[str] = set()
+            result: list[str] = []
+            for item in raw:
+                cleaned = str(item or "").strip()
+                if cleaned and cleaned not in seen:
+                    seen.add(cleaned)
+                    result.append(cleaned)
+            return result[-200:]
+
+    @persisted_mutation("_settings", RuntimeError)
+    def record_up_next_notified_drop(self, drop_key: str) -> list[str]:
+        """Persist a notified upcoming drop key (bounded to last 200 entries)."""
+        cleaned = str(drop_key or "").strip()
+        if not cleaned:
+            raise ValueError("drop_key is required")
+        current = [
+            str(item).strip()
+            for item in (self._settings.get("up_next_notified_drops") or [])
+            if str(item or "").strip()
+        ]
+        if cleaned not in current:
+            current.append(cleaned)
+        self._settings["up_next_notified_drops"] = current[-200:]
+        self._save_settings()
+        return list(self._settings["up_next_notified_drops"])
 
     @persisted_mutation("_settings", RuntimeError)
     def update_rules_settings(self, data: dict[str, Any]) -> dict[str, Any]:

@@ -141,6 +141,9 @@ class Notifier(NotificationDelivery):
                 "notify_on_queue_stalled", "NOTIFY_ON_QUEUE_STALLED", True
             ),
             "notify_on_token_expiry": self._is_event_enabled("notify_on_token_expiry", "NOTIFY_ON_TOKEN_EXPIRY", True),
+            "notify_on_upcoming_drops": self._is_event_enabled(
+                "notify_on_upcoming_drops", "NOTIFY_ON_UPCOMING_DROPS", False
+            ),
             "weekly_digest_enabled": self._is_event_enabled("weekly_digest_enabled", "WEEKLY_DIGEST_ENABLED", False),
             "failure_alerts": {
                 "categories": dict(policy.categories),
@@ -592,6 +595,41 @@ class Notifier(NotificationDelivery):
             self._cooldowns.finish_operational("backup_schedule_failure", now if delivered else None)
         if delivered:
             logger.info("Dispatched scheduled backup failure alert")
+        return delivered
+
+    async def send_upcoming_drop_alert(
+        self,
+        *,
+        title: str,
+        subtitle: str,
+        air_date: str,
+        is_premiere: bool = False,
+        is_cowatch: bool = False,
+        client: Optional[httpx.AsyncClient] = None,
+    ) -> bool:
+        """Dispatch an opt-in notification for an upcoming premiere or Co-Watch episode drop."""
+        if not self._is_event_enabled("notify_on_upcoming_drops", "NOTIFY_ON_UPCOMING_DROPS", False):
+            return False
+        if is_cowatch and is_premiere:
+            heading = "Co-Watch Premiere Dropping"
+        elif is_premiere:
+            heading = "Season Premiere Dropping"
+        else:
+            heading = "Co-Watch Episode Dropping"
+        clean_title = " ".join(str(title or "Upcoming episode").split())[:120]
+        clean_subtitle = " ".join(str(subtitle or "").split())[:120]
+        date_part = str(air_date or "").strip()[:10] or "Soon"
+        message = (
+            f"{clean_title} ({clean_subtitle}) — {date_part}" if clean_subtitle else f"{clean_title} — {date_part}"
+        )
+        delivered = await self.send_operational_notification(
+            "digest",
+            heading,
+            message,
+            client=client,
+        )
+        if delivered:
+            logger.info("Dispatched upcoming drop alert (%s)", heading)
         return delivered
 
 

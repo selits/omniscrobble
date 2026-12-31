@@ -615,40 +615,30 @@
             }
         }
 
-        function openFixMatchModal(eventId) {
-            if (!isAdmin) {
+        function openFixMatchWithPrefill(prefill = {}) {
+            if (!isAdmin && !isDemo) {
                 openUnlockModal();
                 return;
             }
-            const ev = (allEvents || []).find((item) => String(item.event_id || '') === String(eventId));
-            if (!ev || !ev.media_payload) return;
-            const media = ev.media_payload || {};
-            const isEpisode = String(media.media_type || ev.type || 'movie').toLowerCase() === 'episode';
+            const isEpisode = String(prefill.mediaType || 'movie').toLowerCase() === 'episode';
             const mediaType = isEpisode ? 'episode' : 'movie';
-            const idSource = isEpisode
-                ? (media.series_ids || media.show_ids || media.ids || {})
-                : (media.ids || {});
-            const showTitle = media.show_title || ev.show_title || '';
-            const title = media.title || '';
-            const yearValue = isEpisode ? (media.show_year ?? '') : (media.year ?? '');
+            const idSource = prefill.ids && typeof prefill.ids === 'object' ? prefill.ids : {};
+            const showTitle = String(prefill.showTitle || '');
+            const title = String(prefill.title || '');
+            const yearValue = prefill.year !== null && prefill.year !== undefined ? String(prefill.year) : '';
 
-            document.getElementById('fix-match-event-id').value = String(ev.event_id || '');
+            document.getElementById('fix-match-event-id').value = String(prefill.eventId || '');
             document.getElementById('fix-match-orig-title').value = title;
             document.getElementById('fix-match-orig-show-title').value = showTitle;
-            document.getElementById('fix-match-orig-year').value = yearValue !== null && yearValue !== undefined ? String(yearValue) : '';
-            document.getElementById('fix-match-server-type').value = String(media.server_type || ev.server || 'any').toLowerCase();
-            const rawMeta = media.raw_payload && typeof media.raw_payload === 'object' ? media.raw_payload.Metadata : null;
-            const rawItem = media.raw_payload && typeof media.raw_payload === 'object' ? media.raw_payload.Item : null;
-            const showRk = isEpisode
-                ? (rawMeta?.grandparentRatingKey || rawItem?.SeriesId || '')
-                : (media.rating_key || '');
-            document.getElementById('fix-match-show-rating-key').value = showRk ? String(showRk) : '';
+            document.getElementById('fix-match-orig-year').value = yearValue;
+            document.getElementById('fix-match-server-type').value = String(prefill.serverType || 'any').toLowerCase();
+            document.getElementById('fix-match-show-rating-key').value = prefill.showRatingKey ? String(prefill.showRatingKey) : '';
             document.getElementById('fix-match-type').value = mediaType;
             document.getElementById('fix-match-show-title').value = showTitle;
             document.getElementById('fix-match-title').value = title;
-            document.getElementById('fix-match-year').value = yearValue !== null && yearValue !== undefined ? String(yearValue) : '';
-            document.getElementById('fix-match-season').value = media.season !== null && media.season !== undefined ? String(media.season) : '1';
-            document.getElementById('fix-match-episode').value = media.episode !== null && media.episode !== undefined ? String(media.episode) : '1';
+            document.getElementById('fix-match-year').value = yearValue;
+            document.getElementById('fix-match-season').value = prefill.season !== null && prefill.season !== undefined ? String(prefill.season) : '1';
+            document.getElementById('fix-match-episode').value = prefill.episode !== null && prefill.episode !== undefined ? String(prefill.episode) : '1';
             document.getElementById('fix-match-imdb').value = idSource.imdb ? String(idSource.imdb) : '';
             document.getElementById('fix-match-tmdb').value = idSource.tmdb ? String(idSource.tmdb) : '';
             document.getElementById('fix-match-tvdb').value = idSource.tvdb ? String(idSource.tvdb) : '';
@@ -657,14 +647,14 @@
             const malInput = document.getElementById('fix-match-mal');
             if (malInput) malInput.value = idSource.mal ? String(idSource.mal) : '';
             const rememberEl = document.getElementById('fix-match-remember');
-            if (rememberEl) rememberEl.checked = false;
-            document.getElementById('fix-match-watched-at').value = ev.timestamp ? String(ev.timestamp) : '';
+            if (rememberEl) rememberEl.checked = Boolean(prefill.remember);
+            document.getElementById('fix-match-watched-at').value = prefill.watchedAt ? String(prefill.watchedAt) : '';
             document.getElementById('fix-match-search-input').value = isEpisode ? (showTitle || title) : title;
             document.getElementById('fix-match-search-results').replaceChildren();
 
             const subtitle = document.getElementById('fix-match-subtitle');
             if (subtitle) {
-                subtitle.textContent = `Originating event: ${ev.title || 'Media event'}${ev.timestamp ? ` (${ev.timestamp})` : ''}. Original watch timestamp is preserved on re-send.`;
+                subtitle.textContent = prefill.subtitle || 'Update canonical IDs or release year and re-send to selected trackers while preserving the original watch timestamp.';
             }
             const statusEl = document.getElementById('fix-match-status');
             if (statusEl) statusEl.style.display = 'none';
@@ -675,7 +665,7 @@
                 submitBtn.style.background = '';
             }
 
-            const delivery = ev.tracker_delivery || {};
+            const delivery = prefill.delivery && typeof prefill.delivery === 'object' ? prefill.delivery : {};
             const failedOrSkipped = FIX_MATCH_TRACKERS.filter((t) => ['failed', 'skipped'].includes(String(delivery[t] || '').toLowerCase()));
             const defaults = window.dashboardConfig?.trackerDefaults || {};
             for (const tracker of FIX_MATCH_TRACKERS) {
@@ -688,6 +678,44 @@
 
             toggleFixMatchFields(mediaType);
             openModal('fix-match-modal');
+        }
+
+        function openFixMatchModal(eventId) {
+            if (!isAdmin) {
+                openUnlockModal();
+                return;
+            }
+            const ev = (allEvents || []).find((item) => String(item.event_id || '') === String(eventId));
+            if (!ev || !ev.media_payload) return;
+            const media = ev.media_payload || {};
+            const isEpisode = String(media.media_type || ev.type || 'movie').toLowerCase() === 'episode';
+            const idSource = isEpisode
+                ? (media.series_ids || media.show_ids || media.ids || {})
+                : (media.ids || {});
+            const showTitle = media.show_title || ev.show_title || '';
+            const title = media.title || '';
+            const yearValue = isEpisode ? (media.show_year ?? '') : (media.year ?? '');
+            const rawMeta = media.raw_payload && typeof media.raw_payload === 'object' ? media.raw_payload.Metadata : null;
+            const rawItem = media.raw_payload && typeof media.raw_payload === 'object' ? media.raw_payload.Item : null;
+            const showRk = isEpisode
+                ? (rawMeta?.grandparentRatingKey || rawItem?.SeriesId || '')
+                : (media.rating_key || '');
+            openFixMatchWithPrefill({
+                eventId: ev.event_id || '',
+                mediaType: isEpisode ? 'episode' : 'movie',
+                title,
+                showTitle,
+                year: yearValue,
+                season: media.season,
+                episode: media.episode,
+                serverType: media.server_type || ev.server || 'any',
+                showRatingKey: showRk,
+                ids: idSource,
+                watchedAt: ev.timestamp || '',
+                remember: false,
+                delivery: ev.tracker_delivery || {},
+                subtitle: `Originating event: ${ev.title || 'Media event'}${ev.timestamp ? ` (${ev.timestamp})` : ''}. Original watch timestamp is preserved on re-send.`,
+            });
         }
 
         function closeFixMatchModal() {
@@ -903,6 +931,7 @@
             fetchEvents,
             nextEventsPage,
             openFixMatchModal,
+            openFixMatchWithPrefill,
             prevEventsPage,
             renderRows,
             retryEventDelivery,

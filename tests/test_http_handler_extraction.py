@@ -417,7 +417,8 @@ async def test_automation_review_keeps_claim_and_original_event_linkage(handlers
     assert result["status"] == ("approved" if decision == "approve" else "rejected")
     assert event["reviewed_at"] == "2023-11-14T22:13:20+00:00"
     if decision == "approve":
-        assert event["approved_event_id"] == "approved-result" and h.automation.EVENTS_FILE.exists()
+        assert event["approved_event_id"] == "approved-result"
+        assert h.values["save_recent_events"].call_count == 2
         assert h.values["process_media_event"].call_args.kwargs["skip_automation_rules"] is True
     else:
         h.values["process_media_event"].assert_not_awaited()
@@ -440,7 +441,7 @@ async def test_automation_approval_failure_releases_claim_and_propagates(handler
             event["event_id"], automation.AutomationReviewDecision(decision="approve"), request()
         )
     assert event["review_status"] == "pending"
-    h.values["save_recent_events"].assert_called_once()
+    assert h.values["save_recent_events"].call_count == 2
 
 
 @pytest.mark.parametrize(
