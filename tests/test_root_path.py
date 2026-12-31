@@ -69,7 +69,8 @@ def test_root_path_prefixes_dashboard_manifest_sw_auth_and_cookies(tmp_path):
 
         backup_html = render_backup_card(is_admin=True).replace("{{ROOT_PATH}}", "/subpath")
         assert 'href="/subpath/metrics"' in backup_html
-        assert 'href="/subpath/api/backup"' in backup_html
+        assert 'onclick="downloadBackup()"' in backup_html
+        assert 'id="backup-passphrase-input"' in backup_html
 
         client.cookies.clear()
         locked_res = client.get("/auth")

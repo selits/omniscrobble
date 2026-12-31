@@ -435,10 +435,42 @@
             }).join('');
         }
 
-        function downloadBackup() {
+        async function downloadBackup() {
             if (!isAdmin) { openUnlockModal(); return; }
             if (isDemo) { alert('Demo mode: backup download simulated.'); return; }
-            window.location.assign(appUrl('/api/backup'));
+            const passInput = document.getElementById('backup-passphrase-input');
+            const passphrase = passInput?.value?.trim() || '';
+            if (!passphrase) {
+                window.location.assign(appUrl('/api/backup'));
+                return;
+            }
+            const status = document.getElementById('backup-restore-status');
+            if (status) status.textContent = 'Encrypting backup…';
+            try {
+                const res = await apiFetch('/api/backup', {
+                    headers: { 'X-Backup-Passphrase': passphrase },
+                });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || 'Backup download failed.');
+                }
+                const disposition = res.headers.get('Content-Disposition') || '';
+                const match = disposition.match(/filename="?([^";]+)"?/i);
+                const filename = match ? match[1] : 'omniscrobble-backup.enc.json';
+                const blob = await res.blob();
+                const objectUrl = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = objectUrl;
+                link.download = filename;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+                if (passInput) passInput.value = '';
+                if (status) status.textContent = `Downloaded encrypted backup: ${filename}`;
+            } catch (error) {
+                if (status) status.textContent = `Backup failed: ${error.message}`;
+            }
         }
 
         function formatBackupScheduleSummary(schedule) {
@@ -487,9 +519,13 @@
             const status = document.getElementById('backup-snapshot-status');
             if (status) status.textContent = 'Creating local snapshot…';
             try {
-                const response = await apiFetch('/api/backup/snapshots', { method: 'POST' });
+                const passInput = document.getElementById('backup-passphrase-input');
+                const passphrase = passInput?.value?.trim() || '';
+                const headers = passphrase ? { 'X-Backup-Passphrase': passphrase } : undefined;
+                const response = await apiFetch('/api/backup/snapshots', { method: 'POST', headers });
                 const result = await response.json();
                 if (!response.ok) throw new Error(result.detail || 'Snapshot creation failed');
+                if (passInput && passphrase) passInput.value = '';
                 if (status) status.textContent = `Saved ${result.created}. ${result.retained} of ${result.retention_count} snapshots retained.`;
                 loadBackupSnapshotStatus({ preserveSnapshotStatus: true });
             } catch (error) {
@@ -507,7 +543,7 @@
             if (!input.files || !input.files[0]) return;
             const file = input.files[0];
             const status = document.getElementById('backup-restore-status');
-            let passphrase = '';
+            let passphrase = document.getElementById('backup-passphrase-input')?.value?.trim() || '';
             try {
                 const previewBackup = async () => {
                     const formData = new FormData();

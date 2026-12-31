@@ -136,11 +136,16 @@ def render_backup_card(is_admin: bool) -> str:
     )
     if is_admin:
         backup_actions_html = (
-            '<a href="{{ROOT_PATH}}/api/backup" download class="btn-sm backup-action-button backup-download-button">'
-            "💾 Download Backup (.zip)</a>"
+            '<input type="password" id="backup-passphrase-input" autocomplete="new-password" '
+            'placeholder="Optional passphrase (AES-256-GCM)" '
+            'aria-label="Optional backup encryption passphrase" class="activity-search" />'
+            '<button type="button" onclick="downloadBackup()" '
+            'class="btn-sm backup-action-button backup-download-button">'
+            "💾 Download Backup</button>"
             '<label class="btn-sm backup-action-button backup-restore-button">'
-            "📤 Restore Backup (.zip)"
-            '<input type="file" id="backup-file-input" accept=".zip" onchange="uploadBackup(this)" hidden />'
+            "📤 Restore Backup"
+            '<input type="file" id="backup-file-input" accept=".zip,.json,.enc" '
+            'onchange="uploadBackup(this)" hidden />'
             "</label>"
             '<button onclick="openTestWebhookModal()" class="btn-sm backup-action-button backup-test-button">'
             "🧪 Test Webhook</button>"

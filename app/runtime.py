@@ -143,7 +143,7 @@ from app.routes.reconciliation import (
 from app.routes.reconciliation import (
     create_router as create_reconciliation_router,
 )
-from app.routes.recovery import RecoveryConnectionTestRequest, RecoveryHandlers
+from app.routes.recovery import BetaSelfTestRequest, RecoveryConnectionTestRequest, RecoveryHandlers
 from app.routes.recovery import router as recovery_router
 from app.routes.settings import NotificationRoutePreviewRequest as NotificationRoutePreviewRequest
 from app.routes.settings import NotificationTestRequest as NotificationTestRequest
@@ -719,6 +719,7 @@ class ProductionRuntime:
                     "get_rules_endpoint": self.get_rules_endpoint,
                     "update_rules_endpoint": self.update_rules_endpoint,
                     "toggle_setting_endpoint": self.toggle_setting_endpoint,
+                    "get_onboarding_status": self.get_onboarding_status,
                 }
             )
         )
@@ -832,6 +833,7 @@ class ProductionRuntime:
             create_analytics_router(
                 {
                     "get_analytics_summary": self.get_analytics_summary,
+                    "get_analytics_wrapped": self.get_analytics_wrapped,
                     "export_analytics": self.export_analytics,
                 }
             )
@@ -849,6 +851,7 @@ class ProductionRuntime:
         self.app.state.recovery_health_handler = self._get_recovery_health
         self.app.state.recovery_connection_test_handler = self._test_recovery_connection
         self.app.state.diagnostics_bundle_handler = self._get_diagnostics_bundle
+        self.app.state.beta_self_test_handler = self._run_beta_self_test
         self.app.include_router(recovery_router)
         self.app.include_router(
             create_watch_lists_router(
@@ -3260,6 +3263,10 @@ class ProductionRuntime:
         """Download a read-only, redacted, Incognito-filtered diagnostic support bundle."""
         return await self._recovery_handlers().get_diagnostics_bundle(request)
 
+    async def _run_beta_self_test(self, payload: BetaSelfTestRequest, request: Request) -> dict[str, Any]:
+        """Run non-destructive smoke-test diagnostics for Community Beta integrations."""
+        return await self._recovery_handlers().run_beta_self_test(payload, request)
+
     def get_sw_js(self) -> str:
         """Returns dynamic PWA service worker script tied to APP_VERSION."""
         root_path = getattr(self.config, "ROOT_PATH", "") or ""
@@ -3467,9 +3474,13 @@ self.addEventListener('fetch', (event) => {{
         """List locally retained backup snapshots without exposing their contents."""
         return await self._backup_handlers().list_backup_snapshots(request)
 
-    async def create_backup_snapshot(self, request: Request) -> Any:
+    async def create_backup_snapshot(
+        self,
+        request: Request,
+        passphrase: Annotated[str | None, Header(alias="X-Backup-Passphrase")] = None,
+    ) -> Any:
         """Create a local backup and apply the configured bounded retention count."""
-        return await self._backup_handlers().create_backup_snapshot(request)
+        return await self._backup_handlers().create_backup_snapshot(request, passphrase=passphrase)
 
     async def preview_backup_restore(self, request: Request) -> Any:
         """Validate an uploaded backup and report what would be replaced or preserved."""
@@ -3577,9 +3588,18 @@ self.addEventListener('fetch', (event) => {{
         "Resolve and reset one failure-alert incident."
         return self._settings_handlers().reset_notification_incident_endpoint(incident_key, request)
 
-    async def trigger_weekly_digest_endpoint(self, request: Request) -> Any:
+    async def trigger_weekly_digest_endpoint(
+        self,
+        request: Request,
+        days: int = 7,
+        profile: Optional[str] = None,
+    ) -> Any:
         "Trigger an immediate dispatch of the weekly activity digest."
-        return await self._settings_handlers().trigger_weekly_digest_endpoint(request)
+        return await self._settings_handlers().trigger_weekly_digest_endpoint(request, days=days, profile=profile)
+
+    def get_onboarding_status(self, request: Request) -> Any:
+        "Return first-run onboarding checklist status (admin-only)."
+        return self._settings_handlers().get_onboarding_status(request)
 
     async def trigger_keep_safe_sync_endpoint(self, request: Request) -> Any:
         "Trigger an immediate Keep-Safe Plex label sync."
@@ -4523,6 +4543,20 @@ self.addEventListener('fetch', (event) => {{
             get_allowed_users=self.settings_mgr.get_allowed_users,
         )
 
+    async def get_analytics_wrapped(
+        self,
+        request: Request,
+        period: str = "month",
+        year: Optional[int] = None,
+        month: Optional[int] = None,
+        profile: Optional[str] = None,
+        demo: bool = False,
+    ) -> dict[str, Any]:
+        "Retrieve a privacy-shielded Monthly or Annual 'Wrapped' viewing summary."
+        return await self._analytics_handlers().get_analytics_wrapped(
+            request, period=period, year=year, month=month, profile=profile, demo=demo
+        )
+
     def _auth_page_handlers(self) -> AuthPageHandlers:
         return AuthPageHandlers(
             user_mgr=self.user_mgr,
@@ -4643,6 +4677,7 @@ self.addEventListener('fetch', (event) => {{
             is_admin_request=self.is_admin_request,
             invalidate_arr_acquisition_config_cache=self.invalidate_arr_acquisition_config_cache,
             run_keep_safe_sync=self._run_keep_safe_sync,
+            scrobble_stats=self.scrobble_stats,
         )
 
     def _automation_handlers(self) -> AutomationHandlers:

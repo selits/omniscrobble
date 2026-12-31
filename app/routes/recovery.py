@@ -26,6 +26,10 @@ class RecoveryConnectionTestRequest(BaseModel):
     integration: str
 
 
+class BetaSelfTestRequest(BaseModel):
+    integration: str = "all"
+
+
 @router.get("/api/health/recovery", response_model=None)
 async def get_recovery_health(request: Request) -> Any:
     """Return a read-only, secret-free recovery snapshot."""
@@ -51,6 +55,15 @@ async def get_diagnostics_bundle(request: Request) -> Any:
     if handler is None:
         raise HTTPException(status_code=503, detail="Diagnostic bundle export is unavailable")
     return await handler(request)
+
+
+@router.post("/api/diagnostics/self-test", response_model=None)
+async def run_beta_self_test(payload: BetaSelfTestRequest, request: Request) -> Any:
+    """Run non-destructive smoke-test diagnostics for Community Beta integrations."""
+    handler = getattr(request.app.state, "beta_self_test_handler", None)
+    if handler is None:
+        raise HTTPException(status_code=503, detail="Beta self-test diagnostics are unavailable")
+    return await handler(payload, request)
 
 
 @dataclass(kw_only=True)
@@ -97,6 +110,52 @@ class RecoveryHandlers:
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         return await self.diagnostics.token_health()
+
+    async def run_beta_self_test(self, payload: BetaSelfTestRequest, request: Request) -> dict[str, Any]:
+        """Run non-destructive Community Beta integration smoke tests (admin-only)."""
+        if request.query_params.get("demo") == "true":
+            checked_at = self.diagnostics.now(timezone.utc).isoformat()
+            names = self.diagnostics.BETA_SELF_TEST_INTEGRATIONS
+            target = payload.integration.strip().lower() or "all"
+            if target != "all" and target not in names:
+                raise HTTPException(status_code=400, detail=f"Unsupported beta self-test target: {payload.integration}")
+            selected = names if target == "all" else (target,)
+            return {
+                "checked_at": checked_at,
+                "target": target,
+                "summary": {
+                    "verified_ready": len(selected),
+                    "partial": 0,
+                    "not_configured": 0,
+                    "failed": 0,
+                },
+                "results": [
+                    {
+                        "integration": name,
+                        "verdict": "verified_ready",
+                        "checks": [
+                            {"name": "configuration", "status": "pass", "detail": "Demo mode configured."},
+                            {"name": "auth_connection", "status": "pass", "detail": "Demo connection verified."},
+                            {"name": "metadata_read", "status": "pass", "detail": "Demo metadata readable."},
+                        ],
+                    }
+                    for name in selected
+                ],
+            }
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+
+        async def _probe_media_server(server: str) -> dict[str, Any]:
+            res = await self.test_sync_connection(MediaServerTestConnectionRequest(server=server), request)
+            return res if isinstance(res, dict) else {"status": "failed", "message": "Unexpected response."}
+
+        try:
+            return await self.diagnostics.run_beta_self_test(
+                payload.integration,
+                test_media_server=_probe_media_server,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     async def test_recovery_connection(
         self, payload: RecoveryConnectionTestRequest, request: Request

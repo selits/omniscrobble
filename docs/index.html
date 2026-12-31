@@ -327,6 +327,70 @@
                 return jsonResp({ status: 'ok', parsed: 2, imported: 2, duplicates: 0, excluded_privacy: 0, diary_count: 2 });
             }
 
+            if (path.endsWith('/api/onboarding/status')) {
+                return jsonResp({
+                    needs_setup: false,
+                    steps: { server_ready: true, tracker_ready: true, webhook_tested: true },
+                    enabled_servers: ['plex'],
+                    primary_tracker: 'trakt',
+                });
+            }
+
+            if (path.endsWith('/api/analytics/wrapped')) {
+                const period = url.searchParams.get('period') === 'year' ? 'year' : 'month';
+                const scale = period === 'year' ? 12 : 1;
+                return jsonResp({
+                    period,
+                    label: period === 'year' ? '2026' : 'December 2026',
+                    start_date: period === 'year' ? '2026-01-01' : '2026-12-01',
+                    end_date: '2026-12-31',
+                    profile: null,
+                    total_scrobbles: 24 * scale,
+                    movies_watched: 6 * scale,
+                    episodes_watched: 18 * scale,
+                    ratings_count: 4 * scale,
+                    watch_time_hours: 25 * scale,
+                    watch_time_formatted: `${25 * scale}h 0m`,
+                    cowatch_ratio_pct: 38,
+                    solo_hours: +(15.5 * scale).toFixed(1),
+                    cowatch_hours: +(9.5 * scale).toFixed(1),
+                    top_movies: [{ title: 'Dune: Part Two', count: 1 }, { title: 'Oppenheimer', count: 1 }],
+                    top_shows: [{ title: 'Severance', count: 6 }, { title: 'The Bear', count: 5 }],
+                    top_server: 'Plex',
+                    peak_day_of_week: 'Saturday',
+                    peak_hour: 21,
+                    longest_streak_days: 4,
+                });
+            }
+
+            if (path.endsWith('/api/diagnostics/self-test') && method === 'POST') {
+                const names = ['jellyfin', 'emby', 'anilist', 'mal', 'tmdb', 'letterboxd'];
+                return jsonResp({
+                    checked_at: new Date().toISOString(),
+                    target: 'all',
+                    summary: { verified_ready: names.length, partial: 0, not_configured: 0, failed: 0 },
+                    results: names.map(name => ({
+                        integration: name,
+                        verdict: 'verified_ready',
+                        checks: [
+                            { name: 'configuration', status: 'pass', detail: 'Demo mode configured.' },
+                            { name: 'auth_connection', status: 'pass', detail: 'Demo connection verified.' },
+                            { name: 'metadata_read', status: 'pass', detail: 'Demo metadata readable.' },
+                        ],
+                    })),
+                });
+            }
+
+            if (path.endsWith('/api/backup') && method === 'GET') {
+                return new Response(JSON.stringify({ demo: true }), {
+                    status: 200,
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Content-Disposition': 'attachment; filename="omniscrobble-backup-demo.json"',
+                    },
+                });
+            }
+
             if (path.includes('/api/match-overrides')) {
                 if (method === 'DELETE') {
                     const overrideId = decodeURIComponent(path.split('/').pop() || '');
@@ -1437,6 +1501,8 @@
         </section>
 
 
+
+
         <div id="active-playback-card" class="card" data-movie-threshold="90" data-episode-threshold="80"
             style="border-left: 4px solid #10b981; margin-bottom: 24px; display: block;">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
@@ -1973,6 +2039,7 @@
             </h3>
         </div>
         <div class="u-display-flex u-gap-6px u-align-items-center u-flex-wrap-wrap">
+            <button type="button" class="btn-sm" onclick="openWrappedModal()">✨ Wrapped</button>
             <button onclick="openWebhookDebuggerModal()" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-5px-10px u-font-size-11px u-font-weight-600 u-cursor-pointer u-display-inline-flex u-align-items-center u-gap-5px"><span>🔍</span><span>Webhook Inspector</span></button>
             <details class="analytics-export-controls u-background-bg-page u-border-1px-solid-334155 u-border-radius-6px u-padding-8px">
     <summary class="u-font-size-11px u-color-text-heading u-cursor-pointer">Export filtered activity or summary</summary>
@@ -2783,10 +2850,19 @@
             <div class="diagnostics-tabs" role="tablist" aria-label="Diagnostics">
                 <button id="diagnostics-tab-logs" class="btn-sm diagnostics-tab" role="tab" aria-selected="true" onclick="switchDiagnosticsTab('logs')">📜 Live Logs</button>
                 <button id="diagnostics-tab-inspector" class="btn-sm diagnostics-tab" role="tab" aria-selected="false" onclick="switchDiagnosticsTab('inspector')">🔍 Webhook Inspector</button>
+                <button id="diagnostics-tab-selftest" class="btn-sm diagnostics-tab" role="tab" aria-selected="false" onclick="switchDiagnosticsTab('selftest')">🧪 Beta Self-Test</button>
                 <button onclick="closeDiagnosticsDrawer()" class="btn-sm diagnostics-close" aria-label="Close diagnostics">&times;</button>
             </div>
             <section id="diagnostics-pane-logs" class="diagnostics-pane" role="tabpanel" aria-labelledby="diagnostics-tab-logs"></section>
             <section id="diagnostics-pane-inspector" class="diagnostics-pane" role="tabpanel" aria-labelledby="diagnostics-tab-inspector" hidden></section>
+            <section id="diagnostics-pane-selftest" class="diagnostics-pane" role="tabpanel" aria-labelledby="diagnostics-tab-selftest" hidden>
+                <div class="u-display-flex u-justify-content-space-between u-align-items-center u-flex-wrap-wrap u-gap-8px u-margin-bottom-12px">
+                    <p class="u-color-text-muted u-font-size-12px u-margin-0">Run read-only, non-destructive smoke tests across Community Beta integrations (Jellyfin, Emby, AniList, MAL, TMDb, Letterboxd).</p>
+                    <button type="button" class="btn-sm" onclick="runBetaSelfTest('all')">▶ Run All Self-Tests</button>
+                </div>
+                <div id="beta-selftest-status" class="u-font-size-12px u-color-text-muted u-margin-bottom-8px" aria-live="polite"></div>
+                <div id="beta-selftest-results" class="u-display-flex u-flex-direction-column u-gap-8px"></div>
+            </section>
         </div>
     </div>
     <!-- Server Logs Modal Content (moved into the diagnostics drawer on startup) -->
@@ -4994,6 +5070,24 @@
             <div class="u-display-flex u-justify-content-flex-end u-margin-top-16px u-padding-top-12px u-border-top-1px-solid-var-border-color">
                 <button type="button" onclick="closeShortcutsModal()" class="btn-sm u-background-btn-copy-bg u-color-accent-text u-font-weight-600 u-padding-8px-18px u-cursor-pointer">Got it</button>
             </div>
+        </div>
+    </div>
+
+    <!-- Monthly / Annual Wrapped Modal -->
+    <div id="wrapped-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="wrapped-modal-title" onclick="if(event.target===this)closeWrappedModal()">
+        <div class="modal-dialog modal-dialog-md">
+            <div class="u-display-flex u-justify-content-space-between u-align-items-center u-flex-wrap-wrap u-gap-8px u-margin-bottom-12px">
+                <h3 id="wrapped-modal-title" class="u-margin-0 u-font-size-18px u-color-text-main u-display-flex u-align-items-center u-gap-8px">
+                    <span>✨</span> Your Viewing Wrapped
+                </h3>
+                <div class="u-display-flex u-flex-wrap-wrap u-gap-6px u-align-items-center">
+                    <button type="button" id="wrapped-btn-month" class="btn-sm" onclick="loadWrappedSummary('month')">Monthly</button>
+                    <button type="button" id="wrapped-btn-year" class="btn-sm" onclick="loadWrappedSummary('year')">Annual</button>
+                    <button type="button" onclick="closeWrappedModal()" class="u-background-none u-border-none u-color-text-muted u-font-size-20px u-cursor-pointer" aria-label="Close Wrapped">&times;</button>
+                </div>
+            </div>
+            <div id="wrapped-label" class="u-font-size-13px u-color-text-muted u-margin-bottom-12px">Loading summary…</div>
+            <div id="wrapped-content" class="u-display-flex u-flex-direction-column u-gap-12px"></div>
         </div>
     </div>
 

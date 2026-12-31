@@ -2,7 +2,7 @@
 
 This document provides the complete API reference for **Omniscrobble**, including HTTP methods, paths, authorization requirements, payload structures, and sample responses.
 
-The application registers **223 method/path operations across 187 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
+The application registers **226 method/path operations across 190 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
 
 <p align="center">
   <a href="../README.md"><b>Overview</b></a> •
@@ -594,3 +594,13 @@ Watch lists are stored locally in `data/watch_lists.json` and remain independent
 Import and export remain admin-only and preserve the existing formats. Imported lists never transfer local ownership or access grants. TXT format uses `## List name` headings and `[movie]`, `[tv]`, or `[anime]` item lines. JSON retains IDs, ordering, tags, notes, and metadata; TXT retains list names, titles, types, years, tags, and notes while remaining able to read earlier TXT exports.
 
 Availability snapshots are stored per item with the last check time. The request endpoint requires an exact TMDb ID and delegates approval to the configured request service. Direct Radarr/Sonarr acquisition continues through the existing catalog selection dialog.
+
+### Onboarding, Wrapped, Encrypted Snapshots & Beta Self-Test (Phase 4)
+
+| Endpoint | Method | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| **`/api/onboarding/status`** | `GET` | Admin (or `?demo=true`) | Returns first-run setup checklist status (`needs_setup`, `steps.{server_ready,tracker_ready,webhook_tested}`, `enabled_servers`, `primary_tracker`). |
+| **`/api/analytics/wrapped`** | `GET` | Admin, Member (self), or `?demo=true` | Returns a privacy-shielded, Incognito-respecting Monthly (`period=month`) or Annual (`period=year`) viewing Wrapped summary with optional `year`, `month`, and admin-only `profile`. |
+| **`/api/diagnostics/self-test`** | `POST` | Admin (or `?demo=true`) | Runs strictly non-destructive, read-only smoke tests across Community Beta integrations (`jellyfin`, `emby`, `anilist`, `mal`, `tmdb`, `letterboxd`, or `all`). |
+| **`/api/notifications/digest`** | `POST` | Admin (or `?demo=true`) | Accepts optional `days` (`1..366`, default `7`) and admin-only `profile` query parameters for custom-window and per-member digests. |
+| **`/api/backup/snapshots`** | `POST` | Admin | Accepts optional `X-Backup-Passphrase` header to encrypt the stored local snapshot with AES-256-GCM. |
