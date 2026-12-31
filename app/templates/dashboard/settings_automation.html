@@ -119,6 +119,27 @@
                             </div>
                         </div>
                         <div class="u-border-top-1px-solid-334155 u-padding-top-10px">
+                            <div class="u-font-size-12px u-font-weight-600 u-color-text-heading u-margin-bottom-6px">Post-Watch *Arr Hygiene (Optional)</div>
+                            <div style="display: flex; flex-direction: column; gap: 6px;" class="u-margin-bottom-8px">
+                                <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-heading u-cursor-pointer">
+                                    <input type="checkbox" id="settings-hygiene-unmonitor-radarr" /> Unmonitor movie in Radarr after completion
+                                </label>
+                                <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-heading u-cursor-pointer">
+                                    <input type="checkbox" id="settings-hygiene-unmonitor-sonarr-ended" /> Unmonitor ended series in Sonarr after final episode watched
+                                </label>
+                            </div>
+                            <div class="u-display-grid u-grid-template-columns-1fr-1fr u-gap-8px">
+                                <div>
+                                    <label for="settings-hygiene-radarr-tag" class="u-display-block u-font-size-11px u-color-text-muted u-margin-bottom-4px">Radarr watched tag (optional)</label>
+                                    <input type="text" id="settings-hygiene-radarr-tag" maxlength="64" placeholder="e.g. watched" class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px" />
+                                </div>
+                                <div>
+                                    <label for="settings-hygiene-sonarr-tag" class="u-display-block u-font-size-11px u-color-text-muted u-margin-bottom-4px">Sonarr watched tag (optional)</label>
+                                    <input type="text" id="settings-hygiene-sonarr-tag" maxlength="64" placeholder="e.g. watched" class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px" />
+                                </div>
+                            </div>
+                        </div>
+                        <div class="u-border-top-1px-solid-334155 u-padding-top-10px">
                             <div class="u-font-size-12px u-font-weight-600 u-color-text-heading u-margin-bottom-6px">Content Bridge List Sources</div>
                             <div id="settings-arr-sources-list" class="u-display-flex u-flex-direction-column u-gap-6px u-margin-bottom-8px"></div>
                             <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">

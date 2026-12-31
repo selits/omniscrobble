@@ -386,9 +386,121 @@ class RadarrClient:
             logger.error(f"Failed to add movie to Radarr: {e}")
             return {"success": False, "error": str(e)}
 
+    async def ensure_tag(
+        self,
+        label: str,
+        *,
+        client: Optional[httpx.AsyncClient] = None,
+    ) -> int | None:
+        """Return existing Radarr tag ID (case-insensitive) or create a new tag."""
+        clean = str(label or "").strip()[:64]
+        if not clean or not self.is_configured:
+            return None
+        active = client or self.get_client()
+        lower = clean.lower()
+        for tag in await self.get_tags(client=active):
+            if str(tag.get("label") or "").strip().lower() == lower:
+                return _safe_int(tag.get("id"))
+        try:
+            resp = await active.post(f"{self.base_url}/api/v3/tag", headers=self._get_headers(), json={"label": clean})
+            if resp.status_code in (200, 201):
+                created = resp.json()
+                tid = created.get("id") if isinstance(created, dict) else None
+                return _safe_int(tid)
+        except Exception as exc:
+            logger.warning("Failed to create Radarr tag '%s': %s", clean, type(exc).__name__)
+        return None
+
+    async def apply_post_watch_hygiene(
+        self,
+        *,
+        tmdb_id: int | None = None,
+        imdb_id: str | None = None,
+        title: str = "",
+        year: int | None = None,
+        unmonitor: bool = False,
+        tag_label: str = "",
+        client: Optional[httpx.AsyncClient] = None,
+    ) -> dict[str, Any]:
+        """Optionally unmonitor and/or tag a watched movie in Radarr."""
+        if not self.is_configured or (not unmonitor and not str(tag_label or "").strip()):
+            return {"status": "skipped", "reason": "disabled_or_unconfigured"}
+        active = client or self.get_client()
+        movies = await self.get_movies(client=active)
+        norm_title = str(title or "").strip().lower()
+        norm_imdb = str(imdb_id or "").strip().lower()
+        target_tmdb = _safe_int(tmdb_id)
+        target_year = _safe_int(year)
+        match: dict[str, Any] | None = None
+        for movie in movies:
+            movie_tmdb = _safe_int(movie.get("tmdb_id") if movie.get("tmdb_id") is not None else movie.get("tmdbId"))
+            movie_imdb = str(movie.get("imdb_id") or movie.get("imdbId") or "").strip().lower()
+            if target_tmdb is not None and movie_tmdb is not None and movie_tmdb == target_tmdb:
+                match = movie
+                break
+            if norm_imdb and movie_imdb == norm_imdb:
+                match = movie
+                break
+        if match is None and norm_title and target_year is not None:
+            for movie in movies:
+                if (
+                    str(movie.get("title") or "").strip().lower() == norm_title
+                    and _safe_int(movie.get("year")) == target_year
+                ):
+                    match = movie
+                    break
+        movie_id = _safe_int(match.get("id")) if match is not None else None
+        if movie_id is None:
+            return {"status": "not_found"}
+
+        get_resp = await active.get(f"{self.base_url}/api/v3/movie/{movie_id}", headers=self._get_headers())
+        if get_resp.status_code != 200:
+            return {"status": "error", "http_status": get_resp.status_code}
+        payload = get_resp.json()
+        if not isinstance(payload, dict):
+            return {"status": "error", "reason": "invalid_payload"}
+
+        changed = False
+        unmonitored = False
+        if unmonitor and payload.get("monitored") is not False:
+            payload["monitored"] = False
+            changed = True
+            unmonitored = True
+        tag_id: int | None = None
+        if str(tag_label or "").strip():
+            tag_id = await self.ensure_tag(tag_label, client=active)
+            if tag_id is not None:
+                tags = [tid for t in (payload.get("tags") or []) if (tid := _safe_int(t)) is not None]
+                if tag_id not in tags:
+                    tags.append(tag_id)
+                    payload["tags"] = tags
+                    changed = True
+        if not changed:
+            return {"status": "unchanged", "movie_id": movie_id}
+        put_resp = await active.put(
+            f"{self.base_url}/api/v3/movie/{movie_id}",
+            headers=self._get_headers(),
+            json=payload,
+        )
+        if put_resp.status_code in (200, 202):
+            self.clear_cache()
+            return {"status": "updated", "movie_id": movie_id, "unmonitored": unmonitored, "tag_id": tag_id}
+        return {"status": "error", "http_status": put_resp.status_code}
+
     def clear_cache(self) -> None:
         self._cached_movies = []
         self._cache_timestamp = 0.0
+
+
+def _safe_int(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    raw = str(value).strip()
+    if raw.isdigit():
+        return int(raw)
+    return None
 
 
 # Expose parse_radarr_webhook for convenient client module access

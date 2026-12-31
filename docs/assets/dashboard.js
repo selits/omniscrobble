@@ -3726,7 +3726,7 @@ __registerModule('./settings_rules.js', (__exports, __require, __export) => {
 
 // ---- settings_trackers.js ----
 __registerModule('./settings_trackers.js', (__exports, __require, __export) => {
-    __export(__exports, { filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, getSyncCollectionRequestSeq: () => getSyncCollectionRequestSeq, renderSyncCollectionControl: () => renderSyncCollectionControl, resetSyncCollectionOverride: () => resetSyncCollectionOverride, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, saveSyncCollectionSetting: () => saveSyncCollectionSetting, toggleSyncCollectionFromSettings: () => toggleSyncCollectionFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings });
+    __export(__exports, { confirmLetterboxdCsvImport: () => confirmLetterboxdCsvImport, filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, getSyncCollectionRequestSeq: () => getSyncCollectionRequestSeq, previewLetterboxdImportFile: () => previewLetterboxdImportFile, renderSyncCollectionControl: () => renderSyncCollectionControl, resetSyncCollectionOverride: () => resetSyncCollectionOverride, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, saveSyncCollectionSetting: () => saveSyncCollectionSetting, toggleSyncCollectionFromSettings: () => toggleSyncCollectionFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings });
     const { apiFetch, isAdmin, isDemo } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
     const closeSettingsModal = (...__args) => __omniExports['./settings.js'].closeSettingsModal(...__args);
@@ -3738,6 +3738,7 @@ __registerModule('./settings_trackers.js', (__exports, __require, __export) => {
 
         let syncCollectionInfo = { override: null, environment: true, effective: true, source: 'environment' };
         let syncCollectionRequestSeq = 0;
+        let pendingLetterboxdCsv = '';
 
         function getSyncCollectionRequestSeq() {
             return syncCollectionRequestSeq;
@@ -4053,11 +4054,96 @@ __registerModule('./settings_trackers.js', (__exports, __require, __export) => {
                 alert('Error: ' + e.message);
             }
         }
+
+        async function previewLetterboxdImportFile(inputEl) {
+            const box = document.getElementById('letterboxd-import-preview');
+            const statusEl = document.getElementById('letterboxd-import-status');
+            const confirmBtn = document.getElementById('letterboxd-import-confirm-btn');
+            const file = inputEl?.files?.[0];
+            if (!file) return;
+            if (!isAdmin && !isDemo) {
+                inputEl.value = '';
+                openUnlockModal();
+                return;
+            }
+            if (file.size > 5 * 1024 * 1024) {
+                if (box) {
+                    box.classList.remove('u-display-none');
+                    box.style.display = 'flex';
+                }
+                if (statusEl) statusEl.textContent = 'CSV file exceeds the 5 MiB maximum size.';
+                if (confirmBtn) confirmBtn.disabled = true;
+                pendingLetterboxdCsv = '';
+                inputEl.value = '';
+                return;
+            }
+            pendingLetterboxdCsv = await file.text();
+            if (box) {
+                box.classList.remove('u-display-none');
+                box.style.display = 'flex';
+            }
+            if (statusEl) statusEl.textContent = 'Analyzing CSV...';
+            if (confirmBtn) confirmBtn.disabled = true;
+            try {
+                const url = isDemo ? '/api/letterboxd/import-preview?demo=true' : '/api/letterboxd/import-preview';
+                const res = await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ csv_content: pendingLetterboxdCsv }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    if (statusEl) statusEl.textContent = data.detail || 'Could not parse CSV.';
+                    pendingLetterboxdCsv = '';
+                    return;
+                }
+                const toImport = Number(data.to_import || 0);
+                const dupes = Number(data.duplicates || 0);
+                const excluded = Number(data.excluded_privacy || 0);
+                if (statusEl) {
+                    statusEl.textContent = `Parsed ${data.parsed || 0} row(s): ${toImport} new, ${dupes} duplicate(s), ${excluded} skipped (privacy).`;
+                }
+                if (confirmBtn) confirmBtn.disabled = toImport <= 0;
+            } catch (_err) {
+                if (statusEl) statusEl.textContent = 'Preview failed.';
+                pendingLetterboxdCsv = '';
+            }
+        }
+
+        async function confirmLetterboxdCsvImport(btn) {
+            const statusEl = document.getElementById('letterboxd-import-status');
+            if (!pendingLetterboxdCsv) return;
+            if (btn) btn.disabled = true;
+            if (statusEl) statusEl.textContent = 'Importing entries...';
+            try {
+                const url = isDemo ? '/api/letterboxd/import?demo=true' : '/api/letterboxd/import';
+                const res = await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ csv_content: pendingLetterboxdCsv }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    if (statusEl) statusEl.textContent = data.detail || 'Import failed.';
+                    if (btn) btn.disabled = false;
+                    return;
+                }
+                pendingLetterboxdCsv = '';
+                const fileInput = document.getElementById('letterboxd-import-file');
+                if (fileInput) fileInput.value = '';
+                if (statusEl) {
+                    statusEl.textContent = `Imported ${data.imported || 0} entry/entries (${data.duplicates || 0} duplicate(s) skipped). Diary total: ${data.diary_count || 0}.`;
+                }
+            } catch (_err) {
+                if (statusEl) statusEl.textContent = 'Import failed.';
+                if (btn) btn.disabled = false;
+            }
+        }
 });
 
 // ---- settings.js ----
 __registerModule('./settings.js', (__exports, __require, __export) => {
-    __export(__exports, { startWebhookListen: () => startWebhookListen, getCurrentSettingsData: () => getCurrentSettingsData, setCurrentSettingsData: () => setCurrentSettingsData, addArrListSource: () => addArrListSource, closeReconcileSettingsModal: () => closeReconcileSettingsModal, closeSettingsModal: () => closeSettingsModal, copySettingsField: () => copySettingsField, copyTautulliTemplate: () => copyTautulliTemplate, deleteArrListSource: () => deleteArrListSource, deleteMatchOverride: () => deleteMatchOverride, fetchSettingsModalData: () => fetchSettingsModalData, filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, loadArrListSources: () => loadArrListSources, loadMatchOverrides: () => loadMatchOverrides, openReconcileSettingsModal: () => openReconcileSettingsModal, openSettingsModal: () => openSettingsModal, previewFailureAlertPolicy: () => previewFailureAlertPolicy, previewNotificationRoute: () => previewNotificationRoute, refreshNotificationIncidents: () => refreshNotificationIncidents, registerServerWebhook: () => registerServerWebhook, resetExternalUrlOverride: () => resetExternalUrlOverride, resetFailureTrackerOverrides: () => resetFailureTrackerOverrides, resetNotificationIncident: () => resetNotificationIncident, resetSyncCollectionOverride: () => resetSyncCollectionOverride, updateFailureTrackerEffectiveLabels: () => updateFailureTrackerEffectiveLabels, saveAllSettingsFromModal: () => saveAllSettingsFromModal, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveReconcileSettings: () => saveReconcileSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, sendNotificationRoutePreview: () => sendNotificationRoutePreview, switchReconSettingsTab: () => switchReconSettingsTab, switchSettingsServerSubTab: () => switchSettingsServerSubTab, switchSettingsTab: () => switchSettingsTab, testNotificationChannel: () => testNotificationChannel, testReconcileConnection: () => testReconcileConnection, testSettingsArrConnection: () => testSettingsArrConnection, testSettingsServerConnection: () => testSettingsServerConnection, toggleReconTokenVisibility: () => toggleReconTokenVisibility, toggleServerFromSettings: () => toggleServerFromSettings, toggleSyncCollectionFromSettings: () => toggleSyncCollectionFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings, triggerKeepSafeSyncNow: () => triggerKeepSafeSyncNow, triggerUpcomingDropCheck: () => triggerUpcomingDropCheck, triggerWeeklyDigestNow: () => triggerWeeklyDigestNow });
+    __export(__exports, { startWebhookListen: () => startWebhookListen, getCurrentSettingsData: () => getCurrentSettingsData, setCurrentSettingsData: () => setCurrentSettingsData, addArrListSource: () => addArrListSource, closeReconcileSettingsModal: () => closeReconcileSettingsModal, closeSettingsModal: () => closeSettingsModal, confirmLetterboxdCsvImport: () => confirmLetterboxdCsvImport, copySettingsField: () => copySettingsField, copyTautulliTemplate: () => copyTautulliTemplate, deleteArrListSource: () => deleteArrListSource, deleteMatchOverride: () => deleteMatchOverride, fetchSettingsModalData: () => fetchSettingsModalData, filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, loadArrListSources: () => loadArrListSources, loadMatchOverrides: () => loadMatchOverrides, openReconcileSettingsModal: () => openReconcileSettingsModal, openSettingsModal: () => openSettingsModal, previewFailureAlertPolicy: () => previewFailureAlertPolicy, previewLetterboxdImportFile: () => previewLetterboxdImportFile, previewNotificationRoute: () => previewNotificationRoute, refreshNotificationIncidents: () => refreshNotificationIncidents, registerServerWebhook: () => registerServerWebhook, resetExternalUrlOverride: () => resetExternalUrlOverride, resetFailureTrackerOverrides: () => resetFailureTrackerOverrides, resetNotificationIncident: () => resetNotificationIncident, resetSyncCollectionOverride: () => resetSyncCollectionOverride, updateFailureTrackerEffectiveLabels: () => updateFailureTrackerEffectiveLabels, saveAllSettingsFromModal: () => saveAllSettingsFromModal, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveReconcileSettings: () => saveReconcileSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, sendNotificationRoutePreview: () => sendNotificationRoutePreview, switchReconSettingsTab: () => switchReconSettingsTab, switchSettingsServerSubTab: () => switchSettingsServerSubTab, switchSettingsTab: () => switchSettingsTab, testNotificationChannel: () => testNotificationChannel, testReconcileConnection: () => testReconcileConnection, testSettingsArrConnection: () => testSettingsArrConnection, testSettingsServerConnection: () => testSettingsServerConnection, toggleReconTokenVisibility: () => toggleReconTokenVisibility, toggleServerFromSettings: () => toggleServerFromSettings, toggleSyncCollectionFromSettings: () => toggleSyncCollectionFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings, triggerKeepSafeSyncNow: () => triggerKeepSafeSyncNow, triggerUpcomingDropCheck: () => triggerUpcomingDropCheck, triggerWeeklyDigestNow: () => triggerWeeklyDigestNow });
     const { openAccountModal } = __require('./accounts.js');
     const { apiFetch, apiJson, isAdmin, isDemo, isMember } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
@@ -4069,7 +4155,7 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
     const { FAILURE_ALERT_CATEGORIES, FAILURE_ALERT_DEFAULTS, FAILURE_TRACKERS, previewFailureAlertPolicy, previewNotificationRoute, refreshNotificationIncidents, resetFailureTrackerOverrides, resetNotificationIncident, sendNotificationRoutePreview, testNotificationChannel, triggerUpcomingDropCheck, triggerWeeklyDigestNow, updateFailureTrackerEffectiveLabels } = __require('./settings_notifications.js');
     const { closeReconcileSettingsModal, openReconcileSettingsModal, saveReconcileSettings, switchReconSettingsTab, testReconcileConnection, toggleReconTokenVisibility } = __require('./settings_reconcile.js');
     const { addArrListSource, copyTautulliTemplate, deleteArrListSource, deleteMatchOverride, loadArrListSources, loadMatchOverrides, triggerKeepSafeSyncNow } = __require('./settings_rules.js');
-    const { filterHubTrackers, filterSettingsTrackers, getSyncCollectionRequestSeq, renderSyncCollectionControl, resetSyncCollectionOverride, saveAniListFromSettings, saveMalFromSettings, saveSimklCredsAndStartPin, toggleSyncCollectionFromSettings, toggleTrackerFromSettings } = __require('./settings_trackers.js');
+    const { confirmLetterboxdCsvImport, filterHubTrackers, filterSettingsTrackers, getSyncCollectionRequestSeq, previewLetterboxdImportFile, renderSyncCollectionControl, resetSyncCollectionOverride, saveAniListFromSettings, saveMalFromSettings, saveSimklCredsAndStartPin, toggleSyncCollectionFromSettings, toggleTrackerFromSettings } = __require('./settings_trackers.js');
 
 
         let listenController;
@@ -4503,6 +4589,17 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                 if (queueSafetyTime) queueSafetyTime.value = String(notifs.queue_safety_check_time || '');
                 if (queueSafetyTz) queueSafetyTz.value = String(notifs.queue_safety_check_timezone || 'UTC');
                 const keepSafe = data.keep_safe || {};
+                const primaryTrackerEl = document.getElementById('settings-primary-tracker');
+                if (primaryTrackerEl) primaryTrackerEl.value = String(data.primary_tracker || 'auto');
+                const hygiene = data.post_watch_hygiene || {};
+                const hRadarrUnmon = document.getElementById('settings-hygiene-unmonitor-radarr');
+                const hSonarrUnmon = document.getElementById('settings-hygiene-unmonitor-sonarr-ended');
+                const hRadarrTag = document.getElementById('settings-hygiene-radarr-tag');
+                const hSonarrTag = document.getElementById('settings-hygiene-sonarr-tag');
+                if (hRadarrUnmon) hRadarrUnmon.checked = Boolean(hygiene.unmonitor_radarr_on_watch);
+                if (hSonarrUnmon) hSonarrUnmon.checked = Boolean(hygiene.unmonitor_sonarr_ended_on_watch);
+                if (hRadarrTag) hRadarrTag.value = String(hygiene.radarr_watched_tag || '');
+                if (hSonarrTag) hSonarrTag.value = String(hygiene.sonarr_watched_tag || '');
                 const ksEnabled = document.getElementById('settings-keep-safe-enabled');
                 const ksLabel = document.getElementById('settings-keep-safe-label');
                 const ksSource = document.getElementById('settings-keep-safe-source-type');
@@ -4720,6 +4817,13 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                         mdblist_url: document.getElementById('settings-keep-safe-mdblist-url')?.value.trim() || '',
                         sync_time: document.getElementById('settings-keep-safe-sync-time')?.value.trim() || '02:45',
                         sync_timezone: document.getElementById('settings-keep-safe-sync-timezone')?.value.trim() || 'UTC',
+                    },
+                    primary_tracker: document.getElementById('settings-primary-tracker')?.value || 'auto',
+                    post_watch_hygiene: {
+                        unmonitor_radarr_on_watch: Boolean(document.getElementById('settings-hygiene-unmonitor-radarr')?.checked),
+                        unmonitor_sonarr_ended_on_watch: Boolean(document.getElementById('settings-hygiene-unmonitor-sonarr-ended')?.checked),
+                        radarr_watched_tag: document.getElementById('settings-hygiene-radarr-tag')?.value.trim() || '',
+                        sonarr_watched_tag: document.getElementById('settings-hygiene-sonarr-tag')?.value.trim() || '',
                     },
                     backup_retention_count: Math.max(1, Math.min(50, parseInt(document.getElementById('settings-backup-retention-count')?.value, 10) || 5)),
                     anime_auto_detect: Boolean(document.getElementById('settings-anime-auto-detect')?.checked),

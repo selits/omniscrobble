@@ -1003,6 +1003,13 @@ def render_static_demo() -> tuple[dict[str, str], str]:
                     sync_time: "02:45",
                     sync_timezone: "UTC"
                 }},
+                primary_tracker: "auto",
+                post_watch_hygiene: {{
+                    unmonitor_radarr_on_watch: false,
+                    unmonitor_sonarr_ended_on_watch: false,
+                    radarr_watched_tag: "",
+                    sonarr_watched_tag: ""
+                }},
                 trackers: {{ trakt: true, simkl: true, anilist: true, mal: true, tmdb: true, letterboxd: true }},
                 tracker_states: {{
                     trakt: 'active', simkl: 'active', anilist: 'active', mal: 'active',
@@ -1166,6 +1173,14 @@ def render_static_demo() -> tuple[dict[str, str], str]:
                     return jsonResp({{ status: 'ok', sources: clientState.arrSources }});
                 }}
                 return jsonResp({{ sources: clientState.arrSources }});
+            }}
+
+            if (path.endsWith('/api/letterboxd/import-preview') && method === 'POST') {{
+                return jsonResp({{ parsed: 2, to_import: 2, duplicates: 0, excluded_privacy: 0, sample: [] }});
+            }}
+
+            if (path.endsWith('/api/letterboxd/import') && method === 'POST') {{
+                return jsonResp({{ status: 'ok', parsed: 2, imported: 2, duplicates: 0, excluded_privacy: 0, diary_count: 2 }});
             }}
 
             if (path.includes('/api/match-overrides')) {{

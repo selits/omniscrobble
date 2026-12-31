@@ -394,6 +394,24 @@ OVERSEERR_ENABLED=true
 > [!TIP]
 > When `OVERSEERR_ENABLED=true`, watchlist items are routed to Overseerr/Jellyseerr. If a show or movie already exists or Overseerr is disabled, Omniscrobble automatically falls back to direct Sonarr/Radarr dispatch.
 
+### Post-Watch *Arr Hygiene (Opt-In)
+
+Optionally unmonitor or tag movies in Radarr and ended, fully watched series in Sonarr after the **primary viewer** completes playback (all disabled by default):
+
+```ini
+# Unmonitor movies in Radarr once watched by the primary viewer
+POST_WATCH_UNMONITOR_RADARR=false
+
+# Unmonitor ended series in Sonarr once the primary viewer finishes the final episode
+POST_WATCH_UNMONITOR_SONARR_ENDED=false
+
+# Optional tag labels applied in Radarr / Sonarr (leave blank to disable tagging)
+POST_WATCH_RADARR_TAG=
+POST_WATCH_SONARR_TAG=
+```
+
+These settings can also be toggled live from **Settings Hub &rarr; Automation**.
+
 ---
 
 ## 4. Tracker Developer Applications & OAuth Setup
@@ -541,6 +559,17 @@ Sync your watch history, watchlist, and star ratings directly with TMDb.
    # Optional: v4 Bearer token
    TMDB_READ_ACCESS_TOKEN=your_v4_read_access_token
    ```
+
+### Primary Tracker Preference (Trakt-Optional Mode)
+
+Omniscrobble can run with any configured tracker as the primary destination (without requiring Trakt):
+
+```ini
+# Preferred primary tracker: auto | trakt | simkl | anilist | mal | tmdb | letterboxd
+PRIMARY_TRACKER=auto
+```
+
+When set to `auto`, Omniscrobble selects the first active tracker (preferring Trakt if authenticated). You can change this at runtime in **Settings Hub &rarr; Trackers**.
 
 ---
 
@@ -847,6 +876,11 @@ URL, token notifications provide manual instructions and omit action links.
 | **`NOTIFY_ON_QUEUE_STALLED`** | `true` | Boolean | **Yes** | Dispatches a privacy-safe daily operational alert (aggregate counts only, no titles or usernames) when offline queue items are failed, awaiting confirmation, or pending longer than `QUEUE_STALLED_PENDING_MINUTES`. |
 | **`NOTIFY_ON_TOKEN_EXPIRY`** | `true` | Boolean | **Yes** | Dispatches daily token expiration alerts when Trakt or Simkl OAuth tokens need reauthorization. |
 | **`NOTIFY_ON_UPCOMING_DROPS`** | `false` | Boolean | **Yes** | Dispatches deduplicated notifications every 6 hours (via the **Weekly Digest / `digest`** notification route) for upcoming Sonarr season premieres (`E01`) and Co-Watch episode drops (Incognito-filtered, respects hidden Up Next shows). |
+| **`PRIMARY_TRACKER`** | `auto` | Enum | **Yes** | Preferred primary tracker (`auto`, `trakt`, `simkl`, `anilist`, `mal`, `tmdb`, `letterboxd`). Allows Trakt-optional operation with any active tracker. |
+| **`POST_WATCH_UNMONITOR_RADARR`** | `false` | Boolean | **Yes** | Opt-in: unmonitor a movie in Radarr after an eligible completed watch. |
+| **`POST_WATCH_UNMONITOR_SONARR_ENDED`** | `false` | Boolean | **Yes** | Opt-in: unmonitor an `ended` series in Sonarr after its final episode is watched. |
+| **`POST_WATCH_RADARR_TAG`** | `""` | String | **Yes** | Opt-in tag label (created automatically if missing) applied to watched movies in Radarr. |
+| **`POST_WATCH_SONARR_TAG`** | `""` | String | **Yes** | Opt-in tag label (created automatically if missing) applied to completed ended series in Sonarr. |
 
 ---
 

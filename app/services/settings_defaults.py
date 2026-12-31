@@ -5,6 +5,7 @@ from pathlib import Path
 
 from app.config import Config
 from app.services.settings_domains import (
+    ALLOWED_PRIMARY_TRACKERS,
     BACKUP_SCHEDULE_INTERVAL_MAX_HOURS,
     BACKUP_SCHEDULE_INTERVAL_MIN_HOURS,
     FAILURE_TRACKERS,
@@ -18,6 +19,7 @@ from app.services.settings_domains import (
     KeepSafeSettings,
     MediaRules,
     NotificationSettings,
+    PostWatchHygieneSettings,
     ReconciliationSettings,
     SessionPollingSettings,
 )
@@ -124,6 +126,22 @@ def default_keep_safe(config: type[Config]) -> KeepSafeSettings:
         "mdblist_url": str(getattr(config, "KEEP_SAFE_MDBLIST_URL", "") or "").strip(),
         "sync_time": str(getattr(config, "KEEP_SAFE_SYNC_TIME", "02:45") or "02:45").strip() or "02:45",
         "sync_timezone": str(getattr(config, "KEEP_SAFE_SYNC_TIMEZONE", "UTC") or "UTC").strip() or "UTC",
+    }
+
+
+def default_primary_tracker(config: type[Config]) -> str:
+    """Detect initial preferred primary tracker from Config (defaults to 'auto')."""
+    raw = str(getattr(config, "PRIMARY_TRACKER", "auto") or "auto").strip().lower()
+    return raw if raw in ALLOWED_PRIMARY_TRACKERS else "auto"
+
+
+def default_post_watch_hygiene(config: type[Config]) -> PostWatchHygieneSettings:
+    """Detect initial opt-in post-watch *Arr hygiene settings from Config."""
+    return {
+        "unmonitor_radarr_on_watch": bool(getattr(config, "POST_WATCH_UNMONITOR_RADARR", False)),
+        "unmonitor_sonarr_ended_on_watch": bool(getattr(config, "POST_WATCH_UNMONITOR_SONARR_ENDED", False)),
+        "radarr_watched_tag": str(getattr(config, "POST_WATCH_RADARR_TAG", "") or "").strip()[:64],
+        "sonarr_watched_tag": str(getattr(config, "POST_WATCH_SONARR_TAG", "") or "").strip()[:64],
     }
 
 

@@ -88,6 +88,11 @@ class Config:
     KEEP_SAFE_SOURCE_TYPE: str
     KEEP_SAFE_LIST_SLUG: str
     KEEP_SAFE_LIST_USERNAME: str
+    PRIMARY_TRACKER: str
+    POST_WATCH_UNMONITOR_RADARR: bool
+    POST_WATCH_UNMONITOR_SONARR_ENDED: bool
+    POST_WATCH_RADARR_TAG: str
+    POST_WATCH_SONARR_TAG: str
     KEEP_SAFE_MDBLIST_URL: str
     KEEP_SAFE_SYNC_TIME: str
     KEEP_SAFE_SYNC_TIMEZONE: str
@@ -290,6 +295,22 @@ class Config:
         cls.QUEUE_SAFETY_CHECK_TIMEZONE = resolve_timezone_name(os.getenv("QUEUE_SAFETY_CHECK_TIMEZONE", "UTC"))
         cls.KEEP_SAFE_ENABLED = os.getenv("KEEP_SAFE_ENABLED", "false").lower() in ("true", "1", "yes")
         cls.KEEP_SAFE_LABEL = os.getenv("KEEP_SAFE_LABEL", "keep").strip() or "keep"
+        raw_primary = os.getenv("PRIMARY_TRACKER", "auto").strip().lower()
+        cls.PRIMARY_TRACKER = (
+            raw_primary if raw_primary in {"auto", "trakt", "simkl", "anilist", "mal", "tmdb", "letterboxd"} else "auto"
+        )
+        cls.POST_WATCH_UNMONITOR_RADARR = os.getenv("POST_WATCH_UNMONITOR_RADARR", "false").lower() in (
+            "true",
+            "1",
+            "yes",
+        )
+        cls.POST_WATCH_UNMONITOR_SONARR_ENDED = os.getenv("POST_WATCH_UNMONITOR_SONARR_ENDED", "false").lower() in (
+            "true",
+            "1",
+            "yes",
+        )
+        cls.POST_WATCH_RADARR_TAG = os.getenv("POST_WATCH_RADARR_TAG", "").strip()[:64]
+        cls.POST_WATCH_SONARR_TAG = os.getenv("POST_WATCH_SONARR_TAG", "").strip()[:64]
         keep_safe_src = os.getenv("KEEP_SAFE_SOURCE_TYPE", "").strip().lower()
         cls.KEEP_SAFE_SOURCE_TYPE = (
             keep_safe_src

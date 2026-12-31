@@ -18,12 +18,15 @@ from app.services.settings_defaults import (
     default_credentials,
     default_keep_safe,
     default_notifications,
+    default_post_watch_hygiene,
+    default_primary_tracker,
     default_reconciliation,
     default_rules,
     default_servers,
     default_session_polling,
 )
 from app.services.settings_domains import (
+    ALLOWED_PRIMARY_TRACKERS,
     ARR_WATCHLIST_INTERVAL_MAX,
     BACKUP_RETENTION_MAX,
     BACKUP_RETENTION_MIN,
@@ -100,6 +103,8 @@ class SettingsManager:
             "multi_server_mirroring": bool(getattr(self.config, "MULTI_SERVER_MIRRORING", False)),
             "external_url": "",
             "sync_collection": None,
+            "primary_tracker": default_primary_tracker(self.config),
+            "post_watch_hygiene": default_post_watch_hygiene(self.config),
             "up_next_hidden_shows": [],
             "up_next_notified_drops": [],
         }
@@ -887,6 +892,51 @@ class SettingsManager:
         self._save_settings()
         return list(self._settings["up_next_notified_drops"])
 
+    def get_primary_tracker(self) -> str:
+        """Return configured primary tracker preference ('auto' or a tracker key)."""
+        with self._lock:
+            val = str(self._settings.get("primary_tracker", "auto") or "auto").strip().lower()
+            return val if val in ALLOWED_PRIMARY_TRACKERS else "auto"
+
+    @persisted_mutation("_settings", RuntimeError)
+    def set_primary_tracker(self, tracker: str) -> str:
+        """Update and persist the primary tracker preference."""
+        norm = str(tracker or "auto").strip().lower()
+        if norm not in ALLOWED_PRIMARY_TRACKERS:
+            raise ValueError(f"Unsupported primary tracker: {tracker}")
+        self._settings["primary_tracker"] = norm
+        self._save_settings()
+        return norm
+
+    def get_post_watch_hygiene_settings(self) -> dict[str, Any]:
+        """Return opt-in post-watch *Arr hygiene settings."""
+        with self._lock:
+            defaults = default_post_watch_hygiene(self.config)
+            current = self._settings.get("post_watch_hygiene")
+            res: dict[str, Any] = dict(defaults)
+            if isinstance(current, dict):
+                for key in (
+                    "unmonitor_radarr_on_watch",
+                    "unmonitor_sonarr_ended_on_watch",
+                    "radarr_watched_tag",
+                    "sonarr_watched_tag",
+                ):
+                    if key in current and current[key] is not None:
+                        res[key] = current[key]
+            return res
+
+    @persisted_mutation("_settings", RuntimeError)
+    def update_post_watch_hygiene_settings(self, updates: dict[str, Any]) -> dict[str, Any]:
+        """Validate, update, and persist opt-in post-watch *Arr hygiene settings."""
+        from app.services.settings_domains import post_watch_hygiene_fields
+
+        validated = post_watch_hygiene_fields(updates)
+        current = self.get_post_watch_hygiene_settings()
+        current.update(validated)
+        self._settings["post_watch_hygiene"] = current
+        self._save_settings()
+        return dict(current)
+
     @persisted_mutation("_settings", RuntimeError)
     def update_rules_settings(self, data: dict[str, Any]) -> dict[str, Any]:
         """Updates dynamic scrobble rules and filters and persists to disk."""
@@ -1028,6 +1078,8 @@ class SettingsManager:
             "notifications": self.get_notifications(mask=mask_token),
             "backup_schedule": self.get_backup_schedule_settings(),
             "keep_safe": self.get_keep_safe_settings(),
+            "primary_tracker": self.get_primary_tracker(),
+            "post_watch_hygiene": self.get_post_watch_hygiene_settings(),
             "session_polling": self.get_session_polling_settings(),
             "logs": self.get_log_archive_settings(),
             "multi_server_mirroring": self.is_multi_server_mirroring_enabled(),
@@ -1274,6 +1326,12 @@ class SettingsManager:
 
         if "keep_safe" in data and isinstance(data["keep_safe"], dict):
             self.update_keep_safe_settings(data["keep_safe"])
+
+        if "primary_tracker" in data and isinstance(data["primary_tracker"], str):
+            self.set_primary_tracker(data["primary_tracker"])
+
+        if "post_watch_hygiene" in data and isinstance(data["post_watch_hygiene"], dict):
+            self.update_post_watch_hygiene_settings(data["post_watch_hygiene"])
 
         if "session_polling" in data and isinstance(data["session_polling"], dict):
             self.update_session_polling_settings(data["session_polling"])

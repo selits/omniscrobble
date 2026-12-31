@@ -5,6 +5,7 @@ from copy import deepcopy
 from typing import Any
 
 from app.services.settings_domains import (
+    ALLOWED_PRIMARY_TRACKERS,
     BACKUP_SCHEDULE_INTERVAL_MAX_HOURS,
     BACKUP_SCHEDULE_INTERVAL_MIN_HOURS,
     SESSION_POLLING_INTERVAL_MAX_SECONDS,
@@ -18,6 +19,7 @@ from app.services.settings_domains import (
     ReconciliationSettings,
     SessionPollingSettings,
     notification_fields,
+    post_watch_hygiene_fields,
     toggle_settings,
     validate_credential,
     validate_fields,
@@ -173,5 +175,15 @@ def migrate_settings(
                 seen_drops.add(cleaned)
                 sanitized_drops.append(cleaned)
         state["up_next_notified_drops"] = sanitized_drops[-200:]
+    raw_primary = document.get("primary_tracker")
+    if isinstance(raw_primary, str):
+        norm_primary = raw_primary.strip().lower()
+        if norm_primary in ALLOWED_PRIMARY_TRACKERS:
+            state["primary_tracker"] = norm_primary
+    raw_hygiene = document.get("post_watch_hygiene")
+    if isinstance(raw_hygiene, dict):
+        hygiene = dict(state.get("post_watch_hygiene") or {})
+        hygiene.update(post_watch_hygiene_fields(raw_hygiene))
+        state["post_watch_hygiene"] = hygiene
     version = document.get("schema_version", 0)
     return state, version if type(version) is int else None

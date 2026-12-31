@@ -1059,6 +1059,7 @@ class ProductionRuntime:
             tmdb=self.tmdb,
             letterboxd=self.letterboxd,
             refresh_expired_diary_snapshot=self.refresh_diary_snapshot_if_expired,
+            on_diary_mutated=self.refresh_diary_snapshot,
         )
         self.app.include_router(
             create_integrations_router(
@@ -1086,6 +1087,8 @@ class ProductionRuntime:
                     "get_letterboxd_status": self.tracker_diagnostics_handlers.get_letterboxd_status,
                     "export_letterboxd_csv": self.tracker_diagnostics_handlers.export_letterboxd_csv,
                     "get_letterboxd_diary": self.tracker_diagnostics_handlers.get_letterboxd_diary,
+                    "preview_letterboxd_csv_import": self.tracker_diagnostics_handlers.preview_letterboxd_csv_import,
+                    "import_letterboxd_csv": self.tracker_diagnostics_handlers.import_letterboxd_csv,
                 }
             )
         )
@@ -4488,6 +4491,12 @@ self.addEventListener('fetch', (event) => {{
 
     async def get_letterboxd_diary(self, request: Request) -> Any:
         return await self.tracker_diagnostics_handlers.get_letterboxd_diary(request)
+
+    async def preview_letterboxd_csv_import(self, payload: Any, request: Request) -> Any:
+        return await self.tracker_diagnostics_handlers.preview_letterboxd_csv_import(payload, request)
+
+    async def import_letterboxd_csv(self, payload: Any, request: Request) -> Any:
+        return await self.tracker_diagnostics_handlers.import_letterboxd_csv(payload, request)
 
     def get_listen_status(self, request: Request, since: float | None = None, after: int | None = None) -> Any:
         return self._webhooks_handlers().get_listen_status(request, since, after)

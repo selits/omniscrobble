@@ -8,6 +8,23 @@
                         <button type="button" class="btn-sm settings-trk-cat-btn u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-border-radius-4px u-cursor-pointer" data-cat="social_diary" onclick="filterSettingsTrackers('social_diary', this)">Social Diaries (1)</button>
                     </div>
 
+                    <!-- Primary Tracker Preference (Trakt-Optional Mode) -->
+                    <div id="settings-primary-tracker-row" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px-12px">
+                        <div>
+                            <label for="settings-primary-tracker" class="u-font-size-12px u-font-weight-600 u-color-text-heading">Primary Tracker</label>
+                            <div class="u-font-size-11px u-color-text-muted">Trakt is optional — pick any active tracker or Auto.</div>
+                        </div>
+                        <select id="settings-primary-tracker" class="u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-10px u-color-text-main u-font-size-12px">
+                            <option value="auto">Auto (first active)</option>
+                            <option value="trakt">Trakt.tv</option>
+                            <option value="simkl">Simkl</option>
+                            <option value="anilist">AniList</option>
+                            <option value="mal">MyAnimeList</option>
+                            <option value="tmdb">TMDb</option>
+                            <option value="letterboxd">Letterboxd</option>
+                        </select>
+                    </div>
+
                     <!-- Trakt Card -->
                     <div id="settings-section-trakt" data-tracker-cat="universal" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
                         <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-8px">
@@ -193,7 +210,15 @@
                         </label>
                         <div class="u-display-flex u-gap-8px u-flex-wrap-wrap u-align-items-center">
                             <a href="{{ROOT_PATH}}/api/letterboxd/export" class="btn-sm u-background-00e054 u-color-0f172a u-text-decoration-none u-font-weight-600 u-padding-6px-14px">📥 1-Click Export CSV</a>
+                            <label class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px u-cursor-pointer" style="display: inline-flex; align-items: center; gap: 4px;">
+                                📤 Import CSV
+                                <input type="file" id="letterboxd-import-file" accept=".csv,text/csv" style="display: none;" onchange="previewLetterboxdImportFile(this)" />
+                            </label>
                             <button type="button" id="settings-trk-toggle-btn-letterboxd" onclick="toggleTrackerFromSettings('letterboxd')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Configure</button>
+                        </div>
+                        <div id="letterboxd-import-preview" class="u-display-none u-margin-top-8px u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-6px u-padding-8px-10px" style="display: none; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;">
+                            <span id="letterboxd-import-status" class="u-font-size-11px u-color-text-main" aria-live="polite"></span>
+                            <button type="button" id="letterboxd-import-confirm-btn" class="btn-sm u-background-accent-color u-color-accent-text u-font-weight-600 u-padding-4px-10px" onclick="confirmLetterboxdCsvImport(this)">Confirm Import</button>
                         </div>
                     </div>
 

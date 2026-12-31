@@ -179,6 +179,18 @@ class EligibilityPolicy:
                 if not decision.eligible:
                     return decision
             return decision
+        if context is not None and context.source.service == "letterboxd_import":
+            decision = self.media(media)
+            if not decision.eligible:
+                return decision
+            # Imported CSV rows lack media-server duration/library/path evidence,
+            # so skip filter-evidence checks while still enforcing Incognito privacy.
+            effective_time = occurred_at if occurred_at is not None else context.timing.occurred_at
+            for item in context.media or (media,):
+                decision = self._saved_privacy(item, effective_time)
+                if not decision.eligible:
+                    return decision
+            return decision
         candidate = media.model_copy()
         candidate._requires_filter_evidence = True
         decision = self.media(candidate)

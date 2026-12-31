@@ -47,6 +47,8 @@ class SettingsUpdateRequest(BaseModel):
     notifications: Optional[dict[str, Any]] = None
     backup_schedule: Optional[dict[str, Any]] = None
     keep_safe: Optional[dict[str, Any]] = None
+    primary_tracker: Optional[str] = None
+    post_watch_hygiene: Optional[dict[str, Any]] = None
     session_polling: Optional[dict[str, Any]] = None
     logs: Optional[dict[str, int]] = None
     multi_server_mirroring: Optional[bool] = None
@@ -117,6 +119,13 @@ def _demo_settings_payload() -> dict[str, Any]:
             "mdblist_url": "",
             "sync_time": "02:45",
             "sync_timezone": "UTC",
+        },
+        "primary_tracker": "auto",
+        "post_watch_hygiene": {
+            "unmonitor_radarr_on_watch": False,
+            "unmonitor_sonarr_ended_on_watch": False,
+            "radarr_watched_tag": "",
+            "sonarr_watched_tag": "",
         },
         "backup_retention_count": 5,
         "session_polling": {

@@ -42,9 +42,11 @@
             triggerKeepSafeSyncNow,
         } from './settings_rules.js';
         import {
+            confirmLetterboxdCsvImport,
             filterHubTrackers,
             filterSettingsTrackers,
             getSyncCollectionRequestSeq,
+            previewLetterboxdImportFile,
             renderSyncCollectionControl,
             resetSyncCollectionOverride,
             saveAniListFromSettings,
@@ -485,6 +487,17 @@
                 if (queueSafetyTime) queueSafetyTime.value = String(notifs.queue_safety_check_time || '');
                 if (queueSafetyTz) queueSafetyTz.value = String(notifs.queue_safety_check_timezone || 'UTC');
                 const keepSafe = data.keep_safe || {};
+                const primaryTrackerEl = document.getElementById('settings-primary-tracker');
+                if (primaryTrackerEl) primaryTrackerEl.value = String(data.primary_tracker || 'auto');
+                const hygiene = data.post_watch_hygiene || {};
+                const hRadarrUnmon = document.getElementById('settings-hygiene-unmonitor-radarr');
+                const hSonarrUnmon = document.getElementById('settings-hygiene-unmonitor-sonarr-ended');
+                const hRadarrTag = document.getElementById('settings-hygiene-radarr-tag');
+                const hSonarrTag = document.getElementById('settings-hygiene-sonarr-tag');
+                if (hRadarrUnmon) hRadarrUnmon.checked = Boolean(hygiene.unmonitor_radarr_on_watch);
+                if (hSonarrUnmon) hSonarrUnmon.checked = Boolean(hygiene.unmonitor_sonarr_ended_on_watch);
+                if (hRadarrTag) hRadarrTag.value = String(hygiene.radarr_watched_tag || '');
+                if (hSonarrTag) hSonarrTag.value = String(hygiene.sonarr_watched_tag || '');
                 const ksEnabled = document.getElementById('settings-keep-safe-enabled');
                 const ksLabel = document.getElementById('settings-keep-safe-label');
                 const ksSource = document.getElementById('settings-keep-safe-source-type');
@@ -702,6 +715,13 @@
                         mdblist_url: document.getElementById('settings-keep-safe-mdblist-url')?.value.trim() || '',
                         sync_time: document.getElementById('settings-keep-safe-sync-time')?.value.trim() || '02:45',
                         sync_timezone: document.getElementById('settings-keep-safe-sync-timezone')?.value.trim() || 'UTC',
+                    },
+                    primary_tracker: document.getElementById('settings-primary-tracker')?.value || 'auto',
+                    post_watch_hygiene: {
+                        unmonitor_radarr_on_watch: Boolean(document.getElementById('settings-hygiene-unmonitor-radarr')?.checked),
+                        unmonitor_sonarr_ended_on_watch: Boolean(document.getElementById('settings-hygiene-unmonitor-sonarr-ended')?.checked),
+                        radarr_watched_tag: document.getElementById('settings-hygiene-radarr-tag')?.value.trim() || '',
+                        sonarr_watched_tag: document.getElementById('settings-hygiene-sonarr-tag')?.value.trim() || '',
                     },
                     backup_retention_count: Math.max(1, Math.min(50, parseInt(document.getElementById('settings-backup-retention-count')?.value, 10) || 5)),
                     anime_auto_detect: Boolean(document.getElementById('settings-anime-auto-detect')?.checked),
@@ -1128,6 +1148,7 @@
             addArrListSource,
             closeReconcileSettingsModal,
             closeSettingsModal,
+            confirmLetterboxdCsvImport,
             copySettingsField,
             copyTautulliTemplate,
             deleteArrListSource,
@@ -1140,6 +1161,7 @@
             openReconcileSettingsModal,
             openSettingsModal,
             previewFailureAlertPolicy,
+            previewLetterboxdImportFile,
             previewNotificationRoute,
             refreshNotificationIncidents,
             registerServerWebhook,

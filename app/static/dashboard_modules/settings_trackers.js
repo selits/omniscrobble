@@ -10,6 +10,7 @@
 
         let syncCollectionInfo = { override: null, environment: true, effective: true, source: 'environment' };
         let syncCollectionRequestSeq = 0;
+        let pendingLetterboxdCsv = '';
 
         function getSyncCollectionRequestSeq() {
             return syncCollectionRequestSeq;
@@ -326,10 +327,97 @@
             }
         }
 
+        async function previewLetterboxdImportFile(inputEl) {
+            const box = document.getElementById('letterboxd-import-preview');
+            const statusEl = document.getElementById('letterboxd-import-status');
+            const confirmBtn = document.getElementById('letterboxd-import-confirm-btn');
+            const file = inputEl?.files?.[0];
+            if (!file) return;
+            if (!isAdmin && !isDemo) {
+                inputEl.value = '';
+                openUnlockModal();
+                return;
+            }
+            if (file.size > 5 * 1024 * 1024) {
+                if (box) {
+                    box.classList.remove('u-display-none');
+                    box.style.display = 'flex';
+                }
+                if (statusEl) statusEl.textContent = 'CSV file exceeds the 5 MiB maximum size.';
+                if (confirmBtn) confirmBtn.disabled = true;
+                pendingLetterboxdCsv = '';
+                inputEl.value = '';
+                return;
+            }
+            pendingLetterboxdCsv = await file.text();
+            if (box) {
+                box.classList.remove('u-display-none');
+                box.style.display = 'flex';
+            }
+            if (statusEl) statusEl.textContent = 'Analyzing CSV...';
+            if (confirmBtn) confirmBtn.disabled = true;
+            try {
+                const url = isDemo ? '/api/letterboxd/import-preview?demo=true' : '/api/letterboxd/import-preview';
+                const res = await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ csv_content: pendingLetterboxdCsv }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    if (statusEl) statusEl.textContent = data.detail || 'Could not parse CSV.';
+                    pendingLetterboxdCsv = '';
+                    return;
+                }
+                const toImport = Number(data.to_import || 0);
+                const dupes = Number(data.duplicates || 0);
+                const excluded = Number(data.excluded_privacy || 0);
+                if (statusEl) {
+                    statusEl.textContent = `Parsed ${data.parsed || 0} row(s): ${toImport} new, ${dupes} duplicate(s), ${excluded} skipped (privacy).`;
+                }
+                if (confirmBtn) confirmBtn.disabled = toImport <= 0;
+            } catch (_err) {
+                if (statusEl) statusEl.textContent = 'Preview failed.';
+                pendingLetterboxdCsv = '';
+            }
+        }
+
+        async function confirmLetterboxdCsvImport(btn) {
+            const statusEl = document.getElementById('letterboxd-import-status');
+            if (!pendingLetterboxdCsv) return;
+            if (btn) btn.disabled = true;
+            if (statusEl) statusEl.textContent = 'Importing entries...';
+            try {
+                const url = isDemo ? '/api/letterboxd/import?demo=true' : '/api/letterboxd/import';
+                const res = await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ csv_content: pendingLetterboxdCsv }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    if (statusEl) statusEl.textContent = data.detail || 'Import failed.';
+                    if (btn) btn.disabled = false;
+                    return;
+                }
+                pendingLetterboxdCsv = '';
+                const fileInput = document.getElementById('letterboxd-import-file');
+                if (fileInput) fileInput.value = '';
+                if (statusEl) {
+                    statusEl.textContent = `Imported ${data.imported || 0} entry/entries (${data.duplicates || 0} duplicate(s) skipped). Diary total: ${data.diary_count || 0}.`;
+                }
+            } catch (_err) {
+                if (statusEl) statusEl.textContent = 'Import failed.';
+                if (btn) btn.disabled = false;
+            }
+        }
+
         export {
+            confirmLetterboxdCsvImport,
             filterHubTrackers,
             filterSettingsTrackers,
             getSyncCollectionRequestSeq,
+            previewLetterboxdImportFile,
             renderSyncCollectionControl,
             resetSyncCollectionOverride,
             saveAniListFromSettings,

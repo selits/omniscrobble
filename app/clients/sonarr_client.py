@@ -485,9 +485,122 @@ class SonarrClient:
             logger.error(f"Failed to add series to Sonarr: {e}")
             return {"success": False, "error": str(e)}
 
+    async def ensure_tag(
+        self,
+        label: str,
+        *,
+        client: Optional[httpx.AsyncClient] = None,
+    ) -> int | None:
+        """Return existing Sonarr tag ID (case-insensitive) or create a new tag."""
+        clean = str(label or "").strip()[:64]
+        if not clean or not self.is_configured:
+            return None
+        active = client or self.get_client()
+        lower = clean.lower()
+        for tag in await self.get_tags(client=active):
+            if str(tag.get("label") or "").strip().lower() == lower:
+                return _safe_int(tag.get("id"))
+        try:
+            resp = await active.post(f"{self.base_url}/api/v3/tag", headers=self._get_headers(), json={"label": clean})
+            if resp.status_code in (200, 201):
+                created = resp.json()
+                tid = created.get("id") if isinstance(created, dict) else None
+                return _safe_int(tid)
+        except Exception as exc:
+            logger.warning("Failed to create Sonarr tag '%s': %s", clean, type(exc).__name__)
+        return None
+
+    async def apply_post_watch_hygiene(
+        self,
+        *,
+        tvdb_id: int | None = None,
+        imdb_id: str | None = None,
+        title: str = "",
+        year: int | None = None,
+        unmonitor_if_ended: bool = False,
+        tag_label: str = "",
+        client: Optional[httpx.AsyncClient] = None,
+    ) -> dict[str, Any]:
+        """Optionally unmonitor an ended series and/or tag it in Sonarr."""
+        if not self.is_configured or (not unmonitor_if_ended and not str(tag_label or "").strip()):
+            return {"status": "skipped", "reason": "disabled_or_unconfigured"}
+        active = client or self.get_client()
+        series_list = await self.get_series(client=active)
+        norm_title = str(title or "").strip().lower()
+        norm_imdb = str(imdb_id or "").strip().lower()
+        target_tvdb = _safe_int(tvdb_id)
+        target_year = _safe_int(year)
+        match: dict[str, Any] | None = None
+        for show in series_list:
+            show_tvdb = _safe_int(show.get("tvdb_id") if show.get("tvdb_id") is not None else show.get("tvdbId"))
+            show_imdb = str(show.get("imdb_id") or show.get("imdbId") or "").strip().lower()
+            if target_tvdb is not None and show_tvdb is not None and show_tvdb == target_tvdb:
+                match = show
+                break
+            if norm_imdb and show_imdb == norm_imdb:
+                match = show
+                break
+        if match is None and norm_title and target_year is not None:
+            for show in series_list:
+                if (
+                    str(show.get("title") or "").strip().lower() == norm_title
+                    and _safe_int(show.get("year")) == target_year
+                ):
+                    match = show
+                    break
+        series_id = _safe_int(match.get("id")) if match is not None else None
+        if series_id is None:
+            return {"status": "not_found"}
+
+        get_resp = await active.get(f"{self.base_url}/api/v3/series/{series_id}", headers=self._get_headers())
+        if get_resp.status_code != 200:
+            return {"status": "error", "http_status": get_resp.status_code}
+        payload = get_resp.json()
+        if not isinstance(payload, dict):
+            return {"status": "error", "reason": "invalid_payload"}
+
+        changed = False
+        unmonitored = False
+        is_ended = str(payload.get("status") or "").strip().lower() == "ended"
+        if unmonitor_if_ended and is_ended and payload.get("monitored") is not False:
+            payload["monitored"] = False
+            changed = True
+            unmonitored = True
+        tag_id: int | None = None
+        if str(tag_label or "").strip():
+            tag_id = await self.ensure_tag(tag_label, client=active)
+            if tag_id is not None:
+                tags = [tid for t in (payload.get("tags") or []) if (tid := _safe_int(t)) is not None]
+                if tag_id not in tags:
+                    tags.append(tag_id)
+                    payload["tags"] = tags
+                    changed = True
+        if not changed:
+            return {"status": "unchanged", "series_id": series_id}
+        put_resp = await active.put(
+            f"{self.base_url}/api/v3/series/{series_id}",
+            headers=self._get_headers(),
+            json=payload,
+        )
+        if put_resp.status_code in (200, 202):
+            self.clear_cache()
+            return {"status": "updated", "series_id": series_id, "unmonitored": unmonitored, "tag_id": tag_id}
+        return {"status": "error", "http_status": put_resp.status_code}
+
     def clear_cache(self) -> None:
         self._cached_series = []
         self._cache_timestamp = 0.0
+
+
+def _safe_int(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    raw = str(value).strip()
+    if raw.isdigit():
+        return int(raw)
+    return None
 
 
 def parse_sonarr_webhook(payload: dict[str, Any]) -> tuple[str, Optional[dict[str, Any]], Optional[ParsedMedia]]:
