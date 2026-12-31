@@ -1,5 +1,18 @@
 # Release Notes
 
+## v4.8.0 (2026-12-31)
+
+### Added
+
+- **Sonarr & Radarr Acquisition Defaults in Settings Hub:** Exposed Default Root Folder and Default Quality Profile selectors for Sonarr and Radarr under **Settings → Automation & Arrs** (pre-populated before async fetch so early saves cannot wipe saved values, with `Auto` clearing support) and wired `ArrBridgeManager` watchlist sync (including `items_summary.search_triggered`), status, and the Add modal's **Search immediately** checkbox to read live Settings Hub defaults with `.env` fallback.
+- **Content Bridge Per-Source Folder & Profile Overrides:** Added root folder and quality profile override pickers to the Content Bridge List Sources row, merging profile labels when Radarr and Sonarr share numeric IDs.
+- **Add Modal Tags, Minimum Availability & Deep Links:** Extended `/api/arr/config` with `tags` and `search_on_add`, extended `POST /api/arr/add` with `tags`, Radarr `minimum_availability` (`released`, `inCinemas`, `announced`), and sanitized `item_url` (`Open in Radarr/Sonarr ↗` links).
+- **Interactive Release Picker (`GET /api/arr/releases`, `POST /api/arr/releases/grab`):** Added admin-gated release browsing and CSRF-protected grabbing directly inside the Add modal (and for already-added items via admin-scoped `library_id` in `/api/arr/lookup`), with sort (`best`, `seeders`, `size_asc`, `size_desc`, `cf_score`), Max GB, Min seeders, Hide rejected, and Sonarr Season filters, stale-request race guarding, and full static demo parity.
+
+### Fixed
+
+- **Hardened *Arr Integration & Docs Parity:** Restricted internal `library_id` in `/api/arr/lookup` to admins, stripped userinfo/query/fragment and URL-encoded slugs in `item_url`, sanitized exception logging (`type(e).__name__` / `exc.__class__.__name__`), validated `season_number >= 0`, and updated documented endpoint counts to **228** operations across **192** paths.
+
 ## v4.7.0 (2026-12-31)
 
 ### Added
