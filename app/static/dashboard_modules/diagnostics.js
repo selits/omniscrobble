@@ -104,7 +104,7 @@
         }
 
         function switchDiagnosticsTab(tab) {
-            ['logs', 'inspector'].forEach((name) => {
+            ['logs', 'inspector', 'selftest'].forEach((name) => {
                 const pane = document.getElementById(`diagnostics-pane-${name}`);
                 const button = document.getElementById(`diagnostics-tab-${name}`);
                 if (pane) pane.hidden = name !== tab;
@@ -314,6 +314,51 @@
             }
         }
 
+        async function runBetaSelfTest(integration = 'all') {
+            if (!isAdmin && !isDemo) {
+                openUnlockModal();
+                return;
+            }
+            const status = document.getElementById('beta-selftest-status');
+            const resultsEl = document.getElementById('beta-selftest-results');
+            if (status) status.textContent = 'Running non-destructive self-tests…';
+            if (resultsEl) resultsEl.textContent = '';
+            try {
+                const url = isDemo ? '/api/diagnostics/self-test?demo=true' : '/api/diagnostics/self-test';
+                const res = await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ integration }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    if (status) status.textContent = data.detail || 'Self-test failed.';
+                    return;
+                }
+                const sum = data.summary || {};
+                if (status) {
+                    status.textContent = `Verified ready: ${sum.verified_ready || 0} • Partial: ${sum.partial || 0} • Not configured: ${sum.not_configured || 0} • Failed: ${sum.failed || 0}`;
+                }
+                const rows = Array.isArray(data.results) ? data.results : [];
+                if (resultsEl) {
+                    resultsEl.innerHTML = rows.map((row) => {
+                        const checks = Array.isArray(row.checks)
+                            ? row.checks.map((c) => `<li><strong>${escapeHtml(c.name)}</strong> [${escapeHtml(c.status)}]: ${escapeHtml(c.detail || '')}</li>`).join('')
+                            : '';
+                        return `<div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px-12px u-font-size-12px">
+                            <div class="u-display-flex u-justify-content-space-between u-flex-wrap-wrap u-gap-6px">
+                                <strong>${escapeHtml(String(row.integration || '').toUpperCase())}</strong>
+                                <span>${escapeHtml(String(row.verdict || '').replaceAll('_', ' '))}</span>
+                            </div>
+                            <ul>${checks}</ul>
+                        </div>`;
+                    }).join('');
+                }
+            } catch (_error) {
+                if (status) status.textContent = 'Self-test request failed.';
+            }
+        }
+
         export {
             closeDiagnosticsDrawer,
             closeLogsModal,
@@ -323,6 +368,7 @@
             filterLogs,
             openDiagnosticsDrawer,
             openLogsModal,
+            runBetaSelfTest,
             saveLogArchiveSettings,
             setLogAutoRefresh,
             switchDiagnosticsTab,

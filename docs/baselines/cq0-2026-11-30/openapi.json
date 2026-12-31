@@ -288,6 +288,17 @@
         "title": "AutomationRulesPreviewRequest",
         "type": "object"
       },
+      "BetaSelfTestRequest": {
+        "properties": {
+          "integration": {
+            "default": "all",
+            "title": "Integration",
+            "type": "string"
+          }
+        },
+        "title": "BetaSelfTestRequest",
+        "type": "object"
+      },
       "CowatchSessionOverrideRequest": {
         "properties": {
           "mode": {
@@ -4117,6 +4128,107 @@
         "summary": "Get Analytics Summary"
       }
     },
+    "/api/analytics/wrapped": {
+      "get": {
+        "description": "Retrieve a privacy-shielded Monthly or Annual 'Wrapped' viewing summary.",
+        "operationId": "get_analytics_wrapped_api_analytics_wrapped_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "default": "month",
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          },
+          {
+            "in": "query",
+            "name": "profile",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Profile"
+            }
+          },
+          {
+            "in": "query",
+            "name": "demo",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Demo",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Analytics Wrapped Api Analytics Wrapped Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Analytics Wrapped"
+      }
+    },
     "/api/anilist/disconnect": {
       "post": {
         "operationId": "disconnect_anilist_api_anilist_disconnect_post",
@@ -4923,6 +5035,24 @@
       "post": {
         "description": "Create a local backup and apply the configured bounded retention count.",
         "operationId": "create_backup_snapshot_api_backup_snapshots_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Backup-Passphrase",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Backup-Passphrase"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -4933,6 +5063,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Create Backup Snapshot"
@@ -5612,6 +5752,46 @@
           }
         },
         "summary": "Get Diagnostics Bundle",
+        "tags": [
+          "Recovery"
+        ]
+      }
+    },
+    "/api/diagnostics/self-test": {
+      "post": {
+        "description": "Run non-destructive smoke-test diagnostics for Community Beta integrations.",
+        "operationId": "run_beta_self_test_api_diagnostics_self_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BetaSelfTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Beta Self Test",
         "tags": [
           "Recovery"
         ]
@@ -7369,6 +7549,34 @@
       "post": {
         "description": "Trigger an immediate dispatch of the weekly activity digest.",
         "operationId": "trigger_weekly_digest_endpoint_api_notifications_digest_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "profile",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Profile"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -7377,6 +7585,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Trigger Weekly Digest Endpoint"
@@ -7509,6 +7727,23 @@
           }
         },
         "summary": "Test Notification Endpoint"
+      }
+    },
+    "/api/onboarding/status": {
+      "get": {
+        "description": "Return first-run onboarding checklist status (admin-only).",
+        "operationId": "get_onboarding_status_api_onboarding_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Onboarding Status"
       }
     },
     "/api/playback": {

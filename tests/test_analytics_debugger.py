@@ -712,9 +712,10 @@ async def test_analytics_endpoints_and_dashboard_integration(runtime):
     assert "server_distribution" in sum_data
     assert "top_shows" in sum_data
 
-    # 2. Retired /api/analytics/wrapped returns 404
+    # 2. Phase 4 Wrapped summary endpoint is active
     res_wrp = await client.get("/api/analytics/wrapped?year=2026&demo=true")
-    assert res_wrp.status_code == 404
+    assert res_wrp.status_code == 200
+    assert res_wrp.json()["period"] == "month"
 
     # 3. Dashboard rendering includes Analytics Card and Inspector Modal, without OmniWrapped
     res_dash = await client.get("/")

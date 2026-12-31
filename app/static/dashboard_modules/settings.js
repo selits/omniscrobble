@@ -1142,7 +1142,50 @@
         }
 
 
+        async function enableWizardServer(server) {
+            if (!isAdmin && !isDemo) { openUnlockModal(); return; }
+            const status = document.getElementById('first-run-wizard-status');
+            if (status) status.textContent = `Enabling ${server}…`;
+            try {
+                const url = isDemo ? '/api/settings/toggle?demo=true' : '/api/settings/toggle';
+                const res = await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ category: 'server', key: server, enabled: true }),
+                });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    if (status) status.textContent = err.detail || `Could not enable ${server}.`;
+                    return;
+                }
+                const onboardingRes = await apiFetch(isDemo ? '/api/onboarding/status?demo=true' : '/api/onboarding/status');
+                const onboarding = await onboardingRes.json().catch(() => ({}));
+                if (status) {
+                    status.textContent = onboarding.needs_setup
+                        ? `${server} enabled. Next: connect a primary tracker.`
+                        : 'Setup complete! Refresh to hide the wizard.';
+                }
+            } catch (_error) {
+                if (status) status.textContent = `Failed to enable ${server}.`;
+            }
+        }
+
+        function dismissFirstRunWizard() {
+            const card = document.getElementById('card-first-run-wizard');
+            if (card) card.style.display = 'none';
+            try { window.localStorage.setItem('omniscrobble_wizard_dismissed', '1'); } catch (_error) {}
+        }
+
+        try {
+            if (window.localStorage.getItem('omniscrobble_wizard_dismissed') === '1') {
+                const wizardCard = document.getElementById('card-first-run-wizard');
+                if (wizardCard) wizardCard.style.display = 'none';
+            }
+        } catch (_error) {}
+
         export {
+            dismissFirstRunWizard,
+            enableWizardServer,
             getCurrentSettingsData,
             setCurrentSettingsData,
             addArrListSource,

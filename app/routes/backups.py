@@ -88,13 +88,17 @@ class BackupHandlers:
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         return self.backup_mgr.list_snapshots()
 
-    async def create_backup_snapshot(self, request: Request) -> dict[str, Any]:
+    async def create_backup_snapshot(
+        self,
+        request: Request,
+        passphrase: Annotated[str | None, Header(alias="X-Backup-Passphrase")] = None,
+    ) -> dict[str, Any]:
         """Create a local backup and apply the configured bounded retention count."""
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
         if "passphrase" in request.query_params:
             raise HTTPException(status_code=400, detail="Send the backup passphrase in the X-Backup-Passphrase header.")
-        return await asyncio.to_thread(self.backup_mgr.create_snapshot)
+        return await asyncio.to_thread(self.backup_mgr.create_snapshot, passphrase=passphrase)
 
     async def preview_backup_restore(self, request: Request) -> dict[str, Any]:
         """Validate an uploaded backup and report what would be replaced or preserved."""

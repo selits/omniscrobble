@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional
@@ -184,6 +185,7 @@ class SettingsHandlers:
     is_admin_request: Callable[[Request], bool]
     invalidate_arr_acquisition_config_cache: Callable[[], None]
     run_keep_safe_sync: Optional[Callable[[], Awaitable[dict[str, Any]]]] = None
+    scrobble_stats: Optional[dict[str, int]] = None
 
     def get_settings_endpoint(self, request: Request) -> dict[str, Any]:
         """Retrieve current runtime enablement settings for servers and trackers."""
@@ -549,14 +551,59 @@ class SettingsHandlers:
             raise HTTPException(status_code=404, detail="Incident not found")
         return {"status": "success", "reset": True, "incident_key": incident_key}
 
-    async def trigger_weekly_digest_endpoint(self, request: Request) -> dict[str, Any]:
-        """Trigger an immediate dispatch of the weekly activity digest."""
+    async def trigger_weekly_digest_endpoint(
+        self,
+        request: Request,
+        days: int = 7,
+        profile: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Trigger an immediate dispatch of the weekly or custom-window activity digest."""
+        if not (1 <= days <= 366):
+            raise HTTPException(status_code=400, detail="days must be between 1 and 366.")
         is_demo = request.query_params.get("demo") == "true"
+        sanitized_profile = re.sub(r"[\r\n\t]+", " ", str(profile)).strip()[:64] if profile else None
         if is_demo:
-            return await self.digest_mgr.send_digest(demo=True)
+            if days == 7 and not sanitized_profile:
+                return await self.digest_mgr.send_digest(demo=True)
+            return await self.digest_mgr.send_digest(demo=True, days=days, profile_username=sanitized_profile)
         if not self.is_admin_request(request):
             raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
-        return await self.digest_mgr.send_digest()
+        clean_profile: Optional[str] = None
+        if sanitized_profile:
+            allowed_users = self.settings_mgr.get_allowed_users()
+            configured = {name.casefold(): name for name in allowed_users}
+            if configured and sanitized_profile.casefold() not in configured:
+                raise HTTPException(status_code=400, detail="profile must be one of the configured media profiles.")
+            clean_profile = (
+                configured.get(sanitized_profile.casefold(), sanitized_profile) if configured else sanitized_profile
+            )
+        return await self.digest_mgr.send_digest(days=days, profile_username=clean_profile)
+
+    def get_onboarding_status(self, request: Request) -> dict[str, Any]:
+        """Return first-run onboarding checklist status (admin-only)."""
+        if request.query_params.get("demo") == "true":
+            return {
+                "needs_setup": False,
+                "steps": {"server_ready": True, "tracker_ready": True, "webhook_tested": True},
+                "enabled_servers": ["plex"],
+                "primary_tracker": "trakt",
+            }
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        enabled_servers = [k for k in ("plex", "jellyfin", "emby") if self.settings_mgr.is_server_enabled(k)]
+        server_ready = bool(enabled_servers)
+        tracker_ready = any(v == "active" for v in self.tracker_states().values())
+        webhook_tested = bool((self.scrobble_stats or {}).get("total", 0) > 0)
+        return {
+            "needs_setup": not (server_ready and tracker_ready),
+            "steps": {
+                "server_ready": server_ready,
+                "tracker_ready": tracker_ready,
+                "webhook_tested": webhook_tested,
+            },
+            "enabled_servers": enabled_servers,
+            "primary_tracker": self.settings_mgr.get_primary_tracker(),
+        }
 
     async def trigger_keep_safe_sync_endpoint(self, request: Request) -> dict[str, Any]:
         """Trigger an immediate Keep-Safe Plex label sync."""
@@ -591,6 +638,7 @@ _ROUTES = (
     ("/api/settings/rules", "get_rules_endpoint", ["GET"]),
     ("/api/settings/rules", "update_rules_endpoint", ["POST"]),
     ("/api/settings/toggle", "toggle_setting_endpoint", ["POST"]),
+    ("/api/onboarding/status", "get_onboarding_status", ["GET"]),
 )
 
 

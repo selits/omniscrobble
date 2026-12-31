@@ -31,6 +31,8 @@ This document provides in-depth technical guides for Omniscrobble's advanced cap
 23. [Cross-Tracker Ratings Reconciliation](#23-cross-tracker-ratings-reconciliation)
 24. [Authoritative Scrobble Thresholds](#24-authoritative-scrobble-thresholds)
 25. [Actionable Up Next & Upcoming Drop Alerts](#25-actionable-up-next--upcoming-drop-alerts)
+26. [Trakt-Optional Primary Mode, Post-Watch *Arr Hygiene & Letterboxd CSV Import](#26-trakt-optional-primary-mode-post-watch-arr-hygiene--letterboxd-csv-import)
+27. [Onboarding, Wrapped, Encrypted Backups & Beta Self-Test](#27-onboarding-wrapped-encrypted-backups--beta-self-test)
 
 ---
 
@@ -761,3 +763,10 @@ The **Up Next & Upcoming** card provides tiered episode progression (Plex On Dec
 - **Primary-Tracker Agnostic Mode (`PRIMARY_TRACKER`)**: Select `auto` or any active tracker (`trakt`, `simkl`, `anilist`, `mal`, `tmdb`, `letterboxd`) in **Settings Hub → Trackers**. TMDb-only ratings and Simkl/AniList/MAL/Letterboxd-only installs run cleanly without requiring Trakt credentials.
 - **Post-Watch *Arr Hygiene (Opt-In)**: Configure Radarr movie unmonitoring (`POST_WATCH_UNMONITOR_RADARR`), Sonarr ended-series unmonitoring (`POST_WATCH_UNMONITOR_SONARR_ENDED`), and optional watched tags (`POST_WATCH_RADARR_TAG`, `POST_WATCH_SONARR_TAG`) in **Settings Hub → Automation**. Runs only on eligible completed watches and catches upstream errors cleanly.
 - **Letterboxd CSV Import**: Import official `diary.csv`, `watched.csv`, `ratings.csv`, or Omniscrobble RFC-4180 CSV exports (up to 5 MiB / 10,000 rows) from **Settings Hub → Trackers → Letterboxd** with a dry-run preview, duplicate skipping, and Incognito privacy filtering (`POST /api/letterboxd/import-preview` and `POST /api/letterboxd/import`).
+
+## 27. Onboarding, Wrapped, Encrypted Backups & Beta Self-Test
+
+- **First-Run Setup Wizard**: Clean admin installs display a dismissible 3-step onboarding card (`#card-first-run-wizard`) backed by `GET /api/onboarding/status` (enable a media server, connect a primary tracker, send a test webhook).
+- **Monthly/Annual "Wrapped" & Per-Member Digests**: Click **✨ Wrapped** in Personal Analytics to view Incognito-respecting Monthly or Annual summaries (`GET /api/analytics/wrapped`), including top movies/shows, peak day/hour, and longest streak. `POST /api/notifications/digest` accepts optional `days` (`1..366`) and admin-only `profile` parameters for custom-window and per-member digests.
+- **Passphrase-Encrypted Backup Archives & Snapshots**: Enter an optional AES-256-GCM passphrase on the Backup card to encrypt downloads (`GET /api/backup`) and local snapshots (`POST /api/backup/snapshots`) via the `X-Backup-Passphrase` header, never in URLs.
+- **Community Beta Live Self-Test Diagnostics**: Run strictly non-destructive, read-only smoke tests across Jellyfin, Emby, AniList, MAL, TMDb, and Letterboxd from **Diagnostics → Beta Self-Test** (`POST /api/diagnostics/self-test`) with credential-redacted results.

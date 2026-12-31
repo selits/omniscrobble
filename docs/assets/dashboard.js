@@ -4143,7 +4143,7 @@ __registerModule('./settings_trackers.js', (__exports, __require, __export) => {
 
 // ---- settings.js ----
 __registerModule('./settings.js', (__exports, __require, __export) => {
-    __export(__exports, { startWebhookListen: () => startWebhookListen, getCurrentSettingsData: () => getCurrentSettingsData, setCurrentSettingsData: () => setCurrentSettingsData, addArrListSource: () => addArrListSource, closeReconcileSettingsModal: () => closeReconcileSettingsModal, closeSettingsModal: () => closeSettingsModal, confirmLetterboxdCsvImport: () => confirmLetterboxdCsvImport, copySettingsField: () => copySettingsField, copyTautulliTemplate: () => copyTautulliTemplate, deleteArrListSource: () => deleteArrListSource, deleteMatchOverride: () => deleteMatchOverride, fetchSettingsModalData: () => fetchSettingsModalData, filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, loadArrListSources: () => loadArrListSources, loadMatchOverrides: () => loadMatchOverrides, openReconcileSettingsModal: () => openReconcileSettingsModal, openSettingsModal: () => openSettingsModal, previewFailureAlertPolicy: () => previewFailureAlertPolicy, previewLetterboxdImportFile: () => previewLetterboxdImportFile, previewNotificationRoute: () => previewNotificationRoute, refreshNotificationIncidents: () => refreshNotificationIncidents, registerServerWebhook: () => registerServerWebhook, resetExternalUrlOverride: () => resetExternalUrlOverride, resetFailureTrackerOverrides: () => resetFailureTrackerOverrides, resetNotificationIncident: () => resetNotificationIncident, resetSyncCollectionOverride: () => resetSyncCollectionOverride, updateFailureTrackerEffectiveLabels: () => updateFailureTrackerEffectiveLabels, saveAllSettingsFromModal: () => saveAllSettingsFromModal, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveReconcileSettings: () => saveReconcileSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, sendNotificationRoutePreview: () => sendNotificationRoutePreview, switchReconSettingsTab: () => switchReconSettingsTab, switchSettingsServerSubTab: () => switchSettingsServerSubTab, switchSettingsTab: () => switchSettingsTab, testNotificationChannel: () => testNotificationChannel, testReconcileConnection: () => testReconcileConnection, testSettingsArrConnection: () => testSettingsArrConnection, testSettingsServerConnection: () => testSettingsServerConnection, toggleReconTokenVisibility: () => toggleReconTokenVisibility, toggleServerFromSettings: () => toggleServerFromSettings, toggleSyncCollectionFromSettings: () => toggleSyncCollectionFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings, triggerKeepSafeSyncNow: () => triggerKeepSafeSyncNow, triggerUpcomingDropCheck: () => triggerUpcomingDropCheck, triggerWeeklyDigestNow: () => triggerWeeklyDigestNow });
+    __export(__exports, { startWebhookListen: () => startWebhookListen, dismissFirstRunWizard: () => dismissFirstRunWizard, enableWizardServer: () => enableWizardServer, getCurrentSettingsData: () => getCurrentSettingsData, setCurrentSettingsData: () => setCurrentSettingsData, addArrListSource: () => addArrListSource, closeReconcileSettingsModal: () => closeReconcileSettingsModal, closeSettingsModal: () => closeSettingsModal, confirmLetterboxdCsvImport: () => confirmLetterboxdCsvImport, copySettingsField: () => copySettingsField, copyTautulliTemplate: () => copyTautulliTemplate, deleteArrListSource: () => deleteArrListSource, deleteMatchOverride: () => deleteMatchOverride, fetchSettingsModalData: () => fetchSettingsModalData, filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, loadArrListSources: () => loadArrListSources, loadMatchOverrides: () => loadMatchOverrides, openReconcileSettingsModal: () => openReconcileSettingsModal, openSettingsModal: () => openSettingsModal, previewFailureAlertPolicy: () => previewFailureAlertPolicy, previewLetterboxdImportFile: () => previewLetterboxdImportFile, previewNotificationRoute: () => previewNotificationRoute, refreshNotificationIncidents: () => refreshNotificationIncidents, registerServerWebhook: () => registerServerWebhook, resetExternalUrlOverride: () => resetExternalUrlOverride, resetFailureTrackerOverrides: () => resetFailureTrackerOverrides, resetNotificationIncident: () => resetNotificationIncident, resetSyncCollectionOverride: () => resetSyncCollectionOverride, updateFailureTrackerEffectiveLabels: () => updateFailureTrackerEffectiveLabels, saveAllSettingsFromModal: () => saveAllSettingsFromModal, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveReconcileSettings: () => saveReconcileSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, sendNotificationRoutePreview: () => sendNotificationRoutePreview, switchReconSettingsTab: () => switchReconSettingsTab, switchSettingsServerSubTab: () => switchSettingsServerSubTab, switchSettingsTab: () => switchSettingsTab, testNotificationChannel: () => testNotificationChannel, testReconcileConnection: () => testReconcileConnection, testSettingsArrConnection: () => testSettingsArrConnection, testSettingsServerConnection: () => testSettingsServerConnection, toggleReconTokenVisibility: () => toggleReconTokenVisibility, toggleServerFromSettings: () => toggleServerFromSettings, toggleSyncCollectionFromSettings: () => toggleSyncCollectionFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings, triggerKeepSafeSyncNow: () => triggerKeepSafeSyncNow, triggerUpcomingDropCheck: () => triggerUpcomingDropCheck, triggerWeeklyDigestNow: () => triggerWeeklyDigestNow });
     const { openAccountModal } = __require('./accounts.js');
     const { apiFetch, apiJson, isAdmin, isDemo, isMember } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
@@ -5242,6 +5242,48 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                 alert('Error: ' + e.message);
             }
         }
+
+
+        async function enableWizardServer(server) {
+            if (!isAdmin && !isDemo) { openUnlockModal(); return; }
+            const status = document.getElementById('first-run-wizard-status');
+            if (status) status.textContent = `Enabling ${server}…`;
+            try {
+                const url = isDemo ? '/api/settings/toggle?demo=true' : '/api/settings/toggle';
+                const res = await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ category: 'server', key: server, enabled: true }),
+                });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    if (status) status.textContent = err.detail || `Could not enable ${server}.`;
+                    return;
+                }
+                const onboardingRes = await apiFetch(isDemo ? '/api/onboarding/status?demo=true' : '/api/onboarding/status');
+                const onboarding = await onboardingRes.json().catch(() => ({}));
+                if (status) {
+                    status.textContent = onboarding.needs_setup
+                        ? `${server} enabled. Next: connect a primary tracker.`
+                        : 'Setup complete! Refresh to hide the wizard.';
+                }
+            } catch (_error) {
+                if (status) status.textContent = `Failed to enable ${server}.`;
+            }
+        }
+
+        function dismissFirstRunWizard() {
+            const card = document.getElementById('card-first-run-wizard');
+            if (card) card.style.display = 'none';
+            try { window.localStorage.setItem('omniscrobble_wizard_dismissed', '1'); } catch (_error) {}
+        }
+
+        try {
+            if (window.localStorage.getItem('omniscrobble_wizard_dismissed') === '1') {
+                const wizardCard = document.getElementById('card-first-run-wizard');
+                if (wizardCard) wizardCard.style.display = 'none';
+            }
+        } catch (_error) {}
 });
 
 // ---- reconciliation.js ----
@@ -7422,10 +7464,42 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
             }).join('');
         }
 
-        function downloadBackup() {
+        async function downloadBackup() {
             if (!isAdmin) { openUnlockModal(); return; }
             if (isDemo) { alert('Demo mode: backup download simulated.'); return; }
-            window.location.assign(appUrl('/api/backup'));
+            const passInput = document.getElementById('backup-passphrase-input');
+            const passphrase = passInput?.value?.trim() || '';
+            if (!passphrase) {
+                window.location.assign(appUrl('/api/backup'));
+                return;
+            }
+            const status = document.getElementById('backup-restore-status');
+            if (status) status.textContent = 'Encrypting backup…';
+            try {
+                const res = await apiFetch('/api/backup', {
+                    headers: { 'X-Backup-Passphrase': passphrase },
+                });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || 'Backup download failed.');
+                }
+                const disposition = res.headers.get('Content-Disposition') || '';
+                const match = disposition.match(/filename="?([^";]+)"?/i);
+                const filename = match ? match[1] : 'omniscrobble-backup.enc.json';
+                const blob = await res.blob();
+                const objectUrl = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = objectUrl;
+                link.download = filename;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+                if (passInput) passInput.value = '';
+                if (status) status.textContent = `Downloaded encrypted backup: ${filename}`;
+            } catch (error) {
+                if (status) status.textContent = `Backup failed: ${error.message}`;
+            }
         }
 
         function formatBackupScheduleSummary(schedule) {
@@ -7474,9 +7548,13 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
             const status = document.getElementById('backup-snapshot-status');
             if (status) status.textContent = 'Creating local snapshot…';
             try {
-                const response = await apiFetch('/api/backup/snapshots', { method: 'POST' });
+                const passInput = document.getElementById('backup-passphrase-input');
+                const passphrase = passInput?.value?.trim() || '';
+                const headers = passphrase ? { 'X-Backup-Passphrase': passphrase } : undefined;
+                const response = await apiFetch('/api/backup/snapshots', { method: 'POST', headers });
                 const result = await response.json();
                 if (!response.ok) throw new Error(result.detail || 'Snapshot creation failed');
+                if (passInput && passphrase) passInput.value = '';
                 if (status) status.textContent = `Saved ${result.created}. ${result.retained} of ${result.retention_count} snapshots retained.`;
                 loadBackupSnapshotStatus({ preserveSnapshotStatus: true });
             } catch (error) {
@@ -7494,7 +7572,7 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
             if (!input.files || !input.files[0]) return;
             const file = input.files[0];
             const status = document.getElementById('backup-restore-status');
-            let passphrase = '';
+            let passphrase = document.getElementById('backup-passphrase-input')?.value?.trim() || '';
             try {
                 const previewBackup = async () => {
                     const formData = new FormData();
@@ -7562,7 +7640,7 @@ __registerModule('./cowatch.js', (__exports, __require, __export) => {
 
 // ---- diagnostics.js ----
 __registerModule('./diagnostics.js', (__exports, __require, __export) => {
-    __export(__exports, { closeDiagnosticsDrawer: () => closeDiagnosticsDrawer, closeLogsModal: () => closeLogsModal, copyLogsToClipboard: () => copyLogsToClipboard, downloadDiagnosticsBundle: () => downloadDiagnosticsBundle, fetchLogs: () => fetchLogs, filterLogs: () => filterLogs, openDiagnosticsDrawer: () => openDiagnosticsDrawer, openLogsModal: () => openLogsModal, saveLogArchiveSettings: () => saveLogArchiveSettings, setLogAutoRefresh: () => setLogAutoRefresh, switchDiagnosticsTab: () => switchDiagnosticsTab, updateLogArchiveEstimate: () => updateLogArchiveEstimate });
+    __export(__exports, { closeDiagnosticsDrawer: () => closeDiagnosticsDrawer, closeLogsModal: () => closeLogsModal, copyLogsToClipboard: () => copyLogsToClipboard, downloadDiagnosticsBundle: () => downloadDiagnosticsBundle, fetchLogs: () => fetchLogs, filterLogs: () => filterLogs, openDiagnosticsDrawer: () => openDiagnosticsDrawer, openLogsModal: () => openLogsModal, runBetaSelfTest: () => runBetaSelfTest, saveLogArchiveSettings: () => saveLogArchiveSettings, setLogAutoRefresh: () => setLogAutoRefresh, switchDiagnosticsTab: () => switchDiagnosticsTab, updateLogArchiveEstimate: () => updateLogArchiveEstimate });
     const { apiFetch, apiJson, cancelApiRequest, escapeHtml, extractApiErrorMessage, isAbortError, isAdmin, isDemo } = __require('./api.js');
     const { openUnlockModal } = __require('./core.js');
     const { closeModal, openModal, registerModal } = __require('./ui.js');
@@ -7669,7 +7747,7 @@ __registerModule('./diagnostics.js', (__exports, __require, __export) => {
         }
 
         function switchDiagnosticsTab(tab) {
-            ['logs', 'inspector'].forEach((name) => {
+            ['logs', 'inspector', 'selftest'].forEach((name) => {
                 const pane = document.getElementById(`diagnostics-pane-${name}`);
                 const button = document.getElementById(`diagnostics-tab-${name}`);
                 if (pane) pane.hidden = name !== tab;
@@ -7876,6 +7954,51 @@ __registerModule('./diagnostics.js', (__exports, __require, __export) => {
                     targetBtn.disabled = false;
                     targetBtn.removeAttribute('aria-busy');
                 }
+            }
+        }
+
+        async function runBetaSelfTest(integration = 'all') {
+            if (!isAdmin && !isDemo) {
+                openUnlockModal();
+                return;
+            }
+            const status = document.getElementById('beta-selftest-status');
+            const resultsEl = document.getElementById('beta-selftest-results');
+            if (status) status.textContent = 'Running non-destructive self-tests…';
+            if (resultsEl) resultsEl.textContent = '';
+            try {
+                const url = isDemo ? '/api/diagnostics/self-test?demo=true' : '/api/diagnostics/self-test';
+                const res = await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ integration }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    if (status) status.textContent = data.detail || 'Self-test failed.';
+                    return;
+                }
+                const sum = data.summary || {};
+                if (status) {
+                    status.textContent = `Verified ready: ${sum.verified_ready || 0} • Partial: ${sum.partial || 0} • Not configured: ${sum.not_configured || 0} • Failed: ${sum.failed || 0}`;
+                }
+                const rows = Array.isArray(data.results) ? data.results : [];
+                if (resultsEl) {
+                    resultsEl.innerHTML = rows.map((row) => {
+                        const checks = Array.isArray(row.checks)
+                            ? row.checks.map((c) => `<li><strong>${escapeHtml(c.name)}</strong> [${escapeHtml(c.status)}]: ${escapeHtml(c.detail || '')}</li>`).join('')
+                            : '';
+                        return `<div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px-12px u-font-size-12px">
+                            <div class="u-display-flex u-justify-content-space-between u-flex-wrap-wrap u-gap-6px">
+                                <strong>${escapeHtml(String(row.integration || '').toUpperCase())}</strong>
+                                <span>${escapeHtml(String(row.verdict || '').replaceAll('_', ' '))}</span>
+                            </div>
+                            <ul>${checks}</ul>
+                        </div>`;
+                    }).join('');
+                }
+            } catch (_error) {
+                if (status) status.textContent = 'Self-test request failed.';
             }
         }
 });
@@ -10636,8 +10759,12 @@ __registerModule('./webhook_inspector.js', (__exports, __require, __export) => {
 
 // ---- analytics_export.js ----
 __registerModule('./analytics_export.js', (__exports, __require, __export) => {
-    __export(__exports, { downloadAnalyticsExport: () => downloadAnalyticsExport });
-    const { apiFetch, isDemo } = __require('./api.js');
+    __export(__exports, { closeWrappedModal: () => closeWrappedModal, downloadAnalyticsExport: () => downloadAnalyticsExport, loadWrappedSummary: () => loadWrappedSummary, openWrappedModal: () => openWrappedModal });
+    const { apiFetch, escapeHtml, isAdmin, isDemo, isMember } = __require('./api.js');
+    const { openUnlockModal } = __require('./core.js');
+    const { closeModal, openModal, registerModal } = __require('./ui.js');
+
+        registerModal('wrapped-modal');
 
         async function downloadAnalyticsExport(kind, format) {
             const status = document.getElementById('analytics-export-status');
@@ -10681,6 +10808,82 @@ __registerModule('./analytics_export.js', (__exports, __require, __export) => {
                 if (status) status.textContent = 'Export downloaded.';
             } catch (error) {
                 if (status) status.textContent = error.message || 'Export failed.';
+            }
+        }
+
+        function openWrappedModal(period = 'month') {
+            if (!isAdmin && !isMember && !isDemo) {
+                openUnlockModal();
+                return;
+            }
+            openModal('wrapped-modal');
+            loadWrappedSummary(period);
+        }
+
+        function closeWrappedModal() {
+            closeModal('wrapped-modal');
+        }
+
+        async function loadWrappedSummary(period = 'month') {
+            const labelEl = document.getElementById('wrapped-label');
+            const contentEl = document.getElementById('wrapped-content');
+            const monthBtn = document.getElementById('wrapped-btn-month');
+            const yearBtn = document.getElementById('wrapped-btn-year');
+            if (monthBtn) monthBtn.setAttribute('aria-pressed', String(period === 'month'));
+            if (yearBtn) yearBtn.setAttribute('aria-pressed', String(period === 'year'));
+            if (labelEl) labelEl.textContent = 'Loading summary…';
+            if (contentEl) contentEl.textContent = '';
+            try {
+                const params = new URLSearchParams({ period });
+                if (isDemo) params.set('demo', 'true');
+                const res = await apiFetch(`/api/analytics/wrapped?${params.toString()}`);
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    if (labelEl) labelEl.textContent = data.detail || 'Could not load Wrapped summary.';
+                    return;
+                }
+                if (labelEl) {
+                    labelEl.textContent = `${data.label || period} (${data.start_date || ''} → ${data.end_date || ''})${data.profile ? ` • @${data.profile}` : ''}`;
+                }
+                const topMovies = Array.isArray(data.top_movies) && data.top_movies.length
+                    ? data.top_movies.map((m) => `<li>${escapeHtml(m.title)} (${Number(m.count || 0)})</li>`).join('')
+                    : '<li>None yet</li>';
+                const topShows = Array.isArray(data.top_shows) && data.top_shows.length
+                    ? data.top_shows.map((s) => `<li>${escapeHtml(s.title)} (${Number(s.count || 0)})</li>`).join('')
+                    : '<li>None yet</li>';
+                if (contentEl) {
+                    contentEl.innerHTML = `
+                        <div class="u-display-grid u-grid-template-columns-repeat-auto-fit-minmax-130px-1fr u-gap-10px">
+                            <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px-12px">
+                                <div class="u-font-size-11px u-color-text-muted">Watch Time</div>
+                                <div class="u-font-size-18px u-font-weight-700">${escapeHtml(data.watch_time_formatted || '0h 0m')}</div>
+                            </div>
+                            <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px-12px">
+                                <div class="u-font-size-11px u-color-text-muted">Completed</div>
+                                <div class="u-font-size-18px u-font-weight-700">${Number(data.total_scrobbles || 0)}</div>
+                            </div>
+                            <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px-12px">
+                                <div class="u-font-size-11px u-color-text-muted">Co-Watch</div>
+                                <div class="u-font-size-18px u-font-weight-700">${Number(data.cowatch_ratio_pct || 0)}%</div>
+                            </div>
+                            <div class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px-12px">
+                                <div class="u-font-size-11px u-color-text-muted">Longest Streak</div>
+                                <div class="u-font-size-18px u-font-weight-700">${Number(data.longest_streak_days || 0)}d</div>
+                            </div>
+                        </div>
+                        <div class="u-font-size-12px u-color-text-muted">
+                            Peak day: <strong>${escapeHtml(data.peak_day_of_week || '—')}</strong> •
+                            Top server: <strong>${escapeHtml(data.top_server || '—')}</strong> •
+                            Ratings: <strong>${Number(data.ratings_count || 0)}</strong>
+                        </div>
+                        <div class="u-display-grid u-grid-template-columns-repeat-auto-fit-minmax-130px-1fr u-gap-10px u-font-size-12px">
+                            <div><strong>Top Movies</strong><ul>${topMovies}</ul></div>
+                            <div><strong>Top Shows</strong><ul>${topShows}</ul></div>
+                        </div>
+                    `;
+                }
+            } catch (_error) {
+                if (labelEl) labelEl.textContent = 'Failed to load Wrapped summary.';
             }
         }
 });

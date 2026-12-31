@@ -1871,3 +1871,209 @@ class RecoveryDiagnostics:
             return value
 
         return cast(dict[str, Any], redact_strings(bundle))
+
+    BETA_SELF_TEST_INTEGRATIONS: tuple[str, ...] = ("jellyfin", "emby", "anilist", "mal", "tmdb", "letterboxd")
+
+    async def run_beta_self_test(
+        self,
+        integration: str = "all",
+        *,
+        test_media_server: Callable[[str], Awaitable[dict[str, Any]]] | None = None,
+    ) -> dict[str, Any]:
+        """Run strictly non-destructive, read-only smoke tests for Community Beta integrations."""
+        target = str(integration or "all").strip().lower()
+        if target != "all" and target not in self.BETA_SELF_TEST_INTEGRATIONS:
+            raise ValueError(f"Unsupported beta self-test target: {integration}")
+
+        targets = self.BETA_SELF_TEST_INTEGRATIONS if target == "all" else (target,)
+        checked_at = self.now(timezone.utc).isoformat()
+        results: list[dict[str, Any]] = []
+        summary: Counter[str] = Counter()
+
+        redact = self._build_bundle_redactor()
+
+        def _redact_msg(msg: Any) -> str:
+            return redact(str(msg or "")).strip()[:240]
+
+        for name in targets:
+            checks: list[dict[str, Any]] = []
+            verdict = "not_configured"
+            try:
+                if name in {"jellyfin", "emby"}:
+                    recon = self.settings_mgr.get_reconciliation_settings()
+                    url = str(recon.get(f"{name}_url") or "").strip()
+                    token = str(recon.get(f"{name}_token") or "").strip()
+                    configured = bool(url and token)
+                    checks.append(
+                        {
+                            "name": "configuration",
+                            "status": "pass" if configured else "skip",
+                            "detail": "URL and token configured." if configured else "Not configured.",
+                        }
+                    )
+                    if configured and test_media_server is not None:
+                        resp = await test_media_server(name)
+                        connected = isinstance(resp, dict) and resp.get("status") == "connected"
+                        checks.append(
+                            {
+                                "name": "auth_connection",
+                                "status": "pass" if connected else "fail",
+                                "detail": _redact_msg(
+                                    resp.get("message")
+                                    or resp.get("server_name")
+                                    or ("Connected." if connected else "Failed.")
+                                )
+                                if isinstance(resp, dict)
+                                else "Unexpected response.",
+                            }
+                        )
+                        has_meta = isinstance(resp, dict) and bool(
+                            resp.get("server_name") or resp.get("version") or resp.get("status") == "connected"
+                        )
+                        checks.append(
+                            {
+                                "name": "metadata_read",
+                                "status": "pass" if has_meta else "fail",
+                                "detail": "Server identity readable." if has_meta else "No server metadata returned.",
+                            }
+                        )
+                        verdict = "verified_ready" if (connected and has_meta) else "failed"
+                    elif configured:
+                        verdict = "partial"
+                elif name in {"anilist", "mal", "tmdb"}:
+                    client = getattr(self.trackers, name, None)
+                    enabled = (
+                        bool(client.is_enabled())
+                        if (client is not None and hasattr(client, "is_enabled"))
+                        else bool(self.settings_mgr.is_tracker_enabled(name))
+                    )
+                    authenticated = bool(
+                        client is not None and hasattr(client, "is_authenticated") and client.is_authenticated()
+                    )
+                    has_cfg = bool(
+                        client is not None
+                        and callable(getattr(client, "is_configured", None))
+                        and client.is_configured()
+                    )
+                    configured = bool(
+                        client is not None
+                        and (
+                            has_cfg
+                            or authenticated
+                            or getattr(client, "effective_client_id", "")
+                            or getattr(client, "effective_api_key", "")
+                        )
+                    )
+                    checks.append(
+                        {
+                            "name": "configuration",
+                            "status": "pass" if configured else "skip",
+                            "detail": (
+                                f"Enabled={enabled}, authenticated={authenticated}."
+                                if configured
+                                else "Not configured."
+                            ),
+                        }
+                    )
+                    if configured and client is not None and hasattr(client, "check_connection"):
+                        status_data = await client.check_connection()
+                        ok = isinstance(status_data, dict) and bool(
+                            status_data.get("authenticated")
+                            or status_data.get("connected")
+                            or status_data.get("status") in {"connected", "ok", "authenticated"}
+                        )
+                        checks.append(
+                            {
+                                "name": "auth_connection",
+                                "status": "pass" if ok else "fail",
+                                "detail": _redact_msg(
+                                    status_data.get("message")
+                                    or status_data.get("error")
+                                    or ("Authenticated read passed." if ok else "Connection check failed.")
+                                )
+                                if isinstance(status_data, dict)
+                                else "Unexpected response.",
+                            }
+                        )
+                        meta_ok = isinstance(status_data, dict) and bool(
+                            status_data.get("username") or status_data.get("user") or status_data.get("user_name") or ok
+                        )
+                        checks.append(
+                            {
+                                "name": "metadata_read",
+                                "status": "pass" if meta_ok else "fail",
+                                "detail": "Profile metadata readable." if meta_ok else "No profile metadata returned.",
+                            }
+                        )
+                        verdict = "verified_ready" if (ok and meta_ok) else "failed"
+                    elif configured:
+                        verdict = "partial"
+                elif name == "letterboxd":
+                    lb = getattr(self.trackers, "letterboxd", None)
+                    local_diary = bool(
+                        hasattr(self.settings_mgr, "is_letterboxd_local_diary_enabled")
+                        and self.settings_mgr.is_letterboxd_local_diary_enabled()
+                    )
+                    configured = lb is not None and (bool(lb.is_enabled()) or local_diary)
+                    checks.append(
+                        {
+                            "name": "configuration",
+                            "status": "pass" if configured else "skip",
+                            "detail": (
+                                f"Enabled={bool(lb.is_enabled()) if lb else False}, local_diary={local_diary}."
+                                if configured
+                                else "Not configured."
+                            ),
+                        }
+                    )
+                    if configured and lb is not None:
+                        entries = lb.get_diary_entries(limit=1)
+                        checks.append(
+                            {
+                                "name": "auth_connection",
+                                "status": "pass",
+                                "detail": f"Local diary readable ({len(entries)} sample row(s)).",
+                            }
+                        )
+                        csv_text = lb.generate_csv()
+                        csv_ok = isinstance(csv_text, str) and "Title" in csv_text
+                        checks.append(
+                            {
+                                "name": "metadata_read",
+                                "status": "pass" if csv_ok else "fail",
+                                "detail": "CSV export smoke test passed." if csv_ok else "CSV header missing.",
+                            }
+                        )
+                        verdict = "verified_ready" if csv_ok else "failed"
+            except Exception as exc:
+                checks.append(
+                    {
+                        "name": "error",
+                        "status": "fail",
+                        "detail": _redact_msg(f"{type(exc).__name__}: {exc}"),
+                    }
+                )
+                verdict = "failed"
+
+            summary[verdict] += 1
+            if verdict in {"verified_ready", "failed"}:
+                try:
+                    self.compatibility_mgr.record_integration_check(
+                        name,
+                        status="connected" if verdict == "verified_ready" else "failed",
+                    )
+                except Exception:
+                    pass
+            results.append({"integration": name, "verdict": verdict, "checks": checks})
+
+        return {
+            "checked_at": checked_at,
+            "target": target,
+            "summary": {
+                "verified_ready": summary["verified_ready"],
+                "partial": summary["partial"],
+                "not_configured": summary["not_configured"],
+                "failed": summary["failed"],
+            },
+            "results": results,
+        }

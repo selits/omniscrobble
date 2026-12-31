@@ -573,6 +573,167 @@ class AnalyticsManager:
             "top_genres": top_genres,
         }
 
+    def get_wrapped_summary(
+        self,
+        period: str = "month",
+        *,
+        year: int | None = None,
+        month: int | None = None,
+        profile_username: str | None = None,
+        is_admin: bool = False,
+        demo: bool = False,
+    ) -> dict[str, Any]:
+        """Compute privacy-shielded Monthly or Annual 'Wrapped' viewing summary."""
+        import calendar
+
+        norm_period = str(period or "month").strip().lower()
+        if norm_period not in {"month", "year"}:
+            raise ValueError("period must be 'month' or 'year'.")
+
+        now_dt = datetime.datetime.fromtimestamp(self._clock())
+        target_year = now_dt.year if year is None else int(year)
+        if not (2000 <= target_year <= 2100):
+            raise ValueError("year must be between 2000 and 2100.")
+        target_month: int | None = None
+        if norm_period == "month":
+            target_month = now_dt.month if month is None else int(month)
+            if not (1 <= target_month <= 12):
+                raise ValueError("month must be between 1 and 12.")
+            last_day = calendar.monthrange(target_year, target_month)[1]
+            start_date = datetime.date(target_year, target_month, 1)
+            end_date = datetime.date(target_year, target_month, last_day)
+            label = start_date.strftime("%B %Y")
+        else:
+            start_date = datetime.date(target_year, 1, 1)
+            end_date = datetime.date(target_year, 12, 31)
+            label = str(target_year)
+
+        if demo:
+            scale = 12 if norm_period == "year" else 1
+            return {
+                "period": norm_period,
+                "label": label,
+                "start_date": start_date.isoformat(),
+                "end_date": end_date.isoformat(),
+                "profile": profile_username,
+                "total_scrobbles": 24 * scale,
+                "movies_watched": 6 * scale,
+                "episodes_watched": 18 * scale,
+                "ratings_count": 4 * scale,
+                "watch_time_hours": round(25.0 * scale, 1),
+                "watch_time_formatted": f"{25 * scale}h 0m",
+                "cowatch_ratio_pct": 38,
+                "solo_hours": round(15.5 * scale, 1),
+                "cowatch_hours": round(9.5 * scale, 1),
+                "top_movies": [
+                    {"title": "Dune: Part Two", "count": 2 if norm_period == "year" else 1},
+                    {"title": "Oppenheimer", "count": 1},
+                    {"title": "Arrival", "count": 1},
+                ],
+                "top_shows": [
+                    {"title": "Severance", "count": 6 * (2 if norm_period == "year" else 1)},
+                    {"title": "The Bear", "count": 5 * (2 if norm_period == "year" else 1)},
+                    {"title": "Andor", "count": 4 * (2 if norm_period == "year" else 1)},
+                ],
+                "top_server": "Plex",
+                "peak_day_of_week": "Saturday",
+                "peak_hour": 21,
+                "longest_streak_days": 9 if norm_period == "year" else 4,
+            }
+
+        summary = self.get_summary(
+            period=norm_period,
+            demo=False,
+            is_admin=is_admin,
+            profile_username=profile_username,
+            start_date=start_date,
+            end_date=end_date,
+        )
+        events = self._project_activity(self._load_events())
+        movie_counts: collections.Counter[str] = collections.Counter()
+        show_counts: collections.Counter[str] = collections.Counter()
+        server_counts: collections.Counter[str] = collections.Counter()
+        weekday_counts: collections.Counter[str] = collections.Counter()
+        hour_counts: collections.Counter[int] = collections.Counter()
+        active_dates: set[datetime.date] = set()
+        pending_unscrobbles: collections.Counter[str] = collections.Counter()
+        ratings_count = 0
+
+        for ev in events:
+            if profile_username and str(ev.get("user") or "").casefold() != profile_username.casefold():
+                continue
+            ev_dt = self._event_datetime(ev)
+            if ev_dt is None:
+                continue
+            ev_date = ev_dt.date()
+            if ev_date < start_date or ev_date > end_date:
+                continue
+            action = str(ev.get("action", "")).lower().split(" (")[0].strip()
+            title = str(ev.get("title") or "").strip()
+            if "rate" in action:
+                ratings_count += 1
+                continue
+            if action == "unscrobble":
+                pending_unscrobbles[title.lower()] += 1
+                continue
+            if action not in self.COMPLETED_WATCH_ACTIONS:
+                continue
+            if pending_unscrobbles[title.lower()] > 0:
+                pending_unscrobbles[title.lower()] -= 1
+                continue
+            active_dates.add(ev_date)
+            weekday_counts[ev_dt.strftime("%A")] += 1
+            hour_counts[ev_dt.hour] += 1
+            srv = str(ev.get("server") or "").strip().capitalize()
+            if srv:
+                server_counts[srv] += 1
+            m_type = self._event_media_type(ev)
+            if m_type == "movie":
+                if title:
+                    movie_counts[title] += 1
+            else:
+                show_name = str(ev.get("show_title") or "").strip()
+                if not show_name and title:
+                    show_name = re.split(r"\s+[Ss]\d+", title)[0].strip()
+                if show_name:
+                    show_counts[show_name] += 1
+
+        longest_streak = 0
+        if active_dates:
+            sorted_dates = sorted(active_dates)
+            streak = 1
+            longest_streak = 1
+            for prev_d, curr_d in zip(sorted_dates, sorted_dates[1:]):
+                if (curr_d - prev_d).days == 1:
+                    streak += 1
+                    if streak > longest_streak:
+                        longest_streak = streak
+                else:
+                    streak = 1
+
+        return {
+            "period": norm_period,
+            "label": label,
+            "start_date": start_date.isoformat(),
+            "end_date": end_date.isoformat(),
+            "profile": profile_username,
+            "total_scrobbles": int(summary.get("total_scrobbles", 0)),
+            "movies_watched": int(summary.get("movies_watched", 0)),
+            "episodes_watched": int(summary.get("episodes_watched", 0)),
+            "ratings_count": ratings_count,
+            "watch_time_hours": summary.get("total_watch_hours", 0.0),
+            "watch_time_formatted": summary.get("total_watch_formatted", "0h 0m"),
+            "cowatch_ratio_pct": int(summary.get("cowatch_ratio_percent", 0)),
+            "solo_hours": summary.get("solo_hours", 0.0),
+            "cowatch_hours": summary.get("cowatch_hours", 0.0),
+            "top_movies": [{"title": t, "count": c} for t, c in movie_counts.most_common(5)],
+            "top_shows": [{"title": t, "count": c} for t, c in show_counts.most_common(5)],
+            "top_server": server_counts.most_common(1)[0][0] if server_counts else None,
+            "peak_day_of_week": weekday_counts.most_common(1)[0][0] if weekday_counts else None,
+            "peak_hour": hour_counts.most_common(1)[0][0] if hour_counts else None,
+            "longest_streak_days": longest_streak,
+        }
+
 
 @lru_cache(maxsize=1)
 def _legacy_default() -> AnalyticsManager:

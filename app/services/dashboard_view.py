@@ -647,6 +647,56 @@ class DashboardViewBuilder:
             else ""
         )
 
+        first_run_wizard_html = ""
+        if is_admin and not is_demo:
+            enabled_servers = [k for k in ("plex", "jellyfin", "emby") if self.settings_mgr.is_server_enabled(k)]
+            server_ready = bool(enabled_servers)
+            tracker_ready = any(v == "active" for v in self.multi_tracker.tracker_states().values())
+            webhook_tested = int(stats_data.get("total", 0) or 0) > 0
+            if not (server_ready and tracker_ready):
+                done_count = int(server_ready) + int(tracker_ready) + int(webhook_tested)
+                srv_badge = "✅ Ready" if server_ready else "Pending"
+                trk_badge = "✅ Ready" if tracker_ready else "Pending"
+                wh_badge = "✅ Done" if webhook_tested else "Optional"
+                first_run_wizard_html = (
+                    '<section class="card" id="card-first-run-wizard" aria-labelledby="first-run-wizard-title">'
+                    '<div class="u-display-flex u-justify-content-space-between u-align-items-center '
+                    'u-flex-wrap-wrap u-gap-8px u-margin-bottom-10px">'
+                    '<div><h3 id="first-run-wizard-title" class="u-margin-0">🚀 First-Run Setup Wizard</h3>'
+                    f'<p class="u-color-text-muted u-font-size-12px u-margin-0">Step {min(done_count + 1, 3)} of 3 '
+                    f"({done_count}/3 complete) — pick a server, connect a tracker, and send a test webhook.</p></div>"
+                    '<button type="button" class="btn-sm" onclick="dismissFirstRunWizard()">Dismiss</button>'
+                    "</div>"
+                    '<div class="u-display-grid u-grid-template-columns-repeat-auto-fit-minmax-130px-1fr u-gap-10px">'
+                    '<div class="u-background-bg-page u-border-1px-solid-334155 '
+                    'u-border-radius-8px u-padding-10px-12px">'
+                    '<div class="u-font-size-12px u-font-weight-600 u-margin-bottom-6px">'
+                    f"1. Media Server ({srv_badge})</div>"
+                    '<div class="u-display-flex u-flex-wrap-wrap u-gap-6px">'
+                    '<button type="button" class="btn-sm" onclick="enableWizardServer(\'plex\')">Plex</button>'
+                    '<button type="button" class="btn-sm" onclick="enableWizardServer(\'jellyfin\')">Jellyfin</button>'
+                    '<button type="button" class="btn-sm" onclick="enableWizardServer(\'emby\')">Emby</button>'
+                    "</div></div>"
+                    '<div class="u-background-bg-page u-border-1px-solid-334155 '
+                    'u-border-radius-8px u-padding-10px-12px">'
+                    '<div class="u-font-size-12px u-font-weight-600 u-margin-bottom-6px">'
+                    f"2. Primary Tracker ({trk_badge})</div>"
+                    '<div class="u-display-flex u-flex-wrap-wrap u-gap-6px">'
+                    '<button type="button" class="btn-sm" onclick="openSettingsModal(\'trackers\')">'
+                    "Open Trackers Setup</button></div></div>"
+                    '<div class="u-background-bg-page u-border-1px-solid-334155 '
+                    'u-border-radius-8px u-padding-10px-12px">'
+                    '<div class="u-font-size-12px u-font-weight-600 u-margin-bottom-6px">'
+                    f"3. Test Webhook ({wh_badge})</div>"
+                    '<div class="u-display-flex u-flex-wrap-wrap u-gap-6px">'
+                    '<button type="button" class="btn-sm" onclick="openTestWebhookModal()">'
+                    "Send Test Webhook</button></div></div>"
+                    "</div>"
+                    '<div id="first-run-wizard-status" class="u-color-text-muted u-font-size-12px u-margin-top-8px" '
+                    'aria-live="polite"></div>'
+                    "</section>"
+                )
+
         replacements = {
             "{{DEMO_BANNER}}": demo_banner,
             "{{DEMO_HEADER_BTN}}": demo_header_btn,
@@ -655,6 +705,7 @@ class DashboardViewBuilder:
             "{{STATUS_BADGE}}": status_badge,
             "{{ADMIN_BTN}}": admin_btn,
             "{{INCOGNITO_BTN}}": incognito_header_btn,
+            "{{FIRST_RUN_WIZARD}}": first_run_wizard_html,
             "{{ACTIVE_PLAYBACK_CARD}}": active_playback_card_html,
             "{{UP_NEXT_CARD}}": (
                 Path(__file__).resolve().parents[1] / "templates" / "dashboard" / "cards" / "up_next.html"

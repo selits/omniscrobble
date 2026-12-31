@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
 _ROUTES: tuple[RouteSpec, ...] = (
     ("/api/analytics/summary", "get_analytics_summary", ("GET",), {}),
+    ("/api/analytics/wrapped", "get_analytics_wrapped", ("GET",), {}),
     ("/api/analytics/export", "export_analytics", ("GET",), {}),
 )
 
@@ -89,6 +90,42 @@ class AnalyticsHandlers:
             viewing_filter=viewing,
         )
         return summary
+
+    async def get_analytics_wrapped(
+        self,
+        request: Request,
+        period: str = "month",
+        year: Optional[int] = None,
+        month: Optional[int] = None,
+        profile: Optional[str] = None,
+        demo: bool = False,
+    ) -> dict[str, Any]:
+        """Retrieve a privacy-shielded Monthly or Annual 'Wrapped' viewing summary."""
+        is_demo = demo or request.query_params.get("demo") == "true"
+        principal = self.get_dashboard_principal(request)
+        if not is_demo and principal is None:
+            raise HTTPException(status_code=401, detail="Unauthorized: Sign in to view Wrapped summaries.")
+        is_admin = bool(principal and principal.role == "admin")
+        profile_username = principal.username if principal and principal.role == "member" else None
+        if is_admin and profile:
+            allowed_users = (
+                self.get_allowed_users() if self.get_allowed_users is not None else self.config.PLEX_ALLOWED_USERS
+            )
+            configured = {name.casefold(): name for name in allowed_users}
+            if configured and profile.casefold() not in configured:
+                raise HTTPException(status_code=400, detail="profile must be one of the configured media profiles.")
+            profile_username = configured.get(profile.casefold(), profile) if configured else profile
+        try:
+            return self.analytics_mgr.get_wrapped_summary(
+                period=period,
+                year=year,
+                month=month,
+                profile_username=profile_username,
+                is_admin=is_admin,
+                demo=is_demo,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     async def export_analytics(
         self,

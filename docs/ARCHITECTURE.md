@@ -416,7 +416,7 @@ omniscrobble/
 │   └── tautulli_parser.py           # Tautulli JSON webhook parsing & episode ID scoping
 ├── docs/                            # Documentation & GitHub Pages static demo
 │   ├── index.html                   # Standalone GitHub Pages demo with client-side API simulator
-│   ├── API.md                       # REST API specification (223 method/path operations, 187 paths)
+│   ├── API.md                       # REST API specification (226 method/path operations, 190 paths)
 │   ├── ARCHITECTURE_VERIFICATION.md # Phase 7 baseline-vs-final comparison, risk decisions & release checklist
 │   ├── ARCHITECTURE.md              # Architectural blueprint & component design (this file)
 │   ├── FEATURES.md                  # In-depth feature guides (Co-Watch, Reconciliation, Content Bridge)

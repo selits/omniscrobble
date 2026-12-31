@@ -57,7 +57,13 @@ class DigestManager:
 
         return notifier
 
-    def generate_digest_stats(self, days: int = 7, demo: bool = False) -> dict[str, Any]:
+    def generate_digest_stats(
+        self,
+        days: int = 7,
+        demo: bool = False,
+        *,
+        profile_username: str | None = None,
+    ) -> dict[str, Any]:
         """Compute aggregated watch statistics over the specified past day range."""
         now = datetime.datetime.fromtimestamp(self._clock())
         start_time = now - datetime.timedelta(days=days)
@@ -65,6 +71,7 @@ class DigestManager:
         if demo:
             return {
                 "window_days": days,
+                "profile": profile_username,
                 "start_date": start_time.strftime("%b %d"),
                 "end_date": now.strftime("%b %d, %Y"),
                 "total_scrobbles": 18,
@@ -115,6 +122,8 @@ class DigestManager:
         recent_titles: list[str] = []
 
         for ev in events:
+            if profile_username and str(ev.get("user") or "").casefold() != profile_username.casefold():
+                continue
             # Parse event timestamp
             ts_str = ev.get("timestamp")
             if ts_str:
@@ -172,6 +181,7 @@ class DigestManager:
 
         return {
             "window_days": days,
+            "profile": profile_username,
             "start_date": start_time.strftime("%b %d"),
             "end_date": now.strftime("%b %d, %Y"),
             "total_scrobbles": movies + episodes,
@@ -213,8 +223,9 @@ class DigestManager:
                 "inline": True,
             },
         ]
+        profile_label = f" (@{stats['profile']})" if stats.get("profile") else ""
         embed: dict[str, Any] = {
-            "title": "📊 Omniscrobble Weekly Activity Digest",
+            "title": f"📊 Omniscrobble Weekly Activity Digest{profile_label}",
             "description": f"Here is your personal media consumption and scrobble report for **{time_frame}**.",
             "color": DISCORD_COLOR_COWATCH,
             "fields": fields,
@@ -251,8 +262,9 @@ class DigestManager:
     def format_html_digest(self, stats: dict[str, Any]) -> str:
         """Construct an HTML formatted digest report for Telegram and Matrix."""
         time_frame = f"{stats.get('start_date')} – {stats.get('end_date')}"
+        profile_label = f" (@{html.escape(str(stats['profile']))})" if stats.get("profile") else ""
         lines = [
-            "📊 <b>Omniscrobble Weekly Activity Digest</b>",
+            f"📊 <b>Omniscrobble Weekly Activity Digest{profile_label}</b>",
             f"📅 <i>{html.escape(time_frame)}</i>\n",
             f"⏱️ <b>Total Watch Time:</b> <code>{html.escape(stats.get('watch_time_formatted', '0m'))}</code>",
             f"🎬 <b>Completed:</b> <code>{stats.get('total_scrobbles', 0)}</code> "
@@ -277,8 +289,9 @@ class DigestManager:
     def format_plain_digest(self, stats: dict[str, Any]) -> str:
         """Construct plain text / markdown digest for Ntfy, Pushover, and Gotify."""
         time_frame = f"{stats.get('start_date')} – {stats.get('end_date')}"
+        profile_label = f" (@{stats['profile']})" if stats.get("profile") else ""
         lines = [
-            f"📊 Omniscrobble Weekly Digest ({time_frame})",
+            f"📊 Omniscrobble Weekly Digest{profile_label} ({time_frame})",
             f"⏱️ Watch Time: {stats.get('watch_time_formatted', '0m')}",
             f"🎬 Completed: {stats.get('total_scrobbles', 0)} "
             f"({stats.get('movies_watched', 0)} movies, {stats.get('episodes_watched', 0)} episodes)",
@@ -303,9 +316,11 @@ class DigestManager:
         demo: bool = False,
         days: int = 7,
         client: Optional[httpx.AsyncClient] = None,
+        *,
+        profile_username: str | None = None,
     ) -> dict[str, Any]:
         """Dispatch weekly digest across all active notification channels."""
-        stats = self.generate_digest_stats(days=days, demo=demo)
+        stats = self.generate_digest_stats(days=days, demo=demo, profile_username=profile_username)
         if demo:
             await self._sleep(0.05)
             self._last_digest_sent = self._clock()

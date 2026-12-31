@@ -800,6 +800,7 @@ def render_static_demo() -> tuple[dict[str, str], str]:
         "{{STATUS_BADGE}}": status_badge,
         "{{ADMIN_BTN}}": admin_btn,
         "{{INCOGNITO_BTN}}": "",
+        "{{FIRST_RUN_WIZARD}}": "",
         "{{ACTIVE_PLAYBACK_CARD}}": active_playback_card_html,
         "{{UP_NEXT_CARD}}": (PROJECT_ROOT / "app" / "templates" / "dashboard" / "cards" / "up_next.html").read_text(
             encoding="utf-8"
@@ -1181,6 +1182,70 @@ def render_static_demo() -> tuple[dict[str, str], str]:
 
             if (path.endsWith('/api/letterboxd/import') && method === 'POST') {{
                 return jsonResp({{ status: 'ok', parsed: 2, imported: 2, duplicates: 0, excluded_privacy: 0, diary_count: 2 }});
+            }}
+
+            if (path.endsWith('/api/onboarding/status')) {{
+                return jsonResp({{
+                    needs_setup: false,
+                    steps: {{ server_ready: true, tracker_ready: true, webhook_tested: true }},
+                    enabled_servers: ['plex'],
+                    primary_tracker: 'trakt',
+                }});
+            }}
+
+            if (path.endsWith('/api/analytics/wrapped')) {{
+                const period = url.searchParams.get('period') === 'year' ? 'year' : 'month';
+                const scale = period === 'year' ? 12 : 1;
+                return jsonResp({{
+                    period,
+                    label: period === 'year' ? '2026' : 'December 2026',
+                    start_date: period === 'year' ? '2026-01-01' : '2026-12-01',
+                    end_date: '2026-12-31',
+                    profile: null,
+                    total_scrobbles: 24 * scale,
+                    movies_watched: 6 * scale,
+                    episodes_watched: 18 * scale,
+                    ratings_count: 4 * scale,
+                    watch_time_hours: 25 * scale,
+                    watch_time_formatted: `${{25 * scale}}h 0m`,
+                    cowatch_ratio_pct: 38,
+                    solo_hours: +(15.5 * scale).toFixed(1),
+                    cowatch_hours: +(9.5 * scale).toFixed(1),
+                    top_movies: [{{ title: 'Dune: Part Two', count: 1 }}, {{ title: 'Oppenheimer', count: 1 }}],
+                    top_shows: [{{ title: 'Severance', count: 6 }}, {{ title: 'The Bear', count: 5 }}],
+                    top_server: 'Plex',
+                    peak_day_of_week: 'Saturday',
+                    peak_hour: 21,
+                    longest_streak_days: 4,
+                }});
+            }}
+
+            if (path.endsWith('/api/diagnostics/self-test') && method === 'POST') {{
+                const names = ['jellyfin', 'emby', 'anilist', 'mal', 'tmdb', 'letterboxd'];
+                return jsonResp({{
+                    checked_at: new Date().toISOString(),
+                    target: 'all',
+                    summary: {{ verified_ready: names.length, partial: 0, not_configured: 0, failed: 0 }},
+                    results: names.map(name => ({{
+                        integration: name,
+                        verdict: 'verified_ready',
+                        checks: [
+                            {{ name: 'configuration', status: 'pass', detail: 'Demo mode configured.' }},
+                            {{ name: 'auth_connection', status: 'pass', detail: 'Demo connection verified.' }},
+                            {{ name: 'metadata_read', status: 'pass', detail: 'Demo metadata readable.' }},
+                        ],
+                    }})),
+                }});
+            }}
+
+            if (path.endsWith('/api/backup') && method === 'GET') {{
+                return new Response(JSON.stringify({{ demo: true }}), {{
+                    status: 200,
+                    headers: {{
+                        'Content-Type': 'application/json',
+                        'Content-Disposition': 'attachment; filename="omniscrobble-backup-demo.json"',
+                    }},
+                }});
             }}
 
             if (path.includes('/api/match-overrides')) {{
