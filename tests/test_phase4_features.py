@@ -123,6 +123,46 @@ def test_wrapped_summary_month_year_and_streak(tmp_path: Path) -> None:
         mgr.get_wrapped_summary("decade")
 
 
+def test_wrapped_summary_ignores_rolling_cutoff_for_explicit_dates(tmp_path: Path) -> None:
+    """Explicit start_date/end_date windows must not be truncated by rolling 30-day cutoffs."""
+    import datetime as dt
+
+    events_file = tmp_path / "events.json"
+    events_file.write_text(
+        json.dumps(
+            [
+                {
+                    "timestamp": "2026-01-10 20:00:00",
+                    "action": "scrobble_stop",
+                    "type": "movie",
+                    "title": "January Movie",
+                    "user": "alice",
+                    "server": "plex",
+                },
+                {
+                    "timestamp": "2026-12-01 20:00:00",
+                    "action": "scrobble_stop",
+                    "type": "movie",
+                    "title": "Dec First Movie",
+                    "user": "alice",
+                    "server": "plex",
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    fixed_clock = lambda: dt.datetime(2026, 12, 31, 23, 59, 0, tzinfo=dt.timezone.utc).timestamp()  # noqa: E731
+    mgr = AnalyticsManager(events_file=events_file, stats_file=tmp_path / "stats.json", clock=fixed_clock)
+
+    jan = mgr.get_wrapped_summary("month", year=2026, month=1, profile_username="alice", is_admin=True)
+    assert jan["total_scrobbles"] == 1
+    assert jan["movies_watched"] == 1
+
+    dec = mgr.get_wrapped_summary("month", year=2026, month=12, profile_username="alice", is_admin=True)
+    assert dec["total_scrobbles"] == 1
+    assert dec["movies_watched"] == 1
+
+
 @pytest.mark.asyncio
 async def test_wrapped_api_and_per_member_digest(runtime, monkeypatch) -> None:
     monkeypatch.setattr(runtime.Config, "ALLOW_OPEN_ADMIN", True)

@@ -351,7 +351,7 @@ class AnalyticsManager:
             stats = {key: 0 for key in stats}
 
         start_cutoff: Optional[datetime.datetime] = None
-        if year is None:
+        if year is None and start_date is None and end_date is None:
             if period == "week":
                 start_cutoff = now - datetime.timedelta(days=7)
             elif period == "month":
