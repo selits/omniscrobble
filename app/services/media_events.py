@@ -1377,8 +1377,10 @@ class MediaEventProcessor:
             queue_username = "default"
 
         states = self.multi_tracker.tracker_states(active_client)
-        secondary_destination = any(states[tracker] == "active" for tracker in ("simkl", "anilist", "mal")) or (
-            parsed.media_type == "movie" and states["letterboxd"] == "active"
+        secondary_destination = (
+            any(states[tracker] == "active" for tracker in ("simkl", "anilist", "mal"))
+            or (parsed.media_type == "movie" and states["letterboxd"] == "active")
+            or (parsed.event == "media.rate" and states["tmdb"] == "active")
         )
         if (
             self.settings_mgr.is_tracker_enabled("trakt")

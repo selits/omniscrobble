@@ -260,12 +260,15 @@ class LetterboxdClient:
                 path = source.get("file_path")
                 profile = source.get("source_profile")
                 service = source.get("service")
+                year_raw = str(entry.get("Year") or entry.get("year") or "").strip()
+                year_val = int(year_raw) if year_raw.isdigit() else None
                 media = ParsedMedia(
                     event="letterboxd.export",
                     username=profile if isinstance(profile, str) else "",
                     server_type=service if isinstance(service, str) else "",
                     media_type="movie",
                     title=title,
+                    year=year_val,
                     ids={key: entry[f"{key}_id"] for key in ("imdb", "tmdb") if entry.get(f"{key}_id")},
                     duration_ms=duration if type(duration) is int else None,
                     library_section_title=library if isinstance(library, str) else None,
@@ -336,5 +339,180 @@ class LetterboxdClient:
         self._save_entries([])
         return count
 
+    @staticmethod
+    def _entry_dedupe_key(entry: dict[str, Any]) -> tuple[str, str, str]:
+        title = str(entry.get("Title") or entry.get("title") or "").strip().lower()
+        year = str(entry.get("Year") or entry.get("year") or "").strip()
+        watched = str(entry.get("WatchedDate") or entry.get("watched_date") or "").strip()[:10]
+        return (title, year, watched)
+
+    def _admit_imported_entry(self, entry: dict[str, Any]) -> bool:
+        if self.eligibility_policy is None:
+            return True
+        year_raw = str(entry.get("Year") or entry.get("year") or "").strip()
+        year_val = int(year_raw) if year_raw.isdigit() else None
+        media = ParsedMedia(
+            event="letterboxd.import",
+            username=self.username,
+            server_type="letterboxd_import",
+            media_type="movie",
+            title=str(entry.get("Title") or entry.get("title") or ""),
+            year=year_val,
+            ids={key: entry[f"{key}_id"] for key in ("imdb", "tmdb") if entry.get(f"{key}_id")},
+        )
+        return bool(
+            self.eligibility_policy.saved_viewing(
+                media,
+                context=saved_observation_context(media, _IMPORT_SOURCE_CONTEXT),
+                occurred_at=entry.get("WatchedDate") or entry.get("watched_date") or None,
+                persist=False,
+            ).eligible
+        )
+
+    def preview_csv_import(self, csv_text: str) -> dict[str, Any]:
+        """Parse and validate a Letterboxd CSV without modifying the local diary."""
+        parsed = parse_letterboxd_csv(csv_text)
+        existing_keys = {self._entry_dedupe_key(item) for item in self._entries}
+        to_add: list[dict[str, Any]] = []
+        duplicates = 0
+        excluded_privacy = 0
+        for row in parsed:
+            key = self._entry_dedupe_key(row)
+            if key in existing_keys:
+                duplicates += 1
+                continue
+            if not self._admit_imported_entry(row):
+                excluded_privacy += 1
+                continue
+            existing_keys.add(key)
+            to_add.append(row)
+        return {
+            "parsed": len(parsed),
+            "to_import": len(to_add),
+            "duplicates": duplicates,
+            "excluded_privacy": excluded_privacy,
+            "sample": [_visible_entry(row) for row in to_add[:5]],
+        }
+
+    def import_csv_entries(self, csv_text: str) -> dict[str, Any]:
+        """Import non-duplicate, eligible entries from a Letterboxd CSV into the local diary."""
+        parsed = parse_letterboxd_csv(csv_text)
+        existing_keys = {self._entry_dedupe_key(item) for item in self._entries}
+        added: list[dict[str, Any]] = []
+        duplicates = 0
+        excluded_privacy = 0
+        for row in parsed:
+            key = self._entry_dedupe_key(row)
+            if key in existing_keys:
+                duplicates += 1
+                continue
+            if not self._admit_imported_entry(row):
+                excluded_privacy += 1
+                continue
+            existing_keys.add(key)
+            row_copy = dict(row)
+            row_copy[_SOURCE_CONTEXT] = dict(_IMPORT_SOURCE_CONTEXT)
+            added.append(row_copy)
+        if added:
+            self._save_entries(added + self._entries)
+        return {
+            "status": "ok",
+            "parsed": len(parsed),
+            "imported": len(added),
+            "duplicates": duplicates,
+            "excluded_privacy": excluded_privacy,
+            "diary_count": len(self._entries),
+        }
+
     async def close(self) -> None:
         pass
+
+
+_IMPORT_SOURCE_CONTEXT: dict[str, str] = {"service": "letterboxd_import", "original_event": "letterboxd.import"}
+_MAX_IMPORT_BYTES = 5_242_880  # 5 MiB
+_MAX_IMPORT_ROWS = 10_000
+
+
+def _normalize_watched_date(raw: str) -> str:
+    candidate = raw.strip()[:10]
+    if not candidate:
+        return ""
+    try:
+        datetime.strptime(candidate, "%Y-%m-%d")
+    except ValueError:
+        return ""
+    return candidate
+
+
+def parse_letterboxd_csv(csv_text: str) -> list[dict[str, Any]]:
+    """Parse official Letterboxd CSV exports (diary/watched/ratings) or Omniscrobble exports."""
+    if not isinstance(csv_text, str) or not csv_text.strip():
+        raise ValueError("CSV content is empty.")
+    if len(csv_text.encode("utf-8")) > _MAX_IMPORT_BYTES:
+        raise ValueError("CSV file exceeds the 5 MiB maximum size.")
+
+    csv_text = csv_text.lstrip("\ufeff")
+    reader = csv.DictReader(io.StringIO(csv_text))
+    if not reader.fieldnames:
+        raise ValueError("CSV header row is missing.")
+
+    entries: list[dict[str, Any]] = []
+    for idx, raw_row in enumerate(reader):
+        if idx >= _MAX_IMPORT_ROWS:
+            raise ValueError(f"CSV file exceeds the maximum of {_MAX_IMPORT_ROWS} rows.")
+        row = {str(k or "").strip().lower(): str(v or "").strip() for k, v in raw_row.items()}
+        title = row.get("title") or row.get("name") or ""
+        if not title:
+            continue
+        year = row.get("year", "")
+        watched_date = _normalize_watched_date(
+            row.get("watcheddate") or row.get("watched date") or row.get("date") or ""
+        )
+        rating_10_raw = row.get("rating10", "")
+        rating_5_raw = row.get("rating", "")
+        rating_10: str = ""
+        rating_5: str = ""
+        if rating_10_raw:
+            try:
+                val10 = float(rating_10_raw)
+                if 0.0 < val10 <= 10.0:
+                    rating_10 = str(int(val10)) if val10.is_integer() else f"{val10:.1f}"
+                    rating_5 = f"{round((val10 / 2.0) * 2) / 2:.1f}".rstrip("0").rstrip(".")
+            except ValueError:
+                pass
+        elif rating_5_raw:
+            try:
+                val5 = float(rating_5_raw)
+                if 0.0 < val5 <= 5.0:
+                    rating_5 = f"{val5:.1f}".rstrip("0").rstrip(".")
+                    val10 = val5 * 2.0
+                    rating_10 = str(int(val10)) if val10.is_integer() else f"{val10:.1f}"
+            except ValueError:
+                pass
+
+        tags = row.get("tags", "")
+        review = row.get("review", "")
+        entry: dict[str, Any] = {
+            "title": title,
+            "year": year,
+            "watched_date": watched_date,
+            "rating": rating_10,
+            "stars": rating_5,
+            "tags": tags,
+            "review": review,
+            "Title": title,
+            "Year": year,
+            "WatchedDate": watched_date,
+            "Rating10": rating_10,
+            "Rating": rating_5,
+            "Rewatch": row.get("rewatch", ""),
+            "Tags": tags,
+            "Review": review,
+            "imdb_id": row.get("imdbid") or row.get("imdb_id") or "",
+            "tmdb_id": row.get("tmdbid") or row.get("tmdb_id") or "",
+        }
+        uri = row.get("letterboxd uri") or ""
+        if uri:
+            entry["letterboxd_uri"] = uri
+        entries.append(entry)
+    return entries

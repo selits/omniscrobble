@@ -197,6 +197,14 @@ class WatchListLifecycle:
                 return []
 
             trakt_client = self._resolve_trakt_client(parsed.username)
+            viewer_norm = str(parsed.username or "").strip().lower()
+            is_secondary_viewer = bool(viewer_norm and trakt_client is not self.trakt)
+            if media_type == "movie":
+                if not is_secondary_viewer:
+                    await self._apply_radarr_hygiene(title=title or "", year=year, ids=ids)
+            sonarr_hygiene_active = (
+                media_type == "episode" and not is_secondary_viewer and self._sonarr_hygiene_enabled()
+            )
             finish_predicate = self._finish_predicate_for(parsed.username, trakt_client=trakt_client)
             matches = self.watch_list_mgr.find_matching_items(
                 media_types,
@@ -205,7 +213,7 @@ class WatchListLifecycle:
                 ids=ids,
                 list_predicate=finish_predicate,
             )
-            if not matches:
+            if not matches and not sonarr_hygiene_active:
                 return []
 
             if media_type == "movie":
@@ -260,6 +268,10 @@ class WatchListLifecycle:
             ):
                 return []
 
+            if sonarr_hygiene_active:
+                await self._apply_sonarr_hygiene(title=title or "", year=year, ids=merged_ids)
+            if not matches:
+                return []
             removed = self.watch_list_mgr.remove_matching_items(
                 media_types,
                 title=title,
@@ -277,6 +289,70 @@ class WatchListLifecycle:
         except Exception as exc:
             logger.warning("Watch-list completion lifecycle check failed: %s", exc)
             return []
+
+    def _sonarr_hygiene_enabled(self) -> bool:
+        if self.sonarr is None or not self.sonarr.is_configured:
+            return False
+        if not hasattr(self.settings_mgr, "get_post_watch_hygiene_settings"):
+            return False
+        hygiene = self.settings_mgr.get_post_watch_hygiene_settings()
+        return bool(hygiene.get("unmonitor_sonarr_ended_on_watch")) or bool(
+            str(hygiene.get("sonarr_watched_tag") or "").strip()
+        )
+
+    async def _apply_radarr_hygiene(self, *, title: str, year: int | None, ids: dict[str, Any]) -> None:
+        if self.radarr is None or not self.radarr.is_configured:
+            return
+        if not hasattr(self.settings_mgr, "get_post_watch_hygiene_settings"):
+            return
+        hygiene = self.settings_mgr.get_post_watch_hygiene_settings()
+        unmonitor = bool(hygiene.get("unmonitor_radarr_on_watch"))
+        tag_label = str(hygiene.get("radarr_watched_tag") or "").strip()
+        if not unmonitor and not tag_label:
+            return
+        raw_tmdb = ids.get("tmdb")
+        tmdb_id = int(raw_tmdb) if raw_tmdb is not None and str(raw_tmdb).isdigit() else None
+        try:
+            await self.radarr.apply_post_watch_hygiene(
+                tmdb_id=tmdb_id,
+                imdb_id=str(ids.get("imdb") or "") or None,
+                title=title,
+                year=year,
+                unmonitor=unmonitor,
+                tag_label=tag_label,
+            )
+        except Exception as exc:
+            logger.warning("Radarr post-watch hygiene skipped (%s).", type(exc).__name__)
+
+    async def _apply_sonarr_hygiene(
+        self,
+        *,
+        title: str,
+        year: int | None = None,
+        ids: dict[str, Any],
+    ) -> None:
+        if self.sonarr is None or not self.sonarr.is_configured:
+            return
+        if not hasattr(self.settings_mgr, "get_post_watch_hygiene_settings"):
+            return
+        hygiene = self.settings_mgr.get_post_watch_hygiene_settings()
+        unmonitor = bool(hygiene.get("unmonitor_sonarr_ended_on_watch"))
+        tag_label = str(hygiene.get("sonarr_watched_tag") or "").strip()
+        if not unmonitor and not tag_label:
+            return
+        raw_tvdb = ids.get("tvdb")
+        tvdb_id = int(raw_tvdb) if raw_tvdb is not None and str(raw_tvdb).isdigit() else None
+        try:
+            await self.sonarr.apply_post_watch_hygiene(
+                tvdb_id=tvdb_id,
+                imdb_id=str(ids.get("imdb") or "") or None,
+                title=title,
+                year=year,
+                unmonitor_if_ended=unmonitor,
+                tag_label=tag_label,
+            )
+        except Exception as exc:
+            logger.warning("Sonarr post-watch hygiene skipped (%s).", type(exc).__name__)
 
     def handle_arr_delete(
         self,

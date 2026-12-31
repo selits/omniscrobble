@@ -6,7 +6,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.services.auth_templates import (
     render_anilist_auth_page,
@@ -365,6 +365,10 @@ class TrackerAccountHandlers:
         )
 
 
+class LetterboxdCsvImportRequest(BaseModel):
+    csv_content: str = Field(..., min_length=1, max_length=5_242_880)
+
+
 class TrackerDiagnosticsHandlers:
     """Status, metadata resolution, and export handlers for cloud trackers."""
 
@@ -381,6 +385,7 @@ class TrackerDiagnosticsHandlers:
         tmdb: Any,
         letterboxd: Any,
         refresh_expired_diary_snapshot: Optional[Callable[[], None]] = None,
+        on_diary_mutated: Optional[Callable[[], None]] = None,
     ) -> None:
         self.demo_mgr = demo_mgr
         self.multi_tracker = multi_tracker
@@ -392,6 +397,7 @@ class TrackerDiagnosticsHandlers:
         self.tmdb = tmdb
         self.letterboxd = letterboxd
         self.refresh_expired_diary_snapshot = refresh_expired_diary_snapshot
+        self.on_diary_mutated = on_diary_mutated
 
     async def resolve_anime_api(self, request: Request, title: str, year: Optional[int] = None) -> Any:
         if not self.is_admin_request(request):
@@ -480,6 +486,46 @@ class TrackerDiagnosticsHandlers:
             self.refresh_expired_diary_snapshot()
         return self.letterboxd.get_diary_entries()
 
+    async def preview_letterboxd_csv_import(
+        self,
+        payload: LetterboxdCsvImportRequest,
+        request: Request,
+    ) -> Any:
+        """Preview a Letterboxd CSV import without writing to the local diary (admin-only)."""
+        if request.query_params.get("demo") == "true":
+            return {"parsed": 2, "to_import": 2, "duplicates": 0, "excluded_privacy": 0, "sample": []}
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        try:
+            return self.letterboxd.preview_csv_import(payload.csv_content)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    async def import_letterboxd_csv(
+        self,
+        payload: LetterboxdCsvImportRequest,
+        request: Request,
+    ) -> Any:
+        """Import eligible, non-duplicate Letterboxd CSV entries into the local diary (admin-only)."""
+        if request.query_params.get("demo") == "true":
+            return {
+                "status": "ok",
+                "parsed": 2,
+                "imported": 2,
+                "duplicates": 0,
+                "excluded_privacy": 0,
+                "diary_count": 2,
+            }
+        if not self.is_admin_request(request):
+            raise HTTPException(status_code=401, detail="Unauthorized: Admin access required")
+        try:
+            result = self.letterboxd.import_csv_entries(payload.csv_content)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if result.get("imported", 0) > 0 and self.on_diary_mutated is not None:
+            self.on_diary_mutated()
+        return result
+
 
 _ROUTES = (
     ("/api/auth/start", "auth_start", ["POST"]),
@@ -505,6 +551,8 @@ _ROUTES = (
     ("/api/letterboxd/status", "get_letterboxd_status", ["GET"]),
     ("/api/letterboxd/export", "export_letterboxd_csv", ["GET"]),
     ("/api/letterboxd/diary", "get_letterboxd_diary", ["GET"]),
+    ("/api/letterboxd/import-preview", "preview_letterboxd_csv_import", ["POST"]),
+    ("/api/letterboxd/import", "import_letterboxd_csv", ["POST"]),
 )
 
 

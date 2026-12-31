@@ -1343,6 +1343,17 @@ class MultiTrackerManager:
         normalized = ("mal" if key.lower() == "myanimelist" else key.lower() for key in keys)
         return list(dict.fromkeys(key for key in normalized if states.get(key) == "active"))
 
+    def resolve_primary_tracker(self, trakt_client: TraktClient | None = None) -> str:
+        """Return configured active primary tracker, or first active tracker, or 'none'."""
+        states = self.tracker_states(trakt_client)
+        preferred = self.settings.get_primary_tracker() if hasattr(self.settings, "get_primary_tracker") else "auto"
+        if preferred != "auto" and states.get(preferred) == "active":
+            return str(preferred)
+        for key in ("trakt", "simkl", "anilist", "mal", "tmdb", "letterboxd"):
+            if states.get(key) == "active":
+                return key
+        return "none"
+
     def _tracker_status(self, connections: dict[str, dict[str, Any]]) -> dict[str, Any]:
         states = self.tracker_states()
         trackers = {}
@@ -1362,6 +1373,7 @@ class MultiTrackerManager:
                 for category in ("universal", "anime", "social_diary")
             },
             "active_trackers": [key for key, info in trackers.items() if info["state"] == "active"],
+            "primary_tracker": self.resolve_primary_tracker(),
             "trackers": trackers,
             **trackers,
         }

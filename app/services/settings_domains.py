@@ -150,6 +150,31 @@ class KeepSafeSettings(TypedDict, total=False):
     sync_timezone: str
 
 
+ALLOWED_PRIMARY_TRACKERS: frozenset[str] = frozenset({"auto", "trakt", "simkl", "anilist", "mal", "tmdb", "letterboxd"})
+
+
+class PostWatchHygieneSettings(TypedDict, total=False):
+    unmonitor_radarr_on_watch: bool
+    unmonitor_sonarr_ended_on_watch: bool
+    radarr_watched_tag: str
+    sonarr_watched_tag: str
+
+
+def post_watch_hygiene_fields(data: Any) -> PostWatchHygieneSettings:
+    if not isinstance(data, dict):
+        return {}
+    out: PostWatchHygieneSettings = {}
+    if isinstance(data.get("unmonitor_radarr_on_watch"), bool):
+        out["unmonitor_radarr_on_watch"] = data["unmonitor_radarr_on_watch"]
+    if isinstance(data.get("unmonitor_sonarr_ended_on_watch"), bool):
+        out["unmonitor_sonarr_ended_on_watch"] = data["unmonitor_sonarr_ended_on_watch"]
+    if "radarr_watched_tag" in data and isinstance(data["radarr_watched_tag"], str):
+        out["radarr_watched_tag"] = data["radarr_watched_tag"].strip()[:64]
+    if "sonarr_watched_tag" in data and isinstance(data["sonarr_watched_tag"], str):
+        out["sonarr_watched_tag"] = data["sonarr_watched_tag"].strip()[:64]
+    return out
+
+
 BACKUP_SCHEDULE_INTERVAL_MIN_HOURS = 1
 BACKUP_SCHEDULE_INTERVAL_MAX_HOURS = 168
 BACKUP_RETENTION_MIN = 1

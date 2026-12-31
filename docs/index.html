@@ -147,6 +147,13 @@
                     sync_time: "02:45",
                     sync_timezone: "UTC"
                 },
+                primary_tracker: "auto",
+                post_watch_hygiene: {
+                    unmonitor_radarr_on_watch: false,
+                    unmonitor_sonarr_ended_on_watch: false,
+                    radarr_watched_tag: "",
+                    sonarr_watched_tag: ""
+                },
                 trackers: { trakt: true, simkl: true, anilist: true, mal: true, tmdb: true, letterboxd: true },
                 tracker_states: {
                     trakt: 'active', simkl: 'active', anilist: 'active', mal: 'active',
@@ -310,6 +317,14 @@
                     return jsonResp({ status: 'ok', sources: clientState.arrSources });
                 }
                 return jsonResp({ sources: clientState.arrSources });
+            }
+
+            if (path.endsWith('/api/letterboxd/import-preview') && method === 'POST') {
+                return jsonResp({ parsed: 2, to_import: 2, duplicates: 0, excluded_privacy: 0, sample: [] });
+            }
+
+            if (path.endsWith('/api/letterboxd/import') && method === 'POST') {
+                return jsonResp({ status: 'ok', parsed: 2, imported: 2, duplicates: 0, excluded_privacy: 0, diary_count: 2 });
             }
 
             if (path.includes('/api/match-overrides')) {
@@ -3383,6 +3398,23 @@
                         <button type="button" class="btn-sm settings-trk-cat-btn u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-4px-10px u-border-radius-4px u-cursor-pointer" data-cat="social_diary" onclick="filterSettingsTrackers('social_diary', this)">Social Diaries (1)</button>
                     </div>
 
+                    <!-- Primary Tracker Preference (Trakt-Optional Mode) -->
+                    <div id="settings-primary-tracker-row" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-10px-12px">
+                        <div>
+                            <label for="settings-primary-tracker" class="u-font-size-12px u-font-weight-600 u-color-text-heading">Primary Tracker</label>
+                            <div class="u-font-size-11px u-color-text-muted">Trakt is optional — pick any active tracker or Auto.</div>
+                        </div>
+                        <select id="settings-primary-tracker" class="u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-10px u-color-text-main u-font-size-12px">
+                            <option value="auto">Auto (first active)</option>
+                            <option value="trakt">Trakt.tv</option>
+                            <option value="simkl">Simkl</option>
+                            <option value="anilist">AniList</option>
+                            <option value="mal">MyAnimeList</option>
+                            <option value="tmdb">TMDb</option>
+                            <option value="letterboxd">Letterboxd</option>
+                        </select>
+                    </div>
+
                     <!-- Trakt Card -->
                     <div id="settings-section-trakt" data-tracker-cat="universal" class="u-background-bg-page u-border-1px-solid-334155 u-border-radius-8px u-padding-12px">
                         <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-bottom-8px">
@@ -3568,7 +3600,15 @@
                         </label>
                         <div class="u-display-flex u-gap-8px u-flex-wrap-wrap u-align-items-center">
                             <a href="/api/letterboxd/export" class="btn-sm u-background-00e054 u-color-0f172a u-text-decoration-none u-font-weight-600 u-padding-6px-14px">📥 1-Click Export CSV</a>
+                            <label class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px u-cursor-pointer" style="display: inline-flex; align-items: center; gap: 4px;">
+                                📤 Import CSV
+                                <input type="file" id="letterboxd-import-file" accept=".csv,text/csv" style="display: none;" onchange="previewLetterboxdImportFile(this)" />
+                            </label>
                             <button type="button" id="settings-trk-toggle-btn-letterboxd" onclick="toggleTrackerFromSettings('letterboxd')" class="btn-sm u-background-bg-surface u-border-1px-solid-475569 u-color-text-heading u-padding-6px-12px">Configure</button>
+                        </div>
+                        <div id="letterboxd-import-preview" class="u-display-none u-margin-top-8px u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-6px u-padding-8px-10px" style="display: none; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;">
+                            <span id="letterboxd-import-status" class="u-font-size-11px u-color-text-main" aria-live="polite"></span>
+                            <button type="button" id="letterboxd-import-confirm-btn" class="btn-sm u-background-accent-color u-color-accent-text u-font-weight-600 u-padding-4px-10px" onclick="confirmLetterboxdCsvImport(this)">Confirm Import</button>
                         </div>
                     </div>
 
@@ -3709,6 +3749,27 @@
                                 <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-heading u-cursor-pointer">
                                     <input type="checkbox" id="settings-arr-wl-auto-remove-arr-delete" /> Auto-remove from Watch Lists when deleted in Sonarr/Radarr (default for lists set to Inherit)
                                 </label>
+                            </div>
+                        </div>
+                        <div class="u-border-top-1px-solid-334155 u-padding-top-10px">
+                            <div class="u-font-size-12px u-font-weight-600 u-color-text-heading u-margin-bottom-6px">Post-Watch *Arr Hygiene (Optional)</div>
+                            <div style="display: flex; flex-direction: column; gap: 6px;" class="u-margin-bottom-8px">
+                                <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-heading u-cursor-pointer">
+                                    <input type="checkbox" id="settings-hygiene-unmonitor-radarr" /> Unmonitor movie in Radarr after completion
+                                </label>
+                                <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-heading u-cursor-pointer">
+                                    <input type="checkbox" id="settings-hygiene-unmonitor-sonarr-ended" /> Unmonitor ended series in Sonarr after final episode watched
+                                </label>
+                            </div>
+                            <div class="u-display-grid u-grid-template-columns-1fr-1fr u-gap-8px">
+                                <div>
+                                    <label for="settings-hygiene-radarr-tag" class="u-display-block u-font-size-11px u-color-text-muted u-margin-bottom-4px">Radarr watched tag (optional)</label>
+                                    <input type="text" id="settings-hygiene-radarr-tag" maxlength="64" placeholder="e.g. watched" class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px" />
+                                </div>
+                                <div>
+                                    <label for="settings-hygiene-sonarr-tag" class="u-display-block u-font-size-11px u-color-text-muted u-margin-bottom-4px">Sonarr watched tag (optional)</label>
+                                    <input type="text" id="settings-hygiene-sonarr-tag" maxlength="64" placeholder="e.g. watched" class="u-width-100 u-box-sizing-border-box u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px" />
+                                </div>
                             </div>
                         </div>
                         <div class="u-border-top-1px-solid-334155 u-padding-top-10px">

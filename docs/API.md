@@ -2,7 +2,7 @@
 
 This document provides the complete API reference for **Omniscrobble**, including HTTP methods, paths, authorization requirements, payload structures, and sample responses.
 
-The application registers **221 method/path operations across 185 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
+The application registers **223 method/path operations across 187 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
 
 <p align="center">
   <a href="../README.md"><b>Overview</b></a> •
@@ -474,6 +474,8 @@ The browser sends the matching `csrf_token` cookie value in `X-CSRF-Token`. Upst
 | **`/api/mal/disconnect`** | `POST` | Admin or Member (own profile) | **Disconnect MAL**: Deletes local MyAnimeList token. Supports `?user=username`. |
 | **`/api/letterboxd/status`** | `GET` | Public | **Letterboxd Status**: Public and member responses show local configuration. Administrators receive live status and account and diary details. |
 | **`/api/letterboxd/diary`** | `GET` | Admin | Returns local diary entries admitted by current media filters and tracker settings. `?demo=true` serves synthetic entries. |
+| **`/api/letterboxd/import-preview`** | `POST` | Admin | **Preview Letterboxd CSV Import**: Parses an official Letterboxd CSV (`diary.csv`, `watched.csv`, `ratings.csv`) or Omniscrobble export (max 5 MiB / 10,000 rows), reporting `to_import`, `duplicates`, and `excluded_privacy` counts without mutating the diary. Supports `?demo=true`. |
+| **`/api/letterboxd/import`** | `POST` | Admin | **Import Letterboxd CSV**: Imports eligible, non-duplicate movie entries from a Letterboxd CSV into the local film diary. Supports `?demo=true`. |
 | **`/api/letterboxd/export`** | `GET` | Admin | Downloads a Letterboxd import CSV in every tracker state. The download and background snapshot use the same current media and privacy rules for each saved entry. |
 | **`/api/tmdb/status`** | `GET` | Public | **TMDb Status**: Public and member responses show effective local tracker state. A user session is required for account sync. Administrators receive live status and account diagnostics. |
 | **`/api/anime/resolve`** | `GET` | Admin | **Anime Resolver**: Resolves AniList GraphQL / MAL ID mapping for an anime title. |

@@ -913,6 +913,21 @@
         "title": "LegacyTokenReassignRequest",
         "type": "object"
       },
+      "LetterboxdCsvImportRequest": {
+        "properties": {
+          "csv_content": {
+            "maxLength": 5242880,
+            "minLength": 1,
+            "title": "Csv Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "csv_content"
+        ],
+        "title": "LetterboxdCsvImportRequest",
+        "type": "object"
+      },
       "ManualScrobbleRequest": {
         "properties": {
           "action": {
@@ -2436,6 +2451,29 @@
               }
             ],
             "title": "Notifications"
+          },
+          "post_watch_hygiene": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Post Watch Hygiene"
+          },
+          "primary_tracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Tracker"
           },
           "reconciliation": {
             "anyOf": [
@@ -6998,6 +7036,90 @@
           }
         },
         "summary": "Export Letterboxd Csv",
+        "tags": [
+          "Integrations"
+        ]
+      }
+    },
+    "/api/letterboxd/import": {
+      "post": {
+        "description": "Import eligible, non-duplicate Letterboxd CSV entries into the local diary (admin-only).",
+        "operationId": "import_letterboxd_csv_api_letterboxd_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LetterboxdCsvImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Import Letterboxd Csv Api Letterboxd Import Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Letterboxd Csv",
+        "tags": [
+          "Integrations"
+        ]
+      }
+    },
+    "/api/letterboxd/import-preview": {
+      "post": {
+        "description": "Preview a Letterboxd CSV import without writing to the local diary (admin-only).",
+        "operationId": "preview_letterboxd_csv_import_api_letterboxd_import_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LetterboxdCsvImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Preview Letterboxd Csv Import Api Letterboxd Import Preview Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Letterboxd Csv Import",
         "tags": [
           "Integrations"
         ]
