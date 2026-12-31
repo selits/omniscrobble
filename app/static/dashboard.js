@@ -2932,153 +2932,10 @@ __registerModule('./accounts.js', (__exports, __require, __export) => {
         }
 });
 
-// ---- settings.js ----
-__registerModule('./settings.js', (__exports, __require, __export) => {
-    __export(__exports, { startWebhookListen: () => startWebhookListen, addArrListSource: () => addArrListSource, closeReconcileSettingsModal: () => closeReconcileSettingsModal, closeSettingsModal: () => closeSettingsModal, copySettingsField: () => copySettingsField, copyTautulliTemplate: () => copyTautulliTemplate, deleteArrListSource: () => deleteArrListSource, deleteMatchOverride: () => deleteMatchOverride, filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, loadArrListSources: () => loadArrListSources, loadMatchOverrides: () => loadMatchOverrides, openReconcileSettingsModal: () => openReconcileSettingsModal, openSettingsModal: () => openSettingsModal, previewFailureAlertPolicy: () => previewFailureAlertPolicy, previewNotificationRoute: () => previewNotificationRoute, refreshNotificationIncidents: () => refreshNotificationIncidents, registerServerWebhook: () => registerServerWebhook, resetExternalUrlOverride: () => resetExternalUrlOverride, resetFailureTrackerOverrides: () => resetFailureTrackerOverrides, resetNotificationIncident: () => resetNotificationIncident, resetSyncCollectionOverride: () => resetSyncCollectionOverride, updateFailureTrackerEffectiveLabels: () => updateFailureTrackerEffectiveLabels, saveAllSettingsFromModal: () => saveAllSettingsFromModal, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveReconcileSettings: () => saveReconcileSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, sendNotificationRoutePreview: () => sendNotificationRoutePreview, switchReconSettingsTab: () => switchReconSettingsTab, switchSettingsServerSubTab: () => switchSettingsServerSubTab, switchSettingsTab: () => switchSettingsTab, testNotificationChannel: () => testNotificationChannel, testReconcileConnection: () => testReconcileConnection, testSettingsArrConnection: () => testSettingsArrConnection, testSettingsServerConnection: () => testSettingsServerConnection, toggleReconTokenVisibility: () => toggleReconTokenVisibility, toggleServerFromSettings: () => toggleServerFromSettings, toggleSyncCollectionFromSettings: () => toggleSyncCollectionFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings, triggerKeepSafeSyncNow: () => triggerKeepSafeSyncNow, triggerUpcomingDropCheck: () => triggerUpcomingDropCheck, triggerWeeklyDigestNow: () => triggerWeeklyDigestNow });
-    const { openAccountModal } = __require('./accounts.js');
-    const { apiFetch, apiJson, escapeHtml, isAdmin, isDemo, isMember } = __require('./api.js');
-    const { openUnlockModal } = __require('./core.js');
-    const openSimklModal = (...__args) => __omniExports['./tracker_auth.js'].openSimklModal(...__args);
-    const startSimklPinFlow = (...__args) => __omniExports['./tracker_auth.js'].startSimklPinFlow(...__args);
-    const { closeModal, hideStatusBanner, openModal, registerModal, setStatusBanner } = __require('./ui.js');
-    const renderCardVisibilityPickers = (...__args) => __omniExports['./webhook_tests.js'].renderCardVisibilityPickers(...__args);
-    const renderThemePickers = (...__args) => __omniExports['./webhook_tests.js'].renderThemePickers(...__args);
-    const updateAppearanceControls = (...__args) => __omniExports['./webhook_tests.js'].updateAppearanceControls(...__args);
-    const updateDensityUI = (...__args) => __omniExports['./webhook_tests.js'].updateDensityUI(...__args);
-
-        let activeReconSettingsTab = 'plex';
-        let listenController;
-
-        function formatWebhookListenAttempt(attempt) {
-            const name = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby', tautulli: 'Tautulli' }[attempt.source];
-            const received = `${name} webhook at ${attempt.endpoint} (HTTP ${attempt.http_status})`;
-            const outcome = {
-                received: 'received',
-                auth_rejected: 'rejected. Check the webhook secret.',
-                disabled: 'ignored. The listener is disabled.',
-                payload_too_large: 'rejected. The payload exceeds the 1 MiB limit.',
-                error: 'could not be processed.',
-            }[attempt.outcome] || 'could not be processed.';
-            return `${received} ${outcome}`;
-        }
-
-        async function startWebhookListen() {
-            const button = document.getElementById('webhook-listen-button');
-            const result = document.getElementById('webhook-listen-result');
-            if (isDemo) {
-                result.textContent = 'Listen Mode is available on a configured instance.';
-                return;
-            }
-            if (!isAdmin) {
-                openUnlockModal();
-                return;
-            }
-            const controller = new AbortController();
-            listenController = controller;
-            const options = { signal: controller.signal, cache: 'no-store' };
-            button.disabled = true;
-            result.textContent = 'Waiting for an incoming webhook (60 seconds)…';
-            const timer = setTimeout(() => controller.abort('timeout'), 60000);
-            let baselineCursor = null;
-            const onStreamAttempt = (event) => {
-                const detail = event?.detail;
-                if (!detail || !detail.attempt || baselineCursor === null) return;
-                if (typeof detail.cursor === 'number' && detail.cursor <= baselineCursor) return;
-                result.textContent = formatWebhookListenAttempt(detail.attempt);
-                controller.abort('stream_hit');
-            };
-            window.addEventListener('omniscrobble:webhook-listen', onStreamAttempt);
-            try {
-                const { cursor } = await apiJson('/api/debug/listen-status', options);
-                baselineCursor = cursor;
-                while (!controller.signal.aborted) {
-                    const { attempt } = await apiJson(`/api/debug/listen-status?after=${cursor}`, options);
-                    if (attempt) {
-                        result.textContent = formatWebhookListenAttempt(attempt);
-                        return;
-                    }
-                    await new Promise((resolve) => {
-                        const waitTimer = setTimeout(resolve, 1000);
-                        controller.signal.addEventListener('abort', () => {
-                            clearTimeout(waitTimer);
-                            resolve();
-                        }, { once: true });
-                    });
-                }
-            } catch (error) {
-                if (!controller.signal.aborted) result.textContent = error.message;
-            } finally {
-                window.removeEventListener('omniscrobble:webhook-listen', onStreamAttempt);
-                clearTimeout(timer);
-                if (listenController === controller) {
-                    if (controller.signal.reason === 'timeout') result.textContent = 'No webhook arrived in 60 seconds.';
-                    button.disabled = false;
-                    listenController = null;
-                }
-            }
-        }
-
-        registerModal('settings-modal', {
-            onClose: () => {
-                listenController?.abort();
-                document.getElementById('webhook-listen-result').textContent = '';
-                const statusMsg = document.getElementById('settings-modal-status-msg');
-                if (statusMsg) statusMsg.textContent = '';
-                const syncColStatus = document.getElementById('settings-sync-collection-status');
-                if (syncColStatus) syncColStatus.textContent = '';
-            },
-        });
-        registerModal('reconcile-settings-modal', {
-            onClose: () => {
-                hideStatusBanner('recon-settings-msg');
-                ['plex', 'jellyfin', 'emby'].forEach(s => {
-                    const testStatus = document.getElementById(`recon-test-status-${s}`);
-                    if (testStatus) testStatus.innerText = '';
-                });
-            },
-        });
-
-        function switchReconSettingsTab(srv) {
-            activeReconSettingsTab = srv;
-            ['plex', 'jellyfin', 'emby'].forEach(s => {
-                const btn = document.getElementById(`recon-tab-btn-${s}`);
-                const panel = document.getElementById(`recon-panel-${s}`);
-                if (btn) {
-                    if (s === srv) {
-                        btn.style.background = s === 'plex' ? 'var(--accent-color)' : s === 'jellyfin' ? '#7c3aed' : 'var(--status-playing)';
-                        btn.style.color = 'var(--accent-text)';
-                    } else {
-                        btn.style.background = 'var(--bg-surface)';
-                        btn.style.color = 'var(--text-heading)';
-                    }
-                }
-                if (panel) {
-                    panel.style.display = (s === srv) ? 'block' : 'none';
-                }
-            });
-        }
-
-        // -------------------------------------------------------------
-        // Omniscrobble Unified Settings Hub
-        async function copySettingsField(fieldId, button) {
-            const field = document.getElementById(fieldId);
-            if (!field?.value) return;
-            try {
-                await navigator.clipboard.writeText(field.value);
-                const original = button.textContent;
-                button.textContent = 'Copied';
-                window.setTimeout(() => { button.textContent = original; }, 1400);
-            } catch (_error) {
-                const status = document.getElementById('settings-modal-status-msg');
-                if (status) status.textContent = 'Clipboard access was unavailable. Select and copy the client ID manually.';
-            }
-        }
-        // -------------------------------------------------------------
-        let currentSettingsData = null;
-        let externalUrlEnvironmentValue = '';
-        let activeSettingsServerSubTab = 'plex';
-        let syncCollectionInfo = { override: null, environment: true, effective: true, source: 'environment' };
-        let syncCollectionRequestSeq = 0;
+// ---- settings_notifications.js ----
+__registerModule('./settings_notifications.js', (__exports, __require, __export) => {
+    __export(__exports, { FAILURE_ALERT_CATEGORIES: () => FAILURE_ALERT_CATEGORIES, FAILURE_ALERT_DEFAULTS: () => FAILURE_ALERT_DEFAULTS, FAILURE_TRACKERS: () => FAILURE_TRACKERS, previewFailureAlertPolicy: () => previewFailureAlertPolicy, previewNotificationRoute: () => previewNotificationRoute, refreshNotificationIncidents: () => refreshNotificationIncidents, resetFailureTrackerOverrides: () => resetFailureTrackerOverrides, resetNotificationIncident: () => resetNotificationIncident, sendNotificationRoutePreview: () => sendNotificationRoutePreview, testNotificationChannel: () => testNotificationChannel, triggerUpcomingDropCheck: () => triggerUpcomingDropCheck, triggerWeeklyDigestNow: () => triggerWeeklyDigestNow, updateFailureTrackerEffectiveLabels: () => updateFailureTrackerEffectiveLabels });
+    const { apiFetch, isDemo } = __require('./api.js');
 
         const FAILURE_ALERT_CATEGORIES = [
             'watch_history',
@@ -3268,6 +3125,1061 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
             }
         }
 
+        async function testNotificationChannel(channel) {
+            const ch = (channel || 'discord').toLowerCase();
+            const btn = document.getElementById(`settings-notif-${ch}-test-btn`);
+            const statusEl = document.getElementById(`settings-notif-${ch}-status`);
+
+            if (btn) {
+                btn.disabled = true;
+                btn.innerText = 'Testing...';
+            }
+            if (statusEl) {
+                statusEl.innerText = 'Dispatching test alert...';
+                statusEl.style.color = 'var(--status-finished)';
+            }
+
+            try {
+                const body = { channel: ch };
+                if (ch === 'discord') {
+                    body.discord_webhook_url = document.getElementById('settings-notif-discord-url')?.value.trim() || '';
+                } else if (ch === 'telegram') {
+                    body.telegram_bot_token = document.getElementById('settings-notif-telegram-token')?.value.trim() || '';
+                    body.telegram_chat_id = document.getElementById('settings-notif-telegram-chat')?.value.trim() || '';
+                } else if (ch === 'ntfy') {
+                    body.ntfy_url = document.getElementById('settings-notif-ntfy-url')?.value.trim() || '';
+                    body.ntfy_auth_token = document.getElementById('settings-notif-ntfy-auth')?.value.trim() || '';
+                } else if (ch === 'pushover') {
+                    body.pushover_user_key = document.getElementById('settings-notif-pushover-user')?.value.trim() || '';
+                    body.pushover_api_token = document.getElementById('settings-notif-pushover-token')?.value.trim() || '';
+                } else if (ch === 'gotify') {
+                    body.gotify_url = document.getElementById('settings-notif-gotify-url')?.value.trim() || '';
+                    body.gotify_token = document.getElementById('settings-notif-gotify-token')?.value.trim() || '';
+                } else if (ch === 'matrix') {
+                    body.matrix_homeserver_url = document.getElementById('settings-notif-matrix-url')?.value.trim() || '';
+                    body.matrix_room_id = document.getElementById('settings-notif-matrix-room')?.value.trim() || '';
+                    body.matrix_access_token = document.getElementById('settings-notif-matrix-token')?.value.trim() || '';
+                }
+
+                const url = isDemo ? '/api/notifications/test?demo=true' : '/api/notifications/test';
+                const res = await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                const data = await res.json();
+                if (res.ok && data.success) {
+                    if (statusEl) {
+                        statusEl.innerText = '✓ Alert delivered!';
+                        statusEl.style.color = 'var(--status-playing)';
+                    }
+                } else {
+                    if (statusEl) {
+                        statusEl.innerText = '✗ ' + (data.message || 'Delivery failed');
+                        statusEl.style.color = 'var(--status-error)';
+                    }
+                }
+            } catch (err) {
+                if (statusEl) {
+                    statusEl.innerText = '✗ ' + err.message;
+                    statusEl.style.color = 'var(--status-error)';
+                }
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerText = `🔔 Test ${ch.charAt(0).toUpperCase() + ch.slice(1)}`;
+                }
+            }
+        }
+
+        async function triggerWeeklyDigestNow() {
+            const btn = document.getElementById('settings-digest-now-btn');
+            const statusEl = document.getElementById('settings-digest-status');
+
+            if (btn) {
+                btn.disabled = true;
+                btn.innerText = 'Dispatching...';
+            }
+            if (statusEl) {
+                statusEl.innerText = 'Compiling 7-day watch telemetry...';
+                statusEl.style.color = 'var(--status-finished)';
+            }
+
+            try {
+                const url = isDemo ? '/api/notifications/digest?demo=true' : '/api/notifications/digest';
+                const res = await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+                const data = await res.json();
+                if (res.ok && data.success) {
+                    if (statusEl) {
+                        statusEl.innerText = `✓ ${data.message || 'Weekly digest dispatched successfully!'}`;
+                        statusEl.style.color = 'var(--status-playing)';
+                    }
+                } else {
+                    if (statusEl) {
+                        statusEl.innerText = `✗ ${data.message || 'Failed to send weekly digest'}`;
+                        statusEl.style.color = 'var(--status-error)';
+                    }
+                }
+            } catch (err) {
+                if (statusEl) {
+                    statusEl.innerText = `✗ Error: ${err.message}`;
+                    statusEl.style.color = 'var(--status-error)';
+                }
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerText = '⚡ Send Digest Now';
+                }
+            }
+        }
+
+        async function triggerUpcomingDropCheck(btn) {
+            const statusEl = document.getElementById('settings-notif-check-drops-status');
+            if (btn) btn.disabled = true;
+            if (statusEl) statusEl.textContent = 'Checking upcoming drops...';
+            try {
+                const url = isDemo ? '/api/up-next/check-alerts?demo=true' : '/api/up-next/check-alerts';
+                const res = await apiFetch(url, { method: 'POST' });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    if (statusEl) statusEl.textContent = data.detail || 'Drop check failed.';
+                    return;
+                }
+                if (data.status === 'disabled') {
+                    if (statusEl) statusEl.textContent = 'Disabled — enable and save first.';
+                } else {
+                    const checked = Number(data.checked || 0);
+                    const sent = Number(data.sent || 0);
+                    const skipped = Number(data.skipped_duplicate || 0);
+                    if (statusEl) statusEl.textContent = `Checked ${checked}, sent ${sent}, skipped ${skipped} duplicate(s).`;
+                }
+            } catch (_err) {
+                if (statusEl) statusEl.textContent = 'Could not run drop check right now.';
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+});
+
+// ---- settings_reconcile.js ----
+__registerModule('./settings_reconcile.js', (__exports, __require, __export) => {
+    __export(__exports, { closeReconcileSettingsModal: () => closeReconcileSettingsModal, fetchReconcileSettings: () => fetchReconcileSettings, openReconcileSettingsModal: () => openReconcileSettingsModal, saveReconcileSettings: () => saveReconcileSettings, switchReconSettingsTab: () => switchReconSettingsTab, testReconcileConnection: () => testReconcileConnection, toggleReconTokenVisibility: () => toggleReconTokenVisibility });
+    const { apiFetch, isAdmin, isDemo } = __require('./api.js');
+    const { openUnlockModal } = __require('./core.js');
+    const { closeModal, openModal, setStatusBanner } = __require('./ui.js');
+
+        let activeReconSettingsTab = 'plex';
+
+        function switchReconSettingsTab(srv) {
+            activeReconSettingsTab = srv;
+            ['plex', 'jellyfin', 'emby'].forEach(s => {
+                const btn = document.getElementById(`recon-tab-btn-${s}`);
+                const panel = document.getElementById(`recon-panel-${s}`);
+                if (btn) {
+                    if (s === srv) {
+                        btn.style.background = s === 'plex' ? 'var(--accent-color)' : s === 'jellyfin' ? '#7c3aed' : 'var(--status-playing)';
+                        btn.style.color = 'var(--accent-text)';
+                    } else {
+                        btn.style.background = 'var(--bg-surface)';
+                        btn.style.color = 'var(--text-heading)';
+                    }
+                }
+                if (panel) {
+                    panel.style.display = (s === srv) ? 'block' : 'none';
+                }
+            });
+        }
+
+        // -------------------------------------------------------------
+
+        function openReconcileSettingsModal(server = 'plex') {
+            if (!isAdmin) {
+                openUnlockModal();
+                return;
+            }
+            openModal('reconcile-settings-modal');
+            const srv = (server && ['plex', 'jellyfin', 'emby'].includes(String(server).toLowerCase())) ? String(server).toLowerCase() : 'plex';
+            switchReconSettingsTab(srv);
+            fetchReconcileSettings();
+        }
+
+        function closeReconcileSettingsModal() {
+            closeModal('reconcile-settings-modal');
+        }
+
+        async function fetchReconcileSettings() {
+            const url = isDemo ? '/api/sync/settings?demo=true' : '/api/sync/settings';
+            try {
+                const res = await apiFetch(url);
+                if (!res.ok) throw new Error('Failed to load settings');
+                const data = await res.json();
+
+                // Plex
+                const plexUrlInput = document.getElementById('recon-plex-url');
+                if (plexUrlInput) plexUrlInput.value = data.plex_url || '';
+                const plexTokenInput = document.getElementById('recon-plex-token');
+                const plexBadge = document.getElementById('recon-token-badge-plex');
+                if (plexTokenInput) plexTokenInput.value = data.masked_plex_token || '';
+                if (plexBadge) {
+                    if (data.is_plex_token_set || data.has_plex_token) {
+                        plexBadge.innerText = '✓ Configured';
+                        plexBadge.style.color = 'var(--status-playing)';
+                    } else {
+                        plexBadge.innerText = 'Not Configured';
+                        plexBadge.style.color = 'var(--text-muted)';
+                    }
+                }
+
+                // Jellyfin
+                const jfUrlInput = document.getElementById('recon-jellyfin-url');
+                if (jfUrlInput) jfUrlInput.value = data.jellyfin_url || '';
+                const jfTokenInput = document.getElementById('recon-jellyfin-token');
+                const jfUserInput = document.getElementById('recon-jellyfin-user-id');
+                const jfBadge = document.getElementById('recon-token-badge-jellyfin');
+                if (jfTokenInput) jfTokenInput.value = data.masked_jellyfin_token || '';
+                if (jfUserInput) jfUserInput.value = data.jellyfin_user_id || '';
+                if (jfBadge) {
+                    if (data.is_jellyfin_token_set || data.has_jellyfin_token) {
+                        jfBadge.innerText = '✓ Configured';
+                        jfBadge.style.color = 'var(--status-playing)';
+                    } else {
+                        jfBadge.innerText = 'Not Configured';
+                        jfBadge.style.color = 'var(--text-muted)';
+                    }
+                }
+
+                // Emby
+                const embyUrlInput = document.getElementById('recon-emby-url');
+                if (embyUrlInput) embyUrlInput.value = data.emby_url || '';
+                const embyTokenInput = document.getElementById('recon-emby-token');
+                const embyUserInput = document.getElementById('recon-emby-user-id');
+                const embyBadge = document.getElementById('recon-token-badge-emby');
+                if (embyTokenInput) embyTokenInput.value = data.masked_emby_token || '';
+                if (embyUserInput) embyUserInput.value = data.emby_user_id || '';
+                if (embyBadge) {
+                    if (data.is_emby_token_set || data.has_emby_token) {
+                        embyBadge.innerText = '✓ Configured';
+                        embyBadge.style.color = 'var(--status-playing)';
+                    } else {
+                        embyBadge.innerText = 'Not Configured';
+                        embyBadge.style.color = 'var(--text-muted)';
+                    }
+                }
+
+                // Primary server selection
+                const srvTypeSelect = document.getElementById('recon-server-type-select');
+                if (srvTypeSelect && data.server_type) srvTypeSelect.value = data.server_type;
+
+                const intSelect = document.getElementById('recon-interval-select');
+                if (intSelect) intSelect.value = String(data.interval_minutes !== undefined ? data.interval_minutes : 60);
+
+                const dirSelect = document.getElementById('recon-direction-select');
+                if (dirSelect) dirSelect.value = data.direction_default || 'all';
+
+                const ratingsCheck = document.getElementById('recon-ratings-check');
+                if (ratingsCheck) ratingsCheck.checked = Boolean(data.sync_ratings);
+
+                const startupCheck = document.getElementById('recon-startup-check');
+                if (startupCheck) startupCheck.checked = Boolean(data.sync_on_startup);
+            } catch (err) {
+                console.error('Error fetching reconcile settings:', err);
+            }
+        }
+
+        function toggleReconTokenVisibility(inputId, btnId) {
+            const tokenInput = document.getElementById(inputId);
+            const btn = document.getElementById(btnId);
+            if (!tokenInput) return;
+            if (tokenInput.type === 'password') {
+                tokenInput.type = 'text';
+                if (btn) btn.innerText = '🙈';
+            } else {
+                tokenInput.type = 'password';
+                if (btn) btn.innerText = '👁️';
+            }
+        }
+
+        async function testReconcileConnection(server = 'plex') {
+            const srv = (server || activeReconSettingsTab || 'plex').toLowerCase();
+            const testBtn = document.getElementById(`recon-test-btn-${srv}`);
+            const statusEl = document.getElementById(`recon-test-status-${srv}`);
+            const urlVal = document.getElementById(`recon-${srv}-url`)?.value.trim() || '';
+            const tokenVal = document.getElementById(`recon-${srv}-token`)?.value.trim() || '';
+            const userIdVal = document.getElementById(`recon-${srv}-user-id`)?.value.trim() || '';
+
+            if (testBtn) {
+                testBtn.disabled = true;
+                testBtn.innerText = 'Testing...';
+            }
+            if (statusEl) {
+                statusEl.innerText = `Connecting to ${srv.charAt(0).toUpperCase() + srv.slice(1)}...`;
+                statusEl.style.color = 'var(--status-finished)';
+            }
+
+            try {
+                const url = isDemo ? '/api/sync/test-connection?demo=true' : '/api/sync/test-connection';
+                const body = { server: srv, url: urlVal, token: tokenVal };
+                if (userIdVal) body.user_id = userIdVal;
+
+                const res = await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                const data = await res.json();
+                if (res.ok && data.status === 'connected') {
+                    if (statusEl) {
+                        const ver = data.version ? ` (v${data.version})` : '';
+                        statusEl.innerText = `● Connected${ver}`;
+                        statusEl.style.color = 'var(--status-playing)';
+                    }
+                } else {
+                    if (statusEl) {
+                        statusEl.innerText = `● ${data.message || (typeof data.detail === 'string' ? data.detail : 'Connection failed')}`;
+                        statusEl.style.color = 'var(--status-error)';
+                    }
+                }
+            } catch (err) {
+                if (statusEl) {
+                    statusEl.innerText = `● Error: ${err.message}`;
+                    statusEl.style.color = 'var(--status-error)';
+                }
+            } finally {
+                if (testBtn) {
+                    testBtn.disabled = false;
+                    testBtn.innerText = '🔌 Test Connection';
+                }
+            }
+        }
+
+        async function saveReconcileSettings() {
+            const saveBtn = document.getElementById('recon-save-btn');
+            const msgBox = document.getElementById('recon-settings-msg');
+
+            const srvType = document.getElementById('recon-server-type-select')?.value || 'plex';
+            const plexUrlVal = document.getElementById('recon-plex-url')?.value.trim() || '';
+            const plexTokenVal = document.getElementById('recon-plex-token')?.value.trim() || '';
+            const jfUrlVal = document.getElementById('recon-jellyfin-url')?.value.trim() || '';
+            const jfTokenVal = document.getElementById('recon-jellyfin-token')?.value.trim() || '';
+            const jfUserIdVal = document.getElementById('recon-jellyfin-user-id')?.value.trim() || '';
+            const embyUrlVal = document.getElementById('recon-emby-url')?.value.trim() || '';
+            const embyTokenVal = document.getElementById('recon-emby-token')?.value.trim() || '';
+            const embyUserIdVal = document.getElementById('recon-emby-user-id')?.value.trim() || '';
+
+            const intVal = parseInt(document.getElementById('recon-interval-select')?.value, 10) || 0;
+            const dirVal = document.getElementById('recon-direction-select')?.value || 'all';
+            const ratingsVal = document.getElementById('recon-ratings-check')?.checked || false;
+            const startupVal = document.getElementById('recon-startup-check')?.checked || false;
+
+            if (saveBtn) {
+                saveBtn.disabled = true;
+                saveBtn.innerText = 'Saving...';
+            }
+            if (msgBox) msgBox.style.display = 'none';
+
+            try {
+                const url = isDemo ? '/api/sync/settings?demo=true' : '/api/sync/settings';
+                const payload = {
+                    server_type: srvType,
+                    plex_url: plexUrlVal,
+                    jellyfin_url: jfUrlVal,
+                    jellyfin_user_id: jfUserIdVal,
+                    emby_url: embyUrlVal,
+                    emby_user_id: embyUserIdVal,
+                    interval_minutes: intVal,
+                    direction_default: dirVal,
+                    sync_ratings: ratingsVal,
+                    sync_on_startup: startupVal
+                };
+                if (plexTokenVal && !plexTokenVal.startsWith('••••') && !plexTokenVal.startsWith('●●●●')) {
+                    payload.plex_token = plexTokenVal;
+                }
+                if (jfTokenVal && !jfTokenVal.startsWith('••••') && !jfTokenVal.startsWith('●●●●')) {
+                    payload.jellyfin_token = jfTokenVal;
+                }
+                if (embyTokenVal && !embyTokenVal.startsWith('••••') && !embyTokenVal.startsWith('●●●●')) {
+                    payload.emby_token = embyTokenVal;
+                }
+
+                const res = await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (res.ok) {
+                    if (saveBtn) {
+                        saveBtn.innerText = '✓ Saved!';
+                        saveBtn.style.background = 'var(--status-playing)';
+                    }
+                    setStatusBanner(msgBox, '✓ Reconciliation settings saved successfully!', { tone: 'success' });
+                    setTimeout(() => {
+                        closeReconcileSettingsModal();
+                        window.location.reload();
+                    }, 900);
+                } else {
+                    const err = await res.json();
+                    if (saveBtn) {
+                        saveBtn.disabled = false;
+                        saveBtn.innerText = '💾 Save Settings';
+                    }
+                    setStatusBanner(msgBox, 'Error: ' + (err.detail || 'Failed to save settings'), { tone: 'error' });
+                }
+            } catch (err) {
+                if (saveBtn) {
+                    saveBtn.disabled = false;
+                    saveBtn.innerText = '💾 Save Settings';
+                }
+                setStatusBanner(msgBox, 'Error: ' + err.message, { tone: 'error' });
+            }
+        }
+});
+
+// ---- settings_rules.js ----
+__registerModule('./settings_rules.js', (__exports, __require, __export) => {
+    __export(__exports, { addArrListSource: () => addArrListSource, copyTautulliTemplate: () => copyTautulliTemplate, deleteArrListSource: () => deleteArrListSource, deleteMatchOverride: () => deleteMatchOverride, loadArrListSources: () => loadArrListSources, loadMatchOverrides: () => loadMatchOverrides, triggerKeepSafeSyncNow: () => triggerKeepSafeSyncNow });
+    const { apiFetch, apiJson, escapeHtml, isAdmin, isDemo } = __require('./api.js');
+    const { openUnlockModal } = __require('./core.js');
+    const { setStatusBanner } = __require('./ui.js');
+
+        async function loadMatchOverrides() {
+            const listEl = document.getElementById('settings-match-overrides-list');
+            const statusEl = document.getElementById('settings-match-overrides-status');
+            if (!listEl) return;
+            if (!isAdmin && !isDemo) {
+                listEl.innerHTML = '<div class="u-font-size-12px u-color-text-muted">Admin access required to manage catalog match overrides.</div>';
+                return;
+            }
+            try {
+                const url = isDemo ? '/api/match-overrides?demo=true' : '/api/match-overrides';
+                const data = await apiJson(url);
+                const overrides = Array.isArray(data?.overrides) ? data.overrides : [];
+                if (statusEl) statusEl.style.display = 'none';
+                if (!overrides.length) {
+                    listEl.innerHTML = '<div class="u-font-size-12px u-color-text-muted">No saved catalog match overrides yet. Check "Remember this mapping" in Fix Match to save one.</div>';
+                    return;
+                }
+                listEl.innerHTML = overrides.map((ov) => {
+                    const idBadges = Object.entries(ov.ids || {})
+                        .map(([k, v]) => `${k.toUpperCase()}: ${v}`)
+                        .join(' · ');
+                    const yearText = ov.match_year ? ` (${ov.match_year})` : '';
+                    const hitCount = Number(ov.hit_count || 0);
+                    const idSafe = escapeHtml(String(ov.id || ''));
+                    const meta = [
+                        String(ov.media_type || 'episode'),
+                        String(ov.server_type || 'any'),
+                        `${hitCount} hit${hitCount === 1 ? '' : 's'}`,
+                    ].join(' · ');
+                    return `<div style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;" class="u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-6px u-padding-8px-10px">
+                        <div class="u-font-size-12px">
+                            <strong>${escapeHtml(ov.match_title || '')}</strong>${escapeHtml(yearText)}
+                            <span class="u-color-text-muted u-font-size-11px"> — ${escapeHtml(meta)}</span>
+                            ${idBadges ? `<div class="u-color-text-muted u-font-size-11px">${escapeHtml(idBadges)}</div>` : ''}
+                        </div>
+                        <button type="button" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-ef4444 u-padding-4px-10px u-font-size-11px" onclick="deleteMatchOverride('${idSafe}', this)">Delete</button>
+                    </div>`;
+                }).join('');
+            } catch (err) {
+                if (statusEl) setStatusBanner(statusEl, err.message || 'Could not load match overrides.', { tone: 'error' });
+            }
+        }
+
+        async function deleteMatchOverride(overrideId, button) {
+            if (!overrideId) return;
+            if (!isAdmin && !isDemo) {
+                openUnlockModal();
+                return;
+            }
+            const statusEl = document.getElementById('settings-match-overrides-status');
+            if (button) button.disabled = true;
+            try {
+                const url = isDemo
+                    ? `/api/match-overrides/${encodeURIComponent(overrideId)}?demo=true`
+                    : `/api/match-overrides/${encodeURIComponent(overrideId)}`;
+                const res = await apiFetch(url, { method: 'DELETE' });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || 'Could not delete match override.');
+                }
+                if (statusEl) setStatusBanner(statusEl, 'Deleted catalog match override.', { tone: 'success' });
+                await loadMatchOverrides();
+            } catch (err) {
+                if (button) button.disabled = false;
+                if (statusEl) setStatusBanner(statusEl, err.message || 'Could not delete match override.', { tone: 'error' });
+            }
+        }
+
+        async function copyTautulliTemplate(button) {
+            const pre = document.getElementById('tautulli-json-template');
+            if (!pre?.textContent) return;
+            try {
+                await navigator.clipboard.writeText(pre.textContent.trim());
+                const original = button.textContent;
+                button.textContent = 'Copied';
+                window.setTimeout(() => { button.textContent = original; }, 1400);
+            } catch (_error) {
+                const status = document.getElementById('settings-modal-status-msg');
+                if (status) status.textContent = 'Clipboard access was unavailable. Select and copy the JSON template manually.';
+            }
+        }
+
+        async function loadArrListSources() {
+            const listEl = document.getElementById('settings-arr-sources-list');
+            if (!listEl) return;
+            try {
+                const res = await apiFetch(isDemo ? '/api/arr/sources?demo=true' : '/api/arr/sources');
+                if (!res.ok) return;
+                const data = await res.json();
+                const sources = Array.isArray(data.sources) ? data.sources : [];
+                if (sources.length === 0) {
+                    listEl.innerHTML = '<div class="u-font-size-11px u-color-text-muted">Using default Trakt Watchlist. Add custom Trakt lists, Simkl Plan-to-Watch, or MDBList URLs below.</div>';
+                    return;
+                }
+                listEl.innerHTML = sources.map(src => {
+                    const meta = src.source_type === 'mdblist_url'
+                        ? (src.url || '')
+                        : (src.list_slug ? `slug: ${src.list_slug}` : src.source_type);
+                    const tagsLabel = Array.isArray(src.tags) && src.tags.length ? ` • tags: ${src.tags.join(',')}` : '';
+                    return `
+                        <div class="u-background-bg-subtle u-border-1px-solid-1e293b u-border-radius-6px u-padding-6px-8px" style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;">
+                            <div class="u-font-size-11px u-color-text-main"><strong>${escapeHtml(src.name || '')}</strong> <span class="u-color-text-muted">(${escapeHtml(meta)}${escapeHtml(tagsLabel)})</span></div>
+                            <button type="button" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-font-size-11px" onclick="deleteArrListSource('${escapeHtml(src.id || '')}')">Remove</button>
+                        </div>
+                    `;
+                }).join('');
+            } catch (_err) {
+                listEl.innerHTML = '<div class="u-font-size-11px u-color-text-muted">Could not load list sources.</div>';
+            }
+        }
+
+        async function addArrListSource() {
+            const typeEl = document.getElementById('arr-source-type');
+            const nameEl = document.getElementById('arr-source-name');
+            const targetEl = document.getElementById('arr-source-target');
+            const tagsEl = document.getElementById('arr-source-tags');
+            const statusEl = document.getElementById('settings-modal-status-msg');
+            const sourceType = typeEl ? typeEl.value : 'trakt_watchlist';
+            const name = nameEl ? nameEl.value.trim() : '';
+            const target = targetEl ? targetEl.value.trim() : '';
+            const tags = (tagsEl && tagsEl.value.trim())
+                ? tagsEl.value.split(',').map(v => parseInt(v.trim(), 10)).filter(n => Number.isFinite(n) && n > 0)
+                : [];
+            const payload = { source_type: sourceType, name: name || sourceType, enabled: true, tags };
+            if (sourceType === 'trakt_list') payload.list_slug = target;
+            if (sourceType === 'mdblist_url') payload.url = target;
+            try {
+                const res = await apiFetch(isDemo ? '/api/arr/sources?demo=true' : '/api/arr/sources', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+                const body = await res.json();
+                if (!res.ok) throw new Error(body.detail || 'Could not add list source.');
+                if (nameEl) nameEl.value = '';
+                if (targetEl) targetEl.value = '';
+                if (tagsEl) tagsEl.value = '';
+                if (statusEl) setStatusBanner(statusEl, 'Content Bridge list source saved.', { tone: 'success' });
+                await loadArrListSources();
+            } catch (err) {
+                if (statusEl) setStatusBanner(statusEl, err.message || 'Could not add list source.', { tone: 'error' });
+            }
+        }
+
+        async function deleteArrListSource(sourceId) {
+            if (!sourceId) return;
+            const statusEl = document.getElementById('settings-modal-status-msg');
+            try {
+                const res = await apiFetch(
+                    (isDemo ? `/api/arr/sources/${encodeURIComponent(sourceId)}?demo=true` : `/api/arr/sources/${encodeURIComponent(sourceId)}`),
+                    { method: 'DELETE' }
+                );
+                if (!res.ok) throw new Error('Could not remove list source.');
+                if (statusEl) setStatusBanner(statusEl, 'Content Bridge list source removed.', { tone: 'success' });
+                await loadArrListSources();
+            } catch (err) {
+                if (statusEl) setStatusBanner(statusEl, err.message || 'Could not remove list source.', { tone: 'error' });
+            }
+        }
+
+        async function triggerKeepSafeSyncNow(btn) {
+            const statusEl = document.getElementById('settings-keep-safe-status');
+            if (btn) btn.disabled = true;
+            if (statusEl) statusEl.textContent = 'Running Keep-Safe Plex label sync…';
+            try {
+                const res = await apiJson('/api/keep-safe/sync', { method: 'POST' });
+                if (!statusEl) return;
+                if (res.status === 'ok' || res.status === 'partial') {
+                    statusEl.textContent = `Synced (${res.status}): ${res.matched ?? 0} matched, ${res.added ?? 0} labeled, ${res.removed ?? 0} removed${res.errors ? `, ${res.errors} error(s)` : ''}.`;
+                } else {
+                    statusEl.textContent = `${res.status || 'skipped'}: ${res.reason || 'No changes made.'}`;
+                }
+            } catch (err) {
+                if (statusEl) statusEl.textContent = `Error: ${err.message || 'Keep-Safe sync failed.'}`;
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+});
+
+// ---- settings_trackers.js ----
+__registerModule('./settings_trackers.js', (__exports, __require, __export) => {
+    __export(__exports, { filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, getSyncCollectionRequestSeq: () => getSyncCollectionRequestSeq, renderSyncCollectionControl: () => renderSyncCollectionControl, resetSyncCollectionOverride: () => resetSyncCollectionOverride, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, saveSyncCollectionSetting: () => saveSyncCollectionSetting, toggleSyncCollectionFromSettings: () => toggleSyncCollectionFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings });
+    const { apiFetch, isAdmin, isDemo } = __require('./api.js');
+    const { openUnlockModal } = __require('./core.js');
+    const closeSettingsModal = (...__args) => __omniExports['./settings.js'].closeSettingsModal(...__args);
+    const fetchSettingsModalData = (...__args) => __omniExports['./settings.js'].fetchSettingsModalData(...__args);
+    const getCurrentSettingsData = (...__args) => __omniExports['./settings.js'].getCurrentSettingsData(...__args);
+    const setCurrentSettingsData = (...__args) => __omniExports['./settings.js'].setCurrentSettingsData(...__args);
+    const openSimklModal = (...__args) => __omniExports['./tracker_auth.js'].openSimklModal(...__args);
+    const startSimklPinFlow = (...__args) => __omniExports['./tracker_auth.js'].startSimklPinFlow(...__args);
+
+        let syncCollectionInfo = { override: null, environment: true, effective: true, source: 'environment' };
+        let syncCollectionRequestSeq = 0;
+
+        function getSyncCollectionRequestSeq() {
+            return syncCollectionRequestSeq;
+        }
+
+        function filterSettingsTrackers(category, btn) {
+            const btns = document.querySelectorAll('.settings-trk-cat-btn');
+            btns.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+            const cards = document.querySelectorAll('#settings-panel-trackers div[data-tracker-cat]');
+            cards.forEach(card => {
+                if (category === 'all' || card.getAttribute('data-tracker-cat') === category) {
+                    card.style.display = 'block';
+                } else {
+                    card.style.display = 'none';
+                }
+            });
+        }
+
+        function filterHubTrackers(category, btn) {
+            const btns = document.querySelectorAll('.hub-cat-tab');
+            btns.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+            const items = document.querySelectorAll('#hub-trackers-grid .hub-tracker-item');
+            items.forEach(item => {
+                if (category === 'all' || item.getAttribute('data-cat') === category) {
+                    item.style.display = 'flex';
+                } else {
+                    item.style.display = 'none';
+                }
+            });
+        }
+
+        function renderSyncCollectionControl(info) {
+            const normalized = {
+                override: info && typeof info.override === 'boolean' ? info.override : null,
+                environment: info && typeof info.environment === 'boolean' ? info.environment : true,
+                effective: info && typeof info.effective === 'boolean' ? info.effective : true,
+                source: info && info.source === 'dashboard' ? 'dashboard' : 'environment',
+            };
+            syncCollectionInfo = normalized;
+            const check = document.getElementById('settings-sync-collection-check');
+            const sourceEl = document.getElementById('settings-sync-collection-source');
+            const resetBtn = document.getElementById('settings-sync-collection-reset-btn');
+            const cardDisplay = document.getElementById('dashboard-sync-collection-display');
+            if (check) check.checked = normalized.effective;
+            if (sourceEl) {
+                const stateLabel = normalized.effective ? 'Enabled' : 'Disabled';
+                const sourceLabel = normalized.source === 'dashboard' ? 'dashboard override' : '.env SYNC_COLLECTION';
+                sourceEl.textContent = `Effective: ${stateLabel} (${sourceLabel}).`;
+            }
+            if (resetBtn) {
+                resetBtn.disabled = normalized.override === null;
+                resetBtn.hidden = normalized.override === null;
+            }
+            if (cardDisplay) cardDisplay.textContent = normalized.effective ? 'On' : 'Off';
+        }
+
+        async function saveSyncCollectionSetting(value) {
+            const check = document.getElementById('settings-sync-collection-check');
+            const resetBtn = document.getElementById('settings-sync-collection-reset-btn');
+            const statusEl = document.getElementById('settings-sync-collection-status');
+            if (!isAdmin && !isDemo) {
+                renderSyncCollectionControl(syncCollectionInfo);
+                openUnlockModal();
+                return;
+            }
+            if (isDemo) {
+                const nextEffective = value === null ? syncCollectionInfo.environment : Boolean(value);
+                renderSyncCollectionControl({
+                    override: value,
+                    environment: syncCollectionInfo.environment,
+                    effective: nextEffective,
+                    source: value === null ? 'environment' : 'dashboard',
+                });
+                if (statusEl) {
+                    statusEl.style.color = 'var(--text-muted)';
+                    statusEl.textContent = 'Demo Mode: Preview updated locally without saving.';
+                }
+                return;
+            }
+            const requestSeq = ++syncCollectionRequestSeq;
+            const previousInfo = { ...syncCollectionInfo };
+            if (check) check.disabled = true;
+            if (resetBtn) resetBtn.disabled = true;
+            if (statusEl) {
+                statusEl.style.color = 'var(--text-muted)';
+                statusEl.textContent = 'Saving collection sync setting...';
+            }
+            try {
+                const res = await apiFetch('/api/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sync_collection: value }),
+                });
+                if (requestSeq !== syncCollectionRequestSeq) return;
+                if (res.ok) {
+                    const body = await res.json();
+                    const settings = body.settings || body;
+                    setCurrentSettingsData(settings);
+                    const fallback = settings.sync_collection !== undefined ? Boolean(settings.sync_collection) : true;
+                    const nextInfo = settings.sync_collection_info || {
+                        override: value,
+                        environment: previousInfo.environment,
+                        effective: fallback,
+                        source: value === null ? 'environment' : 'dashboard',
+                    };
+                    renderSyncCollectionControl(nextInfo);
+                    if (statusEl) {
+                        statusEl.style.color = 'var(--status-playing)';
+                        statusEl.textContent = nextInfo.effective
+                            ? '✓ Saved — automatic collection adds enabled.'
+                            : '✓ Saved — automatic collection adds disabled; queued collection items are held pending.';
+                    }
+                } else {
+                    const err = await res.json().catch(() => ({}));
+                    renderSyncCollectionControl(previousInfo);
+                    if (statusEl) {
+                        statusEl.style.color = 'var(--status-error)';
+                        const detail = typeof err.detail === 'string' ? err.detail : 'Failed to update collection sync';
+                        statusEl.textContent = `Error: ${detail}`;
+                    }
+                }
+            } catch (err) {
+                if (requestSeq !== syncCollectionRequestSeq) return;
+                renderSyncCollectionControl(previousInfo);
+                if (statusEl) {
+                    statusEl.style.color = 'var(--status-error)';
+                    statusEl.textContent = 'Error: ' + err.message;
+                }
+            } finally {
+                if (requestSeq === syncCollectionRequestSeq) {
+                    if (check) check.disabled = false;
+                    if (resetBtn) resetBtn.disabled = syncCollectionInfo.override === null;
+                }
+            }
+        }
+
+        function toggleSyncCollectionFromSettings() {
+            const check = document.getElementById('settings-sync-collection-check');
+            saveSyncCollectionSetting(Boolean(check?.checked));
+        }
+
+        function resetSyncCollectionOverride() {
+            saveSyncCollectionSetting(null);
+        }
+
+        async function saveSimklCredsAndStartPin() {
+            const clientId = document.getElementById('settings-simkl-client-id')?.value.trim() || '';
+            const clientSecret = document.getElementById('settings-simkl-client-secret')?.value.trim() || '';
+            if (!clientId) {
+                alert('Please enter a Simkl Client ID first.');
+                return;
+            }
+            const statusMsg = document.getElementById('settings-modal-status-msg');
+            if (statusMsg) {
+                statusMsg.style.color = 'var(--status-finished)';
+                statusMsg.innerText = 'Saving Simkl credentials...';
+            }
+            try {
+                const url = isDemo ? '/api/settings?demo=true' : '/api/settings';
+                await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        credentials: {
+                            simkl: { client_id: clientId, client_secret: clientSecret }
+                        }
+                    })
+                });
+                closeSettingsModal();
+                openSimklModal();
+                startSimklPinFlow();
+            } catch (err) {
+                if (statusMsg) {
+                    statusMsg.style.color = 'var(--status-error)';
+                    statusMsg.innerText = 'Error saving Simkl credentials: ' + err.message;
+                }
+            }
+        }
+
+        async function saveAniListFromSettings() {
+            const tokenVal = document.getElementById('settings-anilist-token')?.value.trim() || '';
+            if (!tokenVal) {
+                alert('Please enter an AniList Personal Access Token.');
+                return;
+            }
+            if (tokenVal.startsWith('••••') || tokenVal.startsWith('●●●●')) {
+                alert('AniList token is already configured. To update, enter a new Bearer token.');
+                return;
+            }
+            const statusMsg = document.getElementById('settings-modal-status-msg');
+            if (statusMsg) {
+                statusMsg.style.color = 'var(--status-finished)';
+                statusMsg.innerText = 'Verifying AniList token with GraphQL...';
+            }
+            try {
+                const url = isDemo ? '/api/anilist/token?demo=true' : '/api/anilist/token';
+                const res = await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ token: tokenVal })
+                });
+                const data = await res.json();
+                if (res.ok && data.status === 'success') {
+                    if (statusMsg) {
+                        statusMsg.style.color = 'var(--status-playing)';
+                        statusMsg.innerText = `✓ Connected to AniList as @${data.user || 'user'}!`;
+                    }
+                    setTimeout(() => {
+                        closeSettingsModal();
+                        window.location.reload();
+                    }, 1200);
+                } else {
+                    if (statusMsg) {
+                        statusMsg.style.color = 'var(--status-error)';
+                        statusMsg.innerText = 'AniList verification failed: ' + (data.error || data.detail || 'Invalid token');
+                    }
+                }
+            } catch (err) {
+                if (statusMsg) {
+                    statusMsg.style.color = 'var(--status-error)';
+                    statusMsg.innerText = 'Network error: ' + err.message;
+                }
+            }
+        }
+
+        async function saveMalFromSettings() {
+            const clientId = document.getElementById('settings-mal-client-id')?.value.trim() || '';
+            const clientSecret = document.getElementById('settings-mal-client-secret')?.value.trim() || '';
+            const tokenVal = document.getElementById('settings-mal-token')?.value.trim() || '';
+            const statusMsg = document.getElementById('settings-modal-status-msg');
+
+            if (!clientId && !tokenVal) {
+                alert('Please enter a MAL Client ID and/or Access Token.');
+                return;
+            }
+
+            if (statusMsg) {
+                statusMsg.style.color = 'var(--status-finished)';
+                statusMsg.innerText = 'Saving MAL credentials...';
+            }
+
+            try {
+                const url = isDemo ? '/api/settings?demo=true' : '/api/settings';
+                await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        credentials: {
+                            mal: { client_id: clientId, client_secret: clientSecret }
+                        }
+                    })
+                });
+
+                if (tokenVal && !tokenVal.startsWith('••••') && !tokenVal.startsWith('●●●●')) {
+                    const tokUrl = isDemo ? '/api/mal/token?demo=true' : '/api/mal/token';
+                    const res = await apiFetch(tokUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ token: tokenVal })
+                    });
+                    const data = await res.json();
+                    if (!res.ok || data.status !== 'success') {
+                        if (statusMsg) {
+                            statusMsg.style.color = 'var(--status-error)';
+                            statusMsg.innerText = 'MAL token verification failed: ' + (data.error || data.detail || 'Invalid token');
+                        }
+                        return;
+                    }
+                }
+
+                if (statusMsg) {
+                    statusMsg.style.color = 'var(--status-playing)';
+                    statusMsg.innerText = '✓ MAL credentials saved successfully!';
+                }
+                setTimeout(() => {
+                    closeSettingsModal();
+                    window.location.reload();
+                }, 1200);
+            } catch (err) {
+                if (statusMsg) {
+                    statusMsg.style.color = 'var(--status-error)';
+                    statusMsg.innerText = 'Error: ' + err.message;
+                }
+            }
+        }
+
+        async function toggleTrackerFromSettings(trk) {
+            if (!isAdmin && !isDemo) {
+                openUnlockModal();
+                return;
+            }
+            if (getCurrentSettingsData()?.tracker_states?.[trk] === 'unconfigured') {
+                const suffix = { anilist: 'token', tmdb: 'api-key', letterboxd: 'username' }[trk] || 'client-id';
+                document.getElementById(`settings-${trk}-${suffix}`)?.focus();
+                return;
+            }
+            const currentStatus = getCurrentSettingsData()?.trackers?.[trk] ?? true;
+            const newStatus = !currentStatus;
+            try {
+                const url = isDemo ? '/api/settings/toggle?demo=true' : '/api/settings/toggle';
+                const res = await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ category: 'tracker', key: trk, enabled: newStatus })
+                });
+                if (res.ok) {
+                    fetchSettingsModalData();
+                } else {
+                    const err = await res.json();
+                    alert('Failed to toggle tracker: ' + (err.detail || 'Unknown error'));
+                }
+            } catch (e) {
+                alert('Error: ' + e.message);
+            }
+        }
+});
+
+// ---- settings.js ----
+__registerModule('./settings.js', (__exports, __require, __export) => {
+    __export(__exports, { startWebhookListen: () => startWebhookListen, getCurrentSettingsData: () => getCurrentSettingsData, setCurrentSettingsData: () => setCurrentSettingsData, addArrListSource: () => addArrListSource, closeReconcileSettingsModal: () => closeReconcileSettingsModal, closeSettingsModal: () => closeSettingsModal, copySettingsField: () => copySettingsField, copyTautulliTemplate: () => copyTautulliTemplate, deleteArrListSource: () => deleteArrListSource, deleteMatchOverride: () => deleteMatchOverride, fetchSettingsModalData: () => fetchSettingsModalData, filterHubTrackers: () => filterHubTrackers, filterSettingsTrackers: () => filterSettingsTrackers, loadArrListSources: () => loadArrListSources, loadMatchOverrides: () => loadMatchOverrides, openReconcileSettingsModal: () => openReconcileSettingsModal, openSettingsModal: () => openSettingsModal, previewFailureAlertPolicy: () => previewFailureAlertPolicy, previewNotificationRoute: () => previewNotificationRoute, refreshNotificationIncidents: () => refreshNotificationIncidents, registerServerWebhook: () => registerServerWebhook, resetExternalUrlOverride: () => resetExternalUrlOverride, resetFailureTrackerOverrides: () => resetFailureTrackerOverrides, resetNotificationIncident: () => resetNotificationIncident, resetSyncCollectionOverride: () => resetSyncCollectionOverride, updateFailureTrackerEffectiveLabels: () => updateFailureTrackerEffectiveLabels, saveAllSettingsFromModal: () => saveAllSettingsFromModal, saveAniListFromSettings: () => saveAniListFromSettings, saveMalFromSettings: () => saveMalFromSettings, saveReconcileSettings: () => saveReconcileSettings, saveSimklCredsAndStartPin: () => saveSimklCredsAndStartPin, sendNotificationRoutePreview: () => sendNotificationRoutePreview, switchReconSettingsTab: () => switchReconSettingsTab, switchSettingsServerSubTab: () => switchSettingsServerSubTab, switchSettingsTab: () => switchSettingsTab, testNotificationChannel: () => testNotificationChannel, testReconcileConnection: () => testReconcileConnection, testSettingsArrConnection: () => testSettingsArrConnection, testSettingsServerConnection: () => testSettingsServerConnection, toggleReconTokenVisibility: () => toggleReconTokenVisibility, toggleServerFromSettings: () => toggleServerFromSettings, toggleSyncCollectionFromSettings: () => toggleSyncCollectionFromSettings, toggleTrackerFromSettings: () => toggleTrackerFromSettings, triggerKeepSafeSyncNow: () => triggerKeepSafeSyncNow, triggerUpcomingDropCheck: () => triggerUpcomingDropCheck, triggerWeeklyDigestNow: () => triggerWeeklyDigestNow });
+    const { openAccountModal } = __require('./accounts.js');
+    const { apiFetch, apiJson, isAdmin, isDemo, isMember } = __require('./api.js');
+    const { openUnlockModal } = __require('./core.js');
+    const { closeModal, hideStatusBanner, openModal, registerModal } = __require('./ui.js');
+    const renderCardVisibilityPickers = (...__args) => __omniExports['./webhook_tests.js'].renderCardVisibilityPickers(...__args);
+    const renderThemePickers = (...__args) => __omniExports['./webhook_tests.js'].renderThemePickers(...__args);
+    const updateAppearanceControls = (...__args) => __omniExports['./webhook_tests.js'].updateAppearanceControls(...__args);
+    const updateDensityUI = (...__args) => __omniExports['./webhook_tests.js'].updateDensityUI(...__args);
+    const { FAILURE_ALERT_CATEGORIES, FAILURE_ALERT_DEFAULTS, FAILURE_TRACKERS, previewFailureAlertPolicy, previewNotificationRoute, refreshNotificationIncidents, resetFailureTrackerOverrides, resetNotificationIncident, sendNotificationRoutePreview, testNotificationChannel, triggerUpcomingDropCheck, triggerWeeklyDigestNow, updateFailureTrackerEffectiveLabels } = __require('./settings_notifications.js');
+    const { closeReconcileSettingsModal, openReconcileSettingsModal, saveReconcileSettings, switchReconSettingsTab, testReconcileConnection, toggleReconTokenVisibility } = __require('./settings_reconcile.js');
+    const { addArrListSource, copyTautulliTemplate, deleteArrListSource, deleteMatchOverride, loadArrListSources, loadMatchOverrides, triggerKeepSafeSyncNow } = __require('./settings_rules.js');
+    const { filterHubTrackers, filterSettingsTrackers, getSyncCollectionRequestSeq, renderSyncCollectionControl, resetSyncCollectionOverride, saveAniListFromSettings, saveMalFromSettings, saveSimklCredsAndStartPin, toggleSyncCollectionFromSettings, toggleTrackerFromSettings } = __require('./settings_trackers.js');
+
+
+        let listenController;
+
+        function formatWebhookListenAttempt(attempt) {
+            const name = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby', tautulli: 'Tautulli' }[attempt.source];
+            const received = `${name} webhook at ${attempt.endpoint} (HTTP ${attempt.http_status})`;
+            const outcome = {
+                received: 'received',
+                auth_rejected: 'rejected. Check the webhook secret.',
+                disabled: 'ignored. The listener is disabled.',
+                payload_too_large: 'rejected. The payload exceeds the 1 MiB limit.',
+                error: 'could not be processed.',
+            }[attempt.outcome] || 'could not be processed.';
+            return `${received} ${outcome}`;
+        }
+
+        async function startWebhookListen() {
+            const button = document.getElementById('webhook-listen-button');
+            const result = document.getElementById('webhook-listen-result');
+            if (isDemo) {
+                result.textContent = 'Listen Mode is available on a configured instance.';
+                return;
+            }
+            if (!isAdmin) {
+                openUnlockModal();
+                return;
+            }
+            const controller = new AbortController();
+            listenController = controller;
+            const options = { signal: controller.signal, cache: 'no-store' };
+            button.disabled = true;
+            result.textContent = 'Waiting for an incoming webhook (60 seconds)…';
+            const timer = setTimeout(() => controller.abort('timeout'), 60000);
+            let baselineCursor = null;
+            const onStreamAttempt = (event) => {
+                const detail = event?.detail;
+                if (!detail || !detail.attempt || baselineCursor === null) return;
+                if (typeof detail.cursor === 'number' && detail.cursor <= baselineCursor) return;
+                result.textContent = formatWebhookListenAttempt(detail.attempt);
+                controller.abort('stream_hit');
+            };
+            window.addEventListener('omniscrobble:webhook-listen', onStreamAttempt);
+            try {
+                const { cursor } = await apiJson('/api/debug/listen-status', options);
+                baselineCursor = cursor;
+                while (!controller.signal.aborted) {
+                    const { attempt } = await apiJson(`/api/debug/listen-status?after=${cursor}`, options);
+                    if (attempt) {
+                        result.textContent = formatWebhookListenAttempt(attempt);
+                        return;
+                    }
+                    await new Promise((resolve) => {
+                        const waitTimer = setTimeout(resolve, 1000);
+                        controller.signal.addEventListener('abort', () => {
+                            clearTimeout(waitTimer);
+                            resolve();
+                        }, { once: true });
+                    });
+                }
+            } catch (error) {
+                if (!controller.signal.aborted) result.textContent = error.message;
+            } finally {
+                window.removeEventListener('omniscrobble:webhook-listen', onStreamAttempt);
+                clearTimeout(timer);
+                if (listenController === controller) {
+                    if (controller.signal.reason === 'timeout') result.textContent = 'No webhook arrived in 60 seconds.';
+                    button.disabled = false;
+                    listenController = null;
+                }
+            }
+        }
+
+        registerModal('settings-modal', {
+            onClose: () => {
+                listenController?.abort();
+                document.getElementById('webhook-listen-result').textContent = '';
+                const statusMsg = document.getElementById('settings-modal-status-msg');
+                if (statusMsg) statusMsg.textContent = '';
+                const syncColStatus = document.getElementById('settings-sync-collection-status');
+                if (syncColStatus) syncColStatus.textContent = '';
+            },
+        });
+        registerModal('reconcile-settings-modal', {
+            onClose: () => {
+                hideStatusBanner('recon-settings-msg');
+                ['plex', 'jellyfin', 'emby'].forEach(s => {
+                    const testStatus = document.getElementById(`recon-test-status-${s}`);
+                    if (testStatus) testStatus.innerText = '';
+                });
+            },
+        });
+
+        async function copySettingsField(fieldId, button) {
+            const field = document.getElementById(fieldId);
+            if (!field?.value) return;
+            try {
+                await navigator.clipboard.writeText(field.value);
+                const original = button.textContent;
+                button.textContent = 'Copied';
+                window.setTimeout(() => { button.textContent = original; }, 1400);
+            } catch (_error) {
+                const status = document.getElementById('settings-modal-status-msg');
+                if (status) status.textContent = 'Clipboard access was unavailable. Select and copy the client ID manually.';
+            }
+        }
+        // -------------------------------------------------------------
+        let currentSettingsData = null;
+        let externalUrlEnvironmentValue = '';
+        let activeSettingsServerSubTab = 'plex';
         function openSettingsModal(tab = 'servers', section = null) {
             if (isMember) { openAccountModal(); return; }
             if (!isAdmin && !isDemo) {
@@ -3317,32 +4229,6 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
             });
         }
 
-        function filterSettingsTrackers(category, btn) {
-            const btns = document.querySelectorAll('.settings-trk-cat-btn');
-            btns.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
-            const cards = document.querySelectorAll('#settings-panel-trackers div[data-tracker-cat]');
-            cards.forEach(card => {
-                if (category === 'all' || card.getAttribute('data-tracker-cat') === category) {
-                    card.style.display = 'block';
-                } else {
-                    card.style.display = 'none';
-                }
-            });
-        }
-
-        function filterHubTrackers(category, btn) {
-            const btns = document.querySelectorAll('.hub-cat-tab');
-            btns.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
-            const items = document.querySelectorAll('#hub-trackers-grid .hub-tracker-item');
-            items.forEach(item => {
-                if (category === 'all' || item.getAttribute('data-cat') === category) {
-                    item.style.display = 'flex';
-                } else {
-                    item.style.display = 'none';
-                }
-            });
-        }
-
         function switchSettingsServerSubTab(srv) {
             activeSettingsServerSubTab = srv;
             const servers = ['plex', 'jellyfin', 'emby'];
@@ -3368,9 +4254,17 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
             });
         }
 
+        function getCurrentSettingsData() {
+            return currentSettingsData;
+        }
+
+        function setCurrentSettingsData(value) {
+            currentSettingsData = value;
+        }
+
         async function fetchSettingsModalData() {
             const url = isDemo ? '/api/settings?demo=true' : '/api/settings';
-            const loadSeq = syncCollectionRequestSeq;
+            const loadSeq = getSyncCollectionRequestSeq();
             try {
                 const res = await apiFetch(url);
                 if (!res.ok) throw new Error('Failed to load settings');
@@ -3378,7 +4272,7 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                 const data = raw.settings || raw;
                 currentSettingsData = data;
 
-                if (loadSeq === syncCollectionRequestSeq) {
+                if (loadSeq === getSyncCollectionRequestSeq()) {
                     const fallbackSync = data.sync_collection !== undefined ? Boolean(data.sync_collection) : true;
                     renderSyncCollectionControl(
                         data.sync_collection_info || {
@@ -4031,120 +4925,6 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
             updateExternalUrlPreview();
         }
 
-        function renderSyncCollectionControl(info) {
-            const normalized = {
-                override: info && typeof info.override === 'boolean' ? info.override : null,
-                environment: info && typeof info.environment === 'boolean' ? info.environment : true,
-                effective: info && typeof info.effective === 'boolean' ? info.effective : true,
-                source: info && info.source === 'dashboard' ? 'dashboard' : 'environment',
-            };
-            syncCollectionInfo = normalized;
-            const check = document.getElementById('settings-sync-collection-check');
-            const sourceEl = document.getElementById('settings-sync-collection-source');
-            const resetBtn = document.getElementById('settings-sync-collection-reset-btn');
-            const cardDisplay = document.getElementById('dashboard-sync-collection-display');
-            if (check) check.checked = normalized.effective;
-            if (sourceEl) {
-                const stateLabel = normalized.effective ? 'Enabled' : 'Disabled';
-                const sourceLabel = normalized.source === 'dashboard' ? 'dashboard override' : '.env SYNC_COLLECTION';
-                sourceEl.textContent = `Effective: ${stateLabel} (${sourceLabel}).`;
-            }
-            if (resetBtn) {
-                resetBtn.disabled = normalized.override === null;
-                resetBtn.hidden = normalized.override === null;
-            }
-            if (cardDisplay) cardDisplay.textContent = normalized.effective ? 'On' : 'Off';
-        }
-
-        async function saveSyncCollectionSetting(value) {
-            const check = document.getElementById('settings-sync-collection-check');
-            const resetBtn = document.getElementById('settings-sync-collection-reset-btn');
-            const statusEl = document.getElementById('settings-sync-collection-status');
-            if (!isAdmin && !isDemo) {
-                renderSyncCollectionControl(syncCollectionInfo);
-                openUnlockModal();
-                return;
-            }
-            if (isDemo) {
-                const nextEffective = value === null ? syncCollectionInfo.environment : Boolean(value);
-                renderSyncCollectionControl({
-                    override: value,
-                    environment: syncCollectionInfo.environment,
-                    effective: nextEffective,
-                    source: value === null ? 'environment' : 'dashboard',
-                });
-                if (statusEl) {
-                    statusEl.style.color = 'var(--text-muted)';
-                    statusEl.textContent = 'Demo Mode: Preview updated locally without saving.';
-                }
-                return;
-            }
-            const requestSeq = ++syncCollectionRequestSeq;
-            const previousInfo = { ...syncCollectionInfo };
-            if (check) check.disabled = true;
-            if (resetBtn) resetBtn.disabled = true;
-            if (statusEl) {
-                statusEl.style.color = 'var(--text-muted)';
-                statusEl.textContent = 'Saving collection sync setting...';
-            }
-            try {
-                const res = await apiFetch('/api/settings', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ sync_collection: value }),
-                });
-                if (requestSeq !== syncCollectionRequestSeq) return;
-                if (res.ok) {
-                    const body = await res.json();
-                    const settings = body.settings || body;
-                    currentSettingsData = settings;
-                    const fallback = settings.sync_collection !== undefined ? Boolean(settings.sync_collection) : true;
-                    const nextInfo = settings.sync_collection_info || {
-                        override: value,
-                        environment: previousInfo.environment,
-                        effective: fallback,
-                        source: value === null ? 'environment' : 'dashboard',
-                    };
-                    renderSyncCollectionControl(nextInfo);
-                    if (statusEl) {
-                        statusEl.style.color = 'var(--status-playing)';
-                        statusEl.textContent = nextInfo.effective
-                            ? '✓ Saved — automatic collection adds enabled.'
-                            : '✓ Saved — automatic collection adds disabled; queued collection items are held pending.';
-                    }
-                } else {
-                    const err = await res.json().catch(() => ({}));
-                    renderSyncCollectionControl(previousInfo);
-                    if (statusEl) {
-                        statusEl.style.color = 'var(--status-error)';
-                        const detail = typeof err.detail === 'string' ? err.detail : 'Failed to update collection sync';
-                        statusEl.textContent = `Error: ${detail}`;
-                    }
-                }
-            } catch (err) {
-                if (requestSeq !== syncCollectionRequestSeq) return;
-                renderSyncCollectionControl(previousInfo);
-                if (statusEl) {
-                    statusEl.style.color = 'var(--status-error)';
-                    statusEl.textContent = 'Error: ' + err.message;
-                }
-            } finally {
-                if (requestSeq === syncCollectionRequestSeq) {
-                    if (check) check.disabled = false;
-                    if (resetBtn) resetBtn.disabled = syncCollectionInfo.override === null;
-                }
-            }
-        }
-
-        function toggleSyncCollectionFromSettings() {
-            const check = document.getElementById('settings-sync-collection-check');
-            saveSyncCollectionSetting(Boolean(check?.checked));
-        }
-
-        function resetSyncCollectionOverride() {
-            saveSyncCollectionSetting(null);
-        }
-
         function updateExternalUrlPreview() {
             const input = document.getElementById('settings-external-url');
             const source = document.getElementById('settings-external-url-source');
@@ -4334,258 +5114,6 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
             }
         }
 
-        async function testNotificationChannel(channel) {
-            const ch = (channel || 'discord').toLowerCase();
-            const btn = document.getElementById(`settings-notif-${ch}-test-btn`);
-            const statusEl = document.getElementById(`settings-notif-${ch}-status`);
-
-            if (btn) {
-                btn.disabled = true;
-                btn.innerText = 'Testing...';
-            }
-            if (statusEl) {
-                statusEl.innerText = 'Dispatching test alert...';
-                statusEl.style.color = 'var(--status-finished)';
-            }
-
-            try {
-                const body = { channel: ch };
-                if (ch === 'discord') {
-                    body.discord_webhook_url = document.getElementById('settings-notif-discord-url')?.value.trim() || '';
-                } else if (ch === 'telegram') {
-                    body.telegram_bot_token = document.getElementById('settings-notif-telegram-token')?.value.trim() || '';
-                    body.telegram_chat_id = document.getElementById('settings-notif-telegram-chat')?.value.trim() || '';
-                } else if (ch === 'ntfy') {
-                    body.ntfy_url = document.getElementById('settings-notif-ntfy-url')?.value.trim() || '';
-                    body.ntfy_auth_token = document.getElementById('settings-notif-ntfy-auth')?.value.trim() || '';
-                } else if (ch === 'pushover') {
-                    body.pushover_user_key = document.getElementById('settings-notif-pushover-user')?.value.trim() || '';
-                    body.pushover_api_token = document.getElementById('settings-notif-pushover-token')?.value.trim() || '';
-                } else if (ch === 'gotify') {
-                    body.gotify_url = document.getElementById('settings-notif-gotify-url')?.value.trim() || '';
-                    body.gotify_token = document.getElementById('settings-notif-gotify-token')?.value.trim() || '';
-                } else if (ch === 'matrix') {
-                    body.matrix_homeserver_url = document.getElementById('settings-notif-matrix-url')?.value.trim() || '';
-                    body.matrix_room_id = document.getElementById('settings-notif-matrix-room')?.value.trim() || '';
-                    body.matrix_access_token = document.getElementById('settings-notif-matrix-token')?.value.trim() || '';
-                }
-
-                const url = isDemo ? '/api/notifications/test?demo=true' : '/api/notifications/test';
-                const res = await apiFetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body)
-                });
-                const data = await res.json();
-                if (res.ok && data.success) {
-                    if (statusEl) {
-                        statusEl.innerText = '✓ Alert delivered!';
-                        statusEl.style.color = 'var(--status-playing)';
-                    }
-                } else {
-                    if (statusEl) {
-                        statusEl.innerText = '✗ ' + (data.message || 'Delivery failed');
-                        statusEl.style.color = 'var(--status-error)';
-                    }
-                }
-            } catch (err) {
-                if (statusEl) {
-                    statusEl.innerText = '✗ ' + err.message;
-                    statusEl.style.color = 'var(--status-error)';
-                }
-            } finally {
-                if (btn) {
-                    btn.disabled = false;
-                    btn.innerText = `🔔 Test ${ch.charAt(0).toUpperCase() + ch.slice(1)}`;
-                }
-            }
-        }
-
-        async function triggerWeeklyDigestNow() {
-            const btn = document.getElementById('settings-digest-now-btn');
-            const statusEl = document.getElementById('settings-digest-status');
-
-            if (btn) {
-                btn.disabled = true;
-                btn.innerText = 'Dispatching...';
-            }
-            if (statusEl) {
-                statusEl.innerText = 'Compiling 7-day watch telemetry...';
-                statusEl.style.color = 'var(--status-finished)';
-            }
-
-            try {
-                const url = isDemo ? '/api/notifications/digest?demo=true' : '/api/notifications/digest';
-                const res = await apiFetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' }
-                });
-                const data = await res.json();
-                if (res.ok && data.success) {
-                    if (statusEl) {
-                        statusEl.innerText = `✓ ${data.message || 'Weekly digest dispatched successfully!'}`;
-                        statusEl.style.color = 'var(--status-playing)';
-                    }
-                } else {
-                    if (statusEl) {
-                        statusEl.innerText = `✗ ${data.message || 'Failed to send weekly digest'}`;
-                        statusEl.style.color = 'var(--status-error)';
-                    }
-                }
-            } catch (err) {
-                if (statusEl) {
-                    statusEl.innerText = `✗ Error: ${err.message}`;
-                    statusEl.style.color = 'var(--status-error)';
-                }
-            } finally {
-                if (btn) {
-                    btn.disabled = false;
-                    btn.innerText = '⚡ Send Digest Now';
-                }
-            }
-        }
-
-        async function saveSimklCredsAndStartPin() {
-            const clientId = document.getElementById('settings-simkl-client-id')?.value.trim() || '';
-            const clientSecret = document.getElementById('settings-simkl-client-secret')?.value.trim() || '';
-            if (!clientId) {
-                alert('Please enter a Simkl Client ID first.');
-                return;
-            }
-            const statusMsg = document.getElementById('settings-modal-status-msg');
-            if (statusMsg) {
-                statusMsg.style.color = 'var(--status-finished)';
-                statusMsg.innerText = 'Saving Simkl credentials...';
-            }
-            try {
-                const url = isDemo ? '/api/settings?demo=true' : '/api/settings';
-                await apiFetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        credentials: {
-                            simkl: { client_id: clientId, client_secret: clientSecret }
-                        }
-                    })
-                });
-                closeSettingsModal();
-                openSimklModal();
-                startSimklPinFlow();
-            } catch (err) {
-                if (statusMsg) {
-                    statusMsg.style.color = 'var(--status-error)';
-                    statusMsg.innerText = 'Error saving Simkl credentials: ' + err.message;
-                }
-            }
-        }
-
-        async function saveAniListFromSettings() {
-            const tokenVal = document.getElementById('settings-anilist-token')?.value.trim() || '';
-            if (!tokenVal) {
-                alert('Please enter an AniList Personal Access Token.');
-                return;
-            }
-            if (tokenVal.startsWith('••••') || tokenVal.startsWith('●●●●')) {
-                alert('AniList token is already configured. To update, enter a new Bearer token.');
-                return;
-            }
-            const statusMsg = document.getElementById('settings-modal-status-msg');
-            if (statusMsg) {
-                statusMsg.style.color = 'var(--status-finished)';
-                statusMsg.innerText = 'Verifying AniList token with GraphQL...';
-            }
-            try {
-                const url = isDemo ? '/api/anilist/token?demo=true' : '/api/anilist/token';
-                const res = await apiFetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ token: tokenVal })
-                });
-                const data = await res.json();
-                if (res.ok && data.status === 'success') {
-                    if (statusMsg) {
-                        statusMsg.style.color = 'var(--status-playing)';
-                        statusMsg.innerText = `✓ Connected to AniList as @${data.user || 'user'}!`;
-                    }
-                    setTimeout(() => {
-                        closeSettingsModal();
-                        window.location.reload();
-                    }, 1200);
-                } else {
-                    if (statusMsg) {
-                        statusMsg.style.color = 'var(--status-error)';
-                        statusMsg.innerText = 'AniList verification failed: ' + (data.error || data.detail || 'Invalid token');
-                    }
-                }
-            } catch (err) {
-                if (statusMsg) {
-                    statusMsg.style.color = 'var(--status-error)';
-                    statusMsg.innerText = 'Network error: ' + err.message;
-                }
-            }
-        }
-
-        async function saveMalFromSettings() {
-            const clientId = document.getElementById('settings-mal-client-id')?.value.trim() || '';
-            const clientSecret = document.getElementById('settings-mal-client-secret')?.value.trim() || '';
-            const tokenVal = document.getElementById('settings-mal-token')?.value.trim() || '';
-            const statusMsg = document.getElementById('settings-modal-status-msg');
-
-            if (!clientId && !tokenVal) {
-                alert('Please enter a MAL Client ID and/or Access Token.');
-                return;
-            }
-
-            if (statusMsg) {
-                statusMsg.style.color = 'var(--status-finished)';
-                statusMsg.innerText = 'Saving MAL credentials...';
-            }
-
-            try {
-                const url = isDemo ? '/api/settings?demo=true' : '/api/settings';
-                await apiFetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        credentials: {
-                            mal: { client_id: clientId, client_secret: clientSecret }
-                        }
-                    })
-                });
-
-                if (tokenVal && !tokenVal.startsWith('••••') && !tokenVal.startsWith('●●●●')) {
-                    const tokUrl = isDemo ? '/api/mal/token?demo=true' : '/api/mal/token';
-                    const res = await apiFetch(tokUrl, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ token: tokenVal })
-                    });
-                    const data = await res.json();
-                    if (!res.ok || data.status !== 'success') {
-                        if (statusMsg) {
-                            statusMsg.style.color = 'var(--status-error)';
-                            statusMsg.innerText = 'MAL token verification failed: ' + (data.error || data.detail || 'Invalid token');
-                        }
-                        return;
-                    }
-                }
-
-                if (statusMsg) {
-                    statusMsg.style.color = 'var(--status-playing)';
-                    statusMsg.innerText = '✓ MAL credentials saved successfully!';
-                }
-                setTimeout(() => {
-                    closeSettingsModal();
-                    window.location.reload();
-                }, 1200);
-            } catch (err) {
-                if (statusMsg) {
-                    statusMsg.style.color = 'var(--status-error)';
-                    statusMsg.innerText = 'Error: ' + err.message;
-                }
-            }
-        }
-
         async function toggleServerFromSettings(srv) {
             if (!isAdmin && !isDemo) {
                 openUnlockModal();
@@ -4608,483 +5136,6 @@ __registerModule('./settings.js', (__exports, __require, __export) => {
                 }
             } catch (e) {
                 alert('Error: ' + e.message);
-            }
-        }
-
-        async function toggleTrackerFromSettings(trk) {
-            if (!isAdmin && !isDemo) {
-                openUnlockModal();
-                return;
-            }
-            if (currentSettingsData?.tracker_states?.[trk] === 'unconfigured') {
-                const suffix = { anilist: 'token', tmdb: 'api-key', letterboxd: 'username' }[trk] || 'client-id';
-                document.getElementById(`settings-${trk}-${suffix}`)?.focus();
-                return;
-            }
-            const currentStatus = currentSettingsData?.trackers?.[trk] ?? true;
-            const newStatus = !currentStatus;
-            try {
-                const url = isDemo ? '/api/settings/toggle?demo=true' : '/api/settings/toggle';
-                const res = await apiFetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ category: 'tracker', key: trk, enabled: newStatus })
-                });
-                if (res.ok) {
-                    fetchSettingsModalData();
-                } else {
-                    const err = await res.json();
-                    alert('Failed to toggle tracker: ' + (err.detail || 'Unknown error'));
-                }
-            } catch (e) {
-                alert('Error: ' + e.message);
-            }
-        }
-
-        function openReconcileSettingsModal(server = 'plex') {
-            if (!isAdmin) {
-                openUnlockModal();
-                return;
-            }
-            openModal('reconcile-settings-modal');
-            const srv = (server && ['plex', 'jellyfin', 'emby'].includes(String(server).toLowerCase())) ? String(server).toLowerCase() : 'plex';
-            switchReconSettingsTab(srv);
-            fetchReconcileSettings();
-        }
-
-        function closeReconcileSettingsModal() {
-            closeModal('reconcile-settings-modal');
-        }
-
-        async function fetchReconcileSettings() {
-            const url = isDemo ? '/api/sync/settings?demo=true' : '/api/sync/settings';
-            try {
-                const res = await apiFetch(url);
-                if (!res.ok) throw new Error('Failed to load settings');
-                const data = await res.json();
-
-                // Plex
-                const plexUrlInput = document.getElementById('recon-plex-url');
-                if (plexUrlInput) plexUrlInput.value = data.plex_url || '';
-                const plexTokenInput = document.getElementById('recon-plex-token');
-                const plexBadge = document.getElementById('recon-token-badge-plex');
-                if (plexTokenInput) plexTokenInput.value = data.masked_plex_token || '';
-                if (plexBadge) {
-                    if (data.is_plex_token_set || data.has_plex_token) {
-                        plexBadge.innerText = '✓ Configured';
-                        plexBadge.style.color = 'var(--status-playing)';
-                    } else {
-                        plexBadge.innerText = 'Not Configured';
-                        plexBadge.style.color = 'var(--text-muted)';
-                    }
-                }
-
-                // Jellyfin
-                const jfUrlInput = document.getElementById('recon-jellyfin-url');
-                if (jfUrlInput) jfUrlInput.value = data.jellyfin_url || '';
-                const jfTokenInput = document.getElementById('recon-jellyfin-token');
-                const jfUserInput = document.getElementById('recon-jellyfin-user-id');
-                const jfBadge = document.getElementById('recon-token-badge-jellyfin');
-                if (jfTokenInput) jfTokenInput.value = data.masked_jellyfin_token || '';
-                if (jfUserInput) jfUserInput.value = data.jellyfin_user_id || '';
-                if (jfBadge) {
-                    if (data.is_jellyfin_token_set || data.has_jellyfin_token) {
-                        jfBadge.innerText = '✓ Configured';
-                        jfBadge.style.color = 'var(--status-playing)';
-                    } else {
-                        jfBadge.innerText = 'Not Configured';
-                        jfBadge.style.color = 'var(--text-muted)';
-                    }
-                }
-
-                // Emby
-                const embyUrlInput = document.getElementById('recon-emby-url');
-                if (embyUrlInput) embyUrlInput.value = data.emby_url || '';
-                const embyTokenInput = document.getElementById('recon-emby-token');
-                const embyUserInput = document.getElementById('recon-emby-user-id');
-                const embyBadge = document.getElementById('recon-token-badge-emby');
-                if (embyTokenInput) embyTokenInput.value = data.masked_emby_token || '';
-                if (embyUserInput) embyUserInput.value = data.emby_user_id || '';
-                if (embyBadge) {
-                    if (data.is_emby_token_set || data.has_emby_token) {
-                        embyBadge.innerText = '✓ Configured';
-                        embyBadge.style.color = 'var(--status-playing)';
-                    } else {
-                        embyBadge.innerText = 'Not Configured';
-                        embyBadge.style.color = 'var(--text-muted)';
-                    }
-                }
-
-                // Primary server selection
-                const srvTypeSelect = document.getElementById('recon-server-type-select');
-                if (srvTypeSelect && data.server_type) srvTypeSelect.value = data.server_type;
-
-                const intSelect = document.getElementById('recon-interval-select');
-                if (intSelect) intSelect.value = String(data.interval_minutes !== undefined ? data.interval_minutes : 60);
-
-                const dirSelect = document.getElementById('recon-direction-select');
-                if (dirSelect) dirSelect.value = data.direction_default || 'all';
-
-                const ratingsCheck = document.getElementById('recon-ratings-check');
-                if (ratingsCheck) ratingsCheck.checked = Boolean(data.sync_ratings);
-
-                const startupCheck = document.getElementById('recon-startup-check');
-                if (startupCheck) startupCheck.checked = Boolean(data.sync_on_startup);
-            } catch (err) {
-                console.error('Error fetching reconcile settings:', err);
-            }
-        }
-
-        function toggleReconTokenVisibility(inputId, btnId) {
-            const tokenInput = document.getElementById(inputId);
-            const btn = document.getElementById(btnId);
-            if (!tokenInput) return;
-            if (tokenInput.type === 'password') {
-                tokenInput.type = 'text';
-                if (btn) btn.innerText = '🙈';
-            } else {
-                tokenInput.type = 'password';
-                if (btn) btn.innerText = '👁️';
-            }
-        }
-
-        async function testReconcileConnection(server = 'plex') {
-            const srv = (server || activeReconSettingsTab || 'plex').toLowerCase();
-            const testBtn = document.getElementById(`recon-test-btn-${srv}`);
-            const statusEl = document.getElementById(`recon-test-status-${srv}`);
-            const urlVal = document.getElementById(`recon-${srv}-url`)?.value.trim() || '';
-            const tokenVal = document.getElementById(`recon-${srv}-token`)?.value.trim() || '';
-            const userIdVal = document.getElementById(`recon-${srv}-user-id`)?.value.trim() || '';
-
-            if (testBtn) {
-                testBtn.disabled = true;
-                testBtn.innerText = 'Testing...';
-            }
-            if (statusEl) {
-                statusEl.innerText = `Connecting to ${srv.charAt(0).toUpperCase() + srv.slice(1)}...`;
-                statusEl.style.color = 'var(--status-finished)';
-            }
-
-            try {
-                const url = isDemo ? '/api/sync/test-connection?demo=true' : '/api/sync/test-connection';
-                const body = { server: srv, url: urlVal, token: tokenVal };
-                if (userIdVal) body.user_id = userIdVal;
-
-                const res = await apiFetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body)
-                });
-                const data = await res.json();
-                if (res.ok && data.status === 'connected') {
-                    if (statusEl) {
-                        const ver = data.version ? ` (v${data.version})` : '';
-                        statusEl.innerText = `● Connected${ver}`;
-                        statusEl.style.color = 'var(--status-playing)';
-                    }
-                } else {
-                    if (statusEl) {
-                        statusEl.innerText = `● ${data.message || (typeof data.detail === 'string' ? data.detail : 'Connection failed')}`;
-                        statusEl.style.color = 'var(--status-error)';
-                    }
-                }
-            } catch (err) {
-                if (statusEl) {
-                    statusEl.innerText = `● Error: ${err.message}`;
-                    statusEl.style.color = 'var(--status-error)';
-                }
-            } finally {
-                if (testBtn) {
-                    testBtn.disabled = false;
-                    testBtn.innerText = '🔌 Test Connection';
-                }
-            }
-        }
-
-        async function saveReconcileSettings() {
-            const saveBtn = document.getElementById('recon-save-btn');
-            const msgBox = document.getElementById('recon-settings-msg');
-
-            const srvType = document.getElementById('recon-server-type-select')?.value || 'plex';
-            const plexUrlVal = document.getElementById('recon-plex-url')?.value.trim() || '';
-            const plexTokenVal = document.getElementById('recon-plex-token')?.value.trim() || '';
-            const jfUrlVal = document.getElementById('recon-jellyfin-url')?.value.trim() || '';
-            const jfTokenVal = document.getElementById('recon-jellyfin-token')?.value.trim() || '';
-            const jfUserIdVal = document.getElementById('recon-jellyfin-user-id')?.value.trim() || '';
-            const embyUrlVal = document.getElementById('recon-emby-url')?.value.trim() || '';
-            const embyTokenVal = document.getElementById('recon-emby-token')?.value.trim() || '';
-            const embyUserIdVal = document.getElementById('recon-emby-user-id')?.value.trim() || '';
-
-            const intVal = parseInt(document.getElementById('recon-interval-select')?.value, 10) || 0;
-            const dirVal = document.getElementById('recon-direction-select')?.value || 'all';
-            const ratingsVal = document.getElementById('recon-ratings-check')?.checked || false;
-            const startupVal = document.getElementById('recon-startup-check')?.checked || false;
-
-            if (saveBtn) {
-                saveBtn.disabled = true;
-                saveBtn.innerText = 'Saving...';
-            }
-            if (msgBox) msgBox.style.display = 'none';
-
-            try {
-                const url = isDemo ? '/api/sync/settings?demo=true' : '/api/sync/settings';
-                const payload = {
-                    server_type: srvType,
-                    plex_url: plexUrlVal,
-                    jellyfin_url: jfUrlVal,
-                    jellyfin_user_id: jfUserIdVal,
-                    emby_url: embyUrlVal,
-                    emby_user_id: embyUserIdVal,
-                    interval_minutes: intVal,
-                    direction_default: dirVal,
-                    sync_ratings: ratingsVal,
-                    sync_on_startup: startupVal
-                };
-                if (plexTokenVal && !plexTokenVal.startsWith('••••') && !plexTokenVal.startsWith('●●●●')) {
-                    payload.plex_token = plexTokenVal;
-                }
-                if (jfTokenVal && !jfTokenVal.startsWith('••••') && !jfTokenVal.startsWith('●●●●')) {
-                    payload.jellyfin_token = jfTokenVal;
-                }
-                if (embyTokenVal && !embyTokenVal.startsWith('••••') && !embyTokenVal.startsWith('●●●●')) {
-                    payload.emby_token = embyTokenVal;
-                }
-
-                const res = await apiFetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
-                if (res.ok) {
-                    if (saveBtn) {
-                        saveBtn.innerText = '✓ Saved!';
-                        saveBtn.style.background = 'var(--status-playing)';
-                    }
-                    setStatusBanner(msgBox, '✓ Reconciliation settings saved successfully!', { tone: 'success' });
-                    setTimeout(() => {
-                        closeReconcileSettingsModal();
-                        window.location.reload();
-                    }, 900);
-                } else {
-                    const err = await res.json();
-                    if (saveBtn) {
-                        saveBtn.disabled = false;
-                        saveBtn.innerText = '💾 Save Settings';
-                    }
-                    setStatusBanner(msgBox, 'Error: ' + (err.detail || 'Failed to save settings'), { tone: 'error' });
-                }
-            } catch (err) {
-                if (saveBtn) {
-                    saveBtn.disabled = false;
-                    saveBtn.innerText = '💾 Save Settings';
-                }
-                setStatusBanner(msgBox, 'Error: ' + err.message, { tone: 'error' });
-            }
-        }
-
-        async function loadMatchOverrides() {
-            const listEl = document.getElementById('settings-match-overrides-list');
-            const statusEl = document.getElementById('settings-match-overrides-status');
-            if (!listEl) return;
-            if (!isAdmin && !isDemo) {
-                listEl.innerHTML = '<div class="u-font-size-12px u-color-text-muted">Admin access required to manage catalog match overrides.</div>';
-                return;
-            }
-            try {
-                const url = isDemo ? '/api/match-overrides?demo=true' : '/api/match-overrides';
-                const data = await apiJson(url);
-                const overrides = Array.isArray(data?.overrides) ? data.overrides : [];
-                if (statusEl) statusEl.style.display = 'none';
-                if (!overrides.length) {
-                    listEl.innerHTML = '<div class="u-font-size-12px u-color-text-muted">No saved catalog match overrides yet. Check "Remember this mapping" in Fix Match to save one.</div>';
-                    return;
-                }
-                listEl.innerHTML = overrides.map((ov) => {
-                    const idBadges = Object.entries(ov.ids || {})
-                        .map(([k, v]) => `${k.toUpperCase()}: ${v}`)
-                        .join(' · ');
-                    const yearText = ov.match_year ? ` (${ov.match_year})` : '';
-                    const hitCount = Number(ov.hit_count || 0);
-                    const idSafe = escapeHtml(String(ov.id || ''));
-                    const meta = [
-                        String(ov.media_type || 'episode'),
-                        String(ov.server_type || 'any'),
-                        `${hitCount} hit${hitCount === 1 ? '' : 's'}`,
-                    ].join(' · ');
-                    return `<div style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;" class="u-background-bg-subtle u-border-1px-solid-334155 u-border-radius-6px u-padding-8px-10px">
-                        <div class="u-font-size-12px">
-                            <strong>${escapeHtml(ov.match_title || '')}</strong>${escapeHtml(yearText)}
-                            <span class="u-color-text-muted u-font-size-11px"> — ${escapeHtml(meta)}</span>
-                            ${idBadges ? `<div class="u-color-text-muted u-font-size-11px">${escapeHtml(idBadges)}</div>` : ''}
-                        </div>
-                        <button type="button" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-ef4444 u-padding-4px-10px u-font-size-11px" onclick="deleteMatchOverride('${idSafe}', this)">Delete</button>
-                    </div>`;
-                }).join('');
-            } catch (err) {
-                if (statusEl) setStatusBanner(statusEl, err.message || 'Could not load match overrides.', { tone: 'error' });
-            }
-        }
-
-        async function deleteMatchOverride(overrideId, button) {
-            if (!overrideId) return;
-            if (!isAdmin && !isDemo) {
-                openUnlockModal();
-                return;
-            }
-            const statusEl = document.getElementById('settings-match-overrides-status');
-            if (button) button.disabled = true;
-            try {
-                const url = isDemo
-                    ? `/api/match-overrides/${encodeURIComponent(overrideId)}?demo=true`
-                    : `/api/match-overrides/${encodeURIComponent(overrideId)}`;
-                const res = await apiFetch(url, { method: 'DELETE' });
-                if (!res.ok) {
-                    const err = await res.json().catch(() => ({}));
-                    throw new Error(err.detail || 'Could not delete match override.');
-                }
-                if (statusEl) setStatusBanner(statusEl, 'Deleted catalog match override.', { tone: 'success' });
-                await loadMatchOverrides();
-            } catch (err) {
-                if (button) button.disabled = false;
-                if (statusEl) setStatusBanner(statusEl, err.message || 'Could not delete match override.', { tone: 'error' });
-            }
-        }
-
-        async function copyTautulliTemplate(button) {
-            const pre = document.getElementById('tautulli-json-template');
-            if (!pre?.textContent) return;
-            try {
-                await navigator.clipboard.writeText(pre.textContent.trim());
-                const original = button.textContent;
-                button.textContent = 'Copied';
-                window.setTimeout(() => { button.textContent = original; }, 1400);
-            } catch (_error) {
-                const status = document.getElementById('settings-modal-status-msg');
-                if (status) status.textContent = 'Clipboard access was unavailable. Select and copy the JSON template manually.';
-            }
-        }
-
-        async function loadArrListSources() {
-            const listEl = document.getElementById('settings-arr-sources-list');
-            if (!listEl) return;
-            try {
-                const res = await apiFetch(isDemo ? '/api/arr/sources?demo=true' : '/api/arr/sources');
-                if (!res.ok) return;
-                const data = await res.json();
-                const sources = Array.isArray(data.sources) ? data.sources : [];
-                if (sources.length === 0) {
-                    listEl.innerHTML = '<div class="u-font-size-11px u-color-text-muted">Using default Trakt Watchlist. Add custom Trakt lists, Simkl Plan-to-Watch, or MDBList URLs below.</div>';
-                    return;
-                }
-                listEl.innerHTML = sources.map(src => {
-                    const meta = src.source_type === 'mdblist_url'
-                        ? (src.url || '')
-                        : (src.list_slug ? `slug: ${src.list_slug}` : src.source_type);
-                    const tagsLabel = Array.isArray(src.tags) && src.tags.length ? ` • tags: ${src.tags.join(',')}` : '';
-                    return `
-                        <div class="u-background-bg-subtle u-border-1px-solid-1e293b u-border-radius-6px u-padding-6px-8px" style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;">
-                            <div class="u-font-size-11px u-color-text-main"><strong>${escapeHtml(src.name || '')}</strong> <span class="u-color-text-muted">(${escapeHtml(meta)}${escapeHtml(tagsLabel)})</span></div>
-                            <button type="button" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-font-size-11px" onclick="deleteArrListSource('${escapeHtml(src.id || '')}')">Remove</button>
-                        </div>
-                    `;
-                }).join('');
-            } catch (_err) {
-                listEl.innerHTML = '<div class="u-font-size-11px u-color-text-muted">Could not load list sources.</div>';
-            }
-        }
-
-        async function addArrListSource() {
-            const typeEl = document.getElementById('arr-source-type');
-            const nameEl = document.getElementById('arr-source-name');
-            const targetEl = document.getElementById('arr-source-target');
-            const tagsEl = document.getElementById('arr-source-tags');
-            const statusEl = document.getElementById('settings-modal-status-msg');
-            const sourceType = typeEl ? typeEl.value : 'trakt_watchlist';
-            const name = nameEl ? nameEl.value.trim() : '';
-            const target = targetEl ? targetEl.value.trim() : '';
-            const tags = (tagsEl && tagsEl.value.trim())
-                ? tagsEl.value.split(',').map(v => parseInt(v.trim(), 10)).filter(n => Number.isFinite(n) && n > 0)
-                : [];
-            const payload = { source_type: sourceType, name: name || sourceType, enabled: true, tags };
-            if (sourceType === 'trakt_list') payload.list_slug = target;
-            if (sourceType === 'mdblist_url') payload.url = target;
-            try {
-                const res = await apiFetch(isDemo ? '/api/arr/sources?demo=true' : '/api/arr/sources', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload),
-                });
-                const body = await res.json();
-                if (!res.ok) throw new Error(body.detail || 'Could not add list source.');
-                if (nameEl) nameEl.value = '';
-                if (targetEl) targetEl.value = '';
-                if (tagsEl) tagsEl.value = '';
-                if (statusEl) setStatusBanner(statusEl, 'Content Bridge list source saved.', { tone: 'success' });
-                await loadArrListSources();
-            } catch (err) {
-                if (statusEl) setStatusBanner(statusEl, err.message || 'Could not add list source.', { tone: 'error' });
-            }
-        }
-
-        async function deleteArrListSource(sourceId) {
-            if (!sourceId) return;
-            const statusEl = document.getElementById('settings-modal-status-msg');
-            try {
-                const res = await apiFetch(
-                    (isDemo ? `/api/arr/sources/${encodeURIComponent(sourceId)}?demo=true` : `/api/arr/sources/${encodeURIComponent(sourceId)}`),
-                    { method: 'DELETE' }
-                );
-                if (!res.ok) throw new Error('Could not remove list source.');
-                if (statusEl) setStatusBanner(statusEl, 'Content Bridge list source removed.', { tone: 'success' });
-                await loadArrListSources();
-            } catch (err) {
-                if (statusEl) setStatusBanner(statusEl, err.message || 'Could not remove list source.', { tone: 'error' });
-            }
-        }
-
-        async function triggerKeepSafeSyncNow(btn) {
-            const statusEl = document.getElementById('settings-keep-safe-status');
-            if (btn) btn.disabled = true;
-            if (statusEl) statusEl.textContent = 'Running Keep-Safe Plex label sync…';
-            try {
-                const res = await apiJson('/api/keep-safe/sync', { method: 'POST' });
-                if (!statusEl) return;
-                if (res.status === 'ok' || res.status === 'partial') {
-                    statusEl.textContent = `Synced (${res.status}): ${res.matched ?? 0} matched, ${res.added ?? 0} labeled, ${res.removed ?? 0} removed${res.errors ? `, ${res.errors} error(s)` : ''}.`;
-                } else {
-                    statusEl.textContent = `${res.status || 'skipped'}: ${res.reason || 'No changes made.'}`;
-                }
-            } catch (err) {
-                if (statusEl) statusEl.textContent = `Error: ${err.message || 'Keep-Safe sync failed.'}`;
-            } finally {
-                if (btn) btn.disabled = false;
-            }
-        }
-
-        async function triggerUpcomingDropCheck(btn) {
-            const statusEl = document.getElementById('settings-notif-check-drops-status');
-            if (btn) btn.disabled = true;
-            if (statusEl) statusEl.textContent = 'Checking upcoming drops...';
-            try {
-                const url = isDemo ? '/api/up-next/check-alerts?demo=true' : '/api/up-next/check-alerts';
-                const res = await apiFetch(url, { method: 'POST' });
-                const data = await res.json().catch(() => ({}));
-                if (!res.ok) {
-                    if (statusEl) statusEl.textContent = data.detail || 'Drop check failed.';
-                    return;
-                }
-                if (data.status === 'disabled') {
-                    if (statusEl) statusEl.textContent = 'Disabled — enable and save first.';
-                } else {
-                    const checked = Number(data.checked || 0);
-                    const sent = Number(data.sent || 0);
-                    const skipped = Number(data.skipped_duplicate || 0);
-                    if (statusEl) statusEl.textContent = `Checked ${checked}, sent ${sent}, skipped ${skipped} duplicate(s).`;
-                }
-            } catch (_err) {
-                if (statusEl) statusEl.textContent = 'Could not run drop check right now.';
-            } finally {
-                if (btn) btn.disabled = false;
             }
         }
 });
@@ -12103,6 +12154,10 @@ __registerModule('./stream.js', (__exports, __require, __export) => {
     __exposeModuleFunctions(__require('./incognito.js'));
     __exposeModuleFunctions(__require('./core.js'));
     __exposeModuleFunctions(__require('./accounts.js'));
+    __exposeModuleFunctions(__require('./settings_notifications.js'));
+    __exposeModuleFunctions(__require('./settings_reconcile.js'));
+    __exposeModuleFunctions(__require('./settings_rules.js'));
+    __exposeModuleFunctions(__require('./settings_trackers.js'));
     __exposeModuleFunctions(__require('./settings.js'));
     __exposeModuleFunctions(__require('./reconciliation.js'));
     __exposeModuleFunctions(__require('./playback.js'));

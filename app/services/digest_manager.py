@@ -38,6 +38,7 @@ class DigestManager:
         clock: Clock | None = None,
         sleep: Sleep | None = None,
         project_activity: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] = list,
+        event_store: Any = None,
     ):
         self._sleep = resolve_sleep(sleep)
         self._clock = resolve_clock(clock)
@@ -45,6 +46,7 @@ class DigestManager:
         self._notifier = notifier_service
         self.events_file = events_file or (self.config.BASE_DIR / "data" / "events.json")
         self._project_activity = project_activity
+        self.event_store: Any = event_store
         self._last_digest_sent: float = 0.0
 
     @property
@@ -86,7 +88,15 @@ class DigestManager:
             }
 
         events = []
-        if self.events_file and self.events_file.exists():
+        loaded_from_store = False
+        if self.event_store is not None:
+            try:
+                if self.event_store.has_events():
+                    loaded_from_store = True
+                    events = self._project_activity(visible_activity_rows(self.event_store.load_events()))
+            except Exception as e:
+                logger.warning(f"Could not load events from SQLite for weekly digest: {e}")
+        if not loaded_from_store and self.events_file and self.events_file.exists():
             try:
                 with open(self.events_file, "r", encoding="utf-8") as f:
                     events = self._project_activity(visible_activity_rows(json.load(f)))

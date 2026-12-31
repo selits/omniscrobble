@@ -14,11 +14,14 @@ import logging
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from app.clocks import Clock, resolve_clock
 from app.config import Config
 from app.services.retained_activity import visible_activity_rows
+
+if TYPE_CHECKING:
+    from app.services.event_store import EventStore
 
 logger = logging.getLogger("omniscrobble.analytics_manager")
 
@@ -37,15 +40,23 @@ class AnalyticsManager:
         config: type[Config] = Config,
         clock: Clock | None = None,
         project_activity: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] = list,
+        event_store: EventStore | None = None,
     ):
         self._clock = resolve_clock(clock)
         self.config = config
         self.events_file = events_file or (Config.BASE_DIR / "data" / "events.json")
         self.stats_file = stats_file or (Config.BASE_DIR / "data" / "stats.json")
         self._project_activity = project_activity
+        self.event_store: EventStore | None = event_store
 
     def _load_events(self) -> list[dict[str, Any]]:
-        """Load activity events from disk."""
+        """Load activity events from SQLite event store when populated, else JSON."""
+        if self.event_store is not None:
+            try:
+                if self.event_store.has_events():
+                    return visible_activity_rows(self.event_store.load_events())
+            except Exception as e:
+                logger.warning(f"Could not load events from SQLite for analytics: {e}")
         if not self.events_file or not self.events_file.exists():
             return []
         try:
