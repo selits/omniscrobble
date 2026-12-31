@@ -519,8 +519,13 @@ class SettingsManager:
     def update_arr_settings(self, data: dict[str, Any]) -> dict[str, Any]:
         """Updates *Arr automation settings and persists to disk."""
         patch = validate_fields(AcquisitionPatch, data)
-        for key in ("sonarr_quality_profile_id", "radarr_quality_profile_id"):
-            if isinstance(data.get(key), str) and not data[key].strip():
+        for key in (
+            "sonarr_quality_profile_id",
+            "radarr_quality_profile_id",
+            "sonarr_root_folder",
+            "radarr_root_folder",
+        ):
+            if key in data and (data[key] is None or (isinstance(data[key], str) and not data[key].strip())):
                 patch[key] = None
         data = patch
         arr = self._settings["arr"]

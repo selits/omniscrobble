@@ -307,7 +307,7 @@
             if (path.includes('/api/arr/sources')) {
                 if (method === 'POST') {
                     const body = init.body ? JSON.parse(init.body) : {};
-                    const src = { id: 'demo-src-' + Date.now(), source_type: body.source_type || 'trakt_watchlist', name: body.name || 'Demo Source', list_slug: body.list_slug || '', url: body.url || '', enabled: body.enabled !== false, tags: Array.isArray(body.tags) ? body.tags : [] };
+                    const src = { id: 'demo-src-' + Date.now(), source_type: body.source_type || 'trakt_watchlist', name: body.name || 'Demo Source', list_slug: body.list_slug || '', url: body.url || '', root_folder: body.root_folder || null, quality_profile_id: body.quality_profile_id || null, enabled: body.enabled !== false, tags: Array.isArray(body.tags) ? body.tags : [] };
                     clientState.arrSources.push(src);
                     return jsonResp({ status: 'ok', source: src, sources: clientState.arrSources });
                 }
@@ -404,10 +404,37 @@
                 return jsonResp({ status: 'ok', matched: 14, added: 3, removed: 1, errors: 0 });
             }
 
+            if (path.endsWith('/api/arr/config')) {
+                return jsonResp({
+                    sonarr: { configured: true, root_folders: [{ path: '/tv' }], quality_profiles: [{ id: 1, name: 'HD-1080p' }, { id: 2, name: 'Ultra-HD' }], tags: [{ id: 1, label: 'compact' }], default_root: '/tv', default_profile: 1 },
+                    radarr: { configured: true, root_folders: [{ path: '/movies' }], quality_profiles: [{ id: 1, name: 'HD-1080p' }, { id: 2, name: 'Ultra-HD' }], tags: [{ id: 1, label: 'no-remux' }], default_root: '/movies', default_profile: 1 },
+                    search_on_add: true,
+                    co_watch_user: 'demo_partner'
+                });
+            }
+
+            if (path.endsWith('/api/arr/add') && method === 'POST') {
+                return jsonResp({ status: 'ok', success: true, cowatch_enrolled: false, item_id: 1, item_url: null });
+            }
+
             if (path.endsWith('/api/arr/lookup')) {
                 const term = url.searchParams.get('term') || 'Sample title';
                 const type = url.searchParams.get('type') === 'movie' ? 'movie' : 'series';
                 return jsonResp({configured:true,results:[{title:term,year:type==='movie'?2024:2023,overview:'Demo catalog match',network:type==='movie'?'Studio':'Network',poster_url:null,in_library:false,payload:{title:term,year:type==='movie'?2024:2023,tmdbId:type==='movie'?12345:undefined,tvdbId:type==='series'?54321:undefined}}]});
+            }
+
+            if (path.endsWith('/api/arr/releases/grab')) {
+                const body = init.body ? JSON.parse(init.body) : {};
+                return jsonResp({ status: 'ok', success: true, service: body.type === 'series' ? 'Sonarr' : 'Radarr' });
+            }
+
+            if (path.endsWith('/api/arr/releases')) {
+                return jsonResp({
+                    releases: [
+                        { guid: 'demo-release-1', indexer_id: 1, indexer: 'ExampleIndexer', title: 'Sample.Title.2024.1080p.WEB-DL.DDP5.1.x264', quality: 'WEBDL-1080p', size_bytes: 4509715660, seeders: 85, leechers: 12, protocol: 'torrent', age_days: 14, custom_format_score: 100, rejected: false, rejections: [], languages: ['English'] },
+                        { guid: 'demo-release-2', indexer_id: 1, indexer: 'ExampleIndexer', title: 'Sample.Title.2024.2160p.REMUX.HEVC.TrueHD.7.1', quality: 'Remux-2160p', size_bytes: 34359738368, seeders: 2, leechers: 4, protocol: 'torrent', age_days: 45, custom_format_score: -50, rejected: true, rejections: ['Exceeds maximum size for profile', 'Below minimum seeders'], languages: ['English'] },
+                    ]
+                });
             }
 
             if (path === '/api/cowatch') {
@@ -3785,6 +3812,18 @@
                                     <input type="password" id="settings-arr-sonarr-key" placeholder="Sonarr API Key" class="u-flex-1 u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-11px" />
                                     <button type="button" onclick="toggleReconTokenVisibility('settings-arr-sonarr-key','settings-sonarr-key-btn')" id="settings-sonarr-key-btn" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-padding-6px-8px">👁️</button>
                                 </div>
+                                <div class="u-display-grid u-grid-template-columns-1fr-1fr u-gap-4px">
+                                    <label class="u-font-size-10px u-color-text-muted">Default Root Folder
+                                        <select id="settings-arr-sonarr-root" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-4px-6px u-color-text-main u-font-size-11px u-margin-top-2px">
+                                            <option value="">Auto (first available)</option>
+                                        </select>
+                                    </label>
+                                    <label class="u-font-size-10px u-color-text-muted">Default Quality Profile
+                                        <select id="settings-arr-sonarr-profile" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-4px-6px u-color-text-main u-font-size-11px u-margin-top-2px">
+                                            <option value="">Auto (first available)</option>
+                                        </select>
+                                    </label>
+                                </div>
                                 <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-top-2px u-gap-6px u-flex-wrap-wrap">
                                     <button type="button" onclick="testSettingsArrConnection('sonarr')" id="settings-sonarr-test-btn" class="btn-sm u-background-bg-surface u-border-1px-solid-38bdf8 u-color-accent-color u-font-size-11px u-padding-3px-8px">🔌 Test Sonarr</button>
                                     <span id="settings-sonarr-test-status" class="u-font-size-11px u-color-text-muted"></span>
@@ -3797,6 +3836,18 @@
                                 <div class="u-display-flex u-gap-4px">
                                     <input type="password" id="settings-arr-radarr-key" placeholder="Radarr API Key" class="u-flex-1 u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-11px" />
                                     <button type="button" onclick="toggleReconTokenVisibility('settings-arr-radarr-key','settings-radarr-key-btn')" id="settings-radarr-key-btn" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-padding-6px-8px">👁️</button>
+                                </div>
+                                <div class="u-display-grid u-grid-template-columns-1fr-1fr u-gap-4px">
+                                    <label class="u-font-size-10px u-color-text-muted">Default Root Folder
+                                        <select id="settings-arr-radarr-root" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-4px-6px u-color-text-main u-font-size-11px u-margin-top-2px">
+                                            <option value="">Auto (first available)</option>
+                                        </select>
+                                    </label>
+                                    <label class="u-font-size-10px u-color-text-muted">Default Quality Profile
+                                        <select id="settings-arr-radarr-profile" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-4px-6px u-color-text-main u-font-size-11px u-margin-top-2px">
+                                            <option value="">Auto (first available)</option>
+                                        </select>
+                                    </label>
                                 </div>
                                 <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-top-2px u-gap-6px u-flex-wrap-wrap">
                                     <button type="button" onclick="testSettingsArrConnection('radarr')" id="settings-radarr-test-btn" class="btn-sm u-background-bg-surface u-border-1px-solid-f59e0b u-color-f59e0b u-font-size-11px u-padding-3px-8px">🔌 Test Radarr</button>
@@ -3861,6 +3912,12 @@
                                 <input type="text" id="arr-source-name" placeholder="Name" aria-label="Source name" class="u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px" />
                                 <input type="text" id="arr-source-target" placeholder="List slug or https:// URL" aria-label="List slug or MDBList URL" class="u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px" />
                                 <input type="text" id="arr-source-tags" placeholder="Tag IDs (e.g. 1,2)" aria-label="Arr tag IDs" class="u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px" style="width: 120px;" />
+                                <select id="arr-source-root" aria-label="Source root folder override" class="u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px">
+                                    <option value="">Default folder</option>
+                                </select>
+                                <select id="arr-source-profile" aria-label="Source quality profile override" class="u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px">
+                                    <option value="">Default profile</option>
+                                </select>
                                 <button type="button" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-6px-10px u-font-size-12px" onclick="addArrListSource()">+ Add Source</button>
                             </div>
                         </div>
@@ -4728,11 +4785,54 @@
                     <label><input type="checkbox" id="arr-add-search-now" checked> Search immediately</label>
                     <label id="arr-add-cowatch-wrap" class="u-display-none u-color-fbbf24"><input type="checkbox" id="arr-add-cowatch"> <span id="arr-add-cowatch-label">Enable Co-Watching (optional)</span></label>
                     <label id="arr-add-monitor-mode-wrap" class="u-color-text-muted">Monitor episodes<select id="arr-add-monitor-mode" class="u-margin-left-6px u-background-bg-page u-color-text-main u-border-1px-solid-334155 u-border-radius-6px u-padding-5px"><option value="all">All seasons</option><option value="future">Future episodes</option><option value="missing">Missing episodes</option><option value="none">None</option></select></label>
+                    <label id="arr-add-min-availability-wrap" class="u-display-none u-color-text-muted">Availability<select id="arr-add-min-availability" class="u-margin-left-6px u-background-bg-page u-color-text-main u-border-1px-solid-334155 u-border-radius-6px u-padding-5px"><option value="released">Released</option><option value="inCinemas">In Cinemas</option><option value="announced">Announced</option></select></label>
                 </div>
-                <div class="u-display-flex u-justify-content-flex-end u-gap-8px u-margin-top-14px u-flex-wrap-wrap">
+                <div id="arr-add-tags-wrap" class="u-display-none u-margin-top-10px">
+                    <div class="u-color-text-muted u-font-size-12px u-margin-bottom-6px">Tags</div>
+                    <div id="arr-add-tags" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
+                </div>
+                <div class="u-display-flex u-justify-content-flex-end u-margin-top-14px" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
                     <span id="arr-add-message" class="u-flex-1 u-min-width-180px u-color-text-muted u-font-size-12px u-align-self-center"></span>
-                    <button onclick="submitArrAdd()" id="arr-add-submit" class="btn-sm u-background-10b981 u-color-fff u-font-weight-600">Add to service</button>
+                    <button onclick="submitArrAdd(true)" id="arr-add-pick-submit" class="btn-sm u-background-0369a1 u-color-fff u-font-weight-600">🔍 Add &amp; Pick Release</button>
+                    <button onclick="submitArrAdd(false)" id="arr-add-submit" class="btn-sm u-background-10b981 u-color-fff u-font-weight-600">Add to service</button>
                 </div>
+            </div>
+            <div id="arr-release-picker" class="u-display-none u-border-top-1px-solid-334155 u-margin-top-14px u-padding-top-14px">
+                <div style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;" class="u-margin-bottom-10px">
+                    <div class="u-color-text-main u-font-weight-600 u-font-size-14px">
+                        Releases for <span id="arr-release-title"></span>
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+                        <a id="arr-release-open-link" href="#" target="_blank" rel="noopener noreferrer" class="btn-sm u-display-none u-background-bg-surface u-border-1px-solid-334155 u-color-accent-color u-text-decoration-none">Open ↗</a>
+                        <button type="button" onclick="reloadArrReleases()" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading">↻ Refresh</button>
+                        <button type="button" onclick="closeArrReleasePicker()" class="btn-sm u-background-334155 u-color-text-heading">&times;</button>
+                    </div>
+                </div>
+                <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;" class="u-margin-bottom-10px u-font-size-12px u-color-text-muted">
+                    <label>Sort
+                        <select id="arr-release-sort" onchange="filterAndRenderArrReleases()" class="u-margin-left-4px u-background-bg-page u-color-text-main u-border-1px-solid-334155 u-border-radius-6px u-padding-4px-6px">
+                            <option value="best">Best (approved &amp; score)</option>
+                            <option value="seeders">Most seeders</option>
+                            <option value="size_asc">Smallest size</option>
+                            <option value="size_desc">Largest size</option>
+                            <option value="cf_score">Highest CF score</option>
+                        </select>
+                    </label>
+                    <label>Max GB
+                        <input id="arr-release-max-gb" type="number" min="0" step="0.5" placeholder="Any" oninput="filterAndRenderArrReleases()" class="u-margin-left-4px u-background-bg-page u-color-text-main u-border-1px-solid-334155 u-border-radius-6px u-padding-4px-6px" style="width: 72px;">
+                    </label>
+                    <label>Min seeders
+                        <input id="arr-release-min-seeders" type="number" min="0" step="1" placeholder="0" oninput="filterAndRenderArrReleases()" class="u-margin-left-4px u-background-bg-page u-color-text-main u-border-1px-solid-334155 u-border-radius-6px u-padding-4px-6px" style="width: 64px;">
+                    </label>
+                    <label class="u-color-text-heading u-cursor-pointer">
+                        <input id="arr-release-hide-rejected" type="checkbox" onchange="filterAndRenderArrReleases()"> Hide rejected
+                    </label>
+                    <label id="arr-release-season-wrap" class="u-display-none">Season
+                        <input id="arr-release-season" type="number" min="0" step="1" placeholder="All" onchange="reloadArrReleases()" class="u-margin-left-4px u-background-bg-page u-color-text-main u-border-1px-solid-334155 u-border-radius-6px u-padding-4px-6px" style="width: 64px;">
+                    </label>
+                </div>
+                <div id="arr-release-status" class="u-color-text-muted u-font-size-12px u-margin-bottom-8px"></div>
+                <div id="arr-release-list" class="u-display-flex u-flex-direction-column u-gap-6px u-max-height-38vh u-overflow-auto"></div>
             </div>
         </div>
     </div>

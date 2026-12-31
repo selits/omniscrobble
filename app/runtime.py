@@ -65,6 +65,7 @@ from app.routes.accounts import create_router as create_accounts_router
 from app.routes.acquisition import (
     AcquisitionHandlers,
     ArrAddRequest,
+    ArrReleaseGrabRequest,
     ArrTestConnectionRequest,
 )
 from app.routes.acquisition import (
@@ -1101,6 +1102,8 @@ class ProductionRuntime:
                     "lookup_arr_media": self.acquisition_handlers.lookup_media,
                     "get_arr_acquisition_config": self.acquisition_handlers.get_config,
                     "add_arr_media": self.acquisition_handlers.add_media,
+                    "get_arr_releases": self.acquisition_handlers.get_releases,
+                    "grab_arr_release": self.acquisition_handlers.grab_release,
                     "test_arr_connection": self.acquisition_handlers.test_connection,
                     "get_arr_status": self.acquisition_handlers.get_status,
                     "trigger_arr_sync": self.acquisition_handlers.trigger_sync,
@@ -4304,6 +4307,14 @@ self.addEventListener('fetch', (event) => {{
 
     async def add_arr_media(self, payload: ArrAddRequest, request: Request) -> Any:
         return await self.acquisition_handlers.add_media(payload, request)
+
+    async def get_arr_releases(
+        self, request: Request, type: str, item_id: int, season_number: Optional[int] = None
+    ) -> Any:
+        return await self.acquisition_handlers.get_releases(request, type, item_id, season_number)
+
+    async def grab_arr_release(self, payload: ArrReleaseGrabRequest, request: Request) -> Any:
+        return await self.acquisition_handlers.grab_release(payload, request)
 
     async def test_arr_connection(self, payload: ArrTestConnectionRequest, request: Request) -> Any:
         return await self.acquisition_handlers.test_connection(payload, request)

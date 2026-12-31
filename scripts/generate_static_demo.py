@@ -1164,7 +1164,7 @@ def render_static_demo() -> tuple[dict[str, str], str]:
             if (path.includes('/api/arr/sources')) {{
                 if (method === 'POST') {{
                     const body = init.body ? JSON.parse(init.body) : {{}};
-                    const src = {{ id: 'demo-src-' + Date.now(), source_type: body.source_type || 'trakt_watchlist', name: body.name || 'Demo Source', list_slug: body.list_slug || '', url: body.url || '', enabled: body.enabled !== false, tags: Array.isArray(body.tags) ? body.tags : [] }};
+                    const src = {{ id: 'demo-src-' + Date.now(), source_type: body.source_type || 'trakt_watchlist', name: body.name || 'Demo Source', list_slug: body.list_slug || '', url: body.url || '', root_folder: body.root_folder || null, quality_profile_id: body.quality_profile_id || null, enabled: body.enabled !== false, tags: Array.isArray(body.tags) ? body.tags : [] }};
                     clientState.arrSources.push(src);
                     return jsonResp({{ status: 'ok', source: src, sources: clientState.arrSources }});
                 }}
@@ -1261,10 +1261,37 @@ def render_static_demo() -> tuple[dict[str, str], str]:
                 return jsonResp({{ status: 'ok', matched: 14, added: 3, removed: 1, errors: 0 }});
             }}
 
+            if (path.endsWith('/api/arr/config')) {{
+                return jsonResp({{
+                    sonarr: {{ configured: true, root_folders: [{{ path: '/tv' }}], quality_profiles: [{{ id: 1, name: 'HD-1080p' }}, {{ id: 2, name: 'Ultra-HD' }}], tags: [{{ id: 1, label: 'compact' }}], default_root: '/tv', default_profile: 1 }},
+                    radarr: {{ configured: true, root_folders: [{{ path: '/movies' }}], quality_profiles: [{{ id: 1, name: 'HD-1080p' }}, {{ id: 2, name: 'Ultra-HD' }}], tags: [{{ id: 1, label: 'no-remux' }}], default_root: '/movies', default_profile: 1 }},
+                    search_on_add: true,
+                    co_watch_user: 'demo_partner'
+                }});
+            }}
+
+            if (path.endsWith('/api/arr/add') && method === 'POST') {{
+                return jsonResp({{ status: 'ok', success: true, cowatch_enrolled: false, item_id: 1, item_url: null }});
+            }}
+
             if (path.endsWith('/api/arr/lookup')) {{
                 const term = url.searchParams.get('term') || 'Sample title';
                 const type = url.searchParams.get('type') === 'movie' ? 'movie' : 'series';
                 return jsonResp({{configured:true,results:[{{title:term,year:type==='movie'?2024:2023,overview:'Demo catalog match',network:type==='movie'?'Studio':'Network',poster_url:null,in_library:false,payload:{{title:term,year:type==='movie'?2024:2023,tmdbId:type==='movie'?12345:undefined,tvdbId:type==='series'?54321:undefined}}}}]}});
+            }}
+
+            if (path.endsWith('/api/arr/releases/grab')) {{
+                const body = init.body ? JSON.parse(init.body) : {{}};
+                return jsonResp({{ status: 'ok', success: true, service: body.type === 'series' ? 'Sonarr' : 'Radarr' }});
+            }}
+
+            if (path.endsWith('/api/arr/releases')) {{
+                return jsonResp({{
+                    releases: [
+                        {{ guid: 'demo-release-1', indexer_id: 1, indexer: 'ExampleIndexer', title: 'Sample.Title.2024.1080p.WEB-DL.DDP5.1.x264', quality: 'WEBDL-1080p', size_bytes: 4509715660, seeders: 85, leechers: 12, protocol: 'torrent', age_days: 14, custom_format_score: 100, rejected: false, rejections: [], languages: ['English'] }},
+                        {{ guid: 'demo-release-2', indexer_id: 1, indexer: 'ExampleIndexer', title: 'Sample.Title.2024.2160p.REMUX.HEVC.TrueHD.7.1', quality: 'Remux-2160p', size_bytes: 34359738368, seeders: 2, leechers: 4, protocol: 'torrent', age_days: 45, custom_format_score: -50, rejected: true, rejections: ['Exceeds maximum size for profile', 'Below minimum seeders'], languages: ['English'] }},
+                    ]
+                }});
             }}
 
             if (path === '/api/cowatch') {{

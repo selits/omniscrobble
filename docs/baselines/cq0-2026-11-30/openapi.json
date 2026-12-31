@@ -52,6 +52,17 @@
             "title": "Item Data",
             "type": "object"
           },
+          "minimum_availability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Availability"
+          },
           "monitor_option": {
             "default": "all",
             "title": "Monitor Option",
@@ -88,6 +99,14 @@
             "default": true,
             "title": "Search Now",
             "type": "boolean"
+          },
+          "tags": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Tags",
+            "type": "array"
           },
           "type": {
             "title": "Type",
@@ -196,6 +215,29 @@
           "name"
         ],
         "title": "ArrListSourceRequest",
+        "type": "object"
+      },
+      "ArrReleaseGrabRequest": {
+        "properties": {
+          "guid": {
+            "title": "Guid",
+            "type": "string"
+          },
+          "indexer_id": {
+            "title": "Indexer Id",
+            "type": "integer"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "guid",
+          "indexer_id"
+        ],
+        "title": "ArrReleaseGrabRequest",
         "type": "object"
       },
       "ArrTestConnectionRequest": {
@@ -4416,7 +4458,7 @@
     },
     "/api/arr/config": {
       "get": {
-        "description": "Return configured root folders and quality profiles for both services.",
+        "description": "Return configured root folders, quality profiles, and tags for both services.",
         "operationId": "get_arr_acquisition_config_api_arr_config_get",
         "responses": {
           "200": {
@@ -4485,6 +4527,120 @@
           }
         },
         "summary": "Lookup Arr Media",
+        "tags": [
+          "Acquisition"
+        ]
+      }
+    },
+    "/api/arr/releases": {
+      "get": {
+        "description": "Search available Sonarr/Radarr releases for interactive picking.",
+        "operationId": "get_arr_releases_api_arr_releases_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "season_number",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season Number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Arr Releases Api Arr Releases Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Arr Releases",
+        "tags": [
+          "Acquisition"
+        ]
+      }
+    },
+    "/api/arr/releases/grab": {
+      "post": {
+        "description": "Instruct Sonarr/Radarr to grab a chosen release.",
+        "operationId": "grab_arr_release_api_arr_releases_grab_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArrReleaseGrabRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Grab Arr Release Api Arr Releases Grab Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Grab Arr Release",
         "tags": [
           "Acquisition"
         ]

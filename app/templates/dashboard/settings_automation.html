@@ -76,6 +76,18 @@
                                     <input type="password" id="settings-arr-sonarr-key" placeholder="Sonarr API Key" class="u-flex-1 u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-11px" />
                                     <button type="button" onclick="toggleReconTokenVisibility('settings-arr-sonarr-key','settings-sonarr-key-btn')" id="settings-sonarr-key-btn" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-padding-6px-8px">👁️</button>
                                 </div>
+                                <div class="u-display-grid u-grid-template-columns-1fr-1fr u-gap-4px">
+                                    <label class="u-font-size-10px u-color-text-muted">Default Root Folder
+                                        <select id="settings-arr-sonarr-root" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-4px-6px u-color-text-main u-font-size-11px u-margin-top-2px">
+                                            <option value="">Auto (first available)</option>
+                                        </select>
+                                    </label>
+                                    <label class="u-font-size-10px u-color-text-muted">Default Quality Profile
+                                        <select id="settings-arr-sonarr-profile" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-4px-6px u-color-text-main u-font-size-11px u-margin-top-2px">
+                                            <option value="">Auto (first available)</option>
+                                        </select>
+                                    </label>
+                                </div>
                                 <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-top-2px u-gap-6px u-flex-wrap-wrap">
                                     <button type="button" onclick="testSettingsArrConnection('sonarr')" id="settings-sonarr-test-btn" class="btn-sm u-background-bg-surface u-border-1px-solid-38bdf8 u-color-accent-color u-font-size-11px u-padding-3px-8px">🔌 Test Sonarr</button>
                                     <span id="settings-sonarr-test-status" class="u-font-size-11px u-color-text-muted"></span>
@@ -88,6 +100,18 @@
                                 <div class="u-display-flex u-gap-4px">
                                     <input type="password" id="settings-arr-radarr-key" placeholder="Radarr API Key" class="u-flex-1 u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-6px-8px u-color-text-main u-font-size-11px" />
                                     <button type="button" onclick="toggleReconTokenVisibility('settings-arr-radarr-key','settings-radarr-key-btn')" id="settings-radarr-key-btn" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-padding-6px-8px">👁️</button>
+                                </div>
+                                <div class="u-display-grid u-grid-template-columns-1fr-1fr u-gap-4px">
+                                    <label class="u-font-size-10px u-color-text-muted">Default Root Folder
+                                        <select id="settings-arr-radarr-root" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-4px-6px u-color-text-main u-font-size-11px u-margin-top-2px">
+                                            <option value="">Auto (first available)</option>
+                                        </select>
+                                    </label>
+                                    <label class="u-font-size-10px u-color-text-muted">Default Quality Profile
+                                        <select id="settings-arr-radarr-profile" class="u-width-100 u-box-sizing-border-box u-background-bg-page u-border-1px-solid-334155 u-border-radius-4px u-padding-4px-6px u-color-text-main u-font-size-11px u-margin-top-2px">
+                                            <option value="">Auto (first available)</option>
+                                        </select>
+                                    </label>
                                 </div>
                                 <div class="u-display-flex u-justify-content-space-between u-align-items-center u-margin-top-2px u-gap-6px u-flex-wrap-wrap">
                                     <button type="button" onclick="testSettingsArrConnection('radarr')" id="settings-radarr-test-btn" class="btn-sm u-background-bg-surface u-border-1px-solid-f59e0b u-color-f59e0b u-font-size-11px u-padding-3px-8px">🔌 Test Radarr</button>
@@ -152,6 +176,12 @@
                                 <input type="text" id="arr-source-name" placeholder="Name" aria-label="Source name" class="u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px" />
                                 <input type="text" id="arr-source-target" placeholder="List slug or https:// URL" aria-label="List slug or MDBList URL" class="u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px" />
                                 <input type="text" id="arr-source-tags" placeholder="Tag IDs (e.g. 1,2)" aria-label="Arr tag IDs" class="u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px" style="width: 120px;" />
+                                <select id="arr-source-root" aria-label="Source root folder override" class="u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px">
+                                    <option value="">Default folder</option>
+                                </select>
+                                <select id="arr-source-profile" aria-label="Source quality profile override" class="u-background-bg-subtle u-border-1px-solid-475569 u-border-radius-6px u-padding-6px-8px u-color-text-main u-font-size-12px">
+                                    <option value="">Default profile</option>
+                                </select>
                                 <button type="button" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-heading u-padding-6px-10px u-font-size-12px" onclick="addArrListSource()">+ Add Source</button>
                             </div>
                         </div>

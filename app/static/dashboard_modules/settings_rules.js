@@ -101,9 +101,11 @@
                         ? (src.url || '')
                         : (src.list_slug ? `slug: ${src.list_slug}` : src.source_type);
                     const tagsLabel = Array.isArray(src.tags) && src.tags.length ? ` • tags: ${src.tags.join(',')}` : '';
+                    const folderLabel = src.root_folder ? ` • folder: ${src.root_folder}` : '';
+                    const profileLabel = src.quality_profile_id ? ` • profile: #${src.quality_profile_id}` : '';
                     return `
                         <div class="u-background-bg-subtle u-border-1px-solid-1e293b u-border-radius-6px u-padding-6px-8px" style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center;">
-                            <div class="u-font-size-11px u-color-text-main"><strong>${escapeHtml(src.name || '')}</strong> <span class="u-color-text-muted">(${escapeHtml(meta)}${escapeHtml(tagsLabel)})</span></div>
+                            <div class="u-font-size-11px u-color-text-main"><strong>${escapeHtml(src.name || '')}</strong> <span class="u-color-text-muted">(${escapeHtml(meta)}${escapeHtml(folderLabel)}${escapeHtml(profileLabel)}${escapeHtml(tagsLabel)})</span></div>
                             <button type="button" class="btn-sm u-background-bg-surface u-border-1px-solid-334155 u-color-text-muted u-font-size-11px" onclick="deleteArrListSource('${escapeHtml(src.id || '')}')">Remove</button>
                         </div>
                     `;
@@ -118,6 +120,8 @@
             const nameEl = document.getElementById('arr-source-name');
             const targetEl = document.getElementById('arr-source-target');
             const tagsEl = document.getElementById('arr-source-tags');
+            const rootEl = document.getElementById('arr-source-root');
+            const profileEl = document.getElementById('arr-source-profile');
             const statusEl = document.getElementById('settings-modal-status-msg');
             const sourceType = typeEl ? typeEl.value : 'trakt_watchlist';
             const name = nameEl ? nameEl.value.trim() : '';
@@ -126,6 +130,11 @@
                 ? tagsEl.value.split(',').map(v => parseInt(v.trim(), 10)).filter(n => Number.isFinite(n) && n > 0)
                 : [];
             const payload = { source_type: sourceType, name: name || sourceType, enabled: true, tags };
+            if (rootEl && rootEl.value.trim()) payload.root_folder = rootEl.value.trim();
+            if (profileEl && profileEl.value.trim()) {
+                const qp = parseInt(profileEl.value.trim(), 10);
+                if (Number.isFinite(qp) && qp > 0) payload.quality_profile_id = qp;
+            }
             if (sourceType === 'trakt_list') payload.list_slug = target;
             if (sourceType === 'mdblist_url') payload.url = target;
             try {
@@ -139,6 +148,8 @@
                 if (nameEl) nameEl.value = '';
                 if (targetEl) targetEl.value = '';
                 if (tagsEl) tagsEl.value = '';
+                if (rootEl) rootEl.value = '';
+                if (profileEl) profileEl.value = '';
                 if (statusEl) setStatusBanner(statusEl, 'Content Bridge list source saved.', { tone: 'success' });
                 await loadArrListSources();
             } catch (err) {

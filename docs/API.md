@@ -2,7 +2,7 @@
 
 This document provides the complete API reference for **Omniscrobble**, including HTTP methods, paths, authorization requirements, payload structures, and sample responses.
 
-The application registers **226 method/path operations across 190 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
+The application registers **228 method/path operations across 192 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
 
 <p align="center">
   <a href="../README.md"><b>Overview</b></a> •
@@ -431,9 +431,11 @@ background worker and returns its initial progress.
 | **`/api/arr/sources`** | `POST` | Admin | **Upsert Content Bridge Source**: Creates or updates a list source. Validates HTTPS-only, non-private/loopback MDBList URLs (`HTTP 422` on invalid config). |
 | **`/api/arr/sources/{source_id}`** | `DELETE` | Admin | **Delete Content Bridge Source**: Removes a configured list source by ID (`HTTP 404` if not found). |
 | **`/api/arr/test-connection`** | `POST` | Admin | **Test *Arr / Overseerr Connection**: Tests connectivity to Sonarr, Radarr, or Overseerr/Jellyseerr. A changed base URL requires an explicitly entered API key when a saved key exists. Invalid URLs and mismatched saved credentials return HTTP 400. |
-| **`/api/arr/lookup`** | `GET` | Admin | **Interactive *Arr Catalog Search**: Searches Sonarr series or Radarr movies and flags existing library items. Query: `type=series\|movie&term=<query>`. |
-| **`/api/arr/config`** | `GET` | Admin | **Acquisition Options**: Returns configured root folders and quality profiles for Sonarr and Radarr, cached for five minutes. Includes the co-watch partner label for the admin UI. |
-| **`/api/arr/add`** | `POST` | Admin + CSRF | **Add Media**: Adds a selected catalog result with folder, quality, monitoring, and search options. Optional `enable_cowatch` is strictly `false` by default, applies only to series, and requires a configured co-watch partner. |
+| **`/api/arr/lookup`** | `GET` | Member / Admin | **Interactive *Arr Catalog Search**: Searches Sonarr series or Radarr movies and flags existing library items (includes internal `library_id` for administrators only). Query: `type=series\|movie&term=<query>`. |
+| **`/api/arr/config`** | `GET` | Admin | **Acquisition Options**: Returns configured root folders, quality profiles, tags, and `search_on_add` default for Sonarr and Radarr, cached for five minutes. Includes the co-watch partner label for the admin UI. |
+| **`/api/arr/add`** | `POST` | Admin + CSRF | **Add Media**: Adds a selected catalog result with folder, quality, monitoring, `tags`, Radarr `minimum_availability` (`announced`, `inCinemas`, `released`), and search options. Returns `item_id` and `item_url` when available. Optional `enable_cowatch` is strictly `false` by default, applies only to series, and requires a configured co-watch partner. |
+| **`/api/arr/releases`** | `GET` | Admin | **Search Interactive Releases**: Queries Radarr or Sonarr indexers for releases matching an added item (`type=movie\|series&item_id=<id>&season_number=<optional>`). Returns normalized size, seeders/leechers, quality, custom format score, and rejection reasons. Supports `?demo=true`. |
+| **`/api/arr/releases/grab`** | `POST` | Admin + CSRF | **Grab Specific Release**: Instructs Radarr or Sonarr to grab a chosen release by `type`, `guid`, and `indexer_id`. Supports `?demo=true`. |
 | **`/api/ecosystem`** | `GET` | Public | **Ecosystem Status**: Public and member responses show projected results from admin checks less than five minutes old. Without a recent check, `status_checked` is false. Administrators refresh the snapshot and also receive service details and versions. |
 
 `POST /api/arr/add` request example:
@@ -447,7 +449,9 @@ background worker and returns its initial progress.
   "monitored": true,
   "monitor_option": "all",
   "search_now": true,
-  "enable_cowatch": false
+  "enable_cowatch": false,
+  "tags": [],
+  "minimum_availability": "released"
 }
 ```
 

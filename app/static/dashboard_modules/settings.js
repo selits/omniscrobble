@@ -1,5 +1,5 @@
         import { openAccountModal } from './accounts.js';
-        import { apiFetch, apiJson, isAdmin, isDemo, isMember } from './api.js';
+        import { apiFetch, apiJson, escapeHtml, isAdmin, isDemo, isMember } from './api.js';
         import { openUnlockModal } from './core.js';
         import { closeModal, hideStatusBanner, openModal, registerModal } from './ui.js';
         import {
@@ -448,6 +448,7 @@
                 if (arrWlRemoveDeleteCheck) arrWlRemoveDeleteCheck.checked = Boolean(arr.watch_lists_auto_remove_on_arr_delete);
                 const arrWlIntervalInput = document.getElementById('settings-arr-watchlist-interval');
                 if (arrWlIntervalInput) arrWlIntervalInput.value = String(arr.watchlist_interval_seconds !== undefined ? arr.watchlist_interval_seconds : 0);
+                loadSettingsArrOptions(arr);
                 loadArrListSources();
 
                 // 5. Notifications
@@ -799,6 +800,18 @@
                         watch_lists_auto_remove_on_finish: Boolean(document.getElementById('settings-arr-wl-auto-remove-finish')?.checked),
                         watch_lists_auto_remove_on_arr_delete: Boolean(document.getElementById('settings-arr-wl-auto-remove-arr-delete')?.checked),
                         search_on_add: Boolean(document.getElementById('settings-arr-search-add')?.checked),
+                        sonarr_root_folder: document.getElementById('settings-arr-sonarr-root')?.value || '',
+                        sonarr_quality_profile_id: (() => {
+                            const v = document.getElementById('settings-arr-sonarr-profile')?.value || '';
+                            const n = parseInt(v, 10);
+                            return Number.isFinite(n) && n > 0 ? n : '';
+                        })(),
+                        radarr_root_folder: document.getElementById('settings-arr-radarr-root')?.value || '',
+                        radarr_quality_profile_id: (() => {
+                            const v = document.getElementById('settings-arr-radarr-profile')?.value || '';
+                            const n = parseInt(v, 10);
+                            return Number.isFinite(n) && n > 0 ? n : '';
+                        })(),
                         watchlist_interval_seconds: Math.max(
                             0,
                             Math.min(86400, parseInt(document.getElementById('settings-arr-watchlist-interval')?.value, 10) || 0)
@@ -886,6 +899,9 @@
                 });
 
                 if (res.ok) {
+                    if (typeof window.loadArrAddConfig === 'function') {
+                        window.loadArrAddConfig(true).catch(() => {});
+                    }
                     if (saveBtn) {
                         saveBtn.innerText = '✓ Saved!';
                         saveBtn.style.background = 'var(--status-playing)';
@@ -1067,6 +1083,83 @@
             }
         }
 
+        function _populateSelectOptions(el, rows, valueKey, labelKey, selectedValue, placeholderLabel) {
+            if (!el) return;
+            const current = selectedValue !== null && selectedValue !== undefined ? String(selectedValue) : '';
+            const opts = [`<option value="">${escapeHtml(placeholderLabel)}</option>`];
+            const seen = new Set(['']);
+            for (const row of (rows || [])) {
+                const rawVal = row && row[valueKey] !== undefined && row[valueKey] !== null ? String(row[valueKey]) : '';
+                if (!rawVal || seen.has(rawVal)) continue;
+                seen.add(rawVal);
+                const label = row[labelKey] || rawVal;
+                opts.push(`<option value="${escapeHtml(rawVal)}">${escapeHtml(String(label))}</option>`);
+            }
+            if (current && !seen.has(current)) {
+                opts.push(`<option value="${escapeHtml(current)}">${escapeHtml(current)} (saved)</option>`);
+            }
+            el.innerHTML = opts.join('');
+            el.value = current;
+        }
+
+        async function loadSettingsArrOptions(arrSettings = null) {
+            const sRootEl = document.getElementById('settings-arr-sonarr-root');
+            const sProfEl = document.getElementById('settings-arr-sonarr-profile');
+            const rRootEl = document.getElementById('settings-arr-radarr-root');
+            const rProfEl = document.getElementById('settings-arr-radarr-profile');
+            const srcRootEl = document.getElementById('arr-source-root');
+            const srcProfEl = document.getElementById('arr-source-profile');
+            const saved = arrSettings || (currentSettingsData && currentSettingsData.arr) || {};
+
+            // Synchronously preserve saved defaults before awaiting /api/arr/config so saving
+            // another Settings tab while live *Arr options are still loading cannot wipe them.
+            _populateSelectOptions(sRootEl, [], 'path', 'path', saved.sonarr_root_folder, 'Auto (first available)');
+            _populateSelectOptions(sProfEl, [], 'id', 'name', saved.sonarr_quality_profile_id, 'Auto (first available)');
+            _populateSelectOptions(rRootEl, [], 'path', 'path', saved.radarr_root_folder, 'Auto (first available)');
+            _populateSelectOptions(rProfEl, [], 'id', 'name', saved.radarr_quality_profile_id, 'Auto (first available)');
+
+            try {
+                const res = await apiFetch('/api/arr/config' + (isDemo ? '?demo=true' : ''));
+                if (!res.ok) throw new Error('Could not load Arr options');
+                const cfg = await res.json();
+                const sCfg = cfg.sonarr || {};
+                const rCfg = cfg.radarr || {};
+                _populateSelectOptions(sRootEl, sCfg.root_folders, 'path', 'path', saved.sonarr_root_folder ?? sCfg.default_root, 'Auto (first available)');
+                _populateSelectOptions(sProfEl, sCfg.quality_profiles, 'id', 'name', saved.sonarr_quality_profile_id ?? sCfg.default_profile, 'Auto (first available)');
+                _populateSelectOptions(rRootEl, rCfg.root_folders, 'path', 'path', saved.radarr_root_folder ?? rCfg.default_root, 'Auto (first available)');
+                _populateSelectOptions(rProfEl, rCfg.quality_profiles, 'id', 'name', saved.radarr_quality_profile_id ?? rCfg.default_profile, 'Auto (first available)');
+
+                const combinedFolders = [
+                    ...(rCfg.root_folders || []),
+                    ...(sCfg.root_folders || []),
+                ];
+                // Merge Radarr/Sonarr profile labels when both services share the same numeric ID.
+                const profileMap = new Map();
+                for (const p of (rCfg.quality_profiles || [])) {
+                    const pid = String(p.id ?? '');
+                    if (!pid) continue;
+                    const entry = profileMap.get(pid) || [];
+                    entry.push(`${p.name} (Radarr)`);
+                    profileMap.set(pid, entry);
+                }
+                for (const p of (sCfg.quality_profiles || [])) {
+                    const pid = String(p.id ?? '');
+                    if (!pid) continue;
+                    const entry = profileMap.get(pid) || [];
+                    entry.push(`${p.name} (Sonarr)`);
+                    profileMap.set(pid, entry);
+                }
+                const combinedProfiles = Array.from(profileMap.entries()).map(([id, labels]) => ({
+                    id,
+                    name: `#${id} — ${labels.join(' / ')}`,
+                }));
+                _populateSelectOptions(srcRootEl, combinedFolders, 'path', 'path', srcRootEl ? srcRootEl.value : '', 'Default folder');
+                _populateSelectOptions(srcProfEl, combinedProfiles, 'id', 'name', srcProfEl ? srcProfEl.value : '', 'Default profile');
+            } catch (_err) {
+                // Keep the synchronously pre-populated saved options intact.
+            }
+        }
+
         async function testSettingsArrConnection(appType = 'sonarr') {
             const app = appType.toLowerCase();
             const testBtn = document.getElementById(`settings-${app}-test-btn`);
@@ -1096,6 +1189,9 @@
                         const ver = data.version ? ` (v${data.version})` : '';
                         statusEl.innerText = `● Connected${ver}`;
                         statusEl.style.color = 'var(--status-playing)';
+                    }
+                    if (app === 'sonarr' || app === 'radarr') {
+                        loadSettingsArrOptions();
                     }
                 } else {
                     if (statusEl) {
