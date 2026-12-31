@@ -114,6 +114,7 @@ class BackupManager:
     on_max_event_history_changed: Callable[[], None] | None = None
     get_schedule_status: Callable[[], dict[str, Any]] | None = None
     match_override_mgr: MatchOverrideManager | None = None
+    event_store: Any = None
 
     def backup_target(self, name: str) -> Path:
         """Map a portable archive name to its configured owner."""
@@ -345,7 +346,12 @@ class BackupManager:
                 "Backup has no Incognito protection database. Existing protection will be retained; "
                 "viewing writes will be held until protection coverage is verified."
             )
-        existing = {name for name in self.backup_names() if self.backup_target(name).is_file()}
+        existing = {
+            name
+            for name in self.backup_names()
+            if self.backup_target(name).is_file()
+            or (name == "data/events.json" and self.event_store is not None and self.event_store.has_events())
+        }
         account_snapshot = files.get("data/dashboard_accounts.json")
         accounts = (
             json.loads(account_snapshot)["accounts"] if account_snapshot else self.dashboard_auth_mgr.list_accounts()
@@ -414,13 +420,21 @@ class BackupManager:
                     snapshot = self.queue_mgr.backup_snapshot()
                     if snapshot is not None:
                         archive.writestr(name, snapshot)
+                elif name == "data/events.json":
+                    raw_events: bytes | None = None
+                    if self.event_store is not None and self.event_store.has_events():
+                        raw_events = self.event_store.export_json_bytes()
+                    elif path.is_file():
+                        raw_events = path.read_bytes()
+                    if raw_events is not None:
+                        if len(raw_events) > self.max_uncompressed_bytes:
+                            raise HTTPException(status_code=413, detail="Backup exceeds the maximum expanded size.")
+                        events = visible_activity_json(raw_events, self.incognito_mgr.visible_activity)
+                        archive.writestr(name, events)
                 elif path.is_file():
                     if path.stat().st_size > self.max_uncompressed_bytes:
                         raise HTTPException(status_code=413, detail="Backup exceeds the maximum expanded size.")
-                    if name == "data/events.json":
-                        events = visible_activity_json(path.read_bytes(), self.incognito_mgr.visible_activity)
-                        archive.writestr(name, events)
-                    elif backup_category(name) == "log archives":
+                    if backup_category(name) == "log archives":
                         archive_lock = self.log_mgr.archive_handler.lock
                         with (
                             archive_lock if archive_lock is not None else nullcontext(),
@@ -436,7 +450,7 @@ class BackupManager:
                     or sum(info.file_size for info in archive.filelist) > self.max_uncompressed_bytes
                 ):
                     raise HTTPException(status_code=413, detail="Backup exceeds its entry or expanded size limit.")
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, sqlite3.Error) as exc:
             raise HTTPException(status_code=503, detail="A backup source is unsafe or unavailable.") from exc
 
     def build_backup_bytes(self, passphrase: str | None = None) -> tuple[bytes, str, str]:
@@ -758,6 +772,15 @@ class BackupManager:
     async def apply_restore(self, files: dict[str, bytes], targets: dict[str, Path], digest: str) -> dict[str, Any]:
         if self.incognito_mgr.global_status().coverage == "unavailable":
             raise HTTPException(status_code=503, detail="Incognito protection is unavailable for restore.")
+        if (
+            "data/events.json" in files
+            and self.event_store is not None
+            and self.event_store.future_schema_version is not None
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Events database uses a newer schema version and cannot be restored by this version.",
+            )
 
         restored: list[str] = []
         includes_logs = any(backup_category(name) == "log archives" for name in files)
@@ -801,9 +824,13 @@ class BackupManager:
                     else:
                         if name == "data/events.json":
                             payload = visible_activity_json(payload, session_keys=session_keys)
-                        elif backup_category(name) == "log archives":
-                            payload = b"".join(visible_log_lines(io.BytesIO(payload)))
-                        self.write_restored_file_fn(targets[name], payload)
+                            self.write_restored_file_fn(targets[name], payload)
+                            if self.event_store is not None:
+                                self.event_store.restore_from_json_bytes(payload)
+                        else:
+                            if backup_category(name) == "log archives":
+                                payload = b"".join(visible_log_lines(io.BytesIO(payload)))
+                            self.write_restored_file_fn(targets[name], payload)
                     restored.append(name)
         except HTTPException:
             raise
