@@ -740,7 +740,10 @@ class NotificationDelivery:
                     partial(
                         http.post,
                         self._get_discord_url(),
-                        json={"embeds": [{"title": title, "description": message, "color": color}]},
+                        json={
+                            "username": "Omniscrobble",
+                            "embeds": [{"title": title, "description": message, "color": color}],
+                        },
                     ),
                 )
             )
@@ -874,6 +877,7 @@ class NotificationDelivery:
             if not url:
                 return False, "Discord Webhook URL is not configured."
             payload: dict[str, Any] = {
+                "username": "Omniscrobble",
                 "embeds": [
                     {
                         "title": "🔔 Omniscrobble Test Notification",
@@ -887,7 +891,7 @@ class NotificationDelivery:
                         "footer": {"text": "Omniscrobble • Universal Scrobbler"},
                         "timestamp": datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc).isoformat(),
                     }
-                ]
+                ],
             }
             try:
                 res = await http.post(url, json=payload)
@@ -1082,6 +1086,7 @@ class NotificationDelivery:
         discord_url = self._get_discord_url()
         if "discord" in destinations and discord_url:
             payload: dict[str, Any] = {
+                "username": "Omniscrobble",
                 "embeds": [
                     {
                         "title": f"⚠️ Token Expiration Alert: {service_name}",
@@ -1100,7 +1105,7 @@ class NotificationDelivery:
                         "footer": {"text": "Omniscrobble • Security & Token Health"},
                         "timestamp": datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc).isoformat(),
                     }
-                ]
+                ],
             }
             try:
                 r = await http.post(discord_url, json=payload)

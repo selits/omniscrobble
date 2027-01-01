@@ -1600,3 +1600,113 @@ def test_visible_activity_logs_privacy_safe_debug_diagnostic_on_error(incognito,
     assert "OperationalError" in caplog.text
     assert secret_title not in caplog.text
     assert "999999" not in caplog.text
+
+
+def test_ended_time_bounded_ambiguous_row_does_not_block_newer_unmatched_movie(incognito):
+    manager, clock = incognito
+    t0 = clock.now
+    manager.activate_pause("personal", "owner", duration_seconds=60)
+
+    ended_with_ids = manager.decide_viewing(
+        PlaybackSessionIdentity("plex", "srv", "acct", "ambig-ended-ids", player_id="Player"),
+        owner_id=None,
+        started_at=t0,
+        ended_at=t0 + 50,
+        explicit_end=t0 + 50,
+        media_type="movie",
+        canonical_ids={"tmdb": 12345},
+    )
+    assert ended_with_ids.decision == "ambiguous"
+    assert ended_with_ids.reason_code == "ambiguous_pause_overlap"
+    assert ended_with_ids.ended_at == t0 + 50
+
+    ended_empty_ids = manager.decide_viewing(
+        PlaybackSessionIdentity("plex", "srv", "acct", "ambig-ended-empty", player_id="Player"),
+        owner_id=None,
+        started_at=t0,
+        ended_at=t0 + 55,
+        explicit_end=t0 + 55,
+        media_type="movie",
+        canonical_ids={},
+    )
+    assert ended_empty_ids.decision == "ambiguous"
+    assert ended_empty_ids.reason_code == "ambiguous_pause_overlap"
+    assert ended_empty_ids.ended_at == t0 + 55
+
+    clock.now = t0 + 120
+    unmatched = ParsedMedia(
+        event="media.scrobble",
+        username="viewer",
+        media_type="movie",
+        title="Zathura.A.Space.Adventure.2005.1080p.BluRay.x265-RARBG",
+        year=2005,
+        ids={},
+    )
+    assert manager.allows_saved_media(unmatched, t0 + 120)
+    assert manager.permits_operation_readonly(
+        saved_observation_context(
+            unmatched,
+            {
+                "service": "plex",
+                "account": "acct",
+                "instance": "srv",
+                "player_id": "Player",
+                "native_item_id": "999",
+            },
+        ),
+        saved_at=t0 + 120,
+    )
+
+    # Delayed dashboard activity (has_occurrence_evidence=False) for the same
+    # canonical ID as an ended ambiguous session must remain hidden.
+    delayed_activity = {
+        "event": "media.scrobble",
+        "title": "Delayed Ambiguous Movie",
+        "timestamp": t0 + 120,
+        "media_payload": {"media_type": "movie", "ids": {"tmdb": "12345"}},
+    }
+    assert manager.visible_activity([delayed_activity]) == []
+
+    # Corrupted canonical_ids JSON on an ended ambiguous row must fail closed.
+    for bad_json in ("not-json", "[]"):
+        with manager.store.transaction() as connection:
+            connection.execute(
+                "UPDATE session_decisions SET canonical_ids = ? WHERE playback_session_id = 'ambig-ended-ids'",
+                (bad_json,),
+            )
+        assert not manager.allows_saved_media(unmatched, t0 + 120)
+    with manager.store.transaction() as connection:
+        connection.execute(
+            "UPDATE session_decisions SET canonical_ids = ? WHERE playback_session_id = 'ambig-ended-ids'",
+            (json.dumps({"tmdb": 12345}),),
+        )
+    assert manager.allows_saved_media(unmatched, t0 + 120)
+
+    # An open-ended ambiguous row still fails closed for unmatched items.
+    open_ambiguous = manager.decide_viewing(
+        PlaybackSessionIdentity("plex", "srv", "acct", "ambig-open-movie", player_id="Player"),
+        owner_id=None,
+        started_at=t0,
+        ended_at=None,
+        media_type="movie",
+        canonical_ids={"tmdb": 54321},
+    )
+    assert open_ambiguous.decision == "ambiguous"
+    assert open_ambiguous.ended_at is None
+    assert not manager.allows_saved_media(unmatched, t0 + 120)
+
+    # An ended private row also continues to fail closed for unmatched items.
+    with manager.store.transaction() as connection:
+        connection.execute("DELETE FROM session_decisions WHERE decision = 'ambiguous'")
+    priv = manager.decide_viewing(
+        PlaybackSessionIdentity("plex", "srv", "acct", "priv-ended-movie", player_id="Player"),
+        owner_id="owner",
+        started_at=t0,
+        ended_at=t0 + 50,
+        explicit_end=t0 + 50,
+        media_type="movie",
+        canonical_ids={"tmdb": 98765},
+    )
+    assert priv.decision == "private"
+    assert priv.ended_at == t0 + 50
+    assert not manager.allows_saved_media(unmatched, t0 + 120)

@@ -49,6 +49,14 @@ _START_CLOCK_TOLERANCE_SECONDS = 1.0
 _MAX_LOG_SESSION_SPAN_SECONDS = 21600.0
 _DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _CATALOG_PROVIDERS = {"imdb", "tmdb", "tvdb", "trakt", "simkl"} | _ANIME_CATALOG_KEYS.keys()
+_TIME_BOUNDED_AMBIGUOUS_REASONS = frozenset(
+    {
+        "ambiguous_pause_overlap",
+        "ambiguous_schedule_overlap",
+        "ambiguous_session_during_pause",
+        "ambiguous_session_during_schedule",
+    }
+)
 logger = logging.getLogger("omniscrobble.incognito")
 
 
@@ -2223,18 +2231,24 @@ class IncognitoManager:
                 saved_ids = json.loads(row["canonical_ids"])
             except (TypeError, ValueError):
                 return False
-            if not isinstance(saved_ids, dict) or not saved_ids:
-                if (
-                    isinstance(saved_ids, dict)
-                    and row["decision"] == "ambiguous"
-                    and row["reason_code"] == "ambiguous_pause_overlap"
-                    and end is not None
-                    and timestamp is not None
-                    and not coarse_day
-                    and timestamp > end
-                ):
+            if not isinstance(saved_ids, dict):
+                return False
+            ended_time_bounded_ambiguous = (
+                row["decision"] == "ambiguous"
+                and row["reason_code"] in _TIME_BOUNDED_AMBIGUOUS_REASONS
+                and end is not None
+                and timestamp is not None
+                and not coarse_day
+                and timestamp > end
+            )
+            if not saved_ids:
+                if ended_time_bounded_ambiguous:
                     continue
                 return False
+            if ended_time_bounded_ambiguous and has_occurrence_evidence:
+                # An ended time-bounded ambiguous session cannot match a later
+                # viewing with an exact occurrence timestamp after it closed.
+                continue
             saved_identifiers = self._catalog_identifiers(saved_ids)
             comparable_identifiers = identifiers
             if media_type == "episode" and saved_type == "series":

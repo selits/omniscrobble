@@ -547,7 +547,7 @@ class Notifier(NotificationDelivery):
             title = "Offline queue attention needed"
             message = (
                 f"{total} queued delivery item(s) need review ({summary}). "
-                "Open the Queue Inspector in Operations or System to retry or dismiss them."
+                "Open the Queue Inspector in Operations (Live Activity & Scrobble History) to retry or dismiss them."
             )
             delivered = await self.send_operational_notification(
                 "queue_recovery",

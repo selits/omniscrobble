@@ -1373,7 +1373,12 @@ class QueueManager:
                 counts["pending"] += int(r["cnt"])
         return counts
 
-    def get_stalled_counts(self, *, stale_pending_minutes: int | None = None) -> dict[str, Any]:
+    def get_stalled_counts(
+        self,
+        *,
+        stale_pending_minutes: int | None = None,
+        item_allowed: Callable[[dict[str, Any]], bool] | None = None,
+    ) -> dict[str, Any]:
         """Return failed and confirm_required counts, plus stale pending metrics when requested."""
         include_stale = stale_pending_minutes is not None
         if self._future_schema_version is not None:
@@ -1384,23 +1389,59 @@ class QueueManager:
         now = self._clock()
         stale_pending = 0
         oldest_pending_age_minutes = 0.0
+        raw_failed_rows: list[sqlite3.Row] = []
+        raw_pending_rows: list[sqlite3.Row] = []
         try:
             with self._get_connection() as conn:
-                rows = conn.execute("SELECT event_type, payload FROM queued_events WHERE status = 'failed'").fetchall()
+                if item_allowed is None:
+                    rows = conn.execute(
+                        "SELECT event_type, payload FROM queued_events WHERE status = 'failed'"
+                    ).fetchall()
+                    if include_stale:
+                        oldest_row = conn.execute(
+                            "SELECT MIN(created_at) as oldest FROM queued_events "
+                            "WHERE status IN ('pending', 'processing')"
+                        ).fetchone()
+                        if oldest_row and oldest_row["oldest"] is not None:
+                            oldest_pending_age_minutes = round(max(0.0, (now - float(oldest_row["oldest"])) / 60.0), 1)
+                        if stale_pending_minutes is not None and stale_pending_minutes > 0:
+                            cutoff = int(now - stale_pending_minutes * 60)
+                            stale_row = conn.execute(
+                                "SELECT COUNT(*) as cnt FROM queued_events "
+                                "WHERE status IN ('pending', 'processing') AND created_at <= ?",
+                                (cutoff,),
+                            ).fetchone()
+                            stale_pending = int(stale_row["cnt"]) if stale_row else 0
+                else:
+                    raw_failed_rows = conn.execute(
+                        """
+                        SELECT id, username, event_type, payload, created_at, retry_count, last_error, status,
+                               event_id, source_context
+                        FROM queued_events
+                        WHERE status = 'failed'
+                        """
+                    ).fetchall()
+                    if include_stale:
+                        raw_pending_rows = conn.execute(
+                            """
+                            SELECT id, username, event_type, payload, created_at, retry_count, last_error, status,
+                                   event_id, source_context
+                            FROM queued_events
+                            WHERE status IN ('pending', 'processing')
+                            """
+                        ).fetchall()
+            if item_allowed is not None:
+                rows = [row for row in raw_failed_rows if item_allowed(self._item_from_row(row, True, True))]
                 if include_stale:
-                    oldest_row = conn.execute(
-                        "SELECT MIN(created_at) as oldest FROM queued_events WHERE status IN ('pending', 'processing')"
-                    ).fetchone()
-                    if oldest_row and oldest_row["oldest"] is not None:
-                        oldest_pending_age_minutes = round(max(0.0, (now - float(oldest_row["oldest"])) / 60.0), 1)
+                    allowed_pending = [
+                        row for row in raw_pending_rows if item_allowed(self._item_from_row(row, True, True))
+                    ]
+                    if allowed_pending:
+                        oldest_created_at = min(float(row["created_at"]) for row in allowed_pending)
+                        oldest_pending_age_minutes = round(max(0.0, (now - oldest_created_at) / 60.0), 1)
                     if stale_pending_minutes is not None and stale_pending_minutes > 0:
                         cutoff = int(now - stale_pending_minutes * 60)
-                        stale_row = conn.execute(
-                            "SELECT COUNT(*) as cnt FROM queued_events "
-                            "WHERE status IN ('pending', 'processing') AND created_at <= ?",
-                            (cutoff,),
-                        ).fetchone()
-                        stale_pending = int(stale_row["cnt"]) if stale_row else 0
+                        stale_pending = sum(1 for row in allowed_pending if int(row["created_at"]) <= cutoff)
         except (RuntimeError, sqlite3.Error):
             empty = {"failed": 0, "confirm_required": 0, "total": 0}
             if include_stale:

@@ -1544,7 +1544,10 @@ class ProductionRuntime:
                                 or getattr(self.config, "QUEUE_STALLED_PENDING_MINUTES", 120)
                             ),
                         )
-                        stalled = self.queue_mgr.get_stalled_counts(stale_pending_minutes=stale_minutes)
+                        stalled = self.queue_mgr.get_stalled_counts(
+                            stale_pending_minutes=stale_minutes,
+                            item_allowed=self._recovery_diagnostics().queue_item_allowed,
+                        )
                         has_issue = stalled["total"] > 0 or stalled["stale_pending"] > 0
                         safety_time = parse_daily_time(
                             notif_settings.get("queue_safety_check_time")
