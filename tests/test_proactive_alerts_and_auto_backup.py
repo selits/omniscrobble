@@ -53,6 +53,54 @@ def test_queue_manager_stalled_counts_separates_failed_and_confirm_required(tmp_
     assert qm.get_stalled_counts() == {"failed": 2, "confirm_required": 2, "total": 4}
 
 
+def test_queue_manager_stalled_counts_excludes_privacy_held_items(tmp_path):
+    now = [1_700_000_000.0]
+    qm = QueueManager(db_path=tmp_path / "queue.db", clock=lambda: now[0])
+
+    now[0] = 1_700_000_000.0 - 10_800  # 180 min ago
+    qm.enqueue("sync_history", {"title": "Held Stale"}, status="pending", username="private_user")
+    now[0] = 1_700_000_000.0 - 9_000  # 150 min ago
+    qm.enqueue("sync_ratings", {"title": "Allowed Stale"}, status="pending", username="public_user")
+
+    now[0] = 1_700_000_000.0 - 600
+    qm.enqueue("sync_ratings", {"title": "Held Failed"}, status="failed", username="private_user", error="HTTP 502")
+    qm.enqueue("sync_history", {"title": "Held Confirm"}, status="failed", username="private_user", error="Timeout")
+    qm.enqueue(
+        "scrobble_stop",
+        {
+            "movie": {"title": "Held Repair"},
+            "__omniscrobble_eligibility_media": {"failure_class": "identity_repair_required"},
+        },
+        status="failed",
+        username="private_user",
+        error="HTTP 404",
+    )
+    qm.enqueue("sync_ratings", {"title": "Allowed Failed"}, status="failed", username="public_user", error="HTTP 503")
+    qm.enqueue("sync_history", {"title": "Allowed Confirm"}, status="failed", username="public_user", error="Timeout")
+
+    now[0] = 1_700_000_000.0
+    # Without item_allowed, all rows are counted (preserves admin health summary).
+    assert qm.get_stalled_counts(stale_pending_minutes=120) == {
+        "failed": 2,
+        "confirm_required": 2,
+        "repair_required": 1,
+        "total": 5,
+        "stale_pending": 2,
+        "oldest_pending_age_minutes": 180.0,
+    }
+    # With item_allowed, privacy-held failed, repair_required, confirm_required, and stale pending rows are excluded.
+    assert qm.get_stalled_counts(
+        stale_pending_minutes=120,
+        item_allowed=lambda item: item["username"] == "public_user",
+    ) == {
+        "failed": 1,
+        "confirm_required": 1,
+        "total": 2,
+        "stale_pending": 1,
+        "oldest_pending_age_minutes": 150.0,
+    }
+
+
 @pytest.mark.asyncio
 async def test_send_queue_stalled_alert_cooldown_toggle_fail_open_and_privacy():
     now = [1_700_000_000.0]
@@ -341,8 +389,27 @@ async def test_queue_worker_loop_triggers_stalled_alert_for_failed_items(tmp_pat
 
     app = create_production_app(cfg, version="4.0.0", sleep=fast_sleep)
     runtime = app.state.runtime
+    from app.plex_parser import ParsedMedia
+
+    allowed_media = ParsedMedia(
+        event="media.scrobble",
+        username="alice",
+        media_type="movie",
+        title="Allowed Movie",
+        server_type="plex",
+        duration_ms=5_400_000,
+        ids={"tmdb": 12345},
+    )
     runtime.queue_mgr.enqueue("sync_ratings", {"title": "Secret Movie"}, status="failed", error="HTTP 502")
-    runtime.queue_mgr.enqueue("sync_history", {"title": "Secret Show"}, status="failed", error="Timeout")
+    runtime.queue_mgr.enqueue(
+        "sync_history",
+        {"movie": {"title": "Allowed Movie", "ids": {"tmdb": 12345}}},
+        status="failed",
+        error="Timeout",
+        eligibility_media=allowed_media,
+    )
+    # Privacy-held (missing eligibility metadata) must be excluded from stalled alert counts.
+    runtime.queue_mgr.enqueue("sync_history", {"title": "Held Show"}, status="failed", error="Timeout")
 
     async def fake_alert(failed_count: int, confirm_required_count: int = 0) -> bool:
         observed.append((failed_count, confirm_required_count))
@@ -382,3 +449,31 @@ async def test_setup_checklist_html_keeps_three_items_and_adds_dismiss_restore_c
         assert checklist_fragment.count("<li ") == 3
     finally:
         await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_operational_discord_notification_sets_omniscrobble_username():
+    captured_payloads: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_payloads.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(204)
+
+    class FakeSettings:
+        def get_custom_notifications(self):
+            return {"discord_webhook_url": "https://discord.example.invalid/api/webhooks/123/abc"}
+
+    notifier = Notifier(Config, settings=FakeSettings())
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        delivered = await notifier._deliver_operational_notification(
+            {"discord"},
+            "high",
+            "Offline queue attention needed",
+            "1 queued delivery item(s) need review.",
+            client=client,
+        )
+
+    assert delivered is True
+    assert len(captured_payloads) == 1
+    assert captured_payloads[0]["username"] == "Omniscrobble"
+    assert captured_payloads[0]["embeds"][0]["title"] == "Offline queue attention needed"
