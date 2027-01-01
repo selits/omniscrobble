@@ -404,6 +404,10 @@ class WatchListItemRequest(BaseModel):
     notes: Optional[str] = None
 
 
+class WatchListBatchItemsRequest(BaseModel):
+    items: list[WatchListItemRequest] = Field(default_factory=list, max_length=100)
+
+
 class WatchListItemUpdateRequest(BaseModel):
     title: Optional[str] = None
     media_type: Optional[str] = None
@@ -871,6 +875,7 @@ class ProductionRuntime:
                     "rename_watch_list": self.rename_watch_list,
                     "delete_watch_list": self.delete_watch_list,
                     "add_watch_list_item": self.add_watch_list_item,
+                    "add_watch_list_items_batch": self.add_watch_list_items_batch,
                     "reorder_watch_list_items": self.reorder_watch_list_items,
                     "delete_watch_list_item": self.delete_watch_list_item,
                     "update_watch_list_item": self.update_watch_list_item,
@@ -4008,6 +4013,22 @@ self.addEventListener('fetch', (event) => {{
                 )
             )
         return item
+
+    def add_watch_list_items_batch(self, list_id: str, payload: WatchListBatchItemsRequest, request: Request) -> Any:
+        principal = self._watch_list_actor(request, mutate=True)
+        self._require_watch_list_access(list_id, principal, edit=True)
+        if not payload.items:
+            raise HTTPException(status_code=400, detail="At least one watch-list item is required")
+        added, skipped_duplicates, errors = self._watch_list_operation(
+            lambda: self.watch_list_mgr.add_items_to_list(list_id, [item.model_dump() for item in payload.items])
+        )
+        watch_list = self._watch_list_operation(lambda: self.watch_list_mgr._find(list_id))
+        return {
+            "added": added,
+            "skipped_duplicates": skipped_duplicates,
+            "errors": errors,
+            "automation_skipped": watch_list.get("auto_action", "manual") != "manual",
+        }
 
     def reorder_watch_list_items(self, list_id: str, payload: WatchListOrderRequest, request: Request) -> Any:
         principal = self._watch_list_actor(request, mutate=True)

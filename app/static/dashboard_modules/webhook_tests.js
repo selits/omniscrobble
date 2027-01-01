@@ -134,19 +134,19 @@
         // -------------------------------------------------------------
         const THEMES = [
             { id: 'system', name: 'System', desc: 'Match your browser appearance', icon: '🌓', bg: 'linear-gradient(135deg, #ffffff 50%, #0f172a 50%)', card: 'var(--bg-surface)', border: 'var(--border-color)' },
-            { id: 'light', name: 'Light', desc: 'Bright neutral palette', icon: '☀️', bg: '#f8fafc', card: '#ffffff', border: '#cbd5e1' },
+            { id: 'light', name: 'Light', desc: 'Bright neutral palette', icon: '☀️', bg: '#f8fafc', card: '#ffffff', border: '#cbd5e1', text: '#0f172a', muted: '#475569' },
             { id: 'slate', name: 'Slate', desc: 'Oceanic Slate (Default)', icon: '🌊', bg: '#0f172a', card: 'var(--bg-surface)', border: 'var(--border-color)' },
-            { id: 'oled', name: 'OLED', desc: 'True Black (#000000)', icon: '⬛', bg: '#000000', card: '#09090b', border: '#27272a' },
-            { id: 'nord', name: 'Nord', desc: 'Arctic Frost & Polar Night', icon: '❄️', bg: '#242933', card: '#2e3440', border: '#4c566a' },
-            { id: 'catppuccin', name: 'Catppuccin', desc: 'Cozy Mocha Dark', icon: '☕', bg: '#181825', card: '#1e1e2e', border: '#313244' },
-            { id: 'tokyonight', name: 'Tokyo Night', desc: 'Cyberpunk Neon Dark', icon: '🌃', bg: '#1a1b26', card: '#1f2335', border: '#292e42' },
-            { id: 'dracula', name: 'Dracula', desc: 'Classic Vampire Contrast', icon: '🧛', bg: '#21222c', card: '#282a36', border: '#44475a' },
-            { id: 'emerald', name: 'Emerald', desc: 'Forest Pine Obsidian', icon: '🌲', bg: '#061a14', card: '#0d2820', border: '#1b4337' },
-            { id: 'rosepine', name: 'Rosé Pine', desc: 'All Natural Dark Aesthetic', icon: '🌹', bg: '#191724', card: '#21202e', border: '#393552' }
+            { id: 'oled', name: 'OLED', desc: 'True Black (#000000)', icon: '⬛', bg: '#000000', card: '#09090b', border: '#27272a', text: '#f8fafc', muted: '#94a3b8' },
+            { id: 'nord', name: 'Nord', desc: 'Arctic Frost & Polar Night', icon: '❄️', bg: '#242933', card: '#2e3440', border: '#4c566a', text: '#f8fafc', muted: '#94a3b8' },
+            { id: 'catppuccin', name: 'Catppuccin', desc: 'Cozy Mocha Dark', icon: '☕', bg: '#181825', card: '#1e1e2e', border: '#313244', text: '#f8fafc', muted: '#94a3b8' },
+            { id: 'tokyonight', name: 'Tokyo Night', desc: 'Cyberpunk Neon Dark', icon: '🌃', bg: '#1a1b26', card: '#1f2335', border: '#292e42', text: '#f8fafc', muted: '#94a3b8' },
+            { id: 'dracula', name: 'Dracula', desc: 'Classic Vampire Contrast', icon: '🧛', bg: '#21222c', card: '#282a36', border: '#44475a', text: '#f8fafc', muted: '#94a3b8' },
+            { id: 'emerald', name: 'Emerald', desc: 'Forest Pine Obsidian', icon: '🌲', bg: '#061a14', card: '#0d2820', border: '#1b4337', text: '#f8fafc', muted: '#94a3b8' },
+            { id: 'rosepine', name: 'Rosé Pine', desc: 'All Natural Dark Aesthetic', icon: '🌹', bg: '#191724', card: '#21202e', border: '#393552', text: '#f8fafc', muted: '#94a3b8' }
         ];
 
         const ACCENTS = [
-            { id: 'sky', name: 'Sky', hex: 'var(--accent-color)' },
+            { id: 'sky', name: 'Sky', hex: '#38bdf8' },
             { id: 'amber', name: 'Amber', hex: 'var(--status-paused)' },
             { id: 'trakt', name: 'Trakt Red', hex: '#ed1c24' },
             { id: 'plex', name: 'Plex Gold', hex: '#e5a00d' },
@@ -242,10 +242,10 @@
                                 ${t.icon}
                             </div>
                             <div class="u-min-width-0 u-flex-1">
-                                <div class="u-font-size-13px u-font-weight-600 u-color-text-main u-white-space-nowrap u-overflow-hidden u-text-overflow-ellipsis">
+                                <div class="u-font-size-13px u-font-weight-600 u-color-text-main u-white-space-nowrap u-overflow-hidden u-text-overflow-ellipsis"${t.text ? ` style="color:${t.text};"` : ''}>
                                     ${t.name} ${isSelected ? '✓' : ''}
                                 </div>
-                                <div class="u-font-size-11px u-color-text-muted u-white-space-nowrap u-overflow-hidden u-text-overflow-ellipsis">
+                                <div class="u-font-size-11px u-color-text-muted u-white-space-nowrap u-overflow-hidden u-text-overflow-ellipsis"${t.muted ? ` style="color:${t.muted};"` : ''}>
                                     ${t.desc}
                                 </div>
                             </div>

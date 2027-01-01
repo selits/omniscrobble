@@ -18,6 +18,8 @@ class DemoManager:
         "A Knight of the Seven Kingdoms",
         "Fallout",
         "Lanterns",
+        "MacGyver",
+        "Quantum Leap (1989)",
         "Rick and Morty",
         "Severance",
         "Shōgun",
@@ -42,6 +44,8 @@ class DemoManager:
         {"title": "The Office", "year": 2005, "status": "ended"},
         {"title": "The Expanse", "year": 2015, "status": "ended"},
         {"title": "A Knight of the Seven Kingdoms", "year": 2025, "status": "continuing"},
+        {"title": "MacGyver", "year": 1985, "status": "ended"},
+        {"title": "Quantum Leap", "year": 1989, "status": "ended"},
         {"title": "Yellowstone", "year": 2018, "status": "continuing"},
         {"title": "True Detective", "year": 2014, "status": "continuing"},
         {"title": "Better Call Saul", "year": 2015, "status": "ended"},
@@ -406,20 +410,20 @@ class DemoManager:
                 "user": "demo_viewer",
                 "event": "media.scrobble",
                 "action": "scrobble",
-                "title": "The Bear S03E01 - Tomorrow",
+                "title": "Quantum Leap S01E01 - Genesis: Part 1",
                 "type": "episode",
-                "show_title": "The Bear",
+                "show_title": "Quantum Leap",
                 "media_payload": {
                     "media_type": "episode",
-                    "title": "Tomorrow",
-                    "year": 2024,
-                    "season": 3,
+                    "title": "Genesis: Part 1",
+                    "year": 1989,
+                    "season": 1,
                     "episode": 1,
-                    "ids": {"imdb": "tt27993074"},
+                    "ids": {"imdb": "tt0096684"},
                 },
                 "progress": "100.0%",
                 "result_status": "ok",
-                "cowatch_status": {"synced": False, "reason": "Not in shared co-watch list"},
+                "cowatch_status": {"synced": True, "target": "demo_partner", "reason": "Shared show whitelist match"},
             },
             {
                 "timestamp": _time_ago(720),
@@ -1392,7 +1396,7 @@ class DemoManager:
             },
         ]
 
-    def get_demo_diagnostics_bundle(self, app_version: str = "4.9.0") -> dict[str, Any]:
+    def get_demo_diagnostics_bundle(self, app_version: str = "4.10.0") -> dict[str, Any]:
         """Return a synthetic, secret-free diagnostic support bundle for Demo Mode."""
         now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
         return {

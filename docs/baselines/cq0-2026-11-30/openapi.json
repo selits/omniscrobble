@@ -3213,6 +3213,20 @@
         "title": "WatchListAutomationRequest",
         "type": "object"
       },
+      "WatchListBatchItemsRequest": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WatchListItemRequest"
+            },
+            "maxItems": 100,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "title": "WatchListBatchItemsRequest",
+        "type": "object"
+      },
       "WatchListCreateRequest": {
         "properties": {
           "name": {
@@ -10424,6 +10438,58 @@
           }
         },
         "summary": "Add Watch List Item",
+        "tags": [
+          "Watch Lists"
+        ]
+      }
+    },
+    "/api/watch-lists/{list_id}/items/batch": {
+      "post": {
+        "operationId": "add_watch_list_items_batch_api_watch_lists__list_id__items_batch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "list_id",
+            "required": true,
+            "schema": {
+              "title": "List Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchListBatchItemsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Add Watch List Items Batch Api Watch Lists  List Id  Items Batch Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Watch List Items Batch",
         "tags": [
           "Watch Lists"
         ]

@@ -535,82 +535,94 @@ def render_static_demo() -> tuple[dict[str, str], str]:
             >Social Diaries (1)</button>
         </div>
         <div id="hub-trackers-grid" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:10px;margin-bottom:14px;">
-            <div class="hub-tracker-item" data-cat="universal" style="display:flex;align-items:center;justify-content:space-between;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px 14px;gap:8px;">
-                <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                    <span style="font-size:18px;flex-shrink:0;">🔴</span>
-                    <div style="min-width:0;">
-                        <div style="font-size:13px;font-weight:600;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Trakt.tv</div>
-                        <div style="font-size:11px;color:#64748b;">Universal &bull; Movies &amp; Shows</div>
+            <div class="hub-tracker-item" data-cat="universal" style="display:flex;flex-direction:column;justify-content:space-between;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:12px 14px;gap:10px;">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                    <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                        <span style="font-size:18px;flex-shrink:0;">🔴</span>
+                        <div style="min-width:0;">
+                            <div style="font-size:13px;font-weight:600;color:var(--text-main);">Trakt.tv</div>
+                            <div style="font-size:11px;color:var(--text-muted);">Universal &bull; Movies &amp; Shows</div>
+                        </div>
                     </div>
+                    <button onclick="openSettingsModal('trackers', 'trakt')" class="btn-sm" style="background:#1e293b;border:1px solid #475569;color:#f87171;padding:2px 7px;font-size:11px;border-radius:4px;cursor:pointer;flex-shrink:0;" title="Trakt.tv Settings">⚙️</button>
                 </div>
-                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
                     <span style="background:#064e3b;border:1px solid #059669;color:#a7f3d0;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;">● Active (@demo_viewer)</span>
-                    <button onclick="openSettingsModal('trackers', 'trakt')" class="btn-sm" style="background:#1e293b;border:1px solid #475569;color:#f87171;padding:2px 7px;font-size:11px;border-radius:4px;cursor:pointer;" title="Trakt.tv Settings">⚙️</button>
                 </div>
             </div>
-            <div class="hub-tracker-item" data-cat="universal" style="display:flex;align-items:center;justify-content:space-between;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px 14px;gap:8px;">
-                <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                    <span style="font-size:18px;flex-shrink:0;">🔵</span>
-                    <div style="min-width:0;">
-                        <div style="font-size:13px;font-weight:600;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Simkl</div>
-                        <div style="font-size:11px;color:#64748b;">Universal &bull; Movies, Shows, Anime</div>
+            <div class="hub-tracker-item" data-cat="universal" style="display:flex;flex-direction:column;justify-content:space-between;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:12px 14px;gap:10px;">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                    <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                        <span style="font-size:18px;flex-shrink:0;">🔵</span>
+                        <div style="min-width:0;">
+                            <div style="font-size:13px;font-weight:600;color:var(--text-main);">Simkl</div>
+                            <div style="font-size:11px;color:var(--text-muted);">Universal &bull; Movies, Shows, Anime</div>
+                        </div>
                     </div>
+                    <button onclick="openSettingsModal('trackers', 'simkl')" class="btn-sm" style="background:#1e293b;border:1px solid #475569;color:#38bdf8;padding:2px 7px;font-size:11px;border-radius:4px;cursor:pointer;flex-shrink:0;" title="Simkl Settings">⚙️</button>
                 </div>
-                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
                     <span style="background:#064e3b;border:1px solid #059669;color:#a7f3d0;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;">● Active (@demo_viewer)</span>
-                    <button onclick="openSettingsModal('trackers', 'simkl')" class="btn-sm" style="background:#1e293b;border:1px solid #475569;color:#38bdf8;padding:2px 7px;font-size:11px;border-radius:4px;cursor:pointer;" title="Simkl Settings">⚙️</button>
                 </div>
             </div>
-            <div class="hub-tracker-item" data-cat="universal" style="display:flex;align-items:center;justify-content:space-between;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px 14px;gap:8px;">
-                <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                    <span style="font-size:18px;flex-shrink:0;">🟡</span>
-                    <div style="min-width:0;">
-                        <div style="font-size:13px;font-weight:600;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">TMDb</div>
-                        <div style="font-size:11px;color:#64748b;">Universal &bull; Watchlist &amp; Ratings</div>
+            <div class="hub-tracker-item" data-cat="universal" style="display:flex;flex-direction:column;justify-content:space-between;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:12px 14px;gap:10px;">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                    <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                        <span style="font-size:18px;flex-shrink:0;">🟡</span>
+                        <div style="min-width:0;">
+                            <div style="font-size:13px;font-weight:600;color:var(--text-main);">TMDb</div>
+                            <div style="font-size:11px;color:var(--text-muted);">Universal &bull; Watchlist &amp; Ratings</div>
+                        </div>
                     </div>
+                    <button onclick="openSettingsModal('trackers', 'tmdb')" class="btn-sm" style="background:#1e293b;border:1px solid #475569;color:#eab308;padding:2px 7px;font-size:11px;border-radius:4px;cursor:pointer;flex-shrink:0;" title="TMDb Settings">⚙️</button>
                 </div>
-                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
                     <span style="background:#064e3b;border:1px solid #059669;color:#a7f3d0;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;">● Active (@demo_cinephile)</span>
-                    <button onclick="openSettingsModal('trackers', 'tmdb')" class="btn-sm" style="background:#1e293b;border:1px solid #475569;color:#eab308;padding:2px 7px;font-size:11px;border-radius:4px;cursor:pointer;" title="TMDb Settings">⚙️</button>
                 </div>
             </div>
-            <div class="hub-tracker-item" data-cat="anime" style="display:flex;align-items:center;justify-content:space-between;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px 14px;gap:8px;">
-                <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                    <span style="font-size:18px;flex-shrink:0;">🔷</span>
-                    <div style="min-width:0;">
-                        <div style="font-size:13px;font-weight:600;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">AniList</div>
-                        <div style="font-size:11px;color:#64748b;">Anime &bull; Episodes &amp; Ratings</div>
+            <div class="hub-tracker-item" data-cat="anime" style="display:flex;flex-direction:column;justify-content:space-between;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:12px 14px;gap:10px;">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                    <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                        <span style="font-size:18px;flex-shrink:0;">🔷</span>
+                        <div style="min-width:0;">
+                            <div style="font-size:13px;font-weight:600;color:var(--text-main);">AniList</div>
+                            <div style="font-size:11px;color:var(--text-muted);">Anime &bull; Episodes &amp; Ratings</div>
+                        </div>
                     </div>
+                    <button onclick="openSettingsModal('trackers', 'anilist')" class="btn-sm" style="background:#1e293b;border:1px solid #475569;color:#60a5fa;padding:2px 7px;font-size:11px;border-radius:4px;cursor:pointer;flex-shrink:0;" title="AniList Settings">⚙️</button>
                 </div>
-                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
                     <span style="background:#064e3b;border:1px solid #059669;color:#a7f3d0;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;">● Active (@demo_otaku)</span>
-                    <button onclick="openSettingsModal('trackers', 'anilist')" class="btn-sm" style="background:#1e293b;border:1px solid #475569;color:#60a5fa;padding:2px 7px;font-size:11px;border-radius:4px;cursor:pointer;" title="AniList Settings">⚙️</button>
                 </div>
             </div>
-            <div class="hub-tracker-item" data-cat="anime" style="display:flex;align-items:center;justify-content:space-between;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px 14px;gap:8px;">
-                <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                    <span style="font-size:18px;flex-shrink:0;">🟦</span>
-                    <div style="min-width:0;">
-                        <div style="font-size:13px;font-weight:600;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">MyAnimeList</div>
-                        <div style="font-size:11px;color:#64748b;">Anime &bull; Episodes &amp; Ratings</div>
+            <div class="hub-tracker-item" data-cat="anime" style="display:flex;flex-direction:column;justify-content:space-between;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:12px 14px;gap:10px;">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                    <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                        <span style="font-size:18px;flex-shrink:0;">🟦</span>
+                        <div style="min-width:0;">
+                            <div style="font-size:13px;font-weight:600;color:var(--text-main);">MyAnimeList</div>
+                            <div style="font-size:11px;color:var(--text-muted);">Anime &bull; Episodes &amp; Ratings</div>
+                        </div>
                     </div>
+                    <button onclick="openSettingsModal('trackers', 'myanimelist')" class="btn-sm" style="background:#1e293b;border:1px solid #475569;color:#818cf8;padding:2px 7px;font-size:11px;border-radius:4px;cursor:pointer;flex-shrink:0;" title="MyAnimeList Settings">⚙️</button>
                 </div>
-                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
                     <span style="background:#064e3b;border:1px solid #059669;color:#a7f3d0;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;">● Active (@demo_otaku)</span>
-                    <button onclick="openSettingsModal('trackers', 'myanimelist')" class="btn-sm" style="background:#1e293b;border:1px solid #475569;color:#818cf8;padding:2px 7px;font-size:11px;border-radius:4px;cursor:pointer;" title="MyAnimeList Settings">⚙️</button>
                 </div>
             </div>
-            <div class="hub-tracker-item" data-cat="social_diary" style="display:flex;align-items:center;justify-content:space-between;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px 14px;gap:8px;">
-                <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                    <span style="font-size:18px;flex-shrink:0;">🟢</span>
-                    <div style="min-width:0;">
-                        <div style="font-size:13px;font-weight:600;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Letterboxd</div>
-                        <div style="font-size:11px;color:#64748b;">Social Diary &bull; Film Diary &amp; CSV</div>
+            <div class="hub-tracker-item" data-cat="social_diary" style="display:flex;flex-direction:column;justify-content:space-between;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:12px 14px;gap:10px;">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                    <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                        <span style="font-size:18px;flex-shrink:0;">🟢</span>
+                        <div style="min-width:0;">
+                            <div style="font-size:13px;font-weight:600;color:var(--text-main);">Letterboxd</div>
+                            <div style="font-size:11px;color:var(--text-muted);">Social Diary &bull; Film Diary &amp; CSV</div>
+                        </div>
                     </div>
+                    <button onclick="openSettingsModal('trackers', 'letterboxd')" class="btn-sm" style="background:#1e293b;border:1px solid #475569;color:#34d399;padding:2px 7px;font-size:11px;border-radius:4px;cursor:pointer;flex-shrink:0;" title="Letterboxd Settings">⚙️</button>
                 </div>
-                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
                     <span style="background:#064e3b;border:1px solid #059669;color:#a7f3d0;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;">● Active (@demo_critic)</span>
-                    <button onclick="openSettingsModal('trackers', 'letterboxd')" class="btn-sm" style="background:#1e293b;border:1px solid #475569;color:#34d399;padding:2px 7px;font-size:11px;border-radius:4px;cursor:pointer;" title="Letterboxd Settings">⚙️</button>
                 </div>
             </div>
         </div>
@@ -1212,7 +1224,7 @@ def render_static_demo() -> tuple[dict[str, str], str]:
                     solo_hours: +(15.5 * scale).toFixed(1),
                     cowatch_hours: +(9.5 * scale).toFixed(1),
                     top_movies: [{{ title: 'Dune: Part Two', count: 1 }}, {{ title: 'Oppenheimer', count: 1 }}],
-                    top_shows: [{{ title: 'Severance', count: 6 }}, {{ title: 'The Bear', count: 5 }}],
+                    top_shows: [{{ title: 'Severance', count: 6 }}, {{ title: 'Quantum Leap', count: 5 }}],
                     top_server: 'Plex',
                     peak_day_of_week: 'Saturday',
                     peak_hour: 21,

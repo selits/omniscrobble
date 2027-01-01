@@ -2,7 +2,7 @@
 
 This document provides the complete API reference for **Omniscrobble**, including HTTP methods, paths, authorization requirements, payload structures, and sample responses.
 
-The application registers **229 method/path operations across 193 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
+The application registers **230 method/path operations across 194 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
 
 <p align="center">
   <a href="../README.md"><b>Overview</b></a> •
@@ -586,6 +586,7 @@ Watch lists are stored locally in `data/watch_lists.json` and remain independent
 | **`/api/watch-lists/{list_id}/automation`** | `PUT` | Owner or admin | Configure per-list automation (`action`: `manual`/`request`/`acquire`, `auto_remove_on_finish`: `inherit`/`on`/`off`, `auto_remove_on_arr_delete`: `inherit`/`on`/`off`, `auto_add_from_arr`: `none`/`sonarr`/`radarr`/`both`). At least one field is required; `request` requires enabled Overseerr/Jellyseerr and `acquire` requires configured Sonarr or Radarr. Imported lists reset to safe defaults. |
 | **`/api/watch-lists/{list_id}/import-arr`** | `POST` | Admin + editor/owner | Import existing Sonarr series and/or Radarr movies into one Watch List (`source`: `sonarr`/`radarr`/`both`, optional `tag` label filter, `skip_watched`: boolean default `true`). Duplicates are skipped and per-list add automation is bypassed. |
 | **`/api/watch-lists/{list_id}/items`** | `POST` | Owner, editor, or admin | Add a movie, TV show, or anime. Body includes `title`, `media_type`, optional `year`, `ids`, `poster_url`, up to 20 `tags`, and optional `notes` (1,000 characters maximum). Duplicate title/type/year entries in the same list are rejected. An owner-selected automatic action runs after the item is saved; its outcome is returned and persisted on the item. |
+| **`/api/watch-lists/{list_id}/items/batch`** | `POST` | Owner, editor, or admin | Batch-add up to 100 items in a single request (`{"items":[...]}` reusing the item schema). Empty lists return HTTP 400. Deduplicates items (including cross-type `tv`/`anime` ID matches), skips per-item list automation, and returns `{"added": N, "skipped_duplicates": M, "errors": [...], "automation_skipped": bool}`. |
 | **`/api/watch-lists/{list_id}/items/{item_id}`** | `PATCH` | Owner, editor, or admin | Update item metadata, including `tags` and `notes`. Sending an empty tags array or empty notes string clears those fields. |
 | **`/api/watch-lists/{list_id}/items/order`** | `PATCH` | Owner, editor, or admin | Reorder all items. Body: `{"item_ids":["...","..."]}`; each saved item ID must appear exactly once. |
 | **`/api/watch-lists/{list_id}/items/{item_id}`** | `DELETE` | Owner, editor, or admin | Remove one item. |
