@@ -1853,6 +1853,300 @@ async def test_watch_list_create_edit_and_import_flow(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_watch_list_selector_alphabetical_sorting_and_selection_preservation(
+    admin_dashboard_page: Page, runtime
+) -> None:
+    """Sort watch-list names A-Z with natural numbers and preserve selection by ID."""
+    page = admin_dashboard_page
+    select = page.locator("#watch-list-select")
+    options = page.locator("#watch-list-select option")
+
+    async def read_options() -> list[tuple[str, str]]:
+        pairs = await page.evaluate(
+            "() => [...document.querySelectorAll('#watch-list-select option')].map(opt => [opt.textContent, opt.value])"
+        )
+        return [(str(label), str(value)) for label, value in pairs]
+
+    async def reload_watch_lists_tab() -> None:
+        await page.reload(wait_until="domcontentloaded")
+        await page.locator("#workspace-nav").wait_for(state="visible")
+        await page.wait_for_function("document.documentElement.dataset.workspacesReady === 'true'")
+        await page.locator("#tab-watch-lists").click()
+
+    # Empty and single-list baselines
+    await page.locator("#tab-watch-lists").click()
+    await expect(options).to_have_count(0)
+    await expect(page.locator("#watch-list-items")).to_contain_text("No watch lists yet")
+
+    solo = runtime.watch_list_mgr.create_list("Solo")
+    await reload_watch_lists_tab()
+    await expect(options).to_have_count(1)
+    assert await read_options() == [("Solo", solo["id"])]
+    runtime.watch_list_mgr.delete_list(solo["id"])
+
+    # Seed nonalphabetical lists, case/identical duplicates, leading article, and numeric names
+    zulu = runtime.watch_list_mgr.create_list("Zulu")
+    runtime.watch_list_mgr.add_item(zulu["id"], {"title": "Zebra Movie", "media_type": "movie"})
+    runtime.watch_list_mgr.add_item(zulu["id"], {"title": "Alpha Movie", "media_type": "movie"})
+    alpha_lower = runtime.watch_list_mgr.create_list("alpha")
+    archive = runtime.watch_list_mgr.create_list("The Archive")
+    beta_first = runtime.watch_list_mgr.create_list("Beta")
+    alpha_upper = runtime.watch_list_mgr.create_list("Alpha")
+    list_10 = runtime.watch_list_mgr.create_list("List 10")
+    list_2 = runtime.watch_list_mgr.create_list("List 2")
+    beta_second = runtime.watch_list_mgr.create_list("Beta")
+
+    raw_before = runtime.watch_list_mgr.file_path.read_bytes()
+    stored_names_before = [entry["name"] for entry in runtime.watch_list_mgr.get_all()["lists"]]
+    watch_list_requests: list[tuple[str, str]] = []
+
+    def record_request(req) -> None:
+        parsed = urlparse(req.url)
+        if parsed.path.startswith("/api/watch-lists"):
+            watch_list_requests.append((req.method, parsed.path))
+
+    page.on("request", record_request)
+    try:
+        await reload_watch_lists_tab()
+        await expect(options).to_have_count(8)
+    finally:
+        page.remove_listener("request", record_request)
+
+    expected_initial = [
+        ("alpha", alpha_lower["id"]),
+        ("Alpha", alpha_upper["id"]),
+        ("Beta", beta_first["id"]),
+        ("Beta", beta_second["id"]),
+        ("List 2", list_2["id"]),
+        ("List 10", list_10["id"]),
+        ("The Archive", archive["id"]),
+        ("Zulu", zulu["id"]),
+    ]
+    assert await read_options() == expected_initial
+    assert runtime.watch_list_mgr.file_path.read_bytes() == raw_before
+    assert [entry["name"] for entry in runtime.watch_list_mgr.get_all()["lists"]] == stored_names_before
+    assert watch_list_requests == [("GET", "/api/watch-lists")]
+
+    # In-page refresh preserves selection by ID even when an earlier list shifts its index
+    await select.select_option(beta_first["id"])
+    assert await select.input_value() == beta_first["id"]
+    abacus = runtime.watch_list_mgr.create_list("Abacus")
+    async with page.expect_response(
+        lambda r: r.request.method == "GET" and urlparse(r.url).path == "/api/watch-lists"
+    ) as refreshed:
+        await page.locator("#watch-list-refresh-availability").click()
+    assert (await refreshed.value).ok
+    await expect(options).to_have_count(9)
+    after_refresh = await read_options()
+    assert after_refresh[0] == ("Abacus", abacus["id"])
+    assert after_refresh[3] == ("Beta", beta_first["id"])
+    assert await select.input_value() == beta_first["id"]
+
+    # Item-level custom and A-Z sorting remain unaffected, and non-default pref survives rename
+    await select.select_option(zulu["id"])
+    item_titles = page.locator("#watch-list-items strong")
+    sort_select = page.locator("#wl-sort-select")
+    await expect(item_titles).to_have_text(["Zebra Movie", "Alpha Movie"])
+    await sort_select.select_option("alpha_asc")
+    await expect(item_titles).to_have_text(["Alpha Movie", "Zebra Movie"])
+
+    # Rename moves the selected list to index 0 while preserving selection and non-default sort pref
+    await page.get_by_role("button", name="Rename").click()
+    await page.locator("#watch-list-dialog-input").fill("00 First")
+    async with page.expect_response(
+        lambda r: r.request.method == "GET" and urlparse(r.url).path == "/api/watch-lists"
+    ) as renamed:
+        await page.locator("#watch-list-dialog-confirm").click()
+    assert (await renamed.value).ok
+    await expect(options.first).to_have_text("00 First")
+    assert (await read_options())[0] == ("00 First", zulu["id"])
+    assert await select.input_value() == zulu["id"]
+    assert await sort_select.input_value() == "alpha_asc"
+    await expect(item_titles).to_have_text(["Alpha Movie", "Zebra Movie"])
+    await sort_select.select_option("custom")
+    await expect(item_titles).to_have_text(["Zebra Movie", "Alpha Movie"])
+
+    # Create and merge-import insert new lists at their alphabetical positions
+    await page.get_by_role("button", name="New list").click()
+    await page.locator("#watch-list-dialog-input").fill("Middle List")
+    async with page.expect_response(
+        lambda r: r.request.method == "GET" and urlparse(r.url).path == "/api/watch-lists"
+    ) as created:
+        await page.locator("#watch-list-dialog-confirm").click()
+    assert (await created.value).ok
+    await expect(options).to_have_count(10)
+    labels_after_create = [label for label, _ in await read_options()]
+    assert labels_after_create == [
+        "00 First",
+        "Abacus",
+        "alpha",
+        "Alpha",
+        "Beta",
+        "Beta",
+        "List 2",
+        "List 10",
+        "Middle List",
+        "The Archive",
+    ]
+    assert await select.input_value() == zulu["id"]
+
+    await page.evaluate(
+        "() => { importWatchListData({version:1,lists:[{name:'Charlie Import',"
+        "items:[{title:'Moon',media_type:'movie',year:2009}]}]}); }"
+    )
+    await page.locator("select#watch-list-dialog-input").select_option("merge")
+    async with page.expect_response(
+        lambda r: r.request.method == "GET" and urlparse(r.url).path == "/api/watch-lists"
+    ) as imported:
+        await page.locator("#watch-list-dialog-confirm").click()
+    assert (await imported.value).ok
+    await expect(options).to_have_count(11)
+    labels_after_import = [label for label, _ in await read_options()]
+    assert labels_after_import == [
+        "00 First",
+        "Abacus",
+        "alpha",
+        "Alpha",
+        "Beta",
+        "Beta",
+        "Charlie Import",
+        "List 2",
+        "List 10",
+        "Middle List",
+        "The Archive",
+    ]
+
+    # Deleting the selected list falls back cleanly without leaving a stale ID
+    await page.get_by_role("button", name="Delete list").click()
+    async with page.expect_response(
+        lambda r: r.request.method == "GET" and urlparse(r.url).path == "/api/watch-lists"
+    ) as deleted:
+        await page.locator("#watch-list-dialog-confirm").click()
+    assert (await deleted.value).ok
+    await expect(options).to_have_count(10)
+    remaining_options = await read_options()
+    assert zulu["id"] not in [value for _, value in remaining_options]
+    assert remaining_options[0] == ("Abacus", abacus["id"])
+    assert await select.input_value() == abacus["id"]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_watch_list_selector_member_visibility_alphabetized(
+    browser: Browser, runtime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Member watch-list dropdown shows only authorized lists in A-Z order."""
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "pw-wl-sort-secret")
+    monkeypatch.setattr(runtime.Config, "ALLOW_OPEN_ADMIN", False)
+    manager = WatchListManager(tmp_path / "member-watch-lists.json")
+    monkeypatch.setattr(runtime, "watch_list_mgr", manager)
+    auth = DashboardAuthManager(tmp_path / "member-accounts.json")
+    auth.create_account("alice", "synthetic-password", role="member")
+    auth.create_account("bob", "synthetic-password", role="member")
+    monkeypatch.setattr(runtime, "dashboard_auth_mgr", auth)
+    monkeypatch.setattr(runtime.trakt, "is_authenticated", lambda: False)
+    monkeypatch.setattr(runtime.reverse_sync_mgr, "get_status", AsyncMock(return_value={}))
+    monkeypatch.setattr(runtime.cloud_sync_mgr, "get_status", lambda: {})
+    monkeypatch.setattr(runtime.arr_bridge, "get_ecosystem_status", AsyncMock(return_value={}))
+    monkeypatch.setattr(runtime.arr_bridge, "get_status", AsyncMock(return_value={}))
+    monkeypatch.setattr(runtime.multi_tracker, "get_status", AsyncMock(return_value={"trackers": {}}))
+    runtime._failed_unlock_attempts.clear()
+
+    zulu_shared = manager.create_list("Zulu Shared", owner="admin")
+    manager.set_members(zulu_shared["id"], {"alice": "viewer"})
+    manager.create_list("Alpha Private", owner="bob")
+    manager.create_list("delta personal", owner="alice")
+    beta_shared = manager.create_list("Beta Shared", owner="admin")
+    manager.set_members(beta_shared["id"], {"alice": "editor"})
+    manager.create_list("Secret Admin", owner="admin")
+
+    client = httpx.AsyncClient(transport=httpx.ASGITransport(app=runtime.app), base_url="http://dashboard.test")
+    context = None
+    page = None
+    closed = False
+    try:
+        context = await browser.new_context(viewport={"width": 1280, "height": 900})
+        page = await context.new_page()
+
+        async def serve_session(route: Route) -> None:
+            if closed:
+                return
+            parsed = urlparse(route.request.url)
+            if parsed.hostname != "dashboard.test":
+                await route.abort()
+                return
+            path_with_query = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+            headers = {"content-type": route.request.headers.get("content-type", "application/json")}
+            if "x-csrf-token" in route.request.headers:
+                headers["x-csrf-token"] = route.request.headers["x-csrf-token"]
+            response = await client.request(
+                route.request.method,
+                path_with_query,
+                content=route.request.post_data,
+                headers=headers,
+            )
+            if closed:
+                return
+            await route.fulfill(
+                status=response.status_code,
+                content_type=response.headers.get("content-type", "text/plain"),
+                body=response.content,
+            )
+
+        await page.route("**/*", serve_session)
+        await page.goto("http://dashboard.test/", wait_until="networkidle")
+
+        login_status = await page.evaluate(
+            """async () => {
+                const res = await fetch('/api/account/login', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({username: 'alice', password: 'synthetic-password'}),
+                });
+                return res.status;
+            }"""
+        )
+        assert login_status == 200
+
+        await page.reload(wait_until="networkidle")
+        await page.locator("#workspace-nav").wait_for(state="visible")
+        await page.wait_for_function("document.documentElement.dataset.workspacesReady === 'true'")
+        await page.locator("#tab-watch-lists").click()
+        await expect(page.locator("#watch-list-select option")).to_have_count(3)
+        labels = await page.evaluate(
+            "() => [...document.querySelectorAll('#watch-list-select option')].map(opt => opt.textContent)"
+        )
+        assert labels == ["Beta Shared", "delta personal", "Zulu Shared"]
+        assert "Alpha Private" not in labels
+        assert "Secret Admin" not in labels
+    finally:
+        closed = True
+        if page is not None:
+            await page.unroute_all(behavior="ignoreErrors")
+        if context is not None:
+            await context.close()
+        await client.aclose()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_watch_list_selector_demo_mode_unchanged(dashboard_page: Page) -> None:
+    """Demo watch-list dropdown stays read-only with its single fixture list."""
+    page = dashboard_page
+    await page.locator("#tab-watch-lists").click()
+    options = page.locator("#watch-list-select option")
+    await expect(options).to_have_count(1)
+    pairs = await page.evaluate(
+        "() => [...document.querySelectorAll('#watch-list-select option')].map(opt => [opt.textContent, opt.value])"
+    )
+    assert pairs == [["Weekend picks", "demo-watch-list"]]
+    await expect(page.locator("#watch-list-select")).to_be_disabled()
+    await expect(page.locator("#wl-sort-select")).to_be_enabled()
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_explicit_api_helper_csrf_errors_loading_and_cancellation_without_fetch_patch(
     admin_dashboard_page: Page,
 ) -> None:
