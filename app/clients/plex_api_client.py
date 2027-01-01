@@ -208,6 +208,72 @@ class PlexApiClient:
         state = parse_plex_item_state(rows[0]) if rows else None
         return server_id, state
 
+    async def get_item_metadata(self, rating_key: str) -> tuple[str, dict[str, Any] | None]:
+        """Read canonical metadata and external IDs for one Plex library item."""
+        normalized_key = normalize_plex_rating_key(rating_key)
+        if not normalized_key:
+            raise ValueError("Plex item ratingKey is missing")
+        async with asyncio.timeout(PLEX_PLAYBACK_READ_TIMEOUT), self._playback_read_lock:
+            if not self.is_configured():
+                raise ValueError("Plex playback connection is unconfigured")
+            base_url = self.base_url
+            connection = (base_url, self.token)
+            headers = self._get_headers()
+            client = self.get_client()
+            server_id = self.playback_server_id
+            if server_id is None:
+                response = await client.get(f"{base_url}/identity", headers=headers)
+                response.raise_for_status()
+                container = mapping(mapping(response.json()).get("MediaContainer"))
+                server_id = identifier(container.get("machineIdentifier"))
+                if not server_id:
+                    raise ValueError("Plex identity is missing")
+            response = await client.get(f"{base_url}/library/metadata/{normalized_key}", headers=headers)
+            response.raise_for_status()
+            container = mapping(mapping(response.json()).get("MediaContainer"))
+            rows = container.get("Metadata", [] if container.get("size") in (0, "0") else None)
+            if not isinstance(rows, list):
+                raise ValueError("Invalid Plex metadata response")
+            if (self.base_url, self.token) != connection:
+                raise ValueError("Plex connection changed during item lookup")
+            self._playback_connection, self._playback_server_id = connection, server_id
+        if not rows or not isinstance(rows[0], dict):
+            return server_id, None
+        item = rows[0]
+        raw_type = str(item.get("type") or "").strip().lower()
+        raw_guids = item.get("Guid")
+        guid_list: list[dict[str, str]] = raw_guids if isinstance(raw_guids, list) else []
+        legacy_guid = str(item.get("guid") or "")
+        ids = parse_plex_ids(guid_list, "") or parse_plex_ids([], legacy_guid)
+        year_val = item.get("year")
+        parsed_year = int(year_val) if isinstance(year_val, int) and not isinstance(year_val, bool) else None
+        result: dict[str, Any] = {
+            "rating_key": normalize_plex_rating_key(item.get("ratingKey")) or normalized_key,
+            "media_type": raw_type,
+            "title": str(item.get("title") or "").strip() or None,
+            "year": parsed_year,
+            "ids": ids,
+        }
+        if raw_type == "episode":
+            show_year_raw = item.get("grandparentYear")
+            show_year = (
+                int(show_year_raw) if isinstance(show_year_raw, int) and not isinstance(show_year_raw, bool) else None
+            )
+            season_raw = item.get("parentIndex")
+            episode_raw = item.get("index")
+            result["show_title"] = str(item.get("grandparentTitle") or "").strip() or None
+            result["show_year"] = show_year
+            result["season"] = (
+                int(season_raw) if isinstance(season_raw, int) and not isinstance(season_raw, bool) else None
+            )
+            result["episode"] = (
+                int(episode_raw) if isinstance(episode_raw, int) and not isinstance(episode_raw, bool) else None
+            )
+            show_rk = normalize_plex_rating_key(item.get("grandparentRatingKey"))
+            if show_rk:
+                result["show_rating_key"] = show_rk
+        return server_id, result
+
     async def get_library_sections(self) -> list[dict[str, Any]]:
         """Return all movie and show library sections on the Plex server."""
         if not self.is_configured():

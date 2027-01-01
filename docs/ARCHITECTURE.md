@@ -169,7 +169,8 @@ Recovery handlers are registered on `app.state`; the other focused routers recei
 - **`app/services/anime_resolver.py`**: Intelligent anime detection using title heuristic scoring, regex normalization, and cached AniList/MAL mappings (`data/anime_cache.json`).
 - **`app/services/watch_list_lifecycle.py`**: Coordinates automated Watch List lifecycle rules: removing finished movies and truly ended/fully watched shows on scrobble completion, removing/adding items on Sonarr (`SeriesDelete`/`SeriesAdd`) and Radarr (`MovieDelete`/`MovieAdded`) webhooks (bypassing `auto_action`), and one-click *Arr library imports with optional tag and watched filters.
 - **`app/services/watch_list_manager.py`**: Validates and atomically persists local movie/TV/anime watch lists (`data/watch_lists.json`), including per-list owner/editor/viewer access, automatic action and lifecycle rules (`auto_remove_on_finish`, `auto_remove_on_arr_delete`, `auto_add_from_arr`), ID-aware matching helpers, per-item tags, notes, availability and acquisition snapshots, ordering, and duplicate-safe JSON/TXT import and export. Imports discard local account grants and reset automation rules to safe defaults.
-- **`app/services/match_override_manager.py`** & **`app/routes/match_overrides.py`**: Thread-safe, versioned, atomic JSON store (`data/match_overrides.json`, included in backup/restore) of canonical catalog ID and title overrides keyed by `(media_type, server_type, show_rating_key | normalized_title, match_year)`. Enforces episode metadata scoping (never falls back from `show_year` to episode `year`, never leaks episode IDs into `show_ids`) and enriches webhooks, session polling, anime resolution, server reconciliation, and cross-tracker sync without bypassing eligibility or Incognito guards.
+- **`app/services/identity_resolver.py`**: Shared canonical media identity resolver with bounded TTL caching and single-flight coalescing. Enforces a 4-step precedence (local match overrides → existing verified webhook IDs → authenticated source-server `ratingKey` metadata lookup with server UUID verification → bounded Trakt search fallback restricted to release-style titles).
+- **`app/services/match_override_manager.py`** & **`app/routes/match_overrides.py`**: Thread-safe, versioned, atomic JSON store (`data/match_overrides.json`, included in backup/restore) of canonical catalog ID and title overrides keyed by `(media_type, server_type, show_rating_key | normalized_title, match_year)`. Enforces episode metadata scoping (never falls back from `show_year` to episode `year`, never leaks episode IDs into `show_ids`) and replaces stale/conflicting IDs in-scope across webhooks, session polling, anime resolution, server reconciliation, and cross-tracker sync without bypassing eligibility or Incognito guards.
 
 ### 4. Client Layer
 
@@ -328,6 +329,7 @@ omniscrobble/
 │   │   ├── up_next_manager.py       # Next-episode progression & Sonarr/Radarr calendar aggregation
 │   │   ├── list_sources.py          # Content Bridge list-source validation & SSRF-safe MDBList fetcher
 │   │   ├── keep_safe_sync.py        # Keep-Safe exclusion sync applying a Plex label from tracker lists
+│   │   ├── identity_resolver.py      # Canonical identity resolution, caching, and coalescing
 │   │   ├── match_override_manager.py # Persistent catalog match overrides and scoping
 │   │   ├── arr_bridge.py            # Content Bridge manager for Trakt watchlist sync & ecosystem health
 │   │   ├── atomic_writer.py         # Crash-resilient atomic JSON/text file persistence with fsync
@@ -416,7 +418,7 @@ omniscrobble/
 │   └── tautulli_parser.py           # Tautulli JSON webhook parsing & episode ID scoping
 ├── docs/                            # Documentation & GitHub Pages static demo
 │   ├── index.html                   # Standalone GitHub Pages demo with client-side API simulator
-│   ├── API.md                       # REST API specification (228 method/path operations, 192 paths)
+│   ├── API.md                       # REST API specification (229 method/path operations, 193 paths)
 │   ├── ARCHITECTURE_VERIFICATION.md # Phase 7 baseline-vs-final comparison, risk decisions & release checklist
 │   ├── ARCHITECTURE.md              # Architectural blueprint & component design (this file)
 │   ├── FEATURES.md                  # In-depth feature guides (Co-Watch, Reconciliation, Content Bridge)

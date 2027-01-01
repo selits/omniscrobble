@@ -687,6 +687,7 @@ class ManualScrobbleWorkflow:
             cowatch_status = {"synced": cowatch_synced, "target": partner_user} if cowatch_synced else None
             source_event_id = (payload.source_event_id or "").strip()
             source_event_updated = False
+            resolved_queue_items = 0
             if source_event_id and self.update_source_event_delivery is not None:
                 raw_errors = dispatch_res.get("errors")
                 errors_map: dict[str, Any] = raw_errors if isinstance(raw_errors, dict) else {}
@@ -702,6 +703,16 @@ class ManualScrobbleWorkflow:
                         per_tracker_results[tracker] = {"reason": "Re-sent via Fix Match."}
                 source_event_updated = self.update_source_event_delivery(
                     source_event_id, tracker_delivery, per_tracker_results
+                )
+            if source_event_id:
+                succeeded_trackers = {t for t, s in tracker_delivery.items() if s == "success"}
+                hh_users = {partner_user} if cowatch_synced and partner_user else set()
+                resolved_queue_items = self.queue_mgr.resolve_repaired_event_items(
+                    source_event_id,
+                    trackers=succeeded_trackers,
+                    include_household=bool(cowatch_synced),
+                    household_usernames=hh_users,
+                    household_trackers={"trakt"},
                 )
             if source_event_updated:
                 event_id = source_event_id
@@ -763,6 +774,8 @@ class ManualScrobbleWorkflow:
             if source_event_id:
                 response_body["source_event_id"] = source_event_id
                 response_body["source_event_updated"] = source_event_updated
+            if resolved_queue_items > 0:
+                response_body["resolved_queue_items"] = resolved_queue_items
             if saved_override is not None:
                 response_body["match_override_saved"] = True
                 response_body["match_override_id"] = saved_override["id"]

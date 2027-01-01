@@ -223,6 +223,34 @@ def simkl_history_result(result: dict[str, Any]) -> dict[str, Any]:
     return {**result, "item_confirmed": None}
 
 
+def is_definite_identity_rejection(result: Any) -> bool:
+    """Return True only when a provider definitively rejected an item due to catalog mismatch.
+
+    Excludes auth errors (401/403), rate limits (429), 5xx, timeouts, network errors,
+    and uncertain/malformed 2xx responses.
+    """
+    if not isinstance(result, dict):
+        return False
+    if result.get("send_blocked") is True or result.get("interrupted") is True:
+        return False
+    if result.get("item_confirmed") is False and str(result.get("reason") or "").lower() == "not_found":
+        return True
+    normalized = normalize_result(result)
+    if normalized.state != "failed" or normalized.category != "permanent":
+        return False
+    code = normalized.status_code
+    if code == 404:
+        return True
+    if code == 422:
+        text = " ".join(str(result.get(k) or "").lower() for k in ("error", "reason", "detail", "message"))
+        if any(marker in text for marker in ("not_found", "not found", "did not match", "no match")):
+            return True
+        missing = result.get("not_found")
+        if isinstance(missing, dict) and any(missing.values()):
+            return True
+    return False
+
+
 class DeliveryState(str, Enum):
     SUCCESS = "success"
     SKIPPED = "skipped"

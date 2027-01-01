@@ -137,6 +137,9 @@ class ParsedMedia(BaseModel):
     _playback_offset_rejected: bool = PrivateAttr(default=False)
     _plex_terminal_retry_deadline: float | None = PrivateAttr(default=None)
     _plex_corroborated_watched: bool = PrivateAttr(default=False)
+    _identity_state: str = PrivateAttr(default="unverified")
+    _identity_source: str | None = PrivateAttr(default=None)
+    _raw_observed_title: str | None = PrivateAttr(default=None)
 
     @property
     def duration_seconds(self) -> float:

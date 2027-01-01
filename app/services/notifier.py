@@ -511,13 +511,15 @@ class Notifier(NotificationDelivery):
         *,
         stale_pending_count: int = 0,
         oldest_pending_age_minutes: float | None = None,
+        repair_required_count: int = 0,
         bypass_cooldown: bool = False,
     ) -> bool:
-        """Send a privacy-safe summary when queued items are stalled, stale, or require confirmation."""
+        """Send a privacy-safe summary when queued items are stalled, stale, or require confirmation/repair."""
         failed = max(0, int(failed_count))
         confirm_required = max(0, int(confirm_required_count))
         stale_pending = max(0, int(stale_pending_count))
-        total = failed + confirm_required + stale_pending
+        repair_required = max(0, int(repair_required_count))
+        total = failed + confirm_required + stale_pending + repair_required
         if total <= 0:
             return False
         if not self._is_event_enabled("notify_on_queue_stalled", "NOTIFY_ON_QUEUE_STALLED", True):
@@ -532,6 +534,8 @@ class Notifier(NotificationDelivery):
             parts: list[str] = []
             if failed:
                 parts.append(f"{failed} failed")
+            if repair_required:
+                parts.append(f"{repair_required} awaiting identity repair (Fix Match)")
             if confirm_required:
                 parts.append(f"{confirm_required} awaiting manual confirmation")
             if stale_pending:
@@ -557,8 +561,9 @@ class Notifier(NotificationDelivery):
                 self._cooldowns.finish_operational("queue_stalled", now if delivered else None)
         if delivered:
             logger.info(
-                "Dispatched queue stalled alert (%d failed, %d confirm_required, %d stale_pending)",
+                "Dispatched queue stalled alert (%d failed, %d repair_required, %d confirm_required, %d stale_pending)",
                 failed,
+                repair_required,
                 confirm_required,
                 stale_pending,
             )

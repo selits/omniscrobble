@@ -473,10 +473,10 @@ class MatchOverrideManager:
         if media.media_type == "episode":
             if ov_ids:
                 if override.get("ids_scope") == "episode":
-                    updates["ids"] = {**media.ids, **ov_ids}
+                    updates["ids"] = dict(ov_ids)
                     updates["ids_scope"] = "episode"
                 else:
-                    updates["show_ids"] = {**media.show_ids, **ov_ids}
+                    updates["show_ids"] = dict(ov_ids)
                     if not media.ids:
                         updates["ids_scope"] = "show"
             if override.get("override_title"):
@@ -485,7 +485,7 @@ class MatchOverrideManager:
                 updates["show_year"] = int(override["override_show_year"])
         else:
             if ov_ids:
-                updates["ids"] = {**media.ids, **ov_ids}
+                updates["ids"] = dict(ov_ids)
             if override.get("override_title"):
                 updates["title"] = str(override["override_title"])
             if override.get("override_year") is not None:

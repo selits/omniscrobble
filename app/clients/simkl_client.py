@@ -899,10 +899,11 @@ class SimklClient:
                 show_item["year"] = show_year
             payload = {"shows": [show_item]}
 
-        raw_result = await self._post("/sync/history", payload)
+        obs_ref: list[dict[str, Any]] = []
+        raw_result = await self._post("/sync/history", payload, observation_out=obs_ref)
         verified = simkl_history_result(raw_result)
-        if self._delivery_observations and self._delivery_observations[-1].get("operation") == "history_add":
-            obs = self._delivery_observations[-1]
+        if obs_ref:
+            obs = obs_ref[0]
             if "item_confirmed" in verified:
                 obs["item_confirmed"] = verified["item_confirmed"]
             if verified.get("status") == "error" and verified.get("reason") == "not_found":
@@ -1051,7 +1052,14 @@ class SimklClient:
     def get_delivery_observations(self) -> list[dict[str, Any]]:
         return [entry.copy() for entry in self._delivery_observations]
 
-    def _observe_delivery(self, operation: str, started_at: str, response: httpx.Response | None) -> str | None:
+    def _observe_delivery(
+        self,
+        operation: str,
+        started_at: str,
+        response: httpx.Response | None,
+        *,
+        observation_out: list[dict[str, Any]] | None = None,
+    ) -> str | None:
         code = response.status_code if response is not None else None
         reason = None
         if code in (200, 201):
@@ -1069,19 +1077,26 @@ class SimklClient:
                     reason = "id_err"
         else:
             state, reason = "unconfirmed", "transport_error" if code is None else "http_error"
-        self._delivery_observations.append(
-            {
-                "operation": operation,
-                "started_at": started_at,
-                "observed_at": datetime.fromtimestamp(self._clock(), timezone.utc).isoformat(),
-                "state": state,
-                "reason": reason,
-                "http_status": code,
-            }
-        )
+        observation = {
+            "operation": operation,
+            "started_at": started_at,
+            "observed_at": datetime.fromtimestamp(self._clock(), timezone.utc).isoformat(),
+            "state": state,
+            "reason": reason,
+            "http_status": code,
+        }
+        self._delivery_observations.append(observation)
+        if observation_out is not None:
+            observation_out.append(observation)
         return reason
 
-    async def _post(self, endpoint: str, payload: dict[str, Any]) -> dict[str, Any]:
+    async def _post(
+        self,
+        endpoint: str,
+        payload: dict[str, Any],
+        *,
+        observation_out: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         """Internal helper to execute authorized POST requests."""
         url = f"{self.base_url}{endpoint}"
         headers = self._get_headers(auth=True)
@@ -1106,7 +1121,11 @@ class SimklClient:
                             "retry_blocked": denied["reason"],
                         }
                     resp = await self.get_client().post(url, json=payload, headers=headers)
-            reason = self._observe_delivery(operation, started_at, resp) if operation and started_at else None
+            reason = (
+                self._observe_delivery(operation, started_at, resp, observation_out=observation_out)
+                if operation and started_at
+                else None
+            )
             if resp.status_code in (200, 201):
                 try:
                     return {"status": "success", "data": resp.json()}

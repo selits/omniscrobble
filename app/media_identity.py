@@ -9,6 +9,24 @@ from app.operations import EndpointReference, PlaybackSessionReference
 
 CATALOG_PROVIDERS = ("imdb", "tmdb", "tvdb", "trakt", "simkl")
 _RELEASE_SUFFIX = re.compile(r"\s+(?:\(([0-9]{4})\)|\[([0-9]{4})\])$")
+_RELEASE_QUALITY_TOKEN = re.compile(
+    r"^(?:480p|576p|720p|1080i|1080p|2160p|4k|uhd|hdr10\+?|hdr|dv|dovi|sdr)$",
+    re.IGNORECASE,
+)
+_RELEASE_SOURCE_TOKEN = re.compile(
+    r"^(?:bluray|blu-ray|bdrip|brrip|remux|web-dl|webdl|webrip|hdrip|dvdrip|hdtv|pdtv|repack)$",
+    re.IGNORECASE,
+)
+_RELEASE_AMBIGUOUS_TOKEN = re.compile(
+    r"^(?:web|proper|internal|extended|unrated|directors?\.?cut)$",
+    re.IGNORECASE,
+)
+_RELEASE_CODEC_TOKEN = re.compile(
+    r"^(?:x264|x265|h\.?264|h\.?265|hevc|av1|xvid|divx|10bit|8bit|aac\d*(?:\.\d+)?|ac3|eac3|ddp?\d*(?:\.\d+)?|dts(?:-hd)?|truehd|atmos|flac|mp3)$",
+    re.IGNORECASE,
+)
+_RELEASE_YEAR_TOKEN = re.compile(r"^(?:19[0-9]{2}|20[0-9]{2}|2100)$")
+_RELEASE_GROUP_SUFFIX = re.compile(r"-[A-Za-z0-9]{2,16}$")
 T = TypeVar("T")
 Key = tuple[object, ...]
 
@@ -78,6 +96,65 @@ def split_release_year(title: str, year: object = None) -> tuple[str, int | None
         if explicit is None or explicit == embedded:
             return title[: suffix.start()], explicit or embedded
     return title, explicit
+
+
+def _is_technical_release_tag(token: str) -> bool:
+    return bool(
+        _RELEASE_QUALITY_TOKEN.match(token) or _RELEASE_SOURCE_TOKEN.match(token) or _RELEASE_CODEC_TOKEN.match(token)
+    )
+
+
+def _is_release_tag(token: str) -> bool:
+    return _is_technical_release_tag(token) or bool(_RELEASE_AMBIGUOUS_TOKEN.match(token))
+
+
+def normalize_release_title(raw_title: str, explicit_year: int | None = None) -> tuple[str, int | None, bool]:
+    """Conservatively derive a lookup title/year from a release-style filename title.
+
+    Returns ``(candidate_title, candidate_year, normalized)``. Normal movie or
+    show titles (including titles with punctuation, embedded numbers/years like
+    ``Blade Runner 2049`` or ``2001: A Space Odyssey``, remakes, foreign titles,
+    and titles containing English words like ``Web`` or ``Proper``) are returned
+    unchanged with ``normalized=False``.
+    """
+    title = (raw_title or "").strip()
+    if not title:
+        return "", explicit_year, False
+
+    # Require dot/underscore-separated tokens OR an unambiguous technical release tag
+    # (never treat bare English words like "web" or "proper" as standalone release markers).
+    has_sep = "." in title or "_" in title
+    if not has_sep and not any(_is_technical_release_tag(tok) for tok in re.split(r"[\s]+", title)):
+        return title, explicit_year, False
+
+    # Strip a trailing release group token (e.g. "-RARBG") only when release tags appear.
+    stripped = _RELEASE_GROUP_SUFFIX.sub("", title) if has_sep else title
+    raw_tokens = [tok for tok in re.split(r"[._\s]+", stripped) if tok]
+    if len(raw_tokens) < 3:
+        return title, explicit_year, False
+
+    tech_indices = [idx for idx, tok in enumerate(raw_tokens) if _is_technical_release_tag(tok)]
+    if not tech_indices:
+        return title, explicit_year, False
+    tag_indices = [idx for idx, tok in enumerate(raw_tokens) if _is_release_tag(tok)]
+    first_tag_idx = tag_indices[0] if tag_indices[0] <= tech_indices[0] else tech_indices[0]
+    prefix_tokens = raw_tokens[:first_tag_idx]
+    if not prefix_tokens:
+        return title, explicit_year, False
+
+    candidate_year = explicit_year
+    # Only extract a trailing year token right before the release tags if it is
+    # not the sole token (preserves numeric titles like "1917.1080p.BluRay").
+    if len(prefix_tokens) >= 2 and _RELEASE_YEAR_TOKEN.match(prefix_tokens[-1]):
+        parsed_year = int(prefix_tokens[-1])
+        if explicit_year is None or explicit_year == parsed_year:
+            candidate_year = parsed_year
+            prefix_tokens = prefix_tokens[:-1]
+
+    candidate_title = " ".join(prefix_tokens).strip()
+    if not candidate_title or candidate_title == title:
+        return title, explicit_year, False
+    return candidate_title, candidate_year, True
 
 
 def mapping(value: object) -> Mapping[str, object]:

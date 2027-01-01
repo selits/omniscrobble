@@ -346,7 +346,9 @@ async def test_live_simkl_completion_retry_survives_queue_reopen_and_keeps_trakt
     queue = QueueManager(db_path=runtime.queue_mgr.db_path, clock=lambda: now)
     rows = queue.list_inspectable_items("all", limit=10, offset=0)
     if code == 422:
-        assert rows == []
+        (row,) = rows
+        assert row["event_type"] == ("simkl_scrobble_stop" if event == "media.stop" else "simkl_sync_history")
+        assert row["status"] == "failed"
         return
     (row,) = rows
     assert row["event_type"] == ("simkl_scrobble_stop" if event == "media.stop" else "simkl_sync_history")
