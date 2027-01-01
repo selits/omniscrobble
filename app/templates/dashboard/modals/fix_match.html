@@ -29,6 +29,7 @@
 
             <form id="fix-match-form" onsubmit="event.preventDefault();submitFixMatchResend();" class="u-display-flex u-flex-direction-column u-gap-10px u-margin-0">
                 <input type="hidden" id="fix-match-event-id" value="" />
+                <input type="hidden" id="fix-match-queue-item-id" value="" />
                 <input type="hidden" id="fix-match-orig-title" value="" />
                 <input type="hidden" id="fix-match-orig-show-title" value="" />
                 <input type="hidden" id="fix-match-orig-year" value="" />
@@ -100,6 +101,11 @@
                 <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-main u-cursor-pointer">
                     <input type="checkbox" id="fix-match-remember" />
                     <span id="fix-match-remember-label">Remember this mapping for future episodes</span>
+                </label>
+
+                <label class="u-display-flex u-align-items-center u-gap-6px u-font-size-12px u-color-text-main u-cursor-pointer">
+                    <input type="checkbox" id="fix-match-cowatch" />
+                    <span>Also re-send to eligible household / Co-Watch profiles</span>
                 </label>
 
                 <div>

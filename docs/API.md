@@ -2,7 +2,7 @@
 
 This document provides the complete API reference for **Omniscrobble**, including HTTP methods, paths, authorization requirements, payload structures, and sample responses.
 
-The application registers **228 method/path operations across 192 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
+The application registers **229 method/path operations across 193 unique paths**. This count includes compatibility aliases and asset endpoints, and excludes FastAPI's automatic documentation/schema routes. Query parameters do not count as separate paths.
 
 <p align="center">
   <a href="../README.md"><b>Overview</b></a> •
@@ -343,8 +343,9 @@ the queue worker once its five-minute hold for live dispatch expires.
 
 | Endpoint | Method | Auth | Description |
 | --- | :---: | :---: | --- |
-| **`/api/queue/items`** | `GET` | Admin | **Inspect Queue** returns `items` and `has_more`. Use `status=all\|pending\|processing\|failed\|confirm_required`, `limit=50` (maximum 100), and `offset=0`. Rows include a masked profile, operation, retry count, safe error category, creation time, and the next worker check when available. Privacy-held viewing rows return a generic label and action availability. |
-| **`/api/queue/items/{item_id}/retry`** | `POST` | Admin + CSRF for cookie auth | **Retry One Queue Item** requeues an eligible failed item. History operations require JSON `{"confirm_duplicate_history": true}`. Live Trakt and Simkl completion rows rejected with HTTP 401 or 403 can be retried after reauthorization. A live Trakt or Simkl completion interrupted before ingestion creates its Activity entry can be retried by queue item ID after its lease expires. Privacy holds, ineligible failures and missing confirmation return `409`. |
+| **`/api/queue/items`** | `GET` | Admin | **Inspect Queue** returns `items` and `has_more`. Use `status=all\|pending\|processing\|failed\|confirm_required\|repair_required`, `limit=50` (maximum 100), and `offset=0`. Rows include a masked profile, operation, retry count, safe error category, creation time, `watched_at` when retained, `can_repair`/`can_retry` flags, and the next worker check when available. Privacy-held viewing rows return a generic label and action availability. |
+| **`/api/queue/items/{item_id}/retry`** | `POST` | Admin + CSRF for cookie auth | **Retry One Queue Item** requeues an eligible failed item. History operations require JSON `{"confirm_duplicate_history": true}`. Live Trakt and Simkl completion rows rejected with HTTP 401 or 403 can be retried after reauthorization. Rows marked `repair_required` return `409` and must be repaired via `/repair` or Fix Match. Privacy holds, ineligible failures and missing confirmation return `409`. |
+| **`/api/queue/items/{item_id}/repair`** | `POST` | Admin + CSRF for cookie auth | **Repair One Queue Item** applies a verified canonical media identity (`media_type`, `title`, `year`, `show_title`, `show_year`, `season`, `episode`, `ids`, `show_ids`, optional `confirm_unchanged`) to a failed completion row, preserves original `watched_at`, converts definitively rejected `scrobble_stop` entries to `sync_history`, and requeues the item. Unchanged identities return `409` unless `confirm_unchanged` is `true`. |
 | **`/api/queue/items/{item_id}`** | `DELETE` | Admin + CSRF for cookie auth | **Discard One Queue Item** removes a pending or failed item. A row claimed for delivery returns `409`. |
 | **`/api/queue/retry`** | `POST` | Admin | **Flush Queue**: Immediately drains pending offline items against Trakt and Simkl. If current eligibility blocks an item before its first POST, it stays pending without consuming a retry. Uncertain history writes require item-level duplicate-history confirmation. Definite rate-limit responses remain eligible for policy-checked automatic retry. |
 | **`/api/queue/clear`** | `POST` | Admin | **Purge Queue**: Clears all pending and failed offline items from the SQLite database. |

@@ -1832,6 +1832,103 @@
         "title": "NotificationTestRequest",
         "type": "object"
       },
+      "QueueItemRepairRequest": {
+        "properties": {
+          "confirm_duplicate_history": {
+            "default": false,
+            "title": "Confirm Duplicate History",
+            "type": "boolean"
+          },
+          "confirm_unchanged": {
+            "default": false,
+            "title": "Confirm Unchanged",
+            "type": "boolean"
+          },
+          "episode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode"
+          },
+          "ids": {
+            "additionalProperties": true,
+            "title": "Ids",
+            "type": "object"
+          },
+          "media_type": {
+            "enum": [
+              "movie",
+              "episode"
+            ],
+            "title": "Media Type",
+            "type": "string"
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season"
+          },
+          "show_ids": {
+            "additionalProperties": true,
+            "title": "Show Ids",
+            "type": "object"
+          },
+          "show_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Title"
+          },
+          "show_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Year"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "media_type",
+          "title"
+        ],
+        "title": "QueueItemRepairRequest",
+        "type": "object"
+      },
       "QueueItemRetryRequest": {
         "properties": {
           "confirm_duplicate_history": {
@@ -7949,7 +8046,8 @@
                 "pending",
                 "processing",
                 "failed",
-                "confirm_required"
+                "confirm_required",
+                "repair_required"
               ],
               "title": "Status",
               "type": "string"
@@ -8037,6 +8135,53 @@
           }
         },
         "summary": "Discard Queue Item"
+      }
+    },
+    "/api/queue/items/{item_id}/repair": {
+      "post": {
+        "operationId": "repair_queue_item_api_queue_items__item_id__repair_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueItemRepairRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Repair Queue Item"
       }
     },
     "/api/queue/items/{item_id}/retry": {

@@ -33,6 +33,7 @@ from app.services.result_normalizer import (
     DeliveryState,
     RetryDisposition,
     delivery_outcome,
+    is_definite_identity_rejection,
     normalize_result,
     trakt_history_result,
     trakt_rating_result,
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
     from app.metrics import MetricsRegistry
     from app.services.automation_rules import AutomationRulesManager
     from app.services.cowatch_manager import CowatchManager
+    from app.services.identity_resolver import MediaIdentityResolver
     from app.services.loop_prevention import LoopPreventionManager
     from app.services.match_override_manager import MatchOverrideManager
     from app.services.multi_tracker import MultiTrackerManager
@@ -139,6 +141,7 @@ class MediaEventProcessor:
     record_queue_delivery: Callable[[str, str, int, str, str, int], None]
     refresh_plex_terminal_progress: Callable[[ParsedMedia], Awaitable[PlexTerminalProgress]] | None = None
     match_override_mgr: MatchOverrideManager | None = None
+    identity_resolver: MediaIdentityResolver | None = None
     on_media_completed: Callable[[ParsedMedia], Coroutine[Any, Any, Any]] | None = None
 
     record_webhook_request: bool = True
@@ -501,6 +504,7 @@ class MediaEventProcessor:
             self._publish_trace(bypass_trace)
             return {"status": "skipped", "reason": decision[1], "rule": evaluation.get("matched_rule")}
         trace = build_base_trace(source=source_label)
+        applied_override: dict[str, Any] | None = None
         if self.match_override_mgr is not None:
             parsed, applied_override = self.match_override_mgr.apply_to_media(parsed, record_hit=False)
             if applied_override is not None and self.multi_tracker.eligibility.live_viewing(parsed).eligible:
@@ -512,6 +516,10 @@ class MediaEventProcessor:
                         f"Applied catalog override {str(applied_override.get('id') or '')[:8]}",
                     )
                 )
+        if self.identity_resolver is not None and (
+            applied_override is not None or self.multi_tracker.eligibility.live_viewing(parsed).eligible
+        ):
+            parsed = await self.identity_resolver.resolve(parsed, override_applied=applied_override is not None)
         if progress_step is not None:
             trace.append(progress_step)
         trace.append(build_automation_rule_step(evaluation))
@@ -715,6 +723,7 @@ class MediaEventProcessor:
                     parsed,
                     username=route_queue_username,
                     source_service=source_service,
+                    watched_at=watched_at,
                     on_interrupted=remember_trakt_interruption,
                 ) as item_id:
                     trakt_reserved = True
@@ -759,15 +768,20 @@ class MediaEventProcessor:
                         op_kind = "watch_history" if completion.eligible else "realtime_playback"
                         self.create_task(record_recovery("trakt", "primary", op_kind))
                 rejected = completion.eligible and self._definitely_rejected_completion(trakt_result)
-                released_rejection = (
-                    rejected
-                    and selected == ["trakt"]
-                    and not profiles
-                    and not self.settings_mgr.is_multi_server_mirroring_enabled()
+                identity_rejection = completion.eligible and is_definite_identity_rejection(trakt_result)
+                trakt_only = (
+                    selected == ["trakt"] and not profiles and not self.settings_mgr.is_multi_server_mirroring_enabled()
                 )
+                released_rejection = rejected and trakt_only
                 if released_rejection:
+                    # Keep definite identity rejections in the queue for Fix Match repair;
+                    # only discard non-identity 4xx rejections. Always release the playback
+                    # claim so a subsequent valid completion can succeed.
                     if trakt_retry is not None:
-                        self.queue_mgr.discard_item(trakt_retry.item_id)
+                        if identity_rejection:
+                            queued_item_ids.append(trakt_retry.item_id)
+                        else:
+                            self.queue_mgr.discard_item(trakt_retry.item_id)
                     self.playback_mgr.release_rejected_completion(parsed)
                 elif trakt_retry is not None:
                     queued_item_ids.append(trakt_retry.item_id)
@@ -1167,17 +1181,22 @@ class MediaEventProcessor:
                 return {"status": "ignored", "reason": bypass_reason}
 
         trace = build_base_trace(source=source_label)
+        applied_override_legacy: dict[str, Any] | None = None
         if self.match_override_mgr is not None:
-            parsed, applied_override = self.match_override_mgr.apply_to_media(parsed, record_hit=False)
-            if applied_override is not None and self.multi_tracker.eligibility.live_viewing(parsed).eligible:
-                self.match_override_mgr.record_hit(str(applied_override["id"]))
+            parsed, applied_override_legacy = self.match_override_mgr.apply_to_media(parsed, record_hit=False)
+            if applied_override_legacy is not None and self.multi_tracker.eligibility.live_viewing(parsed).eligible:
+                self.match_override_mgr.record_hit(str(applied_override_legacy["id"]))
                 trace.append(
                     make_trace_step(
                         "match_override",
                         "pass",
-                        f"Applied catalog override {str(applied_override.get('id') or '')[:8]}",
+                        f"Applied catalog override {str(applied_override_legacy.get('id') or '')[:8]}",
                     )
                 )
+        if self.identity_resolver is not None and (
+            applied_override_legacy is not None or self.multi_tracker.eligibility.live_viewing(parsed).eligible
+        ):
+            parsed = await self.identity_resolver.resolve(parsed, override_applied=applied_override_legacy is not None)
         trace_plex_progress = (
             endpoint_name == "webhook"
             and incoming.server_type == "plex"
@@ -1475,6 +1494,7 @@ class MediaEventProcessor:
                     parsed,
                     username=queue_username,
                     source_service=source_service,
+                    watched_at=watched_at,
                     on_interrupted=remember_interruption,
                 ) as item_id:
                     response: dict[str, Any] = await getattr(active_client, completion_event_type)(completion_payload)
@@ -1893,7 +1913,12 @@ class MediaEventProcessor:
                     if self.multi_tracker.eligibility.live_viewing(parsed).eligible:
                         self.record_watch_stat(parsed)
                 else:
-                    self.queue_mgr.discard_item(rejected_completion)
+                    # Keep definite identity rejections in the queue for Fix Match repair;
+                    # still release the playback claim so a later valid completion can succeed.
+                    if is_definite_identity_rejection(delivery):
+                        queued_item_ids.append(rejected_completion)
+                    else:
+                        self.queue_mgr.discard_item(rejected_completion)
                     self.playback_mgr.release_rejected_completion(parsed)
                     released_rejection = True
 

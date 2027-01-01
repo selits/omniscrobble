@@ -1392,7 +1392,7 @@ class DemoManager:
             },
         ]
 
-    def get_demo_diagnostics_bundle(self, app_version: str = "4.8.0") -> dict[str, Any]:
+    def get_demo_diagnostics_bundle(self, app_version: str = "4.9.0") -> dict[str, Any]:
         """Return a synthetic, secret-free diagnostic support bundle for Demo Mode."""
         now = datetime.datetime.fromtimestamp(self._clock(), datetime.timezone.utc)
         return {

@@ -156,6 +156,7 @@ async def execute_cowatch_sync(
                 username=user,
                 event_id=event_id,
                 source_service=source_service,
+                watched_at=watched_at_ts,
                 on_interrupted=report_retry,
                 household=True,
             ) as item_id:
@@ -166,7 +167,9 @@ async def execute_cowatch_sync(
                 except Exception as exc:
                     retry = self.queue_mgr.finish_live_completion("sync_history", item_id, interrupted=True)
                     return {"status": "error", "error": self.log_mgr.sanitize_line(str(exc))}, False, retry
-                retry = self.queue_mgr.finish_live_completion("sync_history", item_id, normalized)
+                retry = self.queue_mgr.finish_live_completion(
+                    "sync_history", item_id, normalized, retain_rejection=True
+                )
                 return normalized, normalized is not candidate, retry
 
         result, unmatched, retry = await send_with_eligibility(
@@ -179,7 +182,9 @@ async def execute_cowatch_sync(
     async def sync_household_history(user: str, client: TraktClient) -> str:
         response, unmatched, retry = await send_household_history(trakt_payload(), user, client)
         if unmatched and parsed.media_type == "episode" and parsed.ids:
-            # A definitive no-add result allows the show/season/episode matcher.
+            # Discard the superseded episode-ID rejection before running the show/season/episode fallback.
+            if retry is not None:
+                self.queue_mgr.discard_item(retry.item_id)
             fallback_media = parsed.model_copy(update={"ids": {}})
             payload = fallback_media.to_trakt_history_payload(watched_at=watched_at_ts)
             response, unmatched, retry = await send_household_history(payload, user, client)

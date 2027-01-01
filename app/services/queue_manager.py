@@ -30,6 +30,7 @@ from app.services.operation_conversion import LegacyQueueOperation, from_queue_r
 from app.services.result_normalizer import (
     RetryDisposition,
     delivery_outcome,
+    is_definite_identity_rejection,
     normalize_result,
     trakt_history_confirmed,
     trakt_history_result,
@@ -80,6 +81,101 @@ def _is_live_completion(event_type: str, eligibility: Any) -> bool:
         and isinstance(eligibility, dict)
         and eligibility.get("live_completion") is True
     )
+
+
+def _derived_failed_status(event_type: str, raw_payload: str) -> str:
+    """Derive UI/inspector subtype from raw SQLite ``status='failed'`` row."""
+    _, eligibility = _decode_queue_payload(raw_payload)
+    if isinstance(eligibility, dict) and eligibility.get("failure_class") == "identity_repair_required":
+        return "repair_required"
+    if str(event_type) in DUPLICATE_SENSITIVE_EVENT_TYPES:
+        return "confirm_required"
+    return "failed"
+
+
+def _completion_identity_signature(payload: Any) -> tuple[Any, ...]:
+    """Extract a canonical comparable identity tuple from a Trakt or Simkl payload."""
+    if not isinstance(payload, dict):
+        return ()
+    item: dict[str, Any] | None = None
+    kind = ""
+    season: Any = None
+    episode: Any = None
+    extra_show_ids: dict[str, Any] = {}
+    if isinstance(payload.get("movie"), dict):
+        kind, item = "movie", payload["movie"]
+    elif isinstance(payload.get("show"), dict):
+        kind, item = "episode" if isinstance(payload.get("episode"), dict) else "show", payload["show"]
+        if isinstance(payload.get("episode"), dict):
+            ep = payload["episode"]
+            season = ep.get("season")
+            episode = ep.get("number")
+            if isinstance(ep.get("ids"), dict):
+                extra_show_ids = ep["ids"]
+    elif isinstance(payload.get("episode"), dict):
+        kind, item = "episode", payload["episode"]
+        season = item.get("season")
+        episode = item.get("number")
+    elif isinstance(payload.get("media"), dict):
+        media = payload["media"]
+        kind = str(media.get("media_type") or "")
+        item = media
+        season = media.get("season")
+        episode = media.get("episode")
+        if isinstance(media.get("show_ids"), dict):
+            extra_show_ids = media["show_ids"]
+    else:
+        for bucket, k in (("movies", "movie"), ("shows", "show"), ("episodes", "episode")):
+            entries = payload.get(bucket)
+            if isinstance(entries, list) and entries and isinstance(entries[0], dict):
+                kind, item = k, entries[0]
+                if k == "show":
+                    seasons = item.get("seasons")
+                    if isinstance(seasons, list) and seasons and isinstance(seasons[0], dict):
+                        s0 = seasons[0]
+                        season = s0.get("number")
+                        eps = s0.get("episodes")
+                        if isinstance(eps, list) and eps and isinstance(eps[0], dict):
+                            episode = eps[0].get("number")
+                            kind = "episode"
+                break
+    if item is None:
+        return ()
+    raw_ids = item.get("ids")
+    id_map: dict[str, Any] = raw_ids if isinstance(raw_ids, dict) else {}
+    norm_ids = tuple(sorted((str(k).lower(), str(v).lower()) for k, v in id_map.items() if v is not None and v != ""))
+    norm_show_ids = tuple(
+        sorted((str(k).lower(), str(v).lower()) for k, v in extra_show_ids.items() if v is not None and v != "")
+    )
+    title = str(item.get("show_title") if kind == "episode" else item.get("title") or "").strip().casefold()
+    year = item.get("show_year") if kind == "episode" else item.get("year")
+    if season is None:
+        season = item.get("season")
+    if episode is None:
+        episode = item.get("episode")
+    return (kind, title, year, norm_ids, norm_show_ids, season, episode)
+
+
+def _extract_nested_watched_at(payload: dict[str, Any]) -> str | None:
+    """Find an existing ``watched_at`` timestamp inside Trakt/Simkl history payloads."""
+    if isinstance(payload.get("watched_at"), str) and payload["watched_at"].strip():
+        return str(payload["watched_at"]).strip()
+    for bucket in ("movies", "episodes", "shows"):
+        entries = payload.get(bucket)
+        if not isinstance(entries, list) or not entries or not isinstance(entries[0], dict):
+            continue
+        first = entries[0]
+        if isinstance(first.get("watched_at"), str) and first["watched_at"].strip():
+            return str(first["watched_at"]).strip()
+        if bucket == "shows":
+            seasons = first.get("seasons")
+            if isinstance(seasons, list) and seasons and isinstance(seasons[0], dict):
+                eps = seasons[0].get("episodes")
+                if isinstance(eps, list) and eps and isinstance(eps[0], dict):
+                    ep_wa = eps[0].get("watched_at")
+                    if isinstance(ep_wa, str) and ep_wa.strip():
+                        return ep_wa.strip()
+    return None
 
 
 def _shares_primary_tokens(client: Any, primary_client: Any) -> bool:
@@ -333,6 +429,7 @@ class QueueManager:
         household: bool = False,
         prepared_completion_id: str | None = None,
         require_item_confirmation: bool = False,
+        watched_at: str | None = None,
     ) -> int:
         """Insert a failed event into the offline retry queue."""
         if status not in {"pending", "failed"}:
@@ -365,11 +462,18 @@ class QueueManager:
                 queue_payload[ELIGIBILITY_MEDIA_KEY]["require_filter_evidence"] = True
             if require_item_confirmation:
                 queue_payload[ELIGIBILITY_MEDIA_KEY]["require_item_confirmation"] = True
+            if watched_at:
+                queue_payload[ELIGIBILITY_MEDIA_KEY]["watched_at"] = watched_at
             source_context = json.dumps(
                 source_facts_from_media(eligibility_media, service=source_service, occurred_at=occurred_at)
             )
-        elif require_item_confirmation:
-            queue_payload[ELIGIBILITY_MEDIA_KEY] = {"require_item_confirmation": True}
+        elif require_item_confirmation or watched_at:
+            meta_env: dict[str, Any] = {}
+            if require_item_confirmation:
+                meta_env["require_item_confirmation"] = True
+            if watched_at:
+                meta_env["watched_at"] = watched_at
+            queue_payload[ELIGIBILITY_MEDIA_KEY] = meta_env
         payload_str = json.dumps(queue_payload)
         now = int(self._clock())
         with self._get_connection() as conn:
@@ -414,6 +518,8 @@ class QueueManager:
                     "season",
                     "episode",
                     "ids",
+                    "show_ids",
+                    "ids_scope",
                     "progress",
                 },
             ),
@@ -508,6 +614,7 @@ class QueueManager:
                 occurred_at=watched_at if household_profile is None else None,
                 on_interrupted=on_interrupted,
                 household=household_profile is not None,
+                watched_at=watched_at,
             )
         with reservation as item_id:
             try:
@@ -516,7 +623,9 @@ class QueueManager:
                 response = {"status": "error", "error": self.sanitize_error(str(exc)), "interrupted": True}
                 retry = self.finish_live_completion(event_type, item_id, interrupted=True, claimed_at=claimed_at)
                 return response, retry
-            return response, self.finish_live_completion(event_type, item_id, response, claimed_at=claimed_at)
+            return response, self.finish_live_completion(
+                event_type, item_id, response, retain_rejection=True, claimed_at=claimed_at
+            )
 
     @contextmanager
     def reserve_live_completion(
@@ -529,6 +638,7 @@ class QueueManager:
         event_id: str | None = None,
         source_service: str | None = None,
         occurred_at: TimeValue | None = None,
+        watched_at: str | None = None,
         on_interrupted: Callable[[LiveCompletionRetry], None] | None = None,
         household: bool = False,
     ) -> Iterator[int]:
@@ -544,6 +654,7 @@ class QueueManager:
             live_completion=True,
             in_flight=True,
             household=household,
+            watched_at=watched_at,
         )
         with self._track_live_completion(event_type, item_id, on_interrupted) as reserved:
             yield reserved
@@ -579,6 +690,7 @@ class QueueManager:
     ) -> LiveCompletionRetry | None:
         outcome = delivery_outcome(response, duplicate_sensitive=True, interrupted=interrupted)
         provider = "Simkl" if event_type in SIMKL_QUEUE_EVENT_TYPES else "Trakt"
+        identity_rejection = (not interrupted) and is_definite_identity_rejection(response)
         reason = ""
         if outcome.retry == RetryDisposition.AUTOMATIC:
             reason = f"HTTP 429: {provider} rate limited the completion. Saved for automatic retry."
@@ -586,6 +698,9 @@ class QueueManager:
             reason = f"Outcome uncertain after {provider} delivery; retry may duplicate watch history."
         elif outcome.status_code in {401, 403}:
             reason = f"HTTP {outcome.status_code}: {provider} authorization failed. Reauthorize before retrying."
+        elif identity_rejection:
+            code_part = f"HTTP {outcome.status_code}: " if outcome.status_code is not None else ""
+            reason = f"{code_part}{provider} did not match the media item. Fix Match required."
         elif retain_rejection and outcome.legacy_state == "failed" and outcome.status_code is not None:
             if 400 <= outcome.status_code < 500:
                 reason = f"HTTP {outcome.status_code}: {provider} rejected the completion."
@@ -598,11 +713,31 @@ class QueueManager:
                 )
                 conn.commit()
                 return None
-            cursor = conn.execute(
-                """UPDATE queued_events SET status = ?, last_error = ?, claimed_at = NULL
-                   WHERE id = ? AND status = 'processing' AND claimed_at = COALESCE(?, created_at)""",
-                (outcome.queue_status, reason, item_id, claimed_at),
-            )
+            if identity_rejection:
+                existing = conn.execute(
+                    """SELECT payload FROM queued_events
+                       WHERE id = ? AND status = 'processing' AND claimed_at = COALESCE(?, created_at)""",
+                    (item_id, claimed_at),
+                ).fetchone()
+                if not existing:
+                    return None
+                raw_payload, eligibility = _decode_queue_payload(existing["payload"])
+                meta_env = dict(eligibility) if isinstance(eligibility, dict) else {}
+                meta_env["failure_class"] = "identity_repair_required"
+                meta_env["retry_disposition"] = "repair_identity"
+                meta_env["rejection_reason"] = self.sanitize_error(reason)
+                updated_payload = json.dumps({**raw_payload, ELIGIBILITY_MEDIA_KEY: meta_env})
+                cursor = conn.execute(
+                    """UPDATE queued_events SET status = ?, last_error = ?, payload = ?, claimed_at = NULL
+                       WHERE id = ? AND status = 'processing' AND claimed_at = COALESCE(?, created_at)""",
+                    (outcome.queue_status, reason, updated_payload, item_id, claimed_at),
+                )
+            else:
+                cursor = conn.execute(
+                    """UPDATE queued_events SET status = ?, last_error = ?, claimed_at = NULL
+                       WHERE id = ? AND status = 'processing' AND claimed_at = COALESCE(?, created_at)""",
+                    (outcome.queue_status, reason, item_id, claimed_at),
+                )
             conn.commit()
             if not cursor.rowcount:
                 return None
@@ -709,6 +844,8 @@ class QueueManager:
                 return "unsupported"
             last_error = str(row["last_error"] or "").lower()
             _, eligibility = _decode_queue_payload(row["payload"])
+            if isinstance(eligibility, dict) and eligibility.get("failure_class") == "identity_repair_required":
+                return "repair_required"
             can_retry_after_reauth = _is_live_completion(event_type, eligibility) and (
                 re.match(r"^http (401|403)\b", last_error) is not None
                 or last_error in {"unauthorized", "forbidden", "authentication failed (token refresh failed)"}
@@ -758,6 +895,94 @@ class QueueManager:
         self._notify_change()
         return "queued"
 
+    def repair_failed_item(
+        self,
+        item_id: int,
+        *,
+        media: ParsedMedia,
+        event_id: str | None = None,
+        confirm_unchanged: bool = False,
+        confirm_duplicate_history: bool = False,
+    ) -> str:
+        """Apply a verified canonical identity to a failed completion and requeue it.
+
+        Preserves original ``watched_at`` provenance and converts definitively
+        rejected ``scrobble_stop`` entries to ``sync_history`` so Trakt records
+        the original watch timestamp safely. Never blind-retries an unchanged
+        rejected payload unless ``confirm_unchanged=True``, and requires
+        ``confirm_duplicate_history=True`` for non-``identity_repair_required``
+        rows (whose prior delivery outcome may be uncertain).
+        """
+        with self._get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT event_type, status, event_id, payload, source_context FROM queued_events WHERE id = ?",
+                (item_id,),
+            ).fetchone()
+            if not row or (event_id is not None and row["event_id"] != event_id):
+                return "not_found"
+            if row["status"] != "failed":
+                return "not_failed"
+            event_type = str(row["event_type"])
+            if event_type not in DUPLICATE_SENSITIVE_EVENT_TYPES:
+                return "unsupported"
+
+            old_payload, eligibility = _decode_queue_payload(row["payload"])
+            meta_env = dict(eligibility) if isinstance(eligibility, dict) else {}
+            if meta_env.get("failure_class") != "identity_repair_required" and not confirm_duplicate_history:
+                return "confirmation_required"
+
+            # Resolve original watched_at without inventing a new timestamp.
+            original_watched_at: str | None = None
+            raw_meta_wa = meta_env.get("watched_at")
+            if isinstance(raw_meta_wa, str) and raw_meta_wa.strip():
+                original_watched_at = raw_meta_wa.strip()
+            if not original_watched_at:
+                original_watched_at = _extract_nested_watched_at(old_payload)
+            if not original_watched_at and row["source_context"]:
+                try:
+                    sc = json.loads(row["source_context"])
+                except (TypeError, ValueError):
+                    sc = None
+                if isinstance(sc, dict) and isinstance(sc.get("occurred_at"), str) and sc["occurred_at"].strip():
+                    original_watched_at = sc["occurred_at"].strip()
+            if not original_watched_at:
+                return "missing_watched_at"
+
+            # Build the repaired destination payload.
+            if event_type in SIMKL_QUEUE_EVENT_TYPES:
+                new_event_type = "simkl_sync_history"
+                new_payload = self._simkl_completion_payload(media, original_watched_at)
+            else:
+                new_event_type = "sync_history"
+                new_payload = media.to_trakt_history_payload(watched_at=original_watched_at)
+
+            # Reject blind retries of an identical rejected identity unless explicitly confirmed.
+            if not confirm_unchanged and _completion_identity_signature(old_payload) == _completion_identity_signature(
+                new_payload
+            ):
+                return "unchanged_identity"
+
+            meta_env["media_type"] = media.media_type
+            meta_env["failure_class"] = "repaired"
+            meta_env["retry_disposition"] = "repaired_identity"
+            meta_env["identity_repaired"] = True
+            meta_env["repaired_from_event_type"] = event_type
+            meta_env["watched_at"] = original_watched_at
+            meta_env.pop("rejection_reason", None)
+            new_payload[ELIGIBILITY_MEDIA_KEY] = meta_env
+
+            conn.execute(
+                """UPDATE queued_events
+                   SET event_type = ?, payload = ?, status = 'pending',
+                       retry_count = 0, last_error = '', claimed_at = NULL
+                   WHERE id = ?""",
+                (new_event_type, json.dumps(new_payload), item_id),
+            )
+            conn.commit()
+        self._notify_change()
+        return "queued"
+
     def discard_item(self, item_id: int) -> bool:
         """Discard one outstanding item if a delivery worker has not claimed it."""
         with self._get_connection() as conn:
@@ -770,6 +995,72 @@ class QueueManager:
         if removed:
             self._notify_change()
         return removed
+
+    def mark_identity_repair_required(self, item_id: int, reason: str) -> None:
+        """Tag a failed completion row as requiring identity repair (Fix Match)."""
+        sanitized = self.sanitize_error(reason)
+        with self._get_connection() as conn:
+            row = conn.execute("SELECT payload FROM queued_events WHERE id = ?", (item_id,)).fetchone()
+            if not row:
+                return
+            raw_payload, eligibility = _decode_queue_payload(row["payload"])
+            meta_env = dict(eligibility) if isinstance(eligibility, dict) else {}
+            meta_env["failure_class"] = "identity_repair_required"
+            meta_env["retry_disposition"] = "repair_identity"
+            meta_env["rejection_reason"] = sanitized
+            updated = json.dumps({**raw_payload, ELIGIBILITY_MEDIA_KEY: meta_env})
+            conn.execute(
+                "UPDATE queued_events SET status = 'failed', last_error = ?, payload = ?, claimed_at = NULL "
+                "WHERE id = ?",
+                (sanitized, updated, item_id),
+            )
+            conn.commit()
+        self._notify_change()
+
+    def resolve_repaired_event_items(
+        self,
+        event_id: str,
+        *,
+        trackers: set[str],
+        include_household: bool = False,
+        household_usernames: set[str] | None = None,
+        household_trackers: set[str] | None = None,
+    ) -> int:
+        """Remove failed ``identity_repair_required`` queue rows superseded by a successful Fix Match delivery."""
+        if not event_id or (not trackers and not include_household):
+            return 0
+        removed_ids: list[int] = []
+        with self._get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            rows = conn.execute(
+                "SELECT id, username, event_type, payload FROM queued_events WHERE event_id = ? AND status = 'failed'",
+                (event_id,),
+            ).fetchall()
+            for row in rows:
+                _, eligibility = _decode_queue_payload(row["payload"])
+                if not isinstance(eligibility, dict) or eligibility.get("failure_class") != "identity_repair_required":
+                    continue
+                is_hh = eligibility.get("household") is True
+                event_type = str(row["event_type"])
+                is_simkl = event_type in SIMKL_QUEUE_EVENT_TYPES
+                tracker_name = "simkl" if is_simkl else "trakt"
+                if is_hh:
+                    if not include_household:
+                        continue
+                    if household_trackers is not None and tracker_name not in household_trackers:
+                        continue
+                    if household_usernames is not None and str(row["username"]) not in household_usernames:
+                        continue
+                    removed_ids.append(int(row["id"]))
+                elif tracker_name in trackers:
+                    removed_ids.append(int(row["id"]))
+            if removed_ids:
+                placeholders = ", ".join("?" for _ in removed_ids)
+                conn.execute(f"DELETE FROM queued_events WHERE id IN ({placeholders})", removed_ids)
+            conn.commit()
+        if removed_ids:
+            self._notify_change()
+        return len(removed_ids)
 
     def claim_pending(
         self,
@@ -992,21 +1283,43 @@ class QueueManager:
 
     def list_inspectable_items(self, status: str, limit: int, offset: int) -> list[dict[str, Any]]:
         """Page through outstanding queue records for the admin inspector."""
-        history = sorted(DUPLICATE_SENSITIVE_EVENT_TYPES)
-        placeholders = ", ".join("?" for _ in history)
         with self._get_connection() as conn:
-            rows = conn.execute(
-                f"""
-                SELECT id, username, event_type, payload, created_at, retry_count, last_error, status,
-                       event_id, source_context
-                FROM queued_events
-                WHERE status IN ('pending', 'processing', 'failed')
-                    AND (? = 'all' OR CASE WHEN status = 'failed' AND event_type IN ({placeholders})
-                        THEN 'confirm_required' ELSE status END = ?)
-                ORDER BY id DESC LIMIT ? OFFSET ?
-                """,
-                (status, *history, status, limit, offset),
-            ).fetchall()
+            if status == "all":
+                rows = conn.execute(
+                    """
+                    SELECT id, username, event_type, payload, created_at, retry_count, last_error, status,
+                           event_id, source_context
+                    FROM queued_events
+                    WHERE status IN ('pending', 'processing', 'failed')
+                    ORDER BY id DESC LIMIT ? OFFSET ?
+                    """,
+                    (limit, offset),
+                ).fetchall()
+            elif status in {"pending", "processing"}:
+                rows = conn.execute(
+                    """
+                    SELECT id, username, event_type, payload, created_at, retry_count, last_error, status,
+                           event_id, source_context
+                    FROM queued_events
+                    WHERE status = ?
+                    ORDER BY id DESC LIMIT ? OFFSET ?
+                    """,
+                    (status, limit, offset),
+                ).fetchall()
+            else:
+                # Filter derived failed subtypes (failed, confirm_required, repair_required) safely in Python
+                # while keeping raw SQLite status='failed' for v4.8.0 rollback compatibility.
+                candidates = conn.execute(
+                    """
+                    SELECT id, username, event_type, payload, created_at, retry_count, last_error, status,
+                           event_id, source_context
+                    FROM queued_events
+                    WHERE status = 'failed'
+                    ORDER BY id DESC
+                    """
+                ).fetchall()
+                matched = [r for r in candidates if _derived_failed_status(r["event_type"], r["payload"]) == status]
+                rows = matched[offset : offset + limit]
         return [self._item_from_row(row, True, True) for row in rows]
 
     def _item_from_row(
@@ -1073,9 +1386,7 @@ class QueueManager:
         oldest_pending_age_minutes = 0.0
         try:
             with self._get_connection() as conn:
-                rows = conn.execute(
-                    "SELECT event_type, COUNT(*) as cnt FROM queued_events WHERE status = 'failed' GROUP BY event_type"
-                ).fetchall()
+                rows = conn.execute("SELECT event_type, payload FROM queued_events WHERE status = 'failed'").fetchall()
                 if include_stale:
                     oldest_row = conn.execute(
                         "SELECT MIN(created_at) as oldest FROM queued_events WHERE status IN ('pending', 'processing')"
@@ -1097,17 +1408,22 @@ class QueueManager:
             return empty
         failed = 0
         confirm_required = 0
+        repair_required = 0
         for row in rows:
-            count = int(row["cnt"])
-            if str(row["event_type"]) in DUPLICATE_SENSITIVE_EVENT_TYPES:
-                confirm_required += count
+            derived = _derived_failed_status(row["event_type"], row["payload"])
+            if derived == "repair_required":
+                repair_required += 1
+            elif derived == "confirm_required":
+                confirm_required += 1
             else:
-                failed += count
+                failed += 1
         result: dict[str, Any] = {
             "failed": failed,
             "confirm_required": confirm_required,
-            "total": failed + confirm_required,
+            "total": failed + confirm_required + repair_required,
         }
+        if repair_required > 0:
+            result["repair_required"] = repair_required
         if include_stale:
             result.update(
                 {
@@ -1886,6 +2202,14 @@ async def process_queue(
                 logger.warning(
                     "Queued event %s (%s) returned an error: %s", item_id, event_type, queue_mgr.sanitize_error(reason)
                 )
+                if event_type in DUPLICATE_SENSITIVE_EVENT_TYPES and is_definite_identity_rejection(res):
+                    provider = "Simkl" if event_type in SIMKL_QUEUE_EVENT_TYPES else "Trakt"
+                    code_part = f"HTTP {outcome.status_code}: " if outcome.status_code is not None else ""
+                    repair_reason = f"{code_part}{provider} did not match the media item. Fix Match required."
+                    queue_mgr.mark_identity_repair_required(item_id, repair_reason)
+                    report("failed", repair_reason)
+                    failed += 1
+                    continue
                 stored_error = (
                     f"HTTP {outcome.status_code}: {reason}"
                     if outcome.status_code in {401, 403} and _is_live_completion(event_type, eligibility_data)

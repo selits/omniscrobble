@@ -344,7 +344,9 @@ async def test_diagnostics_bundle_retains_simkl_rejection_after_queue_cleanup(ru
         monkeypatch.setattr(runtime.simkl, "get_client", lambda: simkl_http)
         result = await runtime.execute_simkl_scrobble(media, "scrobble_stop", "media.pause")
         assert result["status"] == "failed"
-        assert not runtime.queue_mgr.list_inspectable_items("all", limit=10, offset=0)
+        repair_rows = runtime.queue_mgr.list_inspectable_items("repair_required", limit=10, offset=0)
+        assert len(repair_rows) == 1
+        assert repair_rows[0]["event_type"] == "simkl_scrobble_stop"
 
         # A separately requested history operation can have a different provider outcome.
         history = media.model_copy(update={"event": "media.scrobble"})

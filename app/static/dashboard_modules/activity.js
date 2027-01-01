@@ -69,7 +69,9 @@
                     const row = rows.insertRow();
                     const fields = [
                         item.username ? `#${item.id} ${item.label} · ${item.username}` : item.label,
-                        item.status.replace('confirm_required', 'confirmation required'),
+                        item.status
+                            .replace('repair_required', 'identity repair required')
+                            .replace('confirm_required', 'confirmation required'),
                         item.retry_count ?? '—',
                         item.created_at ? new Date(item.created_at * 1000).toLocaleString() : '—',
                     ];
@@ -81,6 +83,28 @@
                     const actions = document.createElement('div');
                     actions.className = 'queue-inspector-actions';
                     row.insertCell().append(actions);
+                    if (item.can_repair) {
+                        const repairBtn = document.createElement('button');
+                        repairBtn.type = 'button';
+                        repairBtn.className = 'btn-sm';
+                        repairBtn.textContent = 'Fix Match';
+                        repairBtn.setAttribute('aria-label', `Fix match for queue item ${item.id}`);
+                        repairBtn.addEventListener('click', () => {
+                            if (item.event_id && (allEvents || []).some((ev) => String(ev.event_id || '') === String(item.event_id))) {
+                                openFixMatchModal(item.event_id);
+                            } else {
+                                openFixMatchWithPrefill({
+                                    eventId: item.event_id || '',
+                                    queueItemId: item.id,
+                                    mediaType: 'movie',
+                                    title: '',
+                                    watchedAt: item.watched_at || '',
+                                    subtitle: `Repair queue item #${item.id}. Original watch timestamp is preserved.`,
+                                });
+                            }
+                        });
+                        actions.append(repairBtn);
+                    }
                     for (const [label, allowed] of [['Retry', item.can_retry], ['Discard', item.can_discard]]) {
                         if (!allowed) continue;
                         const button = document.createElement('button');
@@ -628,6 +652,8 @@
             const yearValue = prefill.year !== null && prefill.year !== undefined ? String(prefill.year) : '';
 
             document.getElementById('fix-match-event-id').value = String(prefill.eventId || '');
+            const queueItemInput = document.getElementById('fix-match-queue-item-id');
+            if (queueItemInput) queueItemInput.value = prefill.queueItemId ? String(prefill.queueItemId) : '';
             document.getElementById('fix-match-orig-title').value = title;
             document.getElementById('fix-match-orig-show-title').value = showTitle;
             document.getElementById('fix-match-orig-year').value = yearValue;
@@ -648,6 +674,8 @@
             if (malInput) malInput.value = idSource.mal ? String(idSource.mal) : '';
             const rememberEl = document.getElementById('fix-match-remember');
             if (rememberEl) rememberEl.checked = Boolean(prefill.remember);
+            const cowatchEl = document.getElementById('fix-match-cowatch');
+            if (cowatchEl) cowatchEl.checked = Boolean(prefill.cowatch);
             document.getElementById('fix-match-watched-at').value = prefill.watchedAt ? String(prefill.watchedAt) : '';
             document.getElementById('fix-match-search-input').value = isEpisode ? (showTitle || title) : title;
             document.getElementById('fix-match-search-results').replaceChildren();
@@ -713,6 +741,7 @@
                 ids: idSource,
                 watchedAt: ev.timestamp || '',
                 remember: false,
+                cowatch: ['failed', 'partial'].includes(String(ev.cowatch_status?.status || '').toLowerCase()),
                 delivery: ev.tracker_delivery || {},
                 subtitle: `Originating event: ${ev.title || 'Media event'}${ev.timestamp ? ` (${ev.timestamp})` : ''}. Original watch timestamp is preserved on re-send.`,
             });
@@ -798,6 +827,7 @@
 
         async function submitFixMatchResend() {
             const eventId = document.getElementById('fix-match-event-id')?.value.trim() || '';
+            const queueItemId = document.getElementById('fix-match-queue-item-id')?.value.trim() || '';
             const mediaType = document.getElementById('fix-match-type')?.value || 'episode';
             const isEpisode = mediaType === 'episode';
             const showTitle = document.getElementById('fix-match-show-title')?.value.trim() || '';
@@ -858,6 +888,7 @@
                 watched_at: watchedAt,
                 source_event_id: eventId || undefined,
                 remember_mapping: rememberMapping,
+                cowatch: Boolean(document.getElementById('fix-match-cowatch')?.checked),
                 match_server_type: rememberMapping ? matchServerType : undefined,
                 original_title: rememberMapping && !isEpisode && origTitle ? origTitle : undefined,
                 original_show_title: rememberMapping && isEpisode && origShowTitle ? origShowTitle : undefined,
@@ -872,6 +903,35 @@
                 submitBtn.textContent = 'Re-sending...';
             }
             try {
+                if (queueItemId && !isDemo) {
+                    const repairBody = {
+                        media_type: mediaType,
+                        title: isEpisode ? (title || `Episode ${episode}`) : title,
+                        year: isEpisode ? undefined : parsedYear,
+                        show_title: isEpisode ? showTitle : undefined,
+                        show_year: isEpisode ? parsedYear : undefined,
+                        season: isEpisode ? season : undefined,
+                        episode: isEpisode ? episode : undefined,
+                        ids: isEpisode ? {} : ids,
+                        show_ids: isEpisode ? ids : {},
+                    };
+                    const repairRes = await apiFetch(`/api/queue/items/${encodeURIComponent(queueItemId)}/repair`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(repairBody),
+                    });
+                    if (!repairRes.ok) {
+                        const err = await repairRes.json().catch(() => ({}));
+                        throw new Error(err.detail || 'Could not repair this queue item.');
+                    }
+                    await loadQueueInspector();
+                    await fetchEvents();
+                    if (statusEl) {
+                        setStatusBanner(statusEl, '↻ Identity repaired and queued for retry.', { tone: 'success' });
+                    }
+                    window.setTimeout(() => closeFixMatchModal(), 900);
+                    return;
+                }
                 const url = isDemo ? '/api/scrobble/manual?demo=true' : '/api/scrobble/manual';
                 let res = await apiFetch(url, {
                     method: 'POST',
@@ -895,6 +955,9 @@
                 }
                 const state = data?.status || 'success';
                 await fetchEvents();
+                if (document.getElementById('queue-inspector')?.open) {
+                    await loadQueueInspector();
+                }
                 if (state === 'success' || state === 'queued') {
                     if (statusEl) {
                         const savedSuffix = data?.match_override_saved ? ' and saved match override.' : '.';

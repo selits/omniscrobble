@@ -124,7 +124,7 @@ from app.routes.manual import ManualScrobbleHandlers
 from app.routes.match_overrides import MatchOverrideHandlers
 from app.routes.match_overrides import create_router as create_match_overrides_router
 from app.routes.media import create_router as create_media_router
-from app.routes.queue import QueueHandlers, QueueInspectorStatus, QueueItemRetryRequest
+from app.routes.queue import QueueHandlers, QueueInspectorStatus, QueueItemRepairRequest, QueueItemRetryRequest
 from app.routes.queue import QueuePruneRequest as QueuePruneRequest
 from app.routes.queue import create_router as create_queue_router
 from app.routes.reconciliation import (
@@ -574,6 +574,13 @@ class ProductionRuntime:
         self.watch_list_mgr = self.application_services.watch_lists
         self.manual_runtime_resolver = ManualRuntimeResolver(trakt=self.trakt, tmdb=self.tmdb, clock=self.clock)
         self.match_override_mgr = self.application_services.match_overrides
+        from app.services.identity_resolver import MediaIdentityResolver
+
+        self.identity_resolver = MediaIdentityResolver(
+            plex_client=self.reverse_sync_mgr.plex,
+            trakt_client=self.trakt,
+            clock=self.clock,
+        )
         self.automation_rules_mgr = self.application_services.automation_rules
         self.compatibility_mgr = self.application_services.compatibility
         self.digest_mgr = self.application_services.digest
@@ -698,6 +705,7 @@ class ProductionRuntime:
                     "retry_event_delivery": self.retry_event_delivery,
                     "list_queue_items": self.list_queue_items,
                     "retry_queue_item": self.retry_queue_item,
+                    "repair_queue_item": self.repair_queue_item,
                     "discard_queue_item": self.discard_queue_item,
                     "trigger_queue_retry": self.trigger_queue_retry,
                     "trigger_queue_clear": self.trigger_queue_clear,
@@ -1544,6 +1552,7 @@ class ProductionRuntime:
                             else getattr(self.config, "QUEUE_SAFETY_CHECK_TIME", "")
                         )
                         ran_safety_alert = False
+                        repair_count = int(stalled.get("repair_required", 0))
                         if safety_time is not None:
                             tz_name = resolve_timezone_name(
                                 notif_settings.get("queue_safety_check_timezone")
@@ -1554,30 +1563,56 @@ class ProductionRuntime:
                             if (local_dt.hour, local_dt.minute) >= safety_time and today_key != last_safety_check_date:
                                 if has_issue:
                                     ran_safety_alert = True
-                                    delivered = await self.notifier.send_queue_stalled_alert(
-                                        stalled["failed"],
-                                        stalled["confirm_required"],
-                                        stale_pending_count=stalled["stale_pending"],
-                                        oldest_pending_age_minutes=stalled["oldest_pending_age_minutes"],
-                                        bypass_cooldown=True,
-                                    )
+                                    if repair_count > 0:
+                                        delivered = await self.notifier.send_queue_stalled_alert(
+                                            stalled["failed"],
+                                            stalled["confirm_required"],
+                                            stale_pending_count=stalled["stale_pending"],
+                                            oldest_pending_age_minutes=stalled["oldest_pending_age_minutes"],
+                                            repair_required_count=repair_count,
+                                            bypass_cooldown=True,
+                                        )
+                                    else:
+                                        delivered = await self.notifier.send_queue_stalled_alert(
+                                            stalled["failed"],
+                                            stalled["confirm_required"],
+                                            stale_pending_count=stalled["stale_pending"],
+                                            oldest_pending_age_minutes=stalled["oldest_pending_age_minutes"],
+                                            bypass_cooldown=True,
+                                        )
                                     if delivered:
                                         last_safety_check_date = today_key
                                 else:
                                     last_safety_check_date = today_key
                         if has_issue and not ran_safety_alert:
                             if stalled["stale_pending"] > 0:
-                                await self.notifier.send_queue_stalled_alert(
-                                    stalled["failed"],
-                                    stalled["confirm_required"],
-                                    stale_pending_count=stalled["stale_pending"],
-                                    oldest_pending_age_minutes=stalled["oldest_pending_age_minutes"],
-                                )
+                                if repair_count > 0:
+                                    await self.notifier.send_queue_stalled_alert(
+                                        stalled["failed"],
+                                        stalled["confirm_required"],
+                                        stale_pending_count=stalled["stale_pending"],
+                                        oldest_pending_age_minutes=stalled["oldest_pending_age_minutes"],
+                                        repair_required_count=repair_count,
+                                    )
+                                else:
+                                    await self.notifier.send_queue_stalled_alert(
+                                        stalled["failed"],
+                                        stalled["confirm_required"],
+                                        stale_pending_count=stalled["stale_pending"],
+                                        oldest_pending_age_minutes=stalled["oldest_pending_age_minutes"],
+                                    )
                             else:
-                                await self.notifier.send_queue_stalled_alert(
-                                    stalled["failed"],
-                                    stalled["confirm_required"],
-                                )
+                                if repair_count > 0:
+                                    await self.notifier.send_queue_stalled_alert(
+                                        stalled["failed"],
+                                        stalled["confirm_required"],
+                                        repair_required_count=repair_count,
+                                    )
+                                else:
+                                    await self.notifier.send_queue_stalled_alert(
+                                        stalled["failed"],
+                                        stalled["confirm_required"],
+                                    )
                     except Exception as qe:
                         self.logger.debug(
                             "Queue stalled alert check failed: %s",
@@ -3036,6 +3071,7 @@ class ProductionRuntime:
             record_queue_delivery=self.record_queue_delivery,
             refresh_plex_terminal_progress=self._refresh_plex_terminal_progress,
             match_override_mgr=self.match_override_mgr,
+            identity_resolver=self.identity_resolver,
             on_media_completed=self._watch_list_lifecycle().handle_completed_media,
             record_webhook_request=record_webhook_request,
         )
@@ -3532,6 +3568,9 @@ self.addEventListener('fetch', (event) => {{
 
     def retry_queue_item(self, item_id: int, request: Request, payload: QueueItemRetryRequest) -> Any:
         return self._queue_handlers().retry_queue_item(item_id, request, payload)
+
+    def repair_queue_item(self, item_id: int, request: Request, payload: QueueItemRepairRequest) -> Any:
+        return self._queue_handlers().repair_queue_item(item_id, request, payload)
 
     def discard_queue_item(self, item_id: int, request: Request) -> Any:
         return self._queue_handlers().discard_queue_item(item_id, request)
