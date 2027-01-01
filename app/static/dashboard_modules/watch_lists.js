@@ -86,6 +86,13 @@
         function normalizeSortTitle(title) {
             return String(title || '').trim().replace(/^(?:the|a|an)\s+/i, '').toLowerCase();
         }
+        const watchListNameCollator = new Intl.Collator(undefined, {
+            sensitivity: 'base',
+            numeric: true,
+        });
+        function compareWatchListNames(a, b) {
+            return watchListNameCollator.compare(String(a?.name ?? ''), String(b?.name ?? ''));
+        }
         function safePosterUrl(url) {
             if (typeof url !== 'string') return '';
             const trimmed = url.trim();
@@ -366,7 +373,7 @@
                     watchListRequest('/api/watch-lists'),
                     isAdmin ? watchListRequest('/api/cowatch') : Promise.resolve({status:{shows:[]}})
                 ]);
-                watchLists = data.lists || [];
+                watchLists = Array.isArray(data?.lists) ? [...data.lists].sort(compareWatchListNames) : [];
                 watchListsCanTransfer = Boolean(data.can_transfer);
                 watchListsCanRequest = Boolean(data.can_request);
                 watchListAutomationOptions = data.automation_options || ['manual'];
