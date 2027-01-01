@@ -12,6 +12,7 @@ _ROUTES = (
     ("/api/watch-lists/{list_id}", "rename_watch_list", ["PATCH"]),
     ("/api/watch-lists/{list_id}", "delete_watch_list", ["DELETE"]),
     ("/api/watch-lists/{list_id}/items", "add_watch_list_item", ["POST"]),
+    ("/api/watch-lists/{list_id}/items/batch", "add_watch_list_items_batch", ["POST"]),
     ("/api/watch-lists/{list_id}/items/order", "reorder_watch_list_items", ["PATCH"]),
     ("/api/watch-lists/{list_id}/items/{item_id}", "delete_watch_list_item", ["DELETE"]),
     ("/api/watch-lists/{list_id}/items/{item_id}", "update_watch_list_item", ["PATCH"]),

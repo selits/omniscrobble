@@ -446,3 +446,141 @@ async def test_full_backup_includes_watch_lists(tmp_path, monkeypatch, runtime):
     assert response.status_code == 200
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         assert json.loads(archive.read("data/watch_lists.json")) == {"version": 1, "lists": []}
+
+
+@pytest.mark.asyncio
+async def test_batch_add_watch_list_items_permissions_dedup_and_errors(tmp_path, monkeypatch, runtime):
+    monkeypatch.setattr(runtime.Config, "WEBHOOK_SECRET", "test-admin-secret")
+    auth = DashboardAuthManager(tmp_path / "batch_accounts.json")
+    auth.create_account("alice", "a sufficiently long password", "member")
+    auth.create_account("bob", "another sufficiently long password", "member")
+    alice_session = auth.authenticate("alice", "a sufficiently long password")
+    bob_session = auth.authenticate("bob", "another sufficiently long password")
+    assert alice_session and bob_session
+
+    def session_headers(session, *, csrf: bool = False) -> dict[str, str]:
+        headers = {"cookie": f"dashboard_session={session.session_token}; csrf_token={session.csrf_token}"}
+        if csrf:
+            headers["x-csrf-token"] = session.csrf_token
+        return headers
+
+    manager = WatchListManager(tmp_path / "batch_lists.json")
+    monkeypatch.setattr(runtime, "dashboard_auth_mgr", auth)
+    monkeypatch.setattr(runtime, "watch_list_mgr", manager)
+    overseerr = SimpleNamespace(
+        is_configured=True,
+        base_url="https://requests.example.test",
+        has_media=AsyncMock(return_value=False),
+        request_media=AsyncMock(return_value={"success": True}),
+    )
+    monkeypatch.setattr(
+        runtime,
+        "arr_bridge",
+        SimpleNamespace(
+            sonarr=SimpleNamespace(is_configured=False),
+            radarr=SimpleNamespace(is_configured=False),
+            overseerr=overseerr,
+        ),
+    )
+    monkeypatch.setattr(runtime.settings_mgr, "is_overseerr_enabled", lambda: True)
+
+    transport = httpx.ASGITransport(app=runtime.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        created = await client.post(
+            "/api/watch-lists",
+            json={"name": "Batch List"},
+            headers=session_headers(alice_session, csrf=True),
+        )
+        assert created.status_code == 200
+        list_id = created.json()["id"]
+
+        # Unauthenticated request denied
+        unauth = await client.post(
+            f"/api/watch-lists/{list_id}/items/batch",
+            json={"items": [{"title": "Arrival", "media_type": "movie"}]},
+        )
+        assert unauth.status_code == 401
+
+        # Empty items rejected with HTTP 400
+        empty = await client.post(
+            f"/api/watch-lists/{list_id}/items/batch",
+            json={"items": []},
+            headers=session_headers(alice_session, csrf=True),
+        )
+        assert empty.status_code == 400
+
+        # Missing CSRF header rejected with HTTP 403
+        no_csrf = await client.post(
+            f"/api/watch-lists/{list_id}/items/batch",
+            json={"items": [{"title": "Arrival", "media_type": "movie"}]},
+            headers=session_headers(alice_session, csrf=False),
+        )
+        assert no_csrf.status_code == 403
+
+        # Non-existent list ID rejected with HTTP 404
+        missing_list = await client.post(
+            "/api/watch-lists/does-not-exist/items/batch",
+            json={"items": [{"title": "Arrival", "media_type": "movie"}]},
+            headers=session_headers(alice_session, csrf=True),
+        )
+        assert missing_list.status_code == 404
+
+        # Over-limit (>100 items) rejected with HTTP 422
+        too_many = await client.post(
+            f"/api/watch-lists/{list_id}/items/batch",
+            json={"items": [{"title": f"Film {i}", "media_type": "movie"} for i in range(101)]},
+            headers=session_headers(alice_session, csrf=True),
+        )
+        assert too_many.status_code == 422
+
+        # Viewer denied edit access (404 per existing watch-list access policy)
+        await client.put(
+            f"/api/watch-lists/{list_id}/access",
+            json={"members": {"bob": "viewer"}},
+            headers=session_headers(alice_session, csrf=True),
+        )
+        viewer_denied = await client.post(
+            f"/api/watch-lists/{list_id}/items/batch",
+            json={"items": [{"title": "Arrival", "media_type": "movie"}]},
+            headers=session_headers(bob_session, csrf=True),
+        )
+        assert viewer_denied.status_code == 404
+
+        # Enable automation to verify batch add reports automation_skipped=True
+        await client.put(
+            f"/api/watch-lists/{list_id}/automation",
+            json={"action": "request"},
+            headers=session_headers(alice_session, csrf=True),
+        )
+
+        # Grant editor access to bob and batch-add items with duplicates & invalid item
+        await client.put(
+            f"/api/watch-lists/{list_id}/access",
+            json={"members": {"bob": "editor"}},
+            headers=session_headers(alice_session, csrf=True),
+        )
+        res = await client.post(
+            f"/api/watch-lists/{list_id}/items/batch",
+            json={
+                "items": [
+                    {"title": "Arrival", "media_type": "movie", "year": 2016, "ids": {"tmdb": 329865}},
+                    {"title": "The Expanse", "media_type": "tv", "year": 2015, "ids": {"tmdb": 63639}},
+                    # Cross-type tv/anime duplicate via matching TMDb ID
+                    {"title": "The Expanse", "media_type": "anime", "year": 2015, "ids": {"tmdb": 63639}},
+                    # Invalid item (blank title) should be reported in errors without failing valid adds
+                    {"title": "   ", "media_type": "movie"},
+                ]
+            },
+            headers=session_headers(bob_session, csrf=True),
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["added"] == 2
+        assert body["skipped_duplicates"] == 1
+        assert len(body["errors"]) == 1
+        assert body["automation_skipped"] is True
+        overseerr.request_media.assert_not_awaited()
+
+        listed = await client.get("/api/watch-lists", headers=session_headers(alice_session))
+        saved_titles = [item["title"] for item in listed.json()["lists"][0]["items"]]
+        assert saved_titles == ["Arrival", "The Expanse"]

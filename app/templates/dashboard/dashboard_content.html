@@ -27,7 +27,46 @@
                 <button id="watch-list-search-anime" class="btn-sm" onclick="searchAnimeForWatchList()">Find anime on AniList</button>
             </div>
             <div id="watch-list-search-results" class="u-display-flex u-flex-direction-column u-gap-6px u-margin-top-8px" aria-live="polite"></div>
+            <div class="wl-toolbar" role="region" aria-label="Watch list controls">
+                <div class="wl-toolbar-row">
+                    <label class="wl-sort-label">
+                        <span class="u-color-text-muted u-font-size-12px">Sort</span>
+                        <select id="wl-sort-select" aria-label="Sort watch list items" onchange="setWatchListSort(this.value)" class="u-background-bg-surface u-border-1px-solid-var-border-color u-color-text-main u-padding-6px-10px u-border-radius-6px">
+                            <option value="custom">Custom Order (Drag &amp; Drop)</option>
+                            <option value="alpha_asc">Alphabetical (A → Z)</option>
+                            <option value="alpha_desc">Alphabetical (Z → A)</option>
+                            <option value="added_desc">Date Added (Newest)</option>
+                            <option value="year_desc">Release Year (Newest)</option>
+                        </select>
+                    </label>
+                    <div class="wl-view-toggle" role="group" aria-label="Watch list layout">
+                        <button type="button" class="btn-sm wl-view-btn" data-view="list" aria-pressed="true" onclick="setWatchListView('list')">List</button>
+                        <button type="button" class="btn-sm wl-view-btn" data-view="grid" aria-pressed="false" onclick="setWatchListView('grid')">Posters</button>
+                    </div>
+                </div>
+                <div class="wl-filter-chips" role="group" aria-label="Filter watch list items">
+                    <div class="wl-chip-group" role="group" aria-label="Filter by media type">
+                        <button type="button" class="wl-chip" data-wl-media="all" aria-pressed="true" onclick="setWatchListMediaFilter('all')">All</button>
+                        <button type="button" class="wl-chip" data-wl-media="movie" aria-pressed="false" onclick="setWatchListMediaFilter('movie')">Movies</button>
+                        <button type="button" class="wl-chip" data-wl-media="tv" aria-pressed="false" onclick="setWatchListMediaFilter('tv')">Shows</button>
+                        <button type="button" class="wl-chip" data-wl-media="anime" aria-pressed="false" onclick="setWatchListMediaFilter('anime')">Anime</button>
+                    </div>
+                    <div class="wl-chip-group" role="group" aria-label="Filter by availability">
+                        <button type="button" class="wl-chip" data-wl-avail="all" aria-pressed="true" onclick="setWatchListAvailabilityFilter('all')">All availability</button>
+                        <button type="button" class="wl-chip" data-wl-avail="available" aria-pressed="false" onclick="setWatchListAvailabilityFilter('available')">Available</button>
+                        <button type="button" class="wl-chip" data-wl-avail="missing" aria-pressed="false" onclick="setWatchListAvailabilityFilter('missing')">Missing</button>
+                    </div>
+                </div>
+                <span id="wl-reorder-hint" class="wl-reorder-hint" hidden></span>
+            </div>
             <div id="watch-list-items" class="u-display-flex u-flex-direction-column u-gap-8px u-margin-top-12px"></div>
+            <div id="wl-staging-bar" class="wl-staging-bar" role="region" aria-label="Staged watch list additions" hidden>
+                <span id="wl-staging-count" aria-live="polite">0 items selected</span>
+                <div class="wl-staging-actions">
+                    <button type="button" class="btn-sm" onclick="clearWatchListStaging()">Clear</button>
+                    <button type="button" id="wl-staging-commit" class="btn-sm wl-staging-commit-btn" onclick="commitWatchListStaging()">Add 0 Items</button>
+                </div>
+            </div>
         </section>
 
         {{FIRST_RUN_WIZARD}}

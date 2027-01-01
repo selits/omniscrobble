@@ -82,14 +82,14 @@ class DigestManager:
                 "watch_time_minutes": 980,  # ~16h 20m
                 "watch_time_formatted": "16h 20m",
                 "cowatch_sessions": 5,
-                "cowatch_shows": ["Severance", "The Bear"],
+                "cowatch_shows": ["Severance", "Quantum Leap"],
                 "top_servers": {"Plex": 12, "Jellyfin": 6},
                 "top_devices": {"Apple TV 4K": 10, "Shield TV": 8},
                 "top_media": [
                     "Dune: Part Two (2024)",
                     "Severance S02E01 - Goodbye Mrs. Selvig",
                     "Gladiator II (2024)",
-                    "The Bear S03E01 - Tomorrow",
+                    "MacGyver S01E01 - Pilot",
                     "Alien: Earth S01E01 - Welcome to Earth",
                 ],
             }

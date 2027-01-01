@@ -303,7 +303,8 @@ class AnalyticsManager:
                 "top_devices": demo_devices,
                 "top_shows": [
                     {"show": "Severance", "episodes": 18, "hours": 16.5},
-                    {"show": "The Bear", "episodes": 16, "hours": 9.5},
+                    {"show": "Quantum Leap", "episodes": 16, "hours": 12.0},
+                    {"show": "MacGyver", "episodes": 14, "hours": 10.5},
                     {"show": "House of the Dragon", "episodes": 12, "hours": 13.0},
                     {"show": "Succession", "episodes": 10, "hours": 10.5},
                 ],
@@ -632,7 +633,7 @@ class AnalyticsManager:
                 ],
                 "top_shows": [
                     {"title": "Severance", "count": 6 * (2 if norm_period == "year" else 1)},
-                    {"title": "The Bear", "count": 5 * (2 if norm_period == "year" else 1)},
+                    {"title": "Quantum Leap", "count": 5 * (2 if norm_period == "year" else 1)},
                     {"title": "Andor", "count": 4 * (2 if norm_period == "year" else 1)},
                 ],
                 "top_server": "Plex",

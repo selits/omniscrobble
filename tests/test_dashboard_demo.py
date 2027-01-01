@@ -74,7 +74,7 @@ async def test_dashboard_footer_and_repo_link(runtime):
     assert resp.status_code == 200
     html = resp.text
     assert "https://github.com/selits/omniscrobble" in html
-    assert "v4.9.0" in html
+    assert "v4.10.0" in html
     assert "https://github.com/selits/omniscrobble/releases" in html
     assert "https://github.com/selits/omniscrobble#readme" in html
     assert "Auto-refresh (30s)" in html
@@ -1179,3 +1179,32 @@ def test_static_demo_contains_playback_progress_elements():
     assert 'id="stream-threshold-status"' in demo_html
     assert 'data-movie-threshold="90"' in demo_html
     assert 'data-episode-threshold="80"' in demo_html
+
+
+@pytest.mark.asyncio
+async def test_multi_tracker_hub_cards_stack_vertically_in_live_and_static_demo(runtime):
+    """Ensure live and static demo Multi-Tracker Hub cards stack vertically without ellipsis truncation."""
+    import re
+
+    client = make_async_test_client(runtime.app)
+    resp = await client.get("/?demo=true")
+    assert resp.status_code == 200
+    live_html = resp.text
+    demo_html = (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text(encoding="utf-8")
+
+    expected_trackers = ("Trakt", "Simkl", "TMDb", "AniList", "MyAnimeList", "Letterboxd")
+    for label, html_doc in (("live", live_html), ("static demo", demo_html)):
+        start = html_doc.index('id="hub-trackers-grid"')
+        end = html_doc.index("Active Trackers:", start)
+        grid_html = html_doc[start:end]
+
+        card_tags = re.findall(r'<div class="hub-tracker-item[^"]*"[^>]*>', grid_html)
+        assert len(card_tags) == 6, f"{label}: expected 6 tracker cards, got {len(card_tags)}"
+        for tag in card_tags:
+            assert "u-flex-direction-column" in tag or "flex-direction:column" in tag, (
+                f"{label}: tracker card must stack vertically: {tag}"
+            )
+
+        assert "text-overflow:ellipsis" not in grid_html, f"{label}: tracker titles must not truncate with ellipsis"
+        for name in expected_trackers:
+            assert name in grid_html, f"{label}: missing tracker card {name}"

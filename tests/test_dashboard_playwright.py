@@ -2912,3 +2912,50 @@ async def test_incognito_v2_tabs_custom_duration_rules_and_schedules(
     await expect(page.locator("#incognito-schedules-list button:has-text('Enable')")).to_be_visible()
     await page.locator("#incognito-schedules-list button:has-text('Delete')").click()
     await expect(page.locator("#incognito-schedules-list")).to_contain_text("No recurring schedules configured.")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_multi_tracker_hub_cards_do_not_truncate_or_overflow(browser: Browser) -> None:
+    """Verify static demo Multi-Tracker Hub cards never truncate titles or overflow the grid."""
+    demo_url = (Path(__file__).resolve().parent.parent / "docs" / "index.html").as_uri()
+    for width, height in ((1280, 900), (390, 844)):
+        context = await browser.new_context(viewport={"width": width, "height": height})
+        page = await context.new_page()
+        try:
+            await page.goto(demo_url, wait_until="domcontentloaded")
+            await page.locator("#tab-trackers").click()
+            cards = page.locator("#hub-trackers-grid .hub-tracker-item")
+            await expect(cards).to_have_count(6)
+            issues = await page.evaluate("""() => {
+                const grid = document.getElementById('hub-trackers-grid');
+                if (!grid) return ['missing #hub-trackers-grid'];
+                const gridRect = grid.getBoundingClientRect();
+                const problems = [];
+                for (const card of grid.querySelectorAll('.hub-tracker-item')) {
+                    const cardRect = card.getBoundingClientRect();
+                    if (cardRect.left < gridRect.left - 1 || cardRect.right > gridRect.right + 1) {
+                        problems.push(`card overflow: ${card.textContent.trim().slice(0, 30)}`);
+                    }
+                    const titleEl = card.querySelector(
+                        ':scope > div:first-child > div:first-child > div > div:first-child'
+                    );
+                    const badgeEl = card.querySelector(':scope > div:last-child > span:first-child');
+                    if (!titleEl || !badgeEl) {
+                        problems.push(`missing title or badge in ${card.textContent.trim().slice(0, 30)}`);
+                        continue;
+                    }
+                    if (titleEl.scrollWidth > titleEl.clientWidth + 1) {
+                        const label = titleEl.textContent.trim();
+                        problems.push(`title truncated: "${label}" (${titleEl.scrollWidth} > ${titleEl.clientWidth})`);
+                    }
+                    const titleRect = titleEl.getBoundingClientRect();
+                    const badgeRect = badgeEl.getBoundingClientRect();
+                    if (badgeRect.top < titleRect.bottom - 1) {
+                        problems.push(`badge overlaps title row for "${titleEl.textContent.trim()}"`);
+                    }
+                }
+                return problems;
+            }""")
+            assert issues == [], f"Viewport {width}x{height} layout issues: {issues}"
+        finally:
+            await context.close()
