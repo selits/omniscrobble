@@ -1852,42 +1852,49 @@ async def test_watch_list_create_edit_and_import_flow(
     await page.locator("#watch-list-select option").filter(has_text="Imported picks").wait_for(state="attached")
 
 
+async def _read_watch_list_options(page: Page) -> list[tuple[str, str]]:
+    pairs = await page.evaluate(
+        "() => [...document.querySelectorAll('#watch-list-select option')].map(opt => [opt.textContent, opt.value])"
+    )
+    return [(str(label), str(value)) for label, value in pairs]
+
+
+async def _reload_watch_lists_tab(page: Page) -> None:
+    await page.reload(wait_until="domcontentloaded")
+    await page.locator("#workspace-nav").wait_for(state="visible")
+    await page.wait_for_function("document.documentElement.dataset.workspacesReady === 'true'")
+    await page.locator("#tab-watch-lists").click()
+
+
+def _is_watch_lists_get_response(response) -> bool:
+    return response.request.method == "GET" and urlparse(response.url).path == "/api/watch-lists"
+
+
 @pytest.mark.asyncio(loop_scope="session")
-async def test_watch_list_selector_alphabetical_sorting_and_selection_preservation(
-    admin_dashboard_page: Page, runtime
-) -> None:
-    """Sort watch-list names A-Z with natural numbers and preserve selection by ID."""
+async def test_watch_list_selector_empty_and_single_list(admin_dashboard_page: Page, runtime) -> None:
+    """Empty and single-list baselines render expected selector state and empty message."""
     page = admin_dashboard_page
     select = page.locator("#watch-list-select")
     options = page.locator("#watch-list-select option")
 
-    async def read_options() -> list[tuple[str, str]]:
-        pairs = await page.evaluate(
-            "() => [...document.querySelectorAll('#watch-list-select option')].map(opt => [opt.textContent, opt.value])"
-        )
-        return [(str(label), str(value)) for label, value in pairs]
-
-    async def reload_watch_lists_tab() -> None:
-        await page.reload(wait_until="domcontentloaded")
-        await page.locator("#workspace-nav").wait_for(state="visible")
-        await page.wait_for_function("document.documentElement.dataset.workspacesReady === 'true'")
-        await page.locator("#tab-watch-lists").click()
-
-    # Empty and single-list baselines
     await page.locator("#tab-watch-lists").click()
     await expect(options).to_have_count(0)
     await expect(page.locator("#watch-list-items")).to_contain_text("No watch lists yet")
 
     solo = runtime.watch_list_mgr.create_list("Solo")
-    await reload_watch_lists_tab()
+    await _reload_watch_lists_tab(page)
     await expect(options).to_have_count(1)
-    assert await read_options() == [("Solo", solo["id"])]
-    runtime.watch_list_mgr.delete_list(solo["id"])
+    assert await _read_watch_list_options(page) == [("Solo", solo["id"])]
+    await expect(select).to_have_value(solo["id"])
 
-    # Seed nonalphabetical lists, case/identical duplicates, leading article, and numeric names
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_watch_list_selector_alphabetical_sorting(admin_dashboard_page: Page, runtime) -> None:
+    """Sort list names A-Z case-insensitively with natural numbers, full names, and stable ties."""
+    page = admin_dashboard_page
+    options = page.locator("#watch-list-select option")
+
     zulu = runtime.watch_list_mgr.create_list("Zulu")
-    runtime.watch_list_mgr.add_item(zulu["id"], {"title": "Zebra Movie", "media_type": "movie"})
-    runtime.watch_list_mgr.add_item(zulu["id"], {"title": "Alpha Movie", "media_type": "movie"})
     alpha_lower = runtime.watch_list_mgr.create_list("alpha")
     archive = runtime.watch_list_mgr.create_list("The Archive")
     beta_first = runtime.watch_list_mgr.create_list("Beta")
@@ -1896,23 +1903,9 @@ async def test_watch_list_selector_alphabetical_sorting_and_selection_preservati
     list_2 = runtime.watch_list_mgr.create_list("List 2")
     beta_second = runtime.watch_list_mgr.create_list("Beta")
 
-    raw_before = runtime.watch_list_mgr.file_path.read_bytes()
-    stored_names_before = [entry["name"] for entry in runtime.watch_list_mgr.get_all()["lists"]]
-    watch_list_requests: list[tuple[str, str]] = []
-
-    def record_request(req) -> None:
-        parsed = urlparse(req.url)
-        if parsed.path.startswith("/api/watch-lists"):
-            watch_list_requests.append((req.method, parsed.path))
-
-    page.on("request", record_request)
-    try:
-        await reload_watch_lists_tab()
-        await expect(options).to_have_count(8)
-    finally:
-        page.remove_listener("request", record_request)
-
-    expected_initial = [
+    await _reload_watch_lists_tab(page)
+    await expect(options).to_have_count(8)
+    assert await _read_watch_list_options(page) == [
         ("alpha", alpha_lower["id"]),
         ("Alpha", alpha_upper["id"]),
         ("Beta", beta_first["id"]),
@@ -1922,92 +1915,253 @@ async def test_watch_list_selector_alphabetical_sorting_and_selection_preservati
         ("The Archive", archive["id"]),
         ("Zulu", zulu["id"]),
     ]
-    assert await read_options() == expected_initial
+    await expect(page.locator("#watch-list-select")).to_have_value(alpha_lower["id"])
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_watch_list_selector_loading_is_read_only(
+    admin_dashboard_page: Page, runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sorting during load makes only GET /api/watch-lists and performs no persistence writes."""
+    page = admin_dashboard_page
+    options = page.locator("#watch-list-select option")
+    message = page.locator("#watch-list-message")
+
+    # Wait for the fixture's initial loadWatchLists() to settle before seeding or spying.
+    await expect(message).not_to_have_text("")
+
+    zulu = runtime.watch_list_mgr.create_list("Zulu")
+    alpha = runtime.watch_list_mgr.create_list("alpha")
+    beta = runtime.watch_list_mgr.create_list("Beta")
+
+    raw_before = runtime.watch_list_mgr.file_path.read_bytes()
+    stored_names_before = [entry["name"] for entry in runtime.watch_list_mgr.get_all()["lists"]]
+    save_calls: list[str] = []
+
+    def fail_on_save() -> None:
+        save_calls.append("save")
+        raise AssertionError("Unexpected persistence write during read-only watch-list load")
+
+    def fail_on_atomic_write(*_args, **_kwargs) -> None:
+        save_calls.append("atomic_write_json")
+        raise AssertionError("Unexpected atomic_write_json call during read-only watch-list load")
+
+    monkeypatch.setattr(runtime.watch_list_mgr, "_save", fail_on_save)
+    monkeypatch.setattr("app.services.watch_list_manager.atomic_write_json", fail_on_atomic_write)
+    watch_list_requests: list[tuple[str, str]] = []
+
+    def record_request(req) -> None:
+        parsed = urlparse(req.url)
+        if parsed.path.startswith("/api/watch-lists"):
+            watch_list_requests.append((req.method, parsed.path))
+
+    page.on("request", record_request)
+    try:
+        await _reload_watch_lists_tab(page)
+        await expect(options).to_have_count(3)
+        await expect(message).to_contain_text("3 shared or personal lists available.")
+        await page.wait_for_load_state("networkidle")
+    finally:
+        page.remove_listener("request", record_request)
+
+    assert await _read_watch_list_options(page) == [
+        ("alpha", alpha["id"]),
+        ("Beta", beta["id"]),
+        ("Zulu", zulu["id"]),
+    ]
+    assert save_calls == []
     assert runtime.watch_list_mgr.file_path.read_bytes() == raw_before
     assert [entry["name"] for entry in runtime.watch_list_mgr.get_all()["lists"]] == stored_names_before
     assert watch_list_requests == [("GET", "/api/watch-lists")]
 
-    # In-page refresh preserves selection by ID even when an earlier list shifts its index
-    await select.select_option(beta_first["id"])
-    assert await select.input_value() == beta_first["id"]
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_watch_list_selector_preserves_selection_on_refresh(admin_dashboard_page: Page, runtime) -> None:
+    """In-page refresh preserves selected list ID and content even when its option index shifts."""
+    page = admin_dashboard_page
+    select = page.locator("#watch-list-select")
+    options = page.locator("#watch-list-select option")
+    item_titles = page.locator("#watch-list-items strong")
+
+    runtime.watch_list_mgr.create_list("Zulu")
+    beta = runtime.watch_list_mgr.create_list("Beta")
+    runtime.watch_list_mgr.add_item(beta["id"], {"title": "Beta Refresh Movie", "media_type": "movie"})
+    runtime.watch_list_mgr.create_list("alpha")
+
+    await _reload_watch_lists_tab(page)
+    await expect(options).to_have_count(3)
+    await select.select_option(value=beta["id"])
+    await expect(select).to_have_value(beta["id"])
+    await expect(item_titles).to_have_text(["Beta Refresh Movie"])
+    options_before = await _read_watch_list_options(page)
+    assert options_before[1] == ("Beta", beta["id"])
+
     abacus = runtime.watch_list_mgr.create_list("Abacus")
-    async with page.expect_response(
-        lambda r: r.request.method == "GET" and urlparse(r.url).path == "/api/watch-lists"
-    ) as refreshed:
+    async with page.expect_response(_is_watch_lists_get_response) as refreshed:
         await page.locator("#watch-list-refresh-availability").click()
     assert (await refreshed.value).ok
-    await expect(options).to_have_count(9)
-    after_refresh = await read_options()
-    assert after_refresh[0] == ("Abacus", abacus["id"])
-    assert after_refresh[3] == ("Beta", beta_first["id"])
-    assert await select.input_value() == beta_first["id"]
+    await expect(options).to_have_count(4)
+    options_after = await _read_watch_list_options(page)
+    assert options_after[0] == ("Abacus", abacus["id"])
+    assert options_after[2] == ("Beta", beta["id"])
+    await expect(select).to_have_value(beta["id"])
+    await expect(item_titles).to_have_text(["Beta Refresh Movie"])
 
-    # Item-level custom and A-Z sorting remain unaffected, and non-default pref survives rename
-    await select.select_option(zulu["id"])
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_watch_list_selector_preserves_second_duplicate_selection_on_refresh(
+    admin_dashboard_page: Page, runtime
+) -> None:
+    """In-page refresh preserves the second identically named list by exact ID and content."""
+    page = admin_dashboard_page
+    select = page.locator("#watch-list-select")
+    options = page.locator("#watch-list-select option")
+    item_titles = page.locator("#watch-list-items strong")
+
+    zulu = runtime.watch_list_mgr.create_list("Zulu")
+    runtime.watch_list_mgr.add_item(zulu["id"], {"title": "Zulu Movie", "media_type": "movie"})
+    first_beta = runtime.watch_list_mgr.create_list("Beta")
+    runtime.watch_list_mgr.add_item(first_beta["id"], {"title": "First Duplicate Movie", "media_type": "movie"})
+    second_beta = runtime.watch_list_mgr.create_list("Beta")
+    runtime.watch_list_mgr.add_item(second_beta["id"], {"title": "Second Duplicate Movie", "media_type": "movie"})
+
+    await _reload_watch_lists_tab(page)
+    await expect(options).to_have_count(3)
+    options_before = await _read_watch_list_options(page)
+    assert options_before == [
+        ("Beta", first_beta["id"]),
+        ("Beta", second_beta["id"]),
+        ("Zulu", zulu["id"]),
+    ]
+
+    await select.select_option(value=second_beta["id"])
+    await expect(select).to_have_value(second_beta["id"])
+    await expect(item_titles).to_have_text(["Second Duplicate Movie"])
+    index_before = [value for _, value in options_before].index(second_beta["id"])
+    assert index_before == 1
+
+    abacus = runtime.watch_list_mgr.create_list("Abacus")
+    availability_posts: list[str] = []
+
+    def record_post(req) -> None:
+        parsed = urlparse(req.url)
+        if req.method == "POST" and parsed.path.startswith("/api/watch-lists/"):
+            availability_posts.append(parsed.path)
+
+    page.on("request", record_post)
+    try:
+        async with page.expect_response(_is_watch_lists_get_response) as refreshed:
+            await page.locator("#watch-list-refresh-availability").click()
+        assert (await refreshed.value).ok
+        await expect(options).to_have_count(4)
+    finally:
+        page.remove_listener("request", record_post)
+
+    assert availability_posts == [f"/api/watch-lists/{second_beta['id']}/availability"]
+    options_after = await _read_watch_list_options(page)
+    assert options_after == [
+        ("Abacus", abacus["id"]),
+        ("Beta", first_beta["id"]),
+        ("Beta", second_beta["id"]),
+        ("Zulu", zulu["id"]),
+    ]
+    index_after = [value for _, value in options_after].index(second_beta["id"])
+    assert index_after == 2
+    assert index_after != index_before
+    await expect(select).to_have_value(second_beta["id"])
+    assert await select.input_value() != first_beta["id"]
+    await expect(item_titles).to_have_text(["Second Duplicate Movie"])
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_watch_list_selector_rename_preserves_item_preferences(admin_dashboard_page: Page, runtime) -> None:
+    """Renaming a list repositions it to a non-zero A-Z index while preserving ID and item sort preference."""
+    page = admin_dashboard_page
+    select = page.locator("#watch-list-select")
+    options = page.locator("#watch-list-select option")
     item_titles = page.locator("#watch-list-items strong")
     sort_select = page.locator("#wl-sort-select")
+
+    anchor = runtime.watch_list_mgr.create_list("00 Anchor")
+    beta = runtime.watch_list_mgr.create_list("Beta")
+    zulu = runtime.watch_list_mgr.create_list("Zulu")
+    runtime.watch_list_mgr.add_item(zulu["id"], {"title": "Zebra Movie", "media_type": "movie"})
+    runtime.watch_list_mgr.add_item(zulu["id"], {"title": "Alpha Movie", "media_type": "movie"})
+
+    await _reload_watch_lists_tab(page)
+    await expect(options).to_have_count(3)
+    await select.select_option(value=zulu["id"])
     await expect(item_titles).to_have_text(["Zebra Movie", "Alpha Movie"])
     await sort_select.select_option("alpha_asc")
     await expect(item_titles).to_have_text(["Alpha Movie", "Zebra Movie"])
 
-    # Rename moves the selected list to index 0 while preserving selection and non-default sort pref
     await page.get_by_role("button", name="Rename").click()
-    await page.locator("#watch-list-dialog-input").fill("00 First")
-    async with page.expect_response(
-        lambda r: r.request.method == "GET" and urlparse(r.url).path == "/api/watch-lists"
-    ) as renamed:
+    await page.locator("#watch-list-dialog-input").fill("Alpha")
+    async with page.expect_response(_is_watch_lists_get_response) as renamed:
         await page.locator("#watch-list-dialog-confirm").click()
     assert (await renamed.value).ok
-    await expect(options.first).to_have_text("00 First")
-    assert (await read_options())[0] == ("00 First", zulu["id"])
-    assert await select.input_value() == zulu["id"]
-    assert await sort_select.input_value() == "alpha_asc"
+    await expect(options.nth(1)).to_have_text("Alpha")
+    assert await _read_watch_list_options(page) == [
+        ("00 Anchor", anchor["id"]),
+        ("Alpha", zulu["id"]),
+        ("Beta", beta["id"]),
+    ]
+    await expect(select).to_have_value(zulu["id"])
+    await expect(sort_select).to_have_value("alpha_asc")
     await expect(item_titles).to_have_text(["Alpha Movie", "Zebra Movie"])
+
     await sort_select.select_option("custom")
     await expect(item_titles).to_have_text(["Zebra Movie", "Alpha Movie"])
 
-    # Create and merge-import insert new lists at their alphabetical positions
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_watch_list_selector_create_and_import_are_sorted(admin_dashboard_page: Page, runtime) -> None:
+    """Created and merge-imported lists appear in A-Z order while keeping a non-zero selected ID."""
+    page = admin_dashboard_page
+    select = page.locator("#watch-list-select")
+    options = page.locator("#watch-list-select option")
+
+    archive = runtime.watch_list_mgr.create_list("The Archive")
+    runtime.watch_list_mgr.create_list("List 10")
+    runtime.watch_list_mgr.create_list("Beta")
+    runtime.watch_list_mgr.create_list("00 First")
+    runtime.watch_list_mgr.create_list("List 2")
+
+    await _reload_watch_lists_tab(page)
+    await expect(options).to_have_count(5)
+    await select.select_option(value=archive["id"])
+    await expect(select).to_have_value(archive["id"])
+
     await page.get_by_role("button", name="New list").click()
     await page.locator("#watch-list-dialog-input").fill("Middle List")
-    async with page.expect_response(
-        lambda r: r.request.method == "GET" and urlparse(r.url).path == "/api/watch-lists"
-    ) as created:
+    async with page.expect_response(_is_watch_lists_get_response) as created:
         await page.locator("#watch-list-dialog-confirm").click()
     assert (await created.value).ok
-    await expect(options).to_have_count(10)
-    labels_after_create = [label for label, _ in await read_options()]
-    assert labels_after_create == [
+    await expect(options).to_have_count(6)
+    options_after_create = await _read_watch_list_options(page)
+    assert [label for label, _ in options_after_create] == [
         "00 First",
-        "Abacus",
-        "alpha",
-        "Alpha",
-        "Beta",
         "Beta",
         "List 2",
         "List 10",
         "Middle List",
         "The Archive",
     ]
-    assert await select.input_value() == zulu["id"]
+    assert options_after_create[5] == ("The Archive", archive["id"])
+    await expect(select).to_have_value(archive["id"])
 
     await page.evaluate(
         "() => { importWatchListData({version:1,lists:[{name:'Charlie Import',"
         "items:[{title:'Moon',media_type:'movie',year:2009}]}]}); }"
     )
     await page.locator("select#watch-list-dialog-input").select_option("merge")
-    async with page.expect_response(
-        lambda r: r.request.method == "GET" and urlparse(r.url).path == "/api/watch-lists"
-    ) as imported:
+    async with page.expect_response(_is_watch_lists_get_response) as imported:
         await page.locator("#watch-list-dialog-confirm").click()
     assert (await imported.value).ok
-    await expect(options).to_have_count(11)
-    labels_after_import = [label for label, _ in await read_options()]
-    assert labels_after_import == [
+    await expect(options).to_have_count(7)
+    options_after_import = await _read_watch_list_options(page)
+    assert [label for label, _ in options_after_import] == [
         "00 First",
-        "Abacus",
-        "alpha",
-        "Alpha",
-        "Beta",
         "Beta",
         "Charlie Import",
         "List 2",
@@ -2015,19 +2169,40 @@ async def test_watch_list_selector_alphabetical_sorting_and_selection_preservati
         "Middle List",
         "The Archive",
     ]
+    assert options_after_import[6] == ("The Archive", archive["id"])
+    await expect(select).to_have_value(archive["id"])
 
-    # Deleting the selected list falls back cleanly without leaving a stale ID
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_watch_list_selector_delete_falls_back_to_first_sorted_list(admin_dashboard_page: Page, runtime) -> None:
+    """Deleting the selected list removes it and falls back to the first sorted list and its items."""
+    page = admin_dashboard_page
+    select = page.locator("#watch-list-select")
+    options = page.locator("#watch-list-select option")
+    item_titles = page.locator("#watch-list-items strong")
+
+    zulu = runtime.watch_list_mgr.create_list("Zulu")
+    abacus = runtime.watch_list_mgr.create_list("Abacus")
+    runtime.watch_list_mgr.add_item(abacus["id"], {"title": "Abacus Fallback Movie", "media_type": "movie"})
+    first_list = runtime.watch_list_mgr.create_list("00 First")
+    runtime.watch_list_mgr.add_item(first_list["id"], {"title": "Deleted List Movie", "media_type": "movie"})
+
+    await _reload_watch_lists_tab(page)
+    await expect(options).to_have_count(3)
+    assert [label for label, _ in await _read_watch_list_options(page)] == ["00 First", "Abacus", "Zulu"]
+    await expect(select).to_have_value(first_list["id"])
+    await expect(item_titles).to_have_text(["Deleted List Movie"])
+
     await page.get_by_role("button", name="Delete list").click()
-    async with page.expect_response(
-        lambda r: r.request.method == "GET" and urlparse(r.url).path == "/api/watch-lists"
-    ) as deleted:
+    async with page.expect_response(_is_watch_lists_get_response) as deleted:
         await page.locator("#watch-list-dialog-confirm").click()
     assert (await deleted.value).ok
-    await expect(options).to_have_count(10)
-    remaining_options = await read_options()
-    assert zulu["id"] not in [value for _, value in remaining_options]
-    assert remaining_options[0] == ("Abacus", abacus["id"])
-    assert await select.input_value() == abacus["id"]
+    await expect(options).to_have_count(2)
+    remaining_options = await _read_watch_list_options(page)
+    assert remaining_options == [("Abacus", abacus["id"]), ("Zulu", zulu["id"])]
+    assert first_list["id"] not in [value for _, value in remaining_options]
+    await expect(select).to_have_value(abacus["id"])
+    await expect(item_titles).to_have_text(["Abacus Fallback Movie"])
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -2058,7 +2233,7 @@ async def test_watch_list_selector_member_visibility_alphabetized(
     zulu_shared = manager.create_list("Zulu Shared", owner="admin")
     manager.set_members(zulu_shared["id"], {"alice": "viewer"})
     manager.create_list("Alpha Private", owner="bob")
-    manager.create_list("delta personal", owner="alice")
+    delta_personal = manager.create_list("delta personal", owner="alice")
     beta_shared = manager.create_list("Beta Shared", owner="admin")
     manager.set_members(beta_shared["id"], {"alice": "editor"})
     manager.create_list("Secret Admin", owner="admin")
@@ -2116,12 +2291,16 @@ async def test_watch_list_selector_member_visibility_alphabetized(
         await page.wait_for_function("document.documentElement.dataset.workspacesReady === 'true'")
         await page.locator("#tab-watch-lists").click()
         await expect(page.locator("#watch-list-select option")).to_have_count(3)
-        labels = await page.evaluate(
-            "() => [...document.querySelectorAll('#watch-list-select option')].map(opt => opt.textContent)"
-        )
-        assert labels == ["Beta Shared", "delta personal", "Zulu Shared"]
+        member_options = await _read_watch_list_options(page)
+        assert member_options == [
+            ("Beta Shared", beta_shared["id"]),
+            ("delta personal", delta_personal["id"]),
+            ("Zulu Shared", zulu_shared["id"]),
+        ]
+        labels = [label for label, _ in member_options]
         assert "Alpha Private" not in labels
         assert "Secret Admin" not in labels
+        await expect(page.locator("#watch-list-select")).to_have_value(beta_shared["id"])
     finally:
         closed = True
         if page is not None:
@@ -2138,10 +2317,7 @@ async def test_watch_list_selector_demo_mode_unchanged(dashboard_page: Page) -> 
     await page.locator("#tab-watch-lists").click()
     options = page.locator("#watch-list-select option")
     await expect(options).to_have_count(1)
-    pairs = await page.evaluate(
-        "() => [...document.querySelectorAll('#watch-list-select option')].map(opt => [opt.textContent, opt.value])"
-    )
-    assert pairs == [["Weekend picks", "demo-watch-list"]]
+    assert await _read_watch_list_options(page) == [("Weekend picks", "demo-watch-list")]
     await expect(page.locator("#watch-list-select")).to_be_disabled()
     await expect(page.locator("#wl-sort-select")).to_be_enabled()
 
