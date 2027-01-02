@@ -79,7 +79,10 @@
         html.theme-light input:not([type="checkbox"]):not([type="radio"]), html.theme-light select, html.theme-light textarea { background-color: var(--bg-surface); color: var(--text-main); border-color: var(--border-color); }
         html.theme-light .btn-sm, html.theme-light .workspace-tab, html.theme-light .activity-filter-chip { background-color: var(--bg-subtle); color: var(--text-main); border-color: var(--border-color); }
         html.theme-light .workspace-tab[aria-selected="true"], html.theme-light .activity-filter-chip[aria-pressed="true"] { background: color-mix(in srgb, var(--accent-color) 14%, white); }
-        html.theme-light .activity-search, html.theme-light .activity-details-row td, html.theme-light .automation-rules-result { background: var(--bg-subtle); color: var(--text-main); }
+        html.theme-light .activity-search, html.theme-light .activity-details-row td, html.theme-light .activity-group-row td, html.theme-light .automation-rules-result { background: var(--bg-subtle); color: var(--text-main); }
+        html.theme-light .activity-group-toggle { background: var(--bg-subtle); color: var(--text-main); border-color: var(--border-color); }
+        html.theme-light .activity-group-toggle.has-failed { background: #fee2e2; color: #991b1b; border-color: #dc2626; }
+        html.theme-light .activity-group-toggle.has-queued { background: #fef3c7; color: #92400e; border-color: #d97706; }
         html.theme-light .recovery-check, html.theme-light .automation-review-row, html.theme-light .automation-rule-row { background: var(--bg-subtle); }
         html.theme-light div[style*="background:#334155"], html.theme-light div[style*="background: #334155"] { background-color: #e2e8f0 !important; border-color: #cbd5e1 !important; color: #172033 !important; }
 
@@ -244,4 +247,4 @@
         html.high-contrast .card, html.high-contrast .modal-dialog, html.high-contrast input, html.high-contrast select, html.high-contrast textarea, html.high-contrast .btn-sm, html.high-contrast .workspace-tab { border-width: 2px !important; }
         html.high-contrast a:not(.btn-sm) { text-decoration: underline; text-underline-offset: 2px; }
         html.high-contrast :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible { outline-width: 3px; outline-offset: 3px; }
-        html.high-contrast .activity-status-badge, html.high-contrast .tracker-delivery-badge, html.high-contrast .eco-status-badge, html.high-contrast .decision-gate { border-width: 2px; }
+        html.high-contrast .activity-status-badge, html.high-contrast .activity-group-toggle, html.high-contrast .tracker-delivery-badge, html.high-contrast .eco-status-badge, html.high-contrast .decision-gate { border-width: 2px; }
