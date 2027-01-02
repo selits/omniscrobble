@@ -739,8 +739,11 @@ async def test_activity_table_ui_polish(runtime):
     # 1. Action label formatting
     assert format_action_label("scrobble_start") == "play"
     assert format_action_label("scrobble_pause") == "pause"
+    assert format_action_label("scrobble_resume") == "resume"
     assert format_action_label("scrobble_stop") == "scrobble"
     assert format_action_label("mark_watched") == "scrobble"
+    assert format_action_label("manual_scrobble") == "manual"
+    assert format_action_label("manual_start") == "manual play"
     assert format_action_label("playback_stopped") == "stop"
     assert format_action_label("test_webhook") == "test"
     assert format_action_label("none") == "ignored"
@@ -773,10 +776,15 @@ async def test_activity_table_ui_polish(runtime):
 
     assert "✓ Added" in render_status_badge("collection", "ok")
     assert "✓ Rated" in render_status_badge("rate", "ok")
+    manual_badge = render_status_badge("manual_scrobble", "success")
+    assert "✓ Scrobbled" in manual_badge
+    assert "activity-status-success" in manual_badge
     assert "✓ OK" in render_status_badge("playback_stopped", "ok", "0.0%")
     assert "Ignored" in render_status_badge("scrobble_start", "ignored")
     assert "⏳ Queued" in render_status_badge("scrobble_stop", "queued")
     assert "✕ Failed" in render_status_badge("scrobble_stop", "error")
+    assert "✕ Failed" in render_status_badge("scrobble_stop", "failed")
+    assert "✕ Failed" in render_status_badge("scrobble_stop", "429")
     delivery_badges = render_tracker_delivery_badges({"trakt": "success", "simkl": "queued", "anilist": "failed"})
     assert "TRK ✓" in delivery_badges
     assert "SKL ⌛" in delivery_badges
@@ -854,6 +862,10 @@ async def test_activity_table_ui_polish(runtime):
     # Header styling: renamed to clean universal "Status"
     assert '<th class="u-white-space-nowrap">Status</th>' in html_text
     assert '<th class="activity-actions-header">Actions</th>' in html_text
+    assert "setActivityFilter('view', 'grouped', this)" in html_text
+    assert "setActivityFilter('view', 'all', this)" in html_text
+    assert 'data-status-count="queued"' in html_text
+    assert 'data-status-count="failed"' in html_text
 
     # Verify Co-Watched badge uses the shared status style and has no awkward 'ok' prepended
     assert "👥 Co-Watched</span>" in html_text

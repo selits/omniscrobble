@@ -6212,7 +6212,7 @@ __registerModule('./playback.js', (__exports, __require, __export) => {
 
 // ---- activity.js ----
 __registerModule('./activity.js', (__exports, __require, __export) => {
-    __export(__exports, { toggleQueueInspector: () => toggleQueueInspector, loadQueueInspector: () => loadQueueInspector, getAllEvents: () => getAllEvents, toggleAutoRefresh: () => toggleAutoRefresh, applyFixMatchCandidate: () => applyFixMatchCandidate, changeEventsPageSize: () => changeEventsPageSize, clearHistory: () => clearHistory, closeFixMatchModal: () => closeFixMatchModal, fetchEvents: () => fetchEvents, nextEventsPage: () => nextEventsPage, openFixMatchModal: () => openFixMatchModal, openFixMatchWithPrefill: () => openFixMatchWithPrefill, prevEventsPage: () => prevEventsPage, renderRows: () => renderRows, retryEventDelivery: () => retryEventDelivery, retryQueue: () => retryQueue, searchFixMatchCatalog: () => searchFixMatchCatalog, setActivityFilter: () => setActivityFilter, setActivitySearch: () => setActivitySearch, setActivityUser: () => setActivityUser, submitFixMatchResend: () => submitFixMatchResend, toggleEventDetails: () => toggleEventDetails, toggleFixMatchFields: () => toggleFixMatchFields });
+    __export(__exports, { toggleQueueInspector: () => toggleQueueInspector, loadQueueInspector: () => loadQueueInspector, getAllEvents: () => getAllEvents, toggleAutoRefresh: () => toggleAutoRefresh, applyFixMatchCandidate: () => applyFixMatchCandidate, changeEventsPageSize: () => changeEventsPageSize, clearHistory: () => clearHistory, closeFixMatchModal: () => closeFixMatchModal, fetchEvents: () => fetchEvents, isFailedEvent: () => isFailedEvent, nextEventsPage: () => nextEventsPage, openFixMatchModal: () => openFixMatchModal, openFixMatchWithPrefill: () => openFixMatchWithPrefill, prevEventsPage: () => prevEventsPage, renderRows: () => renderRows, retryEventDelivery: () => retryEventDelivery, retryQueue: () => retryQueue, searchFixMatchCatalog: () => searchFixMatchCatalog, setActivityFilter: () => setActivityFilter, setActivitySearch: () => setActivitySearch, setActivityUser: () => setActivityUser, submitFixMatchResend: () => submitFixMatchResend, toggleActivityGroup: () => toggleActivityGroup, toggleEventDetails: () => toggleEventDetails, toggleFixMatchFields: () => toggleFixMatchFields });
     const { apiFetch, apiJson, encodeURIComponentForInlineJs, escapeHtml, isAbortError, isAdmin, isDemo } = __require('./api.js');
     const updateSetupChecklist = (...__args) => __omniExports['./command_palette.js'].updateSetupChecklist(...__args);
     const { openUnlockModal } = __require('./core.js');
@@ -6223,7 +6223,25 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
         let allEvents = null;
         let eventsCurrentPage = 1;
         let eventsPageSize = 10;
-        const activityFilters = { type: 'all', status: 'all', sourceType: 'all', search: '', user: '' };
+        let lastRenderedTotal = null;
+        const ACTIVITY_VIEW_KEY = 'omniscrobble_activity_view';
+        const activityFilters = { type: 'all', status: 'all', sourceType: 'all', view: 'grouped', search: '', user: '' };
+        try {
+            const savedView = localStorage.getItem(ACTIVITY_VIEW_KEY);
+            if (savedView === 'grouped' || savedView === 'all') {
+                activityFilters.view = savedView;
+            }
+        } catch (_err) {
+            // ignore storage errors
+        }
+
+        function syncActivityViewChips() {
+            const viewGroup = document.querySelector('#card-activity .activity-filter-group[aria-label="Activity view"]');
+            viewGroup?.querySelectorAll('.activity-filter-chip').forEach((chip) => {
+                const isMatch = chip.getAttribute('onclick')?.includes(`'view', '${activityFilters.view}'`);
+                chip.setAttribute('aria-pressed', String(Boolean(isMatch)));
+            });
+        }
         let activityBaselineReady = false;
         const activityFreshKeys = new Set();
         const queuePageSize = 20;
@@ -6364,6 +6382,13 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
 
         function setActivityFilter(group, value, button) {
             activityFilters[group] = value;
+            if (group === 'view') {
+                try {
+                    localStorage.setItem(ACTIVITY_VIEW_KEY, value);
+                } catch (_err) {
+                    // ignore storage errors
+                }
+            }
             if (button) {
                 const parent = button.closest('.activity-filter-group');
                 parent?.querySelectorAll('.activity-filter-chip').forEach((chip) => chip.setAttribute('aria-pressed', String(chip === button)));
@@ -6395,7 +6420,56 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
             activityFilters.user = select.value;
         }
 
-        function getFilteredActivityEvents(events) {
+        function isQueuedEvent(ev) {
+            const deliveryStatus = String(ev.delivery_status || '').toLowerCase();
+            const status = String(ev.result_status || '').toLowerCase();
+            const trackerStates = Object.values(ev.tracker_delivery || {}).map((s) => String(s || '').toLowerCase());
+            const cowatchState = String(ev.cowatch_status?.status || '').toLowerCase();
+            return (
+                deliveryStatus === 'queued'
+                || deliveryStatus === 'deferred'
+                || status === 'queued'
+                || status === 'deferred'
+                || trackerStates.includes('queued')
+                || trackerStates.includes('deferred')
+                || ['queued', 'scheduled'].includes(cowatchState)
+            );
+        }
+
+        function isFailedEvent(ev) {
+            const deliveryStatus = String(ev.delivery_status || '').toLowerCase();
+            const status = String(ev.result_status || '').toLowerCase();
+            const trackerStates = Object.values(ev.tracker_delivery || {}).map((s) => String(s || '').toLowerCase());
+            const cowatchState = String(ev.cowatch_status?.status || '').toLowerCase();
+            return (
+                deliveryStatus === 'failed'
+                || deliveryStatus === 'partial'
+                || status === 'error'
+                || status === 'failed'
+                || status === '429'
+                || /^4\d\d$/.test(status)
+                || /^5\d\d$/.test(status)
+                || trackerStates.includes('failed')
+                || ['failed', 'partial'].includes(cowatchState)
+            );
+        }
+
+        function isSuccessEvent(ev) {
+            if (isFailedEvent(ev) || isQueuedEvent(ev)) return false;
+            const deliveryStatus = String(ev.delivery_status || '').toLowerCase();
+            const status = String(ev.result_status || '').toLowerCase();
+            const trackerStates = Object.values(ev.tracker_delivery || {}).map((s) => String(s || '').toLowerCase());
+            return (
+                deliveryStatus === 'success'
+                || status === 'ok'
+                || status === 'success'
+                || status === '200'
+                || status === '201'
+                || trackerStates.includes('success')
+            );
+        }
+
+        function getBaseFilteredActivityEvents(events) {
             return events.filter((ev) => {
                 const type = String(ev.type || ev.media_payload?.media_type || '').toLowerCase();
                 if (activityFilters.user && String(ev.user || '') !== activityFilters.user) return false;
@@ -6403,18 +6477,80 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                 if (activityFilters.type === 'movie' && !['movie', 'film'].includes(type)) return false;
                 if (activityFilters.type === 'tv' && !['episode', 'show', 'series', 'tv'].includes(type)) return false;
                 if (activityFilters.type === 'anime' && !(ev.is_anime || ev.media_payload?.is_anime || type.includes('anime'))) return false;
-                const deliveryStatus = String(ev.delivery_status || '').toLowerCase();
-                const status = String(ev.result_status || '').toLowerCase();
-                const trackerStates = Object.values(ev.tracker_delivery || {});
-                if (activityFilters.status === 'queued' && deliveryStatus !== 'queued' && status !== 'queued' && !trackerStates.includes('queued')) return false;
-                if (activityFilters.status === 'failed' && !(deliveryStatus === 'failed' || deliveryStatus === 'partial' || status === 'error' || status === 'failed' || status === '429' || /^4\d\d$/.test(status) || /^5\d\d$/.test(status) || trackerStates.includes('failed'))) return false;
-                if (activityFilters.status === 'success' && !(deliveryStatus === 'success' || status === 'ok' || status === 'success' || status === '200' || status === '201' || trackerStates.includes('success'))) return false;
                 if (activityFilters.search) {
                     const haystack = `${ev.title || ''} ${ev.user || ''}`.toLowerCase();
                     if (!haystack.includes(activityFilters.search)) return false;
                 }
                 return true;
             });
+        }
+
+        function filterEventsByStatus(events) {
+            return events.filter((ev) => {
+                if (activityFilters.status === 'queued' && !isQueuedEvent(ev)) return false;
+                if (activityFilters.status === 'failed' && !isFailedEvent(ev)) return false;
+                if (activityFilters.status === 'success' && !isSuccessEvent(ev)) return false;
+                return true;
+            });
+        }
+
+        function updateStatusFilterCounts(baseEvents) {
+            const counts = {
+                all: baseEvents.length,
+                success: 0,
+                queued: 0,
+                failed: 0,
+            };
+            for (const ev of baseEvents) {
+                if (isSuccessEvent(ev)) counts.success++;
+                if (isQueuedEvent(ev)) counts.queued++;
+                if (isFailedEvent(ev)) counts.failed++;
+            }
+            for (const [key, count] of Object.entries(counts)) {
+                const el = document.querySelector(`[data-status-count="${key}"]`);
+                if (el) el.textContent = `(${count})`;
+            }
+        }
+
+        function groupActivityEvents(events) {
+            if (activityFilters.view === 'all') {
+                return events.map((ev) => ({ primary: ev, groupEvents: [ev] }));
+            }
+            const groups = [];
+            for (const ev of events) {
+                const key = [
+                    String(ev.title || '').trim().toLowerCase(),
+                    String(ev.user || '').trim().toLowerCase(),
+                    String(ev.type || ev.media_payload?.media_type || '').trim().toLowerCase(),
+                    String(ev.server || 'plex').trim().toLowerCase(),
+                    String(ev.source_type || '').trim().toLowerCase(),
+                ].join('\0');
+                const last = groups[groups.length - 1];
+                if (last && last.key === key) {
+                    last.groupEvents.push(ev);
+                } else {
+                    groups.push({ key, primary: ev, groupEvents: [ev] });
+                }
+            }
+            return groups;
+        }
+
+        function formatActivityActionText(ev) {
+            const cleanAction = formatActionLabel(ev.action || '');
+            const prog = ev.progress ? String(ev.progress).trim() : '';
+            if (prog && !cleanAction.includes(prog) && !cleanAction.includes('(') && cleanAction.toLowerCase() !== 'collection' && cleanAction.toLowerCase() !== 'ignored') {
+                return `${cleanAction} (${prog})`;
+            }
+            return cleanAction;
+        }
+
+        function toggleActivityGroup(groupId) {
+            const row = document.getElementById(groupId);
+            const button = document.querySelector(`[data-activity-group-toggle="${groupId}"]`);
+            if (!row || !button) return;
+            const willOpen = row.hidden;
+            row.hidden = !willOpen;
+            button.setAttribute('aria-expanded', String(willOpen));
         }
 
         function activityEventKey(ev) {
@@ -6436,8 +6572,11 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
             const clean = String(rawAction).trim();
             if (clean === 'scrobble_start') return 'play';
             if (clean === 'scrobble_pause') return 'pause';
+            if (clean === 'scrobble_resume') return 'resume';
             if (clean === 'scrobble_stop') return 'scrobble';
             if (clean === 'mark_watched') return 'scrobble';
+            if (clean === 'manual_scrobble') return 'manual';
+            if (clean === 'manual_start') return 'manual play';
             if (clean === 'playback_stopped') return 'stop';
             if (clean === 'test_webhook') return 'test';
             if (clean === 'none') return 'ignored';
@@ -6483,10 +6622,10 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                 return '<span class="activity-status-badge activity-status-failed" title="Co-Watch sync failed">✕ Co-Watch failed</span>';
             }
 
-            if (stat === 'ok' || stat === '200' || stat === '201') {
+            if (stat === 'ok' || stat === 'success' || stat === '200' || stat === '201') {
                 let label = '✓ OK';
                 let tooltip = 'Action successful';
-                if (cleanAct === 'scrobble' || rawAct.startsWith('mark_watched') || rawAct.startsWith('scrobble_stop')) {
+                if (cleanAct === 'scrobble' || cleanAct === 'manual' || rawAct.startsWith('mark_watched') || rawAct.startsWith('scrobble_stop') || rawAct.startsWith('manual_scrobble')) {
                     label = '✓ Scrobbled';
                     if (cw && cw.reason) {
                         tooltip = `Scrobbled (Solo: ${escapeHtml(cw.reason)})`;
@@ -6515,7 +6654,7 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                 return '<span class="activity-status-badge activity-status-queued" title="Completion deferred pending verified progress">⏳ Deferred</span>';
             }
 
-            if (stat === 'error' || stat === '500' || stat === '502' || stat === '503' || stat === '504') {
+            if (stat === 'error' || stat === 'failed' || stat === '429' || /^4\d\d$/.test(stat) || /^5\d\d$/.test(stat)) {
                 return '<span class="activity-status-badge activity-status-failed" title="Action failed">✕ Failed</span>';
             }
 
@@ -6591,10 +6730,15 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                 updateActivityUsers(allEvents);
             }
             const tbody = document.getElementById('events-tbody');
+            syncActivityViewChips();
             const colSpan = isAdmin ? 7 : 6;
             const allItems = allEvents || [];
-            const items = getFilteredActivityEvents(allItems);
-            const total = items.length;
+            const baseFiltered = getBaseFilteredActivityEvents(allItems);
+            updateStatusFilterCounts(baseFiltered);
+            const items = filterEventsByStatus(baseFiltered);
+            const displayItems = groupActivityEvents(items);
+            const total = displayItems.length;
+            lastRenderedTotal = total;
 
             const pageInfo = document.getElementById('events-page-info');
             const pageNum = document.getElementById('events-page-num');
@@ -6612,17 +6756,37 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                 return;
             }
 
-            const paged = paginateList(items, eventsCurrentPage, eventsPageSize);
+            const paged = paginateList(displayItems, eventsCurrentPage, eventsPageSize);
             eventsCurrentPage = paged.page;
-            const { totalPages, start: startIdx, end: endIdx, items: pageEvents } = paged;
+            const { totalPages, start: startIdx, end: endIdx, items: pageGroups } = paged;
 
-            if (pageInfo) pageInfo.textContent = `Showing ${startIdx + 1}–${endIdx} of ${total} events`;
+            if (pageInfo) {
+                pageInfo.textContent = activityFilters.view === 'grouped' && total < items.length
+                    ? `Showing ${startIdx + 1}–${endIdx} of ${total} titles (${items.length} events)`
+                    : `Showing ${startIdx + 1}–${endIdx} of ${total} events`;
+            }
             if (pageNum) pageNum.textContent = `Page ${eventsCurrentPage} of ${totalPages}`;
             if (prevBtn) prevBtn.disabled = eventsCurrentPage <= 1;
             if (nextBtn) nextBtn.disabled = eventsCurrentPage >= totalPages;
 
             let html = '';
-            for (const ev of pageEvents) {
+            pageGroups.forEach((group, groupOffset) => {
+                const ev = group.primary;
+                const groupEvents = group.groupEvents;
+                const hasGroup = groupEvents.length > 1;
+                const groupId = hasGroup ? `activity-group-${startIdx + groupOffset}` : '';
+                let groupToggleHtml = '';
+                if (hasGroup) {
+                    const collapsed = groupEvents.slice(1);
+                    const collapsedFailed = collapsed.filter(isFailedEvent).length;
+                    const collapsedQueued = collapsed.filter(isQueuedEvent).length;
+                    const alertParts = [];
+                    if (collapsedFailed) alertParts.push(`${collapsedFailed} failed`);
+                    if (collapsedQueued) alertParts.push(`${collapsedQueued} queued`);
+                    const alertSuffix = alertParts.length ? ` · ${alertParts.join(', ')}` : '';
+                    const alertClass = collapsedFailed ? ' has-failed' : (collapsedQueued ? ' has-queued' : '');
+                    groupToggleHtml = ` <button type="button" class="activity-group-toggle${alertClass}" data-activity-group-toggle="${groupId}" aria-expanded="false" aria-controls="${groupId}" onclick="toggleActivityGroup('${groupId}')" title="Show or hide ${collapsed.length} earlier events for this title">+${collapsed.length} more${escapeHtml(alertSuffix)}</button>`;
+                }
                 let actionBtns = '';
                 if (isAdmin) {
                     const eventId = String(ev.event_id || '');
@@ -6686,13 +6850,7 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                     serverBadge = '<span class="activity-server-badge activity-server-plex">Tautulli</span>';
                 }
 
-                const rawAction = ev.action || '';
-                const cleanAction = formatActionLabel(rawAction);
-                const prog = ev.progress ? String(ev.progress).trim() : '';
-                let actionText = cleanAction;
-                if (prog && !cleanAction.includes(prog) && !cleanAction.includes('(') && cleanAction.toLowerCase() !== 'collection' && cleanAction.toLowerCase() !== 'ignored') {
-                    actionText = `${cleanAction} (${prog})`;
-                }
+                const actionText = formatActivityActionText(ev);
 
                 const sourceTypeBadge = ev.source_type === 'stream'
                     ? '<span class="activity-server-badge activity-source-stream" title="Observed playback stream">Stream</span>'
@@ -6703,13 +6861,29 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                 html += `
                 <tr class="${rowClass}">
                     <td class="activity-time" data-label="When">${escapeHtml(ev.timestamp)}</td>
-                    <td class="activity-title" data-label="Title">${escapeHtml(ev.title)}</td>
+                    <td class="activity-title" data-label="Title">${escapeHtml(ev.title)}${groupToggleHtml}</td>
                     <td data-label="Type"><span class="activity-type">${escapeHtml(ev.type)}</span></td>
                     <td class="activity-user" data-label="User"><div class="activity-user-content">${serverBadge}${sourceTypeBadge}<span>${escapeHtml(ev.user)}</span></div></td>
                     <td data-label="Action"><div class="activity-action-content"><span class="activity-action">${escapeHtml(actionText)}</span>${memberRule}${memberTrace}</div></td>
                     <td data-label="Status"><div class="activity-status-group">${statusBadgeHtml}${renderTrackerDeliveryBadges(ev.tracker_delivery)}</div></td>
                     ${actionCol}
                 </tr>`;
+                if (hasGroup) {
+                    const timelineItems = groupEvents.map((item) => {
+                        const itemAction = formatActivityActionText(item);
+                        const itemStatus = renderStatusBadge(item.action, item.result_status, item.progress, item.cowatch_status, item.delivery_status);
+                        const itemTrackers = renderTrackerDeliveryBadges(item.tracker_delivery);
+                        const itemFixBtn = isAdmin
+                            && item.event_id
+                            && item.media_payload
+                            && String(item.action || '').toLowerCase().trim() !== 'unscrobble'
+                            && isFailedEvent(item)
+                            ? ` <button type="button" onclick="openFixMatchModal('${escapeHtml(String(item.event_id))}')" class="btn-sm activity-row-button" title="Fix match metadata/IDs and re-send preserving watch date">🔧 Fix Match</button>`
+                            : '';
+                        return `<li class="activity-group-item"><span class="activity-group-time">${escapeHtml(item.timestamp)}</span><span class="activity-group-action">${escapeHtml(itemAction)}</span><span class="activity-status-group">${itemStatus}${itemTrackers}</span>${itemFixBtn}</li>`;
+                    }).join('');
+                    html += `<tr id="${groupId}" class="activity-group-row" hidden><td colspan="${colSpan}"><div class="activity-group-panel"><strong>${groupEvents.length} events for ${escapeHtml(ev.title)}</strong><ul class="activity-group-list">${timelineItems}</ul></div></td></tr>`;
+                }
                 if (isAdmin && ev.event_id) {
                     const eventId = escapeHtml(String(ev.event_id));
                     const details = ev.tracker_delivery_details || {};
@@ -6738,7 +6912,7 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
                     const ruleDetails = rule ? `<p><strong>Automation:</strong> ${escapeHtml(rule.decision || 'allow')} — ${escapeHtml(rule.reason || 'No explanation recorded.')}${rule.conflicts?.length ? ` <span class="activity-detail-category">${rule.conflicts.length} conflicting rule(s)</span>` : ''}</p>` : '';
                     html += `<tr id="event-details-${eventId}" class="activity-details-row" hidden><td colspan="${colSpan}"><div class="activity-details-panel"><strong>${escapeHtml(source)}</strong>${traceHtml}${ruleDetails}<ul>${deliveryDetails}</ul></div></td></tr>`;
                 }
-            }
+            });
             tbody.innerHTML = html;
             activityFreshKeys.clear();
             if (typeof updateSetupChecklist === 'function') updateSetupChecklist();
@@ -6758,8 +6932,9 @@ __registerModule('./activity.js', (__exports, __require, __export) => {
         }
 
         function nextEventsPage() {
-            const effectiveSize = eventsPageSize === 'all' ? (allEvents ? allEvents.length : 1) : parseInt(eventsPageSize, 10);
-            const totalPages = Math.max(1, Math.ceil((allEvents ? allEvents.length : 0) / effectiveSize));
+            const total = lastRenderedTotal ?? (allEvents ? allEvents.length : 0);
+            const effectiveSize = eventsPageSize === 'all' ? Math.max(1, total) : parseInt(eventsPageSize, 10);
+            const totalPages = Math.max(1, Math.ceil(total / effectiveSize));
             if (eventsCurrentPage < totalPages) {
                 eventsCurrentPage++;
                 renderRows();
@@ -12469,7 +12644,7 @@ __registerModule('./automation_rules.js', (__exports, __require, __export) => {
 // ---- command_palette.js ----
 __registerModule('./command_palette.js', (__exports, __require, __export) => {
     __export(__exports, { closeCommandPalette: () => closeCommandPalette, dismissSetupChecklist: () => dismissSetupChecklist, handleCommandPaletteKeydown: () => handleCommandPaletteKeydown, initModalAccessibility: () => initModalAccessibility, openCommandPalette: () => openCommandPalette, openListenerRecovery: () => openListenerRecovery, openQueueRecovery: () => openQueueRecovery, openTrackerRecovery: () => openTrackerRecovery, refreshRecoveryChecks: () => refreshRecoveryChecks, renderCommandPalette: () => renderCommandPalette, restoreSetupChecklist: () => restoreSetupChecklist, switchWorkspace: () => switchWorkspace, toggleCommandPalette: () => toggleCommandPalette, updateSetupChecklist: () => updateSetupChecklist });
-    const { fetchEvents, getAllEvents, retryQueue, setActivityFilter, setActivitySearch, setActivityUser } = __require('./activity.js');
+    const { fetchEvents, getAllEvents, isFailedEvent, retryQueue, setActivityFilter, setActivitySearch, setActivityUser } = __require('./activity.js');
     const { apiFetch, appUrl, isAdmin, isDemo } = __require('./api.js');
     const { openAddArrModal } = __require('./arr.js');
     const { fetchUpNext } = __require('./up_next.js');
@@ -12791,14 +12966,13 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
             const status = document.getElementById('health-queue-status')?.textContent || '';
             const failedFilter = Array.from(document.querySelectorAll('.activity-filter-chip')).find((button) => button.getAttribute('onclick') === "setActivityFilter('status', 'failed', this)");
             const events = getAllEvents();
-            const hasFailedEvents = (Array.isArray(events) && events.some((event) => {
-                const result = String(event.result_status || '').toLowerCase();
-                const deliveries = Object.values(event.tracker_delivery || {}).map((value) => String(value).toLowerCase());
-                return result === 'error' || result === 'failed' || result === '429' || /^4\d\d$/.test(result) || /^5\d\d$/.test(result) || deliveries.includes('failed');
-            })) || Boolean(document.querySelector('#events-tbody .activity-status-failed, #events-tbody .tracker-delivery-failed'));
+            const hasFailedEvents = (Array.isArray(events) && events.some(isFailedEvent))
+                || Boolean(document.querySelector('#events-tbody .activity-status-failed, #events-tbody .tracker-delivery-failed'));
             if (hasFailedEvents && failedFilter) {
                 const allTypesFilter = Array.from(document.querySelectorAll('#card-activity .activity-filter-group[aria-label="Media type"] .activity-filter-chip')).find((button) => button.getAttribute('onclick') === "setActivityFilter('type', 'all', this)");
                 if (allTypesFilter) setActivityFilter('type', 'all', allTypesFilter);
+                const allOriginsFilter = Array.from(document.querySelectorAll('#card-activity .activity-filter-group[aria-label="Filter by playback source"] .activity-filter-chip')).find((button) => button.getAttribute('onclick') === "setActivityFilter('sourceType', 'all', this)");
+                if (allOriginsFilter) setActivityFilter('sourceType', 'all', allOriginsFilter);
                 const userFilter = document.getElementById('activity-user-filter');
                 if (userFilter) userFilter.value = '';
                 setActivityUser('');
@@ -12850,7 +13024,7 @@ __registerModule('./command_palette.js', (__exports, __require, __export) => {
                 const status = String(event.result_status || '').toLowerCase();
                 const action = String(event.action || '').toLowerCase();
                 const succeeded = ['ok', 'success', '200', '201'].includes(status);
-                const isScrobble = successfulScrobbleActions.has(action) || action.startsWith('mark_watched') || action.startsWith('scrobble_stop');
+                const isScrobble = successfulScrobbleActions.has(action) || action.startsWith('mark_watched') || action.startsWith('scrobble_stop') || action.startsWith('manual_scrobble');
                 return succeeded && isScrobble;
             });
             const states = {server:serverReady, tracker:trackerReady, activity:activityReady};

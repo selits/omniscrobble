@@ -3429,3 +3429,96 @@ async def test_multi_tracker_hub_cards_do_not_truncate_or_overflow(browser: Brow
             assert issues == [], f"Viewport {width}x{height} layout issues: {issues}"
         finally:
             await context.close()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_activity_grouping_action_labels_and_status_counts(dashboard_page: Page) -> None:
+    """Group consecutive same-title events, format manual actions, and filter queued/failed accurately."""
+    page = dashboard_page
+    await page.evaluate("""() => {
+        window.renderRows([
+            {
+                event_id: 'ev-1', timestamp: '2027-01-01 23:11:04', title: 'Challengers (2024)',
+                type: 'movie', user: 'selits', server: 'plex', action: 'scrobble_start',
+                progress: '31.4%', result_status: 'ok', delivery_status: 'success',
+                tracker_delivery: { trakt: 'success' },
+            },
+            {
+                event_id: 'ev-2', timestamp: '2027-01-01 23:10:22', title: 'Challengers (2024)',
+                type: 'movie', user: 'selits', server: 'plex', action: 'scrobble_stop',
+                progress: '95.0%', result_status: 'failed', delivery_status: 'failed',
+                tracker_delivery: { trakt: 'failed' },
+                media_payload: { media_type: 'movie', title: 'Challengers', year: 2024 },
+            },
+            {
+                event_id: 'ev-3', timestamp: '2027-01-01 22:00:00', title: 'Deferred Movie (2025)',
+                type: 'movie', user: 'selits', server: 'plex', action: 'mark_watched',
+                progress: '95.0%', result_status: 'deferred', delivery_status: 'deferred',
+                tracker_delivery: { trakt: 'deferred' },
+            },
+            {
+                event_id: 'ev-4', timestamp: '2027-01-01 21:00:00', title: 'Cowatch Queued (2025)',
+                type: 'movie', user: 'selits', server: 'plex', action: 'mark_watched',
+                progress: '100.0%', result_status: 'ok', delivery_status: 'success',
+                tracker_delivery: { trakt: 'success' },
+                cowatch_status: { status: 'queued' },
+            },
+            {
+                event_id: 'ev-5', timestamp: '2027-01-01 20:00:00', title: 'Cowatch Failed (2025)',
+                type: 'movie', user: 'selits', server: 'plex', action: 'scrobble_stop',
+                progress: '100.0%', result_status: 'ok', delivery_status: 'success',
+                tracker_delivery: { trakt: 'success' },
+                cowatch_status: { status: 'failed' },
+            },
+            {
+                event_id: 'ev-6', timestamp: '2027-01-01 19:00:00', title: 'Manual Done (2025)',
+                type: 'movie', user: 'selits', server: 'plex', action: 'manual_scrobble',
+                progress: '100.0%', result_status: 'success', delivery_status: 'success',
+                tracker_delivery: { trakt: 'success' },
+            },
+        ]);
+    }""")
+
+    # Default view is Grouped: 5 distinct titles (6 raw events)
+    await expect(page.locator("#events-tbody .activity-row")).to_have_count(5)
+    await expect(page.locator("#events-page-info")).to_contain_text("5 titles (6 events)")
+    toggle = page.locator("#events-tbody .activity-group-toggle").first
+    await expect(toggle).to_contain_text("+1 more · 1 failed")
+    assert "has-failed" in (await toggle.get_attribute("class") or "")
+    group_id = await toggle.get_attribute("aria-controls")
+    assert group_id
+    await expect(page.locator(f"#{group_id}")).to_be_hidden()
+    await toggle.click()
+    await expect(page.locator(f"#{group_id}")).to_be_visible()
+    await expect(page.locator(f"#{group_id} button:has-text('Fix Match')")).to_have_count(1)
+    await expect(page.locator(f"#{group_id} .activity-status-failed")).to_have_count(1)
+
+    # Clean manual scrobble renders formatted action label + success badge
+    manual_row = page.locator("#events-tbody .activity-row").filter(has_text="Manual Done (2025)")
+    await expect(manual_row.locator(".activity-action")).to_have_text("manual (100.0%)")
+    await expect(manual_row.locator(".activity-status-success")).to_have_text("✓ Scrobbled")
+
+    # Non-overlapping counts: Success excludes failed and queued co-watch events
+    await expect(page.locator('[data-status-count="all"]')).to_have_text("(6)")
+    await expect(page.locator('[data-status-count="success"]')).to_have_text("(2)")
+    await expect(page.locator('[data-status-count="queued"]')).to_have_text("(2)")
+    await expect(page.locator('[data-status-count="failed"]')).to_have_text("(2)")
+
+    # Filter In Queue -> 2 rows
+    await page.locator(".activity-filter-chip[onclick*=\"setActivityFilter('status', 'queued'\"]").click()
+    await expect(page.locator("#events-tbody .activity-row")).to_have_count(2)
+
+    # Filter Failed -> 2 rows
+    await page.locator(".activity-filter-chip[onclick*=\"setActivityFilter('status', 'failed'\"]").click()
+    await expect(page.locator("#events-tbody .activity-row")).to_have_count(2)
+    await expect(page.locator("#events-tbody")).to_contain_text("Challengers (2024)")
+    await expect(page.locator("#events-tbody")).to_contain_text("Cowatch Failed (2025)")
+
+    # Switch back to Any status + All events -> 6 rows, persisted in localStorage across reload
+    await page.locator(".activity-filter-chip[onclick*=\"setActivityFilter('status', 'all'\"]").click()
+    await page.locator(".activity-filter-chip[onclick*=\"setActivityFilter('view', 'all'\"]").click()
+    await expect(page.locator("#events-tbody .activity-row")).to_have_count(6)
+    await page.reload(wait_until="domcontentloaded")
+    await expect(page.locator(".activity-filter-chip[onclick*=\"setActivityFilter('view', 'all'\"]")).to_have_attribute(
+        "aria-pressed", "true"
+    )

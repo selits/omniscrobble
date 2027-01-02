@@ -1,6 +1,7 @@
         import {
             fetchEvents,
             getAllEvents,
+            isFailedEvent,
             retryQueue,
             setActivityFilter,
             setActivitySearch,
@@ -327,14 +328,13 @@
             const status = document.getElementById('health-queue-status')?.textContent || '';
             const failedFilter = Array.from(document.querySelectorAll('.activity-filter-chip')).find((button) => button.getAttribute('onclick') === "setActivityFilter('status', 'failed', this)");
             const events = getAllEvents();
-            const hasFailedEvents = (Array.isArray(events) && events.some((event) => {
-                const result = String(event.result_status || '').toLowerCase();
-                const deliveries = Object.values(event.tracker_delivery || {}).map((value) => String(value).toLowerCase());
-                return result === 'error' || result === 'failed' || result === '429' || /^4\d\d$/.test(result) || /^5\d\d$/.test(result) || deliveries.includes('failed');
-            })) || Boolean(document.querySelector('#events-tbody .activity-status-failed, #events-tbody .tracker-delivery-failed'));
+            const hasFailedEvents = (Array.isArray(events) && events.some(isFailedEvent))
+                || Boolean(document.querySelector('#events-tbody .activity-status-failed, #events-tbody .tracker-delivery-failed'));
             if (hasFailedEvents && failedFilter) {
                 const allTypesFilter = Array.from(document.querySelectorAll('#card-activity .activity-filter-group[aria-label="Media type"] .activity-filter-chip')).find((button) => button.getAttribute('onclick') === "setActivityFilter('type', 'all', this)");
                 if (allTypesFilter) setActivityFilter('type', 'all', allTypesFilter);
+                const allOriginsFilter = Array.from(document.querySelectorAll('#card-activity .activity-filter-group[aria-label="Filter by playback source"] .activity-filter-chip')).find((button) => button.getAttribute('onclick') === "setActivityFilter('sourceType', 'all', this)");
+                if (allOriginsFilter) setActivityFilter('sourceType', 'all', allOriginsFilter);
                 const userFilter = document.getElementById('activity-user-filter');
                 if (userFilter) userFilter.value = '';
                 setActivityUser('');
@@ -386,7 +386,7 @@
                 const status = String(event.result_status || '').toLowerCase();
                 const action = String(event.action || '').toLowerCase();
                 const succeeded = ['ok', 'success', '200', '201'].includes(status);
-                const isScrobble = successfulScrobbleActions.has(action) || action.startsWith('mark_watched') || action.startsWith('scrobble_stop');
+                const isScrobble = successfulScrobbleActions.has(action) || action.startsWith('mark_watched') || action.startsWith('scrobble_stop') || action.startsWith('manual_scrobble');
                 return succeeded && isScrobble;
             });
             const states = {server:serverReady, tracker:trackerReady, activity:activityReady};

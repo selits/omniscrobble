@@ -11,8 +11,11 @@ from app.services.dashboard_cards.html_utils import esc, url_quote
 _ACTION_MAP: dict[str, str] = {
     "scrobble_start": "play",
     "scrobble_pause": "pause",
+    "scrobble_resume": "resume",
     "scrobble_stop": "scrobble",
     "mark_watched": "scrobble",
+    "manual_scrobble": "manual",
+    "manual_start": "manual play",
     "playback_stopped": "stop",
     "test_webhook": "test",
     "none": "ignored",
@@ -73,10 +76,12 @@ def render_status_badge(
             f'title="Synced to {target_txt}: {reason_txt}">👥 Co-Watched</span>'
         )
 
-    if stat in ("ok", "200", "201"):
+    if stat in ("ok", "success", "200", "201"):
         label = "✓ OK"
         tooltip = "Action successful"
-        if clean_act == "scrobble" or raw_act.startswith(("mark_watched", "scrobble_stop")):
+        if clean_act in ("scrobble", "manual") or raw_act.startswith(
+            ("mark_watched", "scrobble_stop", "manual_scrobble")
+        ):
             label = "✓ Scrobbled"
             if cw.get("reason"):
                 tooltip = f"Scrobbled (Solo: {esc(cw.get('reason'))})"
@@ -108,7 +113,7 @@ def render_status_badge(
             'title="Completion deferred pending verified progress">⏳ Deferred</span>'
         )
 
-    if stat in ("error", "500", "502", "503", "504"):
+    if stat in ("error", "failed", "429") or (len(stat) == 3 and stat.isdigit() and stat[0] in ("4", "5")):
         return '<span class="activity-status-badge activity-status-failed" title="Action failed">✕ Failed</span>'
 
     return f'<span class="activity-status-badge activity-status-unknown">{esc(result_status)}</span>'
